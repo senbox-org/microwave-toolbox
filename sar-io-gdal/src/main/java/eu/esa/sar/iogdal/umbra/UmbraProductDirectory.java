@@ -1,0 +1,429 @@
+/*
+ * Copyright (C) 2024 Skywatch Space Applications Inc. https://www.skywatch.com
+ *
+ * This program is free software; you can redistribute it and/or modify it
+ * under the terms of the GNU General Public License as published by the Free
+ * Software Foundation; either version 3 of the License, or (at your option)
+ * any later version.
+ * This program is distributed in the hope that it will be useful, but WITHOUT
+ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+ * FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for
+ * more details.
+ *
+ * You should have received a copy of the GNU General Public License along
+ * with this program; if not, see http://www.gnu.org/licenses/
+ */
+package eu.esa.sar.iogdal.umbra;
+
+import eu.esa.sar.commons.io.JSONProductDirectory;
+import eu.esa.sar.commons.io.SARReader;
+import org.esa.snap.core.dataio.ProductReader;
+import org.esa.snap.core.datamodel.Band;
+import org.esa.snap.core.datamodel.MetadataElement;
+import org.esa.snap.core.datamodel.Product;
+import org.esa.snap.core.datamodel.ProductData;
+import org.esa.snap.core.util.ProductUtils;
+import org.esa.snap.core.util.SystemUtils;
+import org.esa.snap.dataio.geotiff.GeoTiffProductReaderPlugIn;
+import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
+import org.esa.snap.engine_utilities.datamodel.Unit;
+import org.esa.snap.engine_utilities.gpf.ReaderUtils;
+import org.esa.snap.engine_utilities.util.ZipUtils;
+import org.json.simple.JSONObject;
+import org.json.simple.parser.JSONParser;
+
+import java.awt.*;
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.FileReader;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.text.DateFormat;
+import java.util.ArrayList;
+import java.util.Enumeration;
+import java.util.List;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
+
+/**
+ * This class represents a product directory.
+ */
+public class UmbraProductDirectory extends JSONProductDirectory {
+
+    private String productName = "Umbra";
+    private String productType = "Umbra";
+    private String productDescription = "";
+
+    private final DateFormat dateFormat = ProductData.UTC.createDateFormat("yyyy-MM-dd_HH:mm:ss");
+
+    private static final GeoTiffProductReaderPlugIn geoTiffPlugIn = new GeoTiffProductReaderPlugIn();
+    private final List<Product> bandProducts = new ArrayList<>();
+
+    public UmbraProductDirectory(final File headerFile) {
+        super(headerFile);
+    }
+
+    @Override
+    public void close() throws IOException {
+        for (Product bandProduct : bandProducts) {
+            bandProduct.closeIO();
+            bandProduct.dispose();
+        }
+        bandProducts.clear();
+        super.close();
+    }
+
+    @Override
+    public void readProductDirectory() {
+        File headerFile;
+        BufferedReader streamReader;
+        JSONParser parser;
+
+        try {
+            headerFile = getFile(getRootFolder() + getHeaderFileName());
+            streamReader = new BufferedReader(new FileReader(headerFile.getPath()));
+            parser = new JSONParser();
+            this.json = (JSONObject) parser.parse(streamReader);
+        } catch (Exception e) {
+            try {
+                if (ZipUtils.isZip(productInputFile)) {
+                    ZipFile productZip = new ZipFile(productInputFile, ZipFile.OPEN_READ);
+                    final Enumeration<? extends ZipEntry> entries = productZip.entries();
+                    while (entries.hasMoreElements()) {
+                        final ZipEntry zipEntry = entries.nextElement();
+                        final String name = zipEntry.getName().toLowerCase();
+                        if (name.endsWith("json")) {
+                            InputStream is = productZip.getInputStream(zipEntry);
+                            streamReader = new BufferedReader(new InputStreamReader(is));
+                            parser = new JSONParser();
+                            this.json = (JSONObject) parser.parse(streamReader);
+                            break;
+                        }
+                    }
+                    if (this.json == null) {
+                        throw new Exception("Could not read product directory.");
+                    }
+                } else {
+                    throw e;
+                }
+            } catch (Exception e2) {
+                try {
+                    throw new Exception(e2);
+                } catch (Exception e1) {
+                    e1.printStackTrace();
+                }
+            }
+        }
+    }
+
+    protected void addImageFile(final String imgPath, final MetadataElement newRoot) throws IOException {
+        final String name = getBandFileNameFromImage(imgPath).toLowerCase();
+        if (name.endsWith(".tif") && startsWithBaseName(name)) {
+            final File file = new File(getBaseDir(), imgPath);
+            if (file.exists() && file.length() > 0) {
+                final ProductReader geoTiffReader = geoTiffPlugIn.createReaderInstance();
+                final Product bandProduct = geoTiffReader.readProductNodes(file, null);
+                bandProduct.setName(name);
+                bandProducts.add(bandProduct);
+            }
+        }
+    }
+
+    private void findImagesInZipFile(final File inputFile, final MetadataElement newRoot) throws IOException {
+        List<InputStream> imgFiles = new ArrayList<>();
+        List<String> imgNames = new ArrayList<>();
+
+        ZipFile inputZip = new ZipFile(inputFile, ZipFile.OPEN_READ);
+        try {
+            final Enumeration<? extends ZipEntry> entries = inputZip.entries();
+            while (entries.hasMoreElements()) {
+                final ZipEntry zipEntry = entries.nextElement();
+                final String name = zipEntry.getName();
+                if (name.toUpperCase().endsWith(".TIF")) {
+                    imgFiles.add(inputZip.getInputStream(zipEntry));
+                    imgNames.add(name);
+                }
+            }
+        } catch (Exception e) {
+            imgFiles = null;
+        }
+        if (imgFiles != null) {
+            for (int x = 0; x < imgFiles.size(); x++) {
+                addImageFile(imgFiles.get(x), imgNames.get(x));
+            }
+
+        }
+    }
+
+    private void addImageFile(final InputStream image, final String name) throws IOException {
+        final ProductReader geoTiffReader = geoTiffPlugIn.createReaderInstance();
+        final Product bandProduct = geoTiffReader.readProductNodes(image, null);
+        bandProduct.setName(name);
+        bandProducts.add(bandProduct);
+    }
+
+    private boolean startsWithBaseName(final String name) {
+        String intputFileName = productInputFile.getName().toLowerCase();
+        if (intputFileName.contains("umbra")) {
+            String baseName = intputFileName.substring(0, intputFileName.indexOf("umbra"));
+            return name.startsWith(baseName);
+        }
+        return true;
+    }
+
+    @Override
+    protected Dimension getProductDimensions(final MetadataElement newRoot) {
+        Dimension dim = super.getProductDimensions(newRoot);
+        if (dim.width == 0 && !bandProducts.isEmpty()) {
+            int w = bandProducts.get(0).getSceneRasterWidth();
+            int h = bandProducts.get(0).getSceneRasterHeight();
+            return new Dimension(w, h);
+        }
+        return dim;
+    }
+
+    @Override
+    protected void addBands(final Product product) {
+
+        if(bandProducts.isEmpty()) {
+            return;
+        }
+
+        final MetadataElement absRoot = AbstractMetadata.getAbstractedMetadata(product);
+        final int width = absRoot.getAttributeInt(AbstractMetadata.num_samples_per_line);
+        final int height = absRoot.getAttributeInt(AbstractMetadata.num_output_lines);
+        int noDataValue = 0;
+
+        for (Product bandProduct : bandProducts) {
+            int numImages = 1;
+
+            String suffix = "VV";
+            if (isSLC()) {
+                numImages *= 2; // real + imaginary
+            }
+
+            String bandName;
+            boolean real = true;
+            Band lastRealBand = null;
+            for (int i = 0; i < numImages; ++i) {
+
+                if (isSLC()) {
+                    String unit;
+
+                    for (int b = 0; b < bandProduct.getNumBands(); ++b) {
+                        if (real) {
+                            bandName = "i" + '_' + suffix;
+                            unit = Unit.REAL;
+                        } else {
+                            bandName = "q" + '_' + suffix;
+                            unit = Unit.IMAGINARY;
+                        }
+
+                        final Band band = new Band(bandName, ProductData.TYPE_FLOAT32, width, height);
+                        band.setUnit(unit);
+                        band.setNoDataValueUsed(true);
+                        band.setNoDataValue(noDataValue);
+
+                        product.addBand(band);
+
+                        if (real) {
+                            lastRealBand = band;
+                        } else {
+                            ReaderUtils.createVirtualIntensityBand(product, lastRealBand, band, '_' + suffix);
+                            bandMap.get(lastRealBand).setImaginaryBand(band);
+                        }
+                        real = !real;
+
+                        // reset to null so it doesn't adopt a geocoding from the bands
+                        product.setSceneGeoCoding(null);
+                    }
+                } else {
+                    for (int b = 0; b < bandProduct.getNumBands(); ++b) {
+                        bandName = "Amplitude" + '_' + suffix;
+                        Band band = ProductUtils.copyBand(bandProduct.getBandAt(b).getName(), bandProduct, bandName, product, true);
+                        band.setUnit(Unit.AMPLITUDE);
+                        band.setNoDataValueUsed(true);
+                        band.setNoDataValue(noDataValue);
+
+                        SARReader.createVirtualIntensityBand(product, band, '_' + suffix);
+                    }
+                }
+            }
+        }
+    }
+
+    @Override
+    protected void addAbstractedMetadataHeader(final MetadataElement root) {
+
+        final MetadataElement absRoot = AbstractMetadata.addAbstractedMetadataHeader(root);
+        final MetadataElement origProdRoot = AbstractMetadata.addOriginalProductMetadata(root);
+        final MetadataElement productElem = origProdRoot.getElement("ProductMetadata");
+        final MetadataElement derivedProduct = productElem.getElement("derivedProducts");
+        final MetadataElement collects = productElem.getElement("collects").getElement("collects");
+
+        final String defStr = AbstractMetadata.NO_METADATA_STRING;
+        final int defInt = AbstractMetadata.NO_METADATA;
+
+        MetadataElement gec = derivedProduct.getElement("GEC").getElement("GEC");
+        MetadataElement groundResolution = gec.getElement("groundResolution");
+        MetadataElement looks = gec.getElement("looks");
+
+        productName = productInputFile.getName();
+        productType = "GEC";
+        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.PRODUCT, productName);
+        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.PRODUCT_TYPE, productType);
+        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.SAMPLE_TYPE, "DETECTED");
+
+        productDescription = productElem.getAttributeString("productSku");
+        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.SPH_DESCRIPTOR, productDescription);
+
+        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.MISSION, "Umbra");
+        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.ACQUISITION_MODE, productElem.getAttributeString("imagingMode"));
+        //AbstractMetadata.setAttribute(absRoot, AbstractMetadata.SATELLITE, productElem.getAttributeString("umbraSatelliteName"));
+
+        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.range_spacing, groundResolution.getAttributeDouble("rangeMeters"));
+        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.azimuth_spacing, groundResolution.getAttributeDouble("azimuthMeters"));
+
+        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.num_samples_per_line, gec.getAttributeInt("numRows", 0));
+        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.num_output_lines, gec.getAttributeInt("numColumns", 0));
+
+        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.range_looks, looks.getAttributeDouble("range", 1));
+        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.azimuth_looks, looks.getAttributeDouble("azimuth", 1));
+
+        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.PASS, collects.getAttributeString("satelliteTrack"));
+        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.antenna_pointing, collects.getAttributeString("observationDirection").toLowerCase());
+        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.radar_frequency, collects.getAttributeDouble("radarCenterFrequencyHz"));
+
+        try {
+            ProductData.UTC startTime = getTime(collects.getAttributeString("startAtUTC"));
+            ProductData.UTC stopTime = getTime(collects.getAttributeString("endAtUTC"));
+
+            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.first_line_time, startTime);
+            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.last_line_time, stopTime);
+            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.line_time_interval,
+                    ReaderUtils.getLineTimeInterval(startTime, stopTime,
+                            absRoot.getAttributeInt(AbstractMetadata.num_output_lines)));
+        } catch (Exception e) {
+            SystemUtils.LOG.severe("Unable to get product times");
+        }
+    }
+
+    private ProductData.UTC getTime(String timeStr) throws Exception {
+        timeStr = timeStr.replace("T", "_").replace("Z", "");
+        if (timeStr.contains("+")) {
+            timeStr = timeStr.substring(0, timeStr.indexOf("+"));
+        }
+        return ProductData.UTC.parse(timeStr, dateFormat);
+    }
+
+    @Override
+    protected void addGeoCoding(final Product product) {
+        if (product.getSceneGeoCoding() != null) {
+            return;
+        }
+
+        // use corner points as alternative to geocoding from GeoTiff
+        final MetadataElement origMetadata = AbstractMetadata.getOriginalProductMetadata(product);
+        final MetadataElement productElem = origMetadata.getElement("ProductMetadata");
+        final MetadataElement collects = productElem.getElement("collects").getElement("collects");
+
+        final MetadataElement geometry = collects.getElement("footprintPolygonLla");
+        final String type = geometry.getAttributeString("type");
+
+        final MetadataElement coordinatesList1;
+        if(type.toLowerCase().equals("multipolygon")) {
+            final MetadataElement coordinatesList0 = geometry.getElement("coordinates");
+            coordinatesList1 = coordinatesList0.getElement("coordinates");
+        } else {
+            coordinatesList1 = geometry.getElement("coordinates");
+        }
+        final MetadataElement coordinatesList2 = coordinatesList1.getElement("coordinates");
+        final MetadataElement[] latLons = coordinatesList2.getElements();
+
+        double[][] floatLatLons = new double[latLons.length][2];
+        int x = 0;
+        for (MetadataElement ll : latLons) {
+            floatLatLons[x][0] = ll.getAttributeDouble("coordinates2");
+            floatLatLons[x][1] = ll.getAttributeDouble("coordinates1");
+            x = x + 1;
+        }
+        double[][] bounding = getBoundingBox(floatLatLons);
+
+        final double latUL = bounding[0][0];
+        final double lonUL = bounding[0][1];
+        final double latUR = bounding[1][0];
+        final double lonUR = bounding[1][1];
+        final double latLL = bounding[2][0];
+        final double lonLL = bounding[2][1];
+        final double latLR = bounding[3][0];
+        final double lonLR = bounding[3][1];
+
+        final double[] latCorners = new double[]{latUL, latUR, latLL, latLR};
+        final double[] lonCorners = new double[]{lonUL, lonUR, lonLL, lonLR};
+
+        ReaderUtils.addGeoCoding(product, latCorners, lonCorners);
+    }
+
+    protected static double[][] getBoundingBox(double [][] coordinateList){
+        final double [][] boundingBox = new double[4][2];
+        double minX, minY, maxX, maxY;
+        minX = coordinateList[0][0];
+        minY = coordinateList[0][1];
+        maxX = coordinateList[0][0];
+        maxY = coordinateList[0][1];
+
+        for(double [] coordinate: coordinateList){
+            if (coordinate[0] < minX){
+                minX = coordinate[0];
+            }
+            else if (coordinate[0] > maxX){
+                maxX = coordinate[0];
+            }
+
+            if (coordinate[1] < minY){
+                minY = coordinate[1];
+            }
+            else if (coordinate[1] > maxY){
+                maxY = coordinate[1];
+            }
+        }
+
+        boundingBox[0] = new double[]{minX, maxY}; // UL
+        boundingBox[1] = new double[]{maxX, maxY}; // UR
+        boundingBox[2] = new double[]{minX, minY}; // LL
+        boundingBox[3] = new double[]{maxX, minY}; // LR
+
+        return boundingBox;
+    }
+
+    @Override
+    protected void addTiePointGrids(final Product product) {
+
+    }
+
+    @Override
+    protected String getProductName() {
+        return productName;
+    }
+
+    @Override
+    protected String getProductDescription() {
+        return productDescription;
+    }
+
+    @Override
+    protected String getProductType() {
+        return productType;
+    }
+
+    @Override
+    protected void findImages(final MetadataElement newRoot) throws IOException {
+        final String parentPath = getRelativePathToImageFolder();
+        if (ZipUtils.isZip(productInputFile)) {
+            findImagesInZipFile(productInputFile, newRoot);
+        } else {
+            findImages(parentPath, newRoot);
+        }
+    }
+}
