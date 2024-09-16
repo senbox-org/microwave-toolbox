@@ -269,8 +269,9 @@ public class UmbraProductDirectory extends JSONProductDirectory {
         MetadataElement groundResolution = gec.getElement("groundResolution");
         MetadataElement looks = gec.getElement("looks");
 
-        productName = productInputFile.getName();
         productType = "GEC";
+        productName = productInputFile.getName().substring(0, productInputFile.getName().indexOf("_")) + "_" + productType;
+
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.PRODUCT, productName);
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.PRODUCT_TYPE, productType);
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.SAMPLE_TYPE, "DETECTED");

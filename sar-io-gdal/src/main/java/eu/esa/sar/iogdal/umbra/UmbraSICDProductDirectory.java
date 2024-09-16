@@ -24,7 +24,7 @@ import org.esa.snap.core.datamodel.Product;
 import org.esa.snap.core.datamodel.ProductData;
 import org.esa.snap.core.util.ProductUtils;
 import org.esa.snap.core.util.SystemUtils;
-import org.esa.snap.dataio.geotiff.GeoTiffProductReaderPlugIn;
+import org.esa.snap.dataio.gdal.reader.plugins.NITFDriverProductReaderPlugIn;
 import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import org.esa.snap.engine_utilities.datamodel.Unit;
 import org.esa.snap.engine_utilities.gpf.ReaderUtils;
@@ -57,7 +57,7 @@ public class UmbraSICDProductDirectory extends JSONProductDirectory {
 
     private final DateFormat dateFormat = ProductData.UTC.createDateFormat("yyyy-MM-dd_HH:mm:ss");
 
-    private static final GeoTiffProductReaderPlugIn geoTiffPlugIn = new GeoTiffProductReaderPlugIn();
+    private static final NITFDriverProductReaderPlugIn nitfPlugin = new NITFDriverProductReaderPlugIn();
     private final List<Product> bandProducts = new ArrayList<>();
     private final File nitfFile;
 
@@ -119,59 +119,19 @@ public class UmbraSICDProductDirectory extends JSONProductDirectory {
         }
     }
 
+    @Override
+    protected void findImages(final MetadataElement newRoot) throws IOException {
+        addImageFile(nitfFile.getAbsolutePath(), newRoot);
+    }
+
+    @Override
     protected void addImageFile(final String imgPath, final MetadataElement newRoot) throws IOException {
-        final String name = getBandFileNameFromImage(imgPath).toLowerCase();
-        if (name.endsWith(".tif") && startsWithBaseName(name)) {
-            final File file = new File(getBaseDir(), imgPath);
-            if (file.exists() && file.length() > 0) {
-                final ProductReader geoTiffReader = geoTiffPlugIn.createReaderInstance();
-                final Product bandProduct = geoTiffReader.readProductNodes(file, null);
-                bandProduct.setName(name);
-                bandProducts.add(bandProduct);
-            }
+        if (nitfFile.exists() && nitfFile.length() > 0) {
+            final ProductReader nitfReader = nitfPlugin.createReaderInstance();
+            final Product bandProduct = nitfReader.readProductNodes(nitfFile, null);
+            bandProduct.setName(nitfFile.getName());
+            bandProducts.add(bandProduct);
         }
-    }
-
-    private void findImagesInZipFile(final File inputFile, final MetadataElement newRoot) throws IOException {
-        List<InputStream> imgFiles = new ArrayList<>();
-        List<String> imgNames = new ArrayList<>();
-
-        ZipFile inputZip = new ZipFile(inputFile, ZipFile.OPEN_READ);
-        try {
-            final Enumeration<? extends ZipEntry> entries = inputZip.entries();
-            while (entries.hasMoreElements()) {
-                final ZipEntry zipEntry = entries.nextElement();
-                final String name = zipEntry.getName();
-                if (name.toUpperCase().endsWith(".TIF")) {
-                    imgFiles.add(inputZip.getInputStream(zipEntry));
-                    imgNames.add(name);
-                }
-            }
-        } catch (Exception e) {
-            imgFiles = null;
-        }
-        if (imgFiles != null) {
-            for (int x = 0; x < imgFiles.size(); x++) {
-                addImageFile(imgFiles.get(x), imgNames.get(x));
-            }
-
-        }
-    }
-
-    private void addImageFile(final InputStream image, final String name) throws IOException {
-        final ProductReader geoTiffReader = geoTiffPlugIn.createReaderInstance();
-        final Product bandProduct = geoTiffReader.readProductNodes(image, null);
-        bandProduct.setName(name);
-        bandProducts.add(bandProduct);
-    }
-
-    private boolean startsWithBaseName(final String name) {
-        String intputFileName = productInputFile.getName().toLowerCase();
-        if (intputFileName.contains("umbra")) {
-            String baseName = intputFileName.substring(0, intputFileName.indexOf("umbra"));
-            return name.startsWith(baseName);
-        }
-        return true;
     }
 
     @Override
@@ -201,9 +161,6 @@ public class UmbraSICDProductDirectory extends JSONProductDirectory {
             int numImages = 1;
 
             String suffix = "VV";
-            if (isSLC()) {
-                numImages *= 2; // real + imaginary
-            }
 
             String bandName;
             boolean real = true;
@@ -233,7 +190,7 @@ public class UmbraSICDProductDirectory extends JSONProductDirectory {
                             lastRealBand = band;
                         } else {
                             ReaderUtils.createVirtualIntensityBand(product, lastRealBand, band, '_' + suffix);
-                            bandMap.get(lastRealBand).setImaginaryBand(band);
+                            //bandMap.get(lastRealBand).setImaginaryBand(band);
                         }
                         real = !real;
 
@@ -271,8 +228,10 @@ public class UmbraSICDProductDirectory extends JSONProductDirectory {
         MetadataElement groundResolution = gec.getElement("groundResolution");
         MetadataElement looks = gec.getElement("looks");
 
-        productName = productInputFile.getName();
-        productType = "GEC";
+        productType = nitfFile.getName().endsWith("SICD.nitf") ? "SICD" : "SIDD";
+        setSLC(productType.equals("SICD"));
+        productName = productInputFile.getName().substring(0, productInputFile.getName().indexOf("_")) + "_" + productType;
+
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.PRODUCT, productName);
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.PRODUCT_TYPE, productType);
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.SAMPLE_TYPE, "DETECTED");
@@ -401,7 +360,6 @@ public class UmbraSICDProductDirectory extends JSONProductDirectory {
 
     @Override
     protected void addTiePointGrids(final Product product) {
-
     }
 
     @Override
@@ -417,15 +375,5 @@ public class UmbraSICDProductDirectory extends JSONProductDirectory {
     @Override
     protected String getProductType() {
         return productType;
-    }
-
-    @Override
-    protected void findImages(final MetadataElement newRoot) throws IOException {
-        final String parentPath = getRelativePathToImageFolder();
-        if (ZipUtils.isZip(productInputFile)) {
-            findImagesInZipFile(productInputFile, newRoot);
-        } else {
-            findImages(parentPath, newRoot);
-        }
     }
 }

@@ -75,10 +75,7 @@ public class UmbraProductReader extends SARReader {
     protected Product readProductNodesImpl() throws IOException {
         try {
             Path inputPath = getPathFromInput(getInput());
-            File inputFile = inputPath.toFile();
-            if (inputFile.isDirectory()) {
-                inputFile = UmbraReaderPlugIn.findMetadataFile(inputFile);
-            }
+            File inputFile = UmbraReaderPlugIn.findMetadataFile(inputPath.toFile());
 
             dataDir = createDirectory(inputFile);
             dataDir.readProductDirectory();

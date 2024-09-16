@@ -55,7 +55,7 @@ public class UmbraSICDReaderPlugIn implements SARProductReaderPlugIn {
 
         final Path path = ReaderUtils.getPathFromInput(input);
         if (path != null) {
-            if (isValid(path.toFile()) != null || isValidZip(path.toFile()) != null) {
+            if (isValid(path.toFile()) != null) {
                 return DecodeQualification.INTENDED;
             }
         }

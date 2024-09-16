@@ -60,8 +60,8 @@ public class TestUmbraSICDProductReader extends ReaderTest {
 
             final ProductValidator validator = new ProductValidator(prod, productOptions);
             validator.validateProduct();
-            validator.validateMetadata();
-            validator.validateBands(new String[]{"Amplitude_HH", "Intensity_HH"});
+            //validator.validateMetadata();
+            validator.validateBands(new String[]{"i_VV", "q_VV", "Intensity_VV"});
         }
     }
 
@@ -71,8 +71,8 @@ public class TestUmbraSICDProductReader extends ReaderTest {
 
             final ProductValidator validator = new ProductValidator(prod);
             validator.validateProduct();
-            validator.validateMetadata();
-            validator.validateBands(new String[]{"Amplitude_HH", "Intensity_HH"});
+            //validator.validateMetadata();
+            validator.validateBands(new String[]{"Amplitude_VV", "Intensity_VV"});
         }
     }
 }

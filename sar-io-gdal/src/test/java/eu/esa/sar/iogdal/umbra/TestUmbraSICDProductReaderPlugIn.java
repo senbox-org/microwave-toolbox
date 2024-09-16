@@ -78,10 +78,10 @@ public class TestUmbraSICDProductReaderPlugIn extends AbstractProductReaderPlugI
         isValidDecodeQualification(inputSICD);
         isValidDecodeQualification(inputSIDD);
         isValidDecodeQualification(inputCPHD);
-        isValidDecodeQualification(inputZip);
 
         isInValidDecodeQualification(inputSmallFolder);
         isInValidDecodeQualification(inputFolder);
+        isInValidDecodeQualification(inputZip);
         isInValidDecodeQualification(inputSmallZip);
         isInValidDecodeQualification(inputSmallTif);
         isInValidDecodeQualification(inputSmallMetadata);
