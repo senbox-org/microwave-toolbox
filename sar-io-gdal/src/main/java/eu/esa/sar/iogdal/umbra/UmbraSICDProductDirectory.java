@@ -179,18 +179,15 @@ public class UmbraSICDProductDirectory extends JSONProductDirectory {
                             unit = Unit.IMAGINARY;
                         }
 
-                        final Band band = new Band(bandName, ProductData.TYPE_FLOAT32, width, height);
+                        Band band = ProductUtils.copyBand(bandProduct.getBandAt(b).getName(), bandProduct, bandName, product, true);
                         band.setUnit(unit);
                         band.setNoDataValueUsed(true);
                         band.setNoDataValue(noDataValue);
-
-                        product.addBand(band);
 
                         if (real) {
                             lastRealBand = band;
                         } else {
                             ReaderUtils.createVirtualIntensityBand(product, lastRealBand, band, '_' + suffix);
-                            //bandMap.get(lastRealBand).setImaginaryBand(band);
                         }
                         real = !real;
 
