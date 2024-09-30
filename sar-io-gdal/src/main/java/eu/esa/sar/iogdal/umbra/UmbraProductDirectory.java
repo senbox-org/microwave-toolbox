@@ -253,60 +253,73 @@ public class UmbraProductDirectory extends JSONProductDirectory {
         }
     }
 
+    private static MetadataElement getElem(MetadataElement elem, String... names) {
+        for(String name : names) {
+            if(elem.containsElement(name)) {
+                return elem.getElement(name);
+            }
+        }
+        return null;
+    }
+
     @Override
     protected void addAbstractedMetadataHeader(final MetadataElement root) {
 
         final MetadataElement absRoot = AbstractMetadata.addAbstractedMetadataHeader(root);
         final MetadataElement origProdRoot = AbstractMetadata.addOriginalProductMetadata(root);
         final MetadataElement productElem = origProdRoot.getElement("ProductMetadata");
-        final MetadataElement derivedProduct = productElem.getElement("derivedProducts");
-        final MetadataElement collects = productElem.getElement("collects").getElement("collects");
+        final MetadataElement derivedProduct = getElem(productElem, "derivedProducts", "derived_products");
 
         final String defStr = AbstractMetadata.NO_METADATA_STRING;
         final int defInt = AbstractMetadata.NO_METADATA;
 
-        MetadataElement gec = derivedProduct.getElement("GEC").getElement("GEC");
-        MetadataElement groundResolution = gec.getElement("groundResolution");
-        MetadataElement looks = gec.getElement("looks");
+        if(derivedProduct.containsElement("GEC")) {
+            MetadataElement gec = derivedProduct.getElement("GEC").getElement("GEC");
+            MetadataElement groundResolution = gec.getElement("groundResolution");
+            MetadataElement looks = gec.getElement("looks");
 
-        productType = "GEC";
-        productName = productInputFile.getName().substring(0, productInputFile.getName().indexOf("_")) + "_" + productType;
+            productType = "GEC";
+            productName = productInputFile.getName().substring(0, productInputFile.getName().indexOf("_")) + "_" + productType;
 
-        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.PRODUCT, productName);
-        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.PRODUCT_TYPE, productType);
-        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.SAMPLE_TYPE, "DETECTED");
+            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.PRODUCT, productName);
+            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.PRODUCT_TYPE, productType);
+            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.SAMPLE_TYPE, "DETECTED");
 
-        productDescription = productElem.getAttributeString("productSku");
-        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.SPH_DESCRIPTOR, productDescription);
+            productDescription = productElem.getAttributeString("productSku");
+            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.SPH_DESCRIPTOR, productDescription);
 
-        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.MISSION, "Umbra");
-        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.ACQUISITION_MODE, productElem.getAttributeString("imagingMode"));
-        //AbstractMetadata.setAttribute(absRoot, AbstractMetadata.SATELLITE, productElem.getAttributeString("umbraSatelliteName"));
+            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.MISSION, "Umbra");
+            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.ACQUISITION_MODE, productElem.getAttributeString("imagingMode"));
+            //AbstractMetadata.setAttribute(absRoot, AbstractMetadata.SATELLITE, productElem.getAttributeString("umbraSatelliteName"));
 
-        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.range_spacing, groundResolution.getAttributeDouble("rangeMeters"));
-        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.azimuth_spacing, groundResolution.getAttributeDouble("azimuthMeters"));
+            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.range_spacing, groundResolution.getAttributeDouble("rangeMeters"));
+            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.azimuth_spacing, groundResolution.getAttributeDouble("azimuthMeters"));
 
-        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.num_samples_per_line, gec.getAttributeInt("numRows", 0));
-        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.num_output_lines, gec.getAttributeInt("numColumns", 0));
+            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.num_samples_per_line, gec.getAttributeInt("numRows", 0));
+            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.num_output_lines, gec.getAttributeInt("numColumns", 0));
 
-        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.range_looks, looks.getAttributeDouble("range", 1));
-        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.azimuth_looks, looks.getAttributeDouble("azimuth", 1));
+            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.range_looks, looks.getAttributeDouble("range", 1));
+            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.azimuth_looks, looks.getAttributeDouble("azimuth", 1));
+        }
 
-        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.PASS, collects.getAttributeString("satelliteTrack"));
-        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.antenna_pointing, collects.getAttributeString("observationDirection").toLowerCase());
-        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.radar_frequency, collects.getAttributeDouble("radarCenterFrequencyHz"));
+        if(productElem.containsElement("collects")) {
+            final MetadataElement collects = productElem.getElement("collects").getElement("collects");
+            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.PASS, collects.getAttributeString("satelliteTrack"));
+            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.antenna_pointing, collects.getAttributeString("observationDirection").toLowerCase());
+            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.radar_frequency, collects.getAttributeDouble("radarCenterFrequencyHz"));
 
-        try {
-            ProductData.UTC startTime = getTime(collects.getAttributeString("startAtUTC"));
-            ProductData.UTC stopTime = getTime(collects.getAttributeString("endAtUTC"));
+            try {
+                ProductData.UTC startTime = getTime(collects.getAttributeString("startAtUTC"));
+                ProductData.UTC stopTime = getTime(collects.getAttributeString("endAtUTC"));
 
-            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.first_line_time, startTime);
-            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.last_line_time, stopTime);
-            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.line_time_interval,
-                    ReaderUtils.getLineTimeInterval(startTime, stopTime,
-                            absRoot.getAttributeInt(AbstractMetadata.num_output_lines)));
-        } catch (Exception e) {
-            SystemUtils.LOG.severe("Unable to get product times");
+                AbstractMetadata.setAttribute(absRoot, AbstractMetadata.first_line_time, startTime);
+                AbstractMetadata.setAttribute(absRoot, AbstractMetadata.last_line_time, stopTime);
+                AbstractMetadata.setAttribute(absRoot, AbstractMetadata.line_time_interval,
+                        ReaderUtils.getLineTimeInterval(startTime, stopTime,
+                                absRoot.getAttributeInt(AbstractMetadata.num_output_lines)));
+            } catch (Exception e) {
+                SystemUtils.LOG.severe("Unable to get product times");
+            }
         }
     }
 
