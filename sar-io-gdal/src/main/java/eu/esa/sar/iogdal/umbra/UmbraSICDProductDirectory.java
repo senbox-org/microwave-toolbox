@@ -131,6 +131,9 @@ public class UmbraSICDProductDirectory extends JSONProductDirectory {
             final Product bandProduct = nitfReader.readProductNodes(nitfFile, null);
             bandProduct.setName(nitfFile.getName());
             bandProducts.add(bandProduct);
+
+            ProductUtils.copyMetadata(bandProduct.getMetadataRoot(),
+                    newRoot.getElement(AbstractMetadata.ORIGINAL_PRODUCT_METADATA));
         }
     }
 
@@ -221,9 +224,8 @@ public class UmbraSICDProductDirectory extends JSONProductDirectory {
         final String defStr = AbstractMetadata.NO_METADATA_STRING;
         final int defInt = AbstractMetadata.NO_METADATA;
 
-        MetadataElement gec = derivedProduct.getElement("GEC").getElement("GEC");
-        MetadataElement groundResolution = gec.getElement("groundResolution");
-        MetadataElement looks = gec.getElement("looks");
+        MetadataElement SICD = derivedProduct.getElement("SICD").getElement("SICD");
+        MetadataElement groundResolution = SICD.getElement("groundResolution");
 
         productType = nitfFile.getName().endsWith("SICD.nitf") ? "SICD" : "SIDD";
         setSLC(productType.equals("SICD"));
@@ -243,15 +245,18 @@ public class UmbraSICDProductDirectory extends JSONProductDirectory {
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.range_spacing, groundResolution.getAttributeDouble("rangeMeters"));
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.azimuth_spacing, groundResolution.getAttributeDouble("azimuthMeters"));
 
-        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.num_samples_per_line, gec.getAttributeInt("numRows", 0));
-        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.num_output_lines, gec.getAttributeInt("numColumns", 0));
+        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.num_samples_per_line, SICD.getAttributeInt("numRows", 0));
+        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.num_output_lines, SICD.getAttributeInt("numColumns", 0));
 
-        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.range_looks, looks.getAttributeDouble("range", 1));
-        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.azimuth_looks, looks.getAttributeDouble("azimuth", 1));
+        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.range_looks, 1);
+        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.azimuth_looks, 1);
 
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.PASS, collects.getAttributeString("satelliteTrack"));
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.antenna_pointing, collects.getAttributeString("observationDirection").toLowerCase());
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.radar_frequency, collects.getAttributeDouble("radarCenterFrequencyHz"));
+
+        final MetadataElement polarizations = collects.getElement("polarizations");
+        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.mds1_tx_rx_polar, polarizations.getAttributeString("polarizations1"));
 
         try {
             ProductData.UTC startTime = getTime(collects.getAttributeString("startAtUTC"));
@@ -265,6 +270,10 @@ public class UmbraSICDProductDirectory extends JSONProductDirectory {
         } catch (Exception e) {
             SystemUtils.LOG.severe("Unable to get product times");
         }
+
+//        addOrbitStateVectors(absRoot,
+//                SICD.getElement("apertureReferencePointPolynomial"),
+//                collects.getElement("timeOfCenterOfAperturePolynomial"));
     }
 
     private ProductData.UTC getTime(String timeStr) throws Exception {
@@ -373,4 +382,56 @@ public class UmbraSICDProductDirectory extends JSONProductDirectory {
     protected String getProductType() {
         return productType;
     }
+
+//    private void addOrbitStateVectors(final MetadataElement absRoot, final MetadataElement orbitList,
+//                                      final MetadataElement timeElem) {
+//        MetadataElement x = orbitList.getElement("X").getElement("Coefs");
+//        MetadataElement y = orbitList.getElement("Y").getElement("Coefs");
+//        MetadataElement z = orbitList.getElement("Z").getElement("Coefs");
+//
+//        final MetadataElement orbitVectorListElem = absRoot.getElement(AbstractMetadata.orbit_state_vectors);
+//        final MetadataElement[] stateVectorElems = x.getElements();
+//        for (int i = 1; i <= stateVectorElems.length; ++i) {
+//            addVector(AbstractMetadata.orbit_vector, orbitVectorListElem, x, y, z, i);
+//        }
+//
+//        // set state vector time
+//        if (absRoot.getAttributeUTC(AbstractMetadata.STATE_VECTOR_TIME, AbstractMetadata.NO_METADATA_UTC).
+//                equalElems(AbstractMetadata.NO_METADATA_UTC)) {
+//
+//            double time = timeElem.getElement("Coefs").getElement("Coefs").getAttributeDouble("Coefs1");
+//            ProductData.UTC startTime = absRoot.getAttributeUTC(AbstractMetadata.first_line_time);
+//            ProductData.UTC centerTime = new ProductData.UTC(startTime.getMJD() + time);
+//            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.STATE_VECTOR_TIME, centerTime);
+//        }
+//    }
+//
+//    private void addVector(final String name, final MetadataElement orbitVectorListElem,
+//                           final MetadataElement x, final MetadataElement y, final MetadataElement z, final int num) {
+//        if(orbitVectorListElem.containsElement(name + num))
+//            return;
+//
+//        final MetadataElement orbitVectorElem = new MetadataElement(name + num);
+//
+//        final MetadataElement positionElem = orbitElem.getElement("position");
+//        final MetadataElement velocityElem = orbitElem.getElement("velocity");
+//
+//        orbitVectorElem.setAttributeUTC(AbstractMetadata.orbit_vector_time,
+//                ReaderUtils.getTime(orbitElem, "time", dateFormat));
+//
+//        orbitVectorElem.setAttributeDouble(AbstractMetadata.orbit_vector_x_pos,
+//                positionElem.getAttributeDouble("x", 0));
+//        orbitVectorElem.setAttributeDouble(AbstractMetadata.orbit_vector_y_pos,
+//                positionElem.getAttributeDouble("y", 0));
+//        orbitVectorElem.setAttributeDouble(AbstractMetadata.orbit_vector_z_pos,
+//                positionElem.getAttributeDouble("z", 0));
+//        orbitVectorElem.setAttributeDouble(AbstractMetadata.orbit_vector_x_vel,
+//                velocityElem.getAttributeDouble("x", 0));
+//        orbitVectorElem.setAttributeDouble(AbstractMetadata.orbit_vector_y_vel,
+//                velocityElem.getAttributeDouble("y", 0));
+//        orbitVectorElem.setAttributeDouble(AbstractMetadata.orbit_vector_z_vel,
+//                velocityElem.getAttributeDouble("z", 0));
+//
+//        orbitVectorListElem.addElement(orbitVectorElem);
+//    }
 }
