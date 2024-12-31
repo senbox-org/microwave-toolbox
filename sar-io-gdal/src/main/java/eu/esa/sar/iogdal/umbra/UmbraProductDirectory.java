@@ -130,12 +130,11 @@ public class UmbraProductDirectory extends JSONProductDirectory {
         }
     }
 
-    private void findImagesInZipFile(final File inputFile, final MetadataElement newRoot) throws IOException {
+    private void findImagesInZipFile(final File inputFile) throws IOException {
         List<InputStream> imgFiles = new ArrayList<>();
         List<String> imgNames = new ArrayList<>();
 
-        ZipFile inputZip = new ZipFile(inputFile, ZipFile.OPEN_READ);
-        try {
+        try (ZipFile inputZip = new ZipFile(inputFile, ZipFile.OPEN_READ)) {
             final Enumeration<? extends ZipEntry> entries = inputZip.entries();
             while (entries.hasMoreElements()) {
                 final ZipEntry zipEntry = entries.nextElement();
@@ -164,9 +163,9 @@ public class UmbraProductDirectory extends JSONProductDirectory {
     }
 
     private boolean startsWithBaseName(final String name) {
-        String intputFileName = productInputFile.getName().toLowerCase();
-        if (intputFileName.contains("umbra")) {
-            String baseName = intputFileName.substring(0, intputFileName.indexOf("umbra"));
+        String inputFileName = productInputFile.getName().toLowerCase();
+        if (inputFileName.contains("umbra")) {
+            String baseName = inputFileName.substring(0, inputFileName.indexOf("umbra"));
             return name.startsWith(baseName);
         }
         return true;
@@ -176,8 +175,8 @@ public class UmbraProductDirectory extends JSONProductDirectory {
     protected Dimension getProductDimensions(final MetadataElement newRoot) {
         Dimension dim = super.getProductDimensions(newRoot);
         if (dim.width == 0 && !bandProducts.isEmpty()) {
-            int w = bandProducts.get(0).getSceneRasterWidth();
-            int h = bandProducts.get(0).getSceneRasterHeight();
+            int w = bandProducts.getFirst().getSceneRasterWidth();
+            int h = bandProducts.getFirst().getSceneRasterHeight();
             return new Dimension(w, h);
         }
         return dim;
@@ -253,15 +252,6 @@ public class UmbraProductDirectory extends JSONProductDirectory {
         }
     }
 
-    private static MetadataElement getElem(MetadataElement elem, String... names) {
-        for(String name : names) {
-            if(elem.containsElement(name)) {
-                return elem.getElement(name);
-            }
-        }
-        return null;
-    }
-
     @Override
     protected void addAbstractedMetadataHeader(final MetadataElement root) {
 
@@ -273,6 +263,10 @@ public class UmbraProductDirectory extends JSONProductDirectory {
         final String defStr = AbstractMetadata.NO_METADATA_STRING;
         final int defInt = AbstractMetadata.NO_METADATA;
 
+        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.MISSION, "Umbra");
+        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.SAMPLE_TYPE, "DETECTED");
+
+        assert derivedProduct != null;
         if(derivedProduct.containsElement("GEC")) {
             MetadataElement gec = derivedProduct.getElement("GEC").getElement("GEC");
             MetadataElement groundResolution = gec.getElement("groundResolution");
@@ -283,12 +277,10 @@ public class UmbraProductDirectory extends JSONProductDirectory {
 
             AbstractMetadata.setAttribute(absRoot, AbstractMetadata.PRODUCT, productName);
             AbstractMetadata.setAttribute(absRoot, AbstractMetadata.PRODUCT_TYPE, productType);
-            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.SAMPLE_TYPE, "DETECTED");
 
             productDescription = productElem.getAttributeString("productSku");
             AbstractMetadata.setAttribute(absRoot, AbstractMetadata.SPH_DESCRIPTOR, productDescription);
 
-            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.MISSION, "Umbra");
             AbstractMetadata.setAttribute(absRoot, AbstractMetadata.ACQUISITION_MODE, productElem.getAttributeString("imagingMode"));
             //AbstractMetadata.setAttribute(absRoot, AbstractMetadata.SATELLITE, productElem.getAttributeString("umbraSatelliteName"));
 
@@ -300,6 +292,41 @@ public class UmbraProductDirectory extends JSONProductDirectory {
 
             AbstractMetadata.setAttribute(absRoot, AbstractMetadata.range_looks, looks.getAttributeDouble("range", 1));
             AbstractMetadata.setAttribute(absRoot, AbstractMetadata.azimuth_looks, looks.getAttributeDouble("azimuth", 1));
+        } else if(derivedProduct.containsElement("detected_image")) {
+            MetadataElement detected_image = derivedProduct.getElement("detected_image");
+            MetadataElement groundResolution = detected_image.getElement("ground_resolution");
+            MetadataElement qa = detected_image.getElement("qa");
+
+            productType = "GEC";
+            productName = productInputFile.getName().substring(0, productInputFile.getName().indexOf("_")) + "_" + productType;
+
+            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.PRODUCT, productName);
+            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.PRODUCT_TYPE, productType);
+
+            //AbstractMetadata.setAttribute(absRoot, AbstractMetadata.ACQUISITION_MODE, productElem.getAttributeString("imagingMode"));
+            //AbstractMetadata.setAttribute(absRoot, AbstractMetadata.SATELLITE, productElem.getAttributeString("umbraSatelliteName"));
+
+            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.range_spacing, groundResolution.getAttributeDouble("ground_resolution1"));
+            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.azimuth_spacing, groundResolution.getAttributeDouble("ground_resolution2"));
+
+            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.num_samples_per_line, detected_image.getAttributeInt("num_rows", 0));
+            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.num_output_lines, detected_image.getAttributeInt("num_cols", 0));
+
+            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.range_looks, detected_image.getAttributeDouble("range_looks", 1));
+            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.azimuth_looks, detected_image.getAttributeDouble("azimuth_looks", 1));
+
+//            try {
+//                ProductData.UTC startTime = getTime(qa.getAttributeString("startAtUTC"));
+//                ProductData.UTC stopTime = getTime(qa.getAttributeString("endAtUTC"));
+//
+//                AbstractMetadata.setAttribute(absRoot, AbstractMetadata.first_line_time, startTime);
+//                AbstractMetadata.setAttribute(absRoot, AbstractMetadata.last_line_time, stopTime);
+//                AbstractMetadata.setAttribute(absRoot, AbstractMetadata.line_time_interval,
+//                        ReaderUtils.getLineTimeInterval(startTime, stopTime,
+//                                absRoot.getAttributeInt(AbstractMetadata.num_output_lines)));
+//            } catch (Exception e) {
+//                SystemUtils.LOG.severe("Unable to get product times");
+//            }
         }
 
         if(productElem.containsElement("collects")) {
@@ -337,6 +364,11 @@ public class UmbraProductDirectory extends JSONProductDirectory {
             return;
         }
 
+        if(bandProducts.getFirst().getSceneGeoCoding() != null) {
+            ProductUtils.copyGeoCoding(bandProducts.getFirst(), product);
+            return;
+        }
+
         // use corner points as alternative to geocoding from GeoTiff
         final MetadataElement origMetadata = AbstractMetadata.getOriginalProductMetadata(product);
         final MetadataElement productElem = origMetadata.getElement("ProductMetadata");
@@ -346,7 +378,7 @@ public class UmbraProductDirectory extends JSONProductDirectory {
         final String type = geometry.getAttributeString("type");
 
         final MetadataElement coordinatesList1;
-        if(type.toLowerCase().equals("multipolygon")) {
+        if(type.equalsIgnoreCase("multipolygon")) {
             final MetadataElement coordinatesList0 = geometry.getElement("coordinates");
             coordinatesList1 = coordinatesList0.getElement("coordinates");
         } else {
@@ -435,7 +467,7 @@ public class UmbraProductDirectory extends JSONProductDirectory {
     protected void findImages(final MetadataElement newRoot) throws IOException {
         final String parentPath = getRelativePathToImageFolder();
         if (ZipUtils.isZip(productInputFile)) {
-            findImagesInZipFile(productInputFile, newRoot);
+            findImagesInZipFile(productInputFile);
         } else {
             findImages(parentPath, newRoot);
         }

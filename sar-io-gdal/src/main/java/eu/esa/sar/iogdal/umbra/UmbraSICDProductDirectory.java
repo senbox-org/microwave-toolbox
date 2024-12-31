@@ -155,11 +155,7 @@ public class UmbraSICDProductDirectory extends JSONProductDirectory {
             return;
         }
 
-        final MetadataElement absRoot = AbstractMetadata.getAbstractedMetadata(product);
-        final int width = absRoot.getAttributeInt(AbstractMetadata.num_samples_per_line);
-        final int height = absRoot.getAttributeInt(AbstractMetadata.num_output_lines);
         int noDataValue = 0;
-
         for (Product bandProduct : bandProducts) {
             int numImages = 1;
 
@@ -218,57 +214,71 @@ public class UmbraSICDProductDirectory extends JSONProductDirectory {
         final MetadataElement absRoot = AbstractMetadata.addAbstractedMetadataHeader(root);
         final MetadataElement origProdRoot = AbstractMetadata.addOriginalProductMetadata(root);
         final MetadataElement productElem = origProdRoot.getElement("ProductMetadata");
-        final MetadataElement derivedProduct = productElem.getElement("derivedProducts");
-        final MetadataElement collects = productElem.getElement("collects").getElement("collects");
+        final MetadataElement derivedProduct = getElem(productElem, "derivedProducts", "derived_products");
 
         final String defStr = AbstractMetadata.NO_METADATA_STRING;
         final int defInt = AbstractMetadata.NO_METADATA;
 
-        MetadataElement SICD = derivedProduct.getElement("SICD").getElement("SICD");
-        MetadataElement groundResolution = SICD.getElement("groundResolution");
-
-        productType = nitfFile.getName().endsWith("SICD.nitf") ? "SICD" : "SIDD";
-        setSLC(productType.equals("SICD"));
-        productName = productInputFile.getName().substring(0, productInputFile.getName().indexOf("_")) + "_" + productType;
-
-        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.PRODUCT, productName);
-        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.PRODUCT_TYPE, productType);
-        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.SAMPLE_TYPE, "DETECTED");
-
-        productDescription = productElem.getAttributeString("productSku");
-        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.SPH_DESCRIPTOR, productDescription);
-
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.MISSION, "Umbra");
-        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.ACQUISITION_MODE, productElem.getAttributeString("imagingMode"));
-        //AbstractMetadata.setAttribute(absRoot, AbstractMetadata.SATELLITE, productElem.getAttributeString("umbraSatelliteName"));
 
-        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.range_spacing, groundResolution.getAttributeDouble("rangeMeters"));
-        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.azimuth_spacing, groundResolution.getAttributeDouble("azimuthMeters"));
+        if(derivedProduct.containsElement("SICD")) {
+            MetadataElement SICD = derivedProduct.getElement("SICD");
+            if(SICD.containsElement("SICD"))
+                SICD = SICD.getElement("SICD");
+            MetadataElement groundResolution = getElem(SICD, "groundResolution", "ground_resolution");
 
-        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.num_samples_per_line, SICD.getAttributeInt("numRows", 0));
-        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.num_output_lines, SICD.getAttributeInt("numColumns", 0));
+            productType = nitfFile.getName().endsWith("SICD.nitf") ? "SICD" : "SIDD";
+            setSLC(productType.equals("SICD"));
+            productName = productInputFile.getName().substring(0, productInputFile.getName().indexOf("_")) + "_" + productType;
+
+            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.PRODUCT, productName);
+            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.PRODUCT_TYPE, productType);
+            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.SAMPLE_TYPE, isSLC() ? "COMPLEX":"DETECTED");
+
+            if(productElem.containsAttribute("productSku")) {
+                productDescription = productElem.getAttributeString("productSku");
+                AbstractMetadata.setAttribute(absRoot, AbstractMetadata.SPH_DESCRIPTOR, productDescription);
+            }
+
+            if(productElem.containsAttribute("imagingMode")) {
+                AbstractMetadata.setAttribute(absRoot, AbstractMetadata.ACQUISITION_MODE, productElem.getAttributeString("imagingMode"));
+            }
+            //AbstractMetadata.setAttribute(absRoot, AbstractMetadata.SATELLITE, productElem.getAttributeString("umbraSatelliteName"));
+
+            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.range_spacing, getDouble(groundResolution, "rangeMeters", "ground_resolution1"));
+            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.azimuth_spacing, getDouble(groundResolution, "azimuthMeters", "ground_resolution2"));
+
+            if(SICD.containsAttribute("numRows")) {
+                AbstractMetadata.setAttribute(absRoot, AbstractMetadata.num_samples_per_line, getInt(SICD, "numRows"));
+                AbstractMetadata.setAttribute(absRoot, AbstractMetadata.num_output_lines, getInt(SICD, "numColumns"));
+            }
+        }
 
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.range_looks, 1);
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.azimuth_looks, 1);
 
-        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.PASS, collects.getAttributeString("satelliteTrack"));
-        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.antenna_pointing, collects.getAttributeString("observationDirection").toLowerCase());
-        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.radar_frequency, collects.getAttributeDouble("radarCenterFrequencyHz"));
+        if (derivedProduct.containsElement("collects")) {
+            final MetadataElement collects = productElem.getElement("collects").getElement("collects");
 
-        final MetadataElement polarizations = collects.getElement("polarizations");
-        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.mds1_tx_rx_polar, polarizations.getAttributeString("polarizations1"));
+            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.PASS, collects.getAttributeString("satelliteTrack"));
+            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.antenna_pointing, collects.getAttributeString("observationDirection").toLowerCase());
+            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.radar_frequency, collects.getAttributeDouble("radarCenterFrequencyHz"));
 
-        try {
-            ProductData.UTC startTime = getTime(collects.getAttributeString("startAtUTC"));
-            ProductData.UTC stopTime = getTime(collects.getAttributeString("endAtUTC"));
+            final MetadataElement polarizations = collects.getElement("polarizations");
+            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.mds1_tx_rx_polar, polarizations.getAttributeString("polarizations1"));
 
-            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.first_line_time, startTime);
-            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.last_line_time, stopTime);
-            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.line_time_interval,
-                    ReaderUtils.getLineTimeInterval(startTime, stopTime,
-                            absRoot.getAttributeInt(AbstractMetadata.num_output_lines)));
-        } catch (Exception e) {
-            SystemUtils.LOG.severe("Unable to get product times");
+            try {
+                ProductData.UTC startTime = getTime(collects.getAttributeString("startAtUTC"));
+                ProductData.UTC stopTime = getTime(collects.getAttributeString("endAtUTC"));
+
+                AbstractMetadata.setAttribute(absRoot, AbstractMetadata.first_line_time, startTime);
+                AbstractMetadata.setAttribute(absRoot, AbstractMetadata.last_line_time, stopTime);
+                AbstractMetadata.setAttribute(absRoot, AbstractMetadata.line_time_interval,
+                        ReaderUtils.getLineTimeInterval(startTime, stopTime,
+                                absRoot.getAttributeInt(AbstractMetadata.num_output_lines)));
+            } catch (Exception e) {
+                SystemUtils.LOG.severe("Unable to get product times");
+            }
         }
 
 //        addOrbitStateVectors(absRoot,
@@ -293,6 +303,10 @@ public class UmbraSICDProductDirectory extends JSONProductDirectory {
         // use corner points as alternative to geocoding from GeoTiff
         final MetadataElement origMetadata = AbstractMetadata.getOriginalProductMetadata(product);
         final MetadataElement productElem = origMetadata.getElement("ProductMetadata");
+
+        if(!productElem.containsElement("collects")) {
+            return;
+        }
         final MetadataElement collects = productElem.getElement("collects").getElement("collects");
 
         final MetadataElement geometry = collects.getElement("footprintPolygonLla");
