@@ -37,7 +37,7 @@ import java.util.zip.ZipFile;
 public class UmbraReaderPlugIn implements SARProductReaderPlugIn {
 
     private final static String[] FORMAT_NAMES = {"Umbra"};
-    private final static String[] FORMAT_FILE_EXTENSIONS = {".json"};
+    private final static String[] FORMAT_FILE_EXTENSIONS = {"metadata.json"};
     private final static String   PLUGIN_DESCRIPTION = "Umbra";
     private final static String[] PRODUCT_METADATA_PREFIX = {"UMBRA"};
     private final static String[] EXCLUDED_EXTENSIONS = {"CPHD", "NITF"};
