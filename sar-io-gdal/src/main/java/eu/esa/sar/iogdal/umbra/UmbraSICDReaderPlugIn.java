@@ -37,11 +37,11 @@ import java.util.zip.ZipFile;
 public class UmbraSICDReaderPlugIn implements SARProductReaderPlugIn {
 
     private final static String[] FORMAT_NAMES = {"UmbraSICD"};
-    private final static String[] FORMAT_FILE_EXTENSIONS = {".json"};
+    private final static String[] FORMAT_FILE_EXTENSIONS = {"metadata.json"};
     private final static String   PLUGIN_DESCRIPTION = "Umbra SICD";
     private final static String[] PRODUCT_METADATA_PREFIX = {"UMBRA"};
     private final static String[] VALID_EXTENSIONS = {"NITF","CPHD"};
-    private final static String   PRODUCT_METADATA_EXT = ".JSON";
+    private final static String   PRODUCT_METADATA_EXT = "METADATA.JSON";
     private final Class[] VALID_INPUT_TYPES = new Class[]{Path.class, File.class, String.class};
 
     /**

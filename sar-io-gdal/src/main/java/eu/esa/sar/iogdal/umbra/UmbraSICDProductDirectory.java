@@ -157,6 +157,26 @@ public class UmbraSICDProductDirectory extends JSONProductDirectory {
 
         int noDataValue = 0;
         for (Product bandProduct : bandProducts) {
+            String bandProductName = bandProduct.getName().toLowerCase();
+            if(bandProductName.endsWith("csi-sidd.nitf")) {
+                Band r = ProductUtils.copyBand(bandProduct.getBandAt(0).getName(), bandProduct, "r", product, true);
+                r.setUnit(Unit.AMPLITUDE);
+                r.setNoDataValueUsed(true);
+                r.setNoDataValue(noDataValue);
+
+                Band g = ProductUtils.copyBand(bandProduct.getBandAt(1).getName(), bandProduct, "g", product, true);
+                g.setUnit(Unit.AMPLITUDE);
+                g.setNoDataValueUsed(true);
+                g.setNoDataValue(noDataValue);
+
+                Band b = ProductUtils.copyBand(bandProduct.getBandAt(2).getName(), bandProduct, "b", product, true);
+                b.setUnit(Unit.AMPLITUDE);
+                b.setNoDataValueUsed(true);
+                b.setNoDataValue(noDataValue);
+
+                continue;
+            }
+
             int numImages = 1;
 
             String suffix = "VV";

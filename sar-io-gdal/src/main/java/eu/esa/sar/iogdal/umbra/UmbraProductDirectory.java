@@ -24,6 +24,7 @@ import org.esa.snap.core.datamodel.Product;
 import org.esa.snap.core.datamodel.ProductData;
 import org.esa.snap.core.util.ProductUtils;
 import org.esa.snap.core.util.SystemUtils;
+import org.esa.snap.dataio.gdal.reader.plugins.GTiffDriverProductReaderPlugIn;
 import org.esa.snap.dataio.geotiff.GeoTiffProductReaderPlugIn;
 import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import org.esa.snap.engine_utilities.datamodel.Unit;
@@ -57,11 +58,16 @@ public class UmbraProductDirectory extends JSONProductDirectory {
 
     private final DateFormat dateFormat = ProductData.UTC.createDateFormat("yyyy-MM-dd_HH:mm:ss");
 
-    private static final GeoTiffProductReaderPlugIn geoTiffPlugIn = new GeoTiffProductReaderPlugIn();
+    //private static final GeoTiffProductReaderPlugIn geoTiffPlugIn = new GeoTiffProductReaderPlugIn();
+    private static final GTiffDriverProductReaderPlugIn geoTiffPlugIn = new GTiffDriverProductReaderPlugIn();
     private final List<Product> bandProducts = new ArrayList<>();
+    private final File inputFile;
+    private final String selectedTifExt;
 
-    public UmbraProductDirectory(final File headerFile) {
+    public UmbraProductDirectory(final File inputFile, final File headerFile) {
         super(headerFile);
+        this.inputFile = inputFile;
+        this.selectedTifExt = getSelectedTif();
     }
 
     @Override
@@ -117,9 +123,17 @@ public class UmbraProductDirectory extends JSONProductDirectory {
         }
     }
 
+    private String getSelectedTif() {
+        String name = inputFile.getName().toLowerCase();
+        if (name.endsWith(".tif")) {
+            return name;
+        }
+        return "gec.tif";
+    }
+
     protected void addImageFile(final String imgPath, final MetadataElement newRoot) throws IOException {
         final String name = getBandFileNameFromImage(imgPath).toLowerCase();
-        if (name.endsWith(".tif") && startsWithBaseName(name)) {
+        if (name.endsWith(selectedTifExt) && startsWithBaseName(name)) {
             final File file = new File(getBaseDir(), imgPath);
             if (file.exists() && file.length() > 0) {
                 final ProductReader geoTiffReader = geoTiffPlugIn.createReaderInstance();
@@ -195,6 +209,26 @@ public class UmbraProductDirectory extends JSONProductDirectory {
         int noDataValue = 0;
 
         for (Product bandProduct : bandProducts) {
+            String bandProductName = bandProduct.getName().toLowerCase();
+            if(bandProductName.endsWith("csi.tif")) {
+                Band r = ProductUtils.copyBand(bandProduct.getBandAt(0).getName(), bandProduct, "r", product, true);
+                r.setUnit(Unit.AMPLITUDE);
+                r.setNoDataValueUsed(true);
+                r.setNoDataValue(noDataValue);
+
+                Band g = ProductUtils.copyBand(bandProduct.getBandAt(1).getName(), bandProduct, "g", product, true);
+                g.setUnit(Unit.AMPLITUDE);
+                g.setNoDataValueUsed(true);
+                g.setNoDataValue(noDataValue);
+
+                Band b = ProductUtils.copyBand(bandProduct.getBandAt(2).getName(), bandProduct, "b", product, true);
+                b.setUnit(Unit.AMPLITUDE);
+                b.setNoDataValueUsed(true);
+                b.setNoDataValue(noDataValue);
+
+                continue;
+            }
+
             int numImages = 1;
 
             String suffix = "VV";
@@ -266,17 +300,16 @@ public class UmbraProductDirectory extends JSONProductDirectory {
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.MISSION, "Umbra");
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.SAMPLE_TYPE, "DETECTED");
 
+        productType = selectedTifExt.endsWith("csi.tif") ? "CSI" : "GEC";
+        productName = productInputFile.getName().substring(0, productInputFile.getName().indexOf("_")) + "_" + productType;
+        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.PRODUCT, productName);
+        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.PRODUCT_TYPE, productType);
+
         assert derivedProduct != null;
         if(derivedProduct.containsElement("GEC")) {
             MetadataElement gec = derivedProduct.getElement("GEC").getElement("GEC");
             MetadataElement groundResolution = gec.getElement("groundResolution");
             MetadataElement looks = gec.getElement("looks");
-
-            productType = "GEC";
-            productName = productInputFile.getName().substring(0, productInputFile.getName().indexOf("_")) + "_" + productType;
-
-            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.PRODUCT, productName);
-            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.PRODUCT_TYPE, productType);
 
             productDescription = productElem.getAttributeString("productSku");
             AbstractMetadata.setAttribute(absRoot, AbstractMetadata.SPH_DESCRIPTOR, productDescription);
@@ -296,12 +329,6 @@ public class UmbraProductDirectory extends JSONProductDirectory {
             MetadataElement detected_image = derivedProduct.getElement("detected_image");
             MetadataElement groundResolution = detected_image.getElement("ground_resolution");
             MetadataElement qa = detected_image.getElement("qa");
-
-            productType = "GEC";
-            productName = productInputFile.getName().substring(0, productInputFile.getName().indexOf("_")) + "_" + productType;
-
-            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.PRODUCT, productName);
-            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.PRODUCT_TYPE, productType);
 
             //AbstractMetadata.setAttribute(absRoot, AbstractMetadata.ACQUISITION_MODE, productElem.getAttributeString("imagingMode"));
             //AbstractMetadata.setAttribute(absRoot, AbstractMetadata.SATELLITE, productElem.getAttributeString("umbraSatelliteName"));

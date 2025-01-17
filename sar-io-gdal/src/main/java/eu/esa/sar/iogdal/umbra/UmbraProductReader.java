@@ -77,7 +77,7 @@ public class UmbraProductReader extends SARReader {
             Path inputPath = getPathFromInput(getInput());
             File inputFile = UmbraReaderPlugIn.findMetadataFile(inputPath.toFile());
 
-            dataDir = createDirectory(inputFile);
+            dataDir = createDirectory(inputPath.toFile(), inputFile);
             dataDir.readProductDirectory();
             final Product product = dataDir.createProduct();
 
@@ -92,8 +92,8 @@ public class UmbraProductReader extends SARReader {
         return null;
     }
 
-    protected UmbraProductDirectory createDirectory(final File fileFromInput) {
-        return new UmbraProductDirectory(fileFromInput);
+    protected UmbraProductDirectory createDirectory(final File inputFile, final File fileFromInput) {
+        return new UmbraProductDirectory(inputFile, fileFromInput);
     }
 
     /**

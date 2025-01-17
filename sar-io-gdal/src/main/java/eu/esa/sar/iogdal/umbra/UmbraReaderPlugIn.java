@@ -41,7 +41,7 @@ public class UmbraReaderPlugIn implements SARProductReaderPlugIn {
     private final static String   PLUGIN_DESCRIPTION = "Umbra";
     private final static String[] PRODUCT_METADATA_PREFIX = {"UMBRA"};
     private final static String[] EXCLUDED_EXTENSIONS = {"CPHD", "NITF"};
-    private final static String   PRODUCT_METADATA_EXT = ".JSON";
+    private final static String   PRODUCT_METADATA_EXT = "METADATA.JSON";
     private final Class[] VALID_INPUT_TYPES = new Class[]{Path.class, File.class, String.class};
 
     /**
