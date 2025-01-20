@@ -206,6 +206,7 @@ public class UmbraProductDirectory extends JSONProductDirectory {
         final MetadataElement absRoot = AbstractMetadata.getAbstractedMetadata(product);
         final int width = absRoot.getAttributeInt(AbstractMetadata.num_samples_per_line);
         final int height = absRoot.getAttributeInt(AbstractMetadata.num_output_lines);
+        final String pol = absRoot.getAttributeString(AbstractMetadata.mds1_tx_rx_polar, "VV");
         int noDataValue = 0;
 
         for (Product bandProduct : bandProducts) {
@@ -231,7 +232,7 @@ public class UmbraProductDirectory extends JSONProductDirectory {
 
             int numImages = 1;
 
-            String suffix = "VV";
+            String suffix = pol;
             if (isSLC()) {
                 numImages *= 2; // real + imaginary
             }
@@ -361,6 +362,9 @@ public class UmbraProductDirectory extends JSONProductDirectory {
             AbstractMetadata.setAttribute(absRoot, AbstractMetadata.PASS, collects.getAttributeString("satelliteTrack"));
             AbstractMetadata.setAttribute(absRoot, AbstractMetadata.antenna_pointing, collects.getAttributeString("observationDirection").toLowerCase());
             AbstractMetadata.setAttribute(absRoot, AbstractMetadata.radar_frequency, collects.getAttributeDouble("radarCenterFrequencyHz"));
+
+            final MetadataElement polarizations = collects.getElement("polarizations");
+            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.mds1_tx_rx_polar, polarizations.getAttributeString("polarizations1"));
 
             try {
                 ProductData.UTC startTime = getTime(collects.getAttributeString("startAtUTC"));

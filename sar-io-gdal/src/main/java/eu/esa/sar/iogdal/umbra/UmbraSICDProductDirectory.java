@@ -179,7 +179,9 @@ public class UmbraSICDProductDirectory extends JSONProductDirectory {
 
             int numImages = 1;
 
-            String suffix = "VV";
+            final MetadataElement absRoot = AbstractMetadata.getAbstractedMetadata(product);
+            final String pol = absRoot.getAttributeString(AbstractMetadata.mds1_tx_rx_polar, "VV");
+            String suffix = pol;
 
             String bandName;
             boolean real = true;

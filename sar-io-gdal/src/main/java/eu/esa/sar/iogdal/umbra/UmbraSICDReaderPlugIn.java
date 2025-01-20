@@ -154,7 +154,7 @@ public class UmbraSICDReaderPlugIn implements SARProductReaderPlugIn {
      * @return the default file extensions for this product I/O plug-in, never <code>null</code>
      */
     public String[] getDefaultFileExtensions() {
-        return FORMAT_FILE_EXTENSIONS;
+        return new String[]{".json"};
     }
 
     /**
