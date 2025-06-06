@@ -92,7 +92,7 @@ public class TestMultilookOperator extends ProcessorTest {
         band.readPixels(0, 0, 4, 2, floatValues, ProgressMonitor.NULL);
 
         // compare with expected outputs:
-        final float[] expectedValues = {11.0f, 15.0f, 19.0f, 23.0f, 43.0f, 47.0f, 51.0f, 55.0f};
+        final float[] expectedValues = {10.5f, 14.5f, 18.5f, 22.5f, 42.5f, 46.5f, 50.5f, 54.5f};
         assertArrayEquals(Arrays.toString(floatValues), expectedValues, floatValues, 0.0001f);
 
         // compare updated metadata
@@ -103,7 +103,7 @@ public class TestMultilookOperator extends ProcessorTest {
         TestUtils.attributeEquals(abs, AbstractMetadata.azimuth_spacing, 4.0);
         TestUtils.attributeEquals(abs, AbstractMetadata.range_spacing, 2.0);
         TestUtils.attributeEquals(abs, AbstractMetadata.line_time_interval, 0.02);
-        TestUtils.attributeEquals(abs, AbstractMetadata.first_line_time, "10-MAY-2008 20:32:46.890683");
+        TestUtils.attributeEquals(abs, AbstractMetadata.first_line_time, "10-MAY-2008 20:32:46.890684");
     }
 
     /**

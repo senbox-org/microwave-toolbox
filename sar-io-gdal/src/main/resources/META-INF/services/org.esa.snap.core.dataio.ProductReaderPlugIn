@@ -1,3 +1,4 @@
+eu.esa.sar.iogdal.biomass.BiomassProductReaderPlugIn
 eu.esa.sar.iogdal.sentinel1.Sentinel1GDALProductReaderPlugIn
 eu.esa.sar.iogdal.umbra.UmbraReaderPlugIn
 eu.esa.sar.iogdal.umbra.UmbraSICDReaderPlugIn

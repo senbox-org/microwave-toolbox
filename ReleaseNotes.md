@@ -1,4 +1,10 @@
-# Microwave Toolbox 12.0.0
+# Microwave Toolbox 13.0.0
+
+## New in Microwave Toolbox 13.0
+* [SNAP-3948] Projects menu items enabled by default
+* [SNAP-3949] Creation of project structure when opening non-existent project
+* [SNAP-3950] Project creation and XML file extension
+
 
 ## New in Microwave Toolbox 12.0
 * Support for Sentinel-1C
@@ -11,6 +17,7 @@
 * Updated S-1 WV and OCN products
 * Band Select for S-1 WV exports as Stripmap-like products
 * REACTIV Change Detection
+* RPCA Change Detection
 * Updated Log Ratio Change Detection
 
 ## New in Microwave Toolbox 11.0
