@@ -180,7 +180,7 @@ public class UmbraSICDProductDirectory extends JSONProductDirectory {
             int numImages = 1;
 
             final MetadataElement absRoot = AbstractMetadata.getAbstractedMetadata(product);
-            final String pol = absRoot.getAttributeString(AbstractMetadata.mds1_tx_rx_polar, "VV");
+            final String pol = absRoot.getAttributeString(AbstractMetadata.mds1_tx_rx_polar);
             String suffix = pol;
 
             String bandName;
@@ -279,8 +279,10 @@ public class UmbraSICDProductDirectory extends JSONProductDirectory {
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.range_looks, 1);
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.azimuth_looks, 1);
 
-        if (derivedProduct.containsElement("collects")) {
-            final MetadataElement collects = productElem.getElement("collects").getElement("collects");
+        MetadataElement collectsElem = productElem.containsElement("collects") ? productElem.getElement("collects") : derivedProduct.getElement("collects");
+
+        if (collectsElem != null) {
+            final MetadataElement collects = collectsElem.getElement("collects");
 
             AbstractMetadata.setAttribute(absRoot, AbstractMetadata.PASS, collects.getAttributeString("satelliteTrack"));
             AbstractMetadata.setAttribute(absRoot, AbstractMetadata.antenna_pointing, collects.getAttributeString("observationDirection").toLowerCase());
