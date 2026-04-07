@@ -96,7 +96,22 @@ public class TerraSarXProductDirectory extends XMLProductDirectory {
     @Override
     protected String getHeaderFileName() {
         if (ZipUtils.isZip(headerFile)) {
-            return ""; //todo
+            // For ZIP files, find the main XML annotation file inside
+            try {
+                final String[] files = listFiles("");
+                if (files != null) {
+                    for (String file : files) {
+                        final String name = file.toLowerCase();
+                        if (name.endsWith(".xml") && !name.contains("georef") && !name.contains("noise")
+                                && !name.contains("calibration") && !name.contains("support")) {
+                            return file;
+                        }
+                    }
+                }
+            } catch (IOException e) {
+                SystemUtils.LOG.warning("Unable to find header file in ZIP: " + e.getMessage());
+            }
+            return headerFile.getName().replace(".zip", ".xml");
         } else {
             return headerFile.getName();
         }
@@ -504,12 +519,13 @@ public class TerraSarXProductDirectory extends XMLProductDirectory {
     @Override
     protected void findImages(final MetadataElement newRoot) throws IOException {
 
-        if (getHeaderFileName().startsWith("TSX") || getHeaderFileName().startsWith("TDX")) {
+        String headerFileName = getHeaderFileName();
+        if (headerFileName.startsWith("TSX") || headerFileName.startsWith("TDX") || headerFileName.startsWith("PAZ")) {
             super.findImages(newRoot);
-        } else if (getHeaderFileName().startsWith("TDM")) {
+        } else if (headerFileName.startsWith("TDM")) {
             findImagesForTanDemX(newRoot);
         } else {
-            throw new IOException("Invalid header file: " + getHeaderFileName());
+            throw new IOException("Invalid header file: " + headerFileName);
         }
     }
 

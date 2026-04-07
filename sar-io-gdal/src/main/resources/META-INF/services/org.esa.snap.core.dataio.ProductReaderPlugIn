@@ -1,4 +1,9 @@
+eu.esa.sar.iogdal.alos2.Alos2GeoTiffProductReaderPlugIn
+eu.esa.sar.iogdal.alos4.Alos4GeoTiffProductReaderPlugIn
 eu.esa.sar.iogdal.biomass.BiomassProductReaderPlugIn
+eu.esa.sar.iogdal.iceye.IceyeCOGReaderPlugIn
+eu.esa.sar.iogdal.qps.QPSSARProductReaderPlugIn
+eu.esa.sar.iogdal.eos4.EOS4CogProductReaderPlugIn
 eu.esa.sar.iogdal.sentinel1.Sentinel1GDALProductReaderPlugIn
 eu.esa.sar.iogdal.umbra.UmbraReaderPlugIn
 eu.esa.sar.iogdal.umbra.UmbraSICDReaderPlugIn
