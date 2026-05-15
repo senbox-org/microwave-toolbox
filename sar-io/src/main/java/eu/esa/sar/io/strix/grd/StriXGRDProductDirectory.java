@@ -189,7 +189,7 @@ public class StriXGRDProductDirectory extends XMLProductDirectory {
         return mode;
     }
 
-    protected void addImageFile(final String imgPath, final MetadataElement newRoot) {
+    protected void addImageFile(final String imgPath, final MetadataElement newRoot) throws IOException {
         final String name = getBandFileNameFromImage(imgPath);
         String prefix = "IMG";
         if(!productName.startsWith("PAR-"+pol)) {
@@ -199,7 +199,7 @@ public class StriXGRDProductDirectory extends XMLProductDirectory {
         if ((name.endsWith("tif")) && name.startsWith(imageName) && !name.contains("preview")) {
             try {
                 if(!productDir.isCompressed()) {
-                    final File file = new File(getBaseDir(), imgPath);
+                    final File file = getBaseDir().toPath().resolve(imgPath).toFile();
                     if (file.exists() && file.length() > 0) {
                         final ProductReader geoTiffReader = geoTiffPlugIn.createReaderInstance();
                         bandProduct = geoTiffReader.readProductNodes(file, null);
@@ -224,7 +224,7 @@ public class StriXGRDProductDirectory extends XMLProductDirectory {
                     }
                 }
             } catch (Exception e) {
-                SystemUtils.LOG.severe(imgPath + " not found");
+                throw new IOException("Unable to read image file " + imgPath + ": " + e.getMessage(), e);
             }
         }
     }
