@@ -242,6 +242,13 @@ public class GSLCGeocodingOp extends Operator {
             validator.checkIfSARProduct();
             validator.checkIfMapProjected(false);
 
+            if ("PFA".equals(AbstractMetadata.getAbstractedMetadata(sourceProduct)
+                    .getAttributeString(AbstractMetadata.algorithm, ""))) {
+                throw new OperatorException("Source is a PFA-focused product (e.g. Umbra SICD). " +
+                        "Run the Inverse-PFA Reformat operator first to obtain a zero-Doppler SLC, " +
+                        "then re-run GSLC Terrain Correction.");
+            }
+
             if (validator.isTOPSARProduct()) {
                 if (validator.isDebursted()) {
                     throw new OperatorException(

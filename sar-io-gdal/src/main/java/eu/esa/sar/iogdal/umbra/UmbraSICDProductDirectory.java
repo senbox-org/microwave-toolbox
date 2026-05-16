@@ -22,14 +22,12 @@ import org.esa.snap.core.datamodel.Band;
 import org.esa.snap.core.datamodel.MetadataElement;
 import org.esa.snap.core.datamodel.Product;
 import org.esa.snap.core.datamodel.ProductData;
-import org.esa.snap.core.datamodel.TiePointGrid;
 import org.esa.snap.core.util.ProductUtils;
 import org.esa.snap.core.util.SystemUtils;
 import org.esa.snap.dataio.gdal.reader.plugins.NITFDriverProductReaderPlugIn;
 import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import org.esa.snap.engine_utilities.datamodel.Unit;
 import org.esa.snap.engine_utilities.eo.Constants;
-import org.esa.snap.engine_utilities.gpf.OperatorUtils;
 import org.esa.snap.engine_utilities.gpf.ReaderUtils;
 import org.esa.snap.engine_utilities.util.ZipUtils;
 import org.json.simple.JSONObject;
@@ -254,6 +252,7 @@ public class UmbraSICDProductDirectory extends JSONProductDirectory {
         final int defInt = AbstractMetadata.NO_METADATA;
 
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.MISSION, "Umbra");
+        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.algorithm, "PFA");
 
         if(SICD != null) {
             MetadataElement groundResolution = getElem(SICD, "groundResolution", "ground_resolution");
@@ -287,7 +286,7 @@ public class UmbraSICDProductDirectory extends JSONProductDirectory {
 
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.range_looks, 1);
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.azimuth_looks, 1);
-        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.bistatic_correction_applied, 1);
+        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.bistatic_correction_applied, 0);
 
         if (collectsElem != null) {
             final MetadataElement collects = collectsElem.getElement("collects");
@@ -321,15 +320,9 @@ public class UmbraSICDProductDirectory extends JSONProductDirectory {
                 if (position != null && timeCOA != null) {
                     addOrbitStateVectors(absRoot, position, timeCOA);
                 }
-
-                // 2. Explicitly set Zero-Doppler geometry, as none is provided
-                addZeroDoppler(absRoot);
-
-                // 3. Derive Slant Range and Timing information
-                deriveRangeAndTiming(absRoot, collects, SICD);
-
-                // 4. Derive and set PRF
-                derivePRF(absRoot);
+                // No Doppler polynomial, slant-range-to-first-pixel, PRF, or TPGs are synthesized:
+                // this product is PFA / not zero-Doppler. Use InversePFAOp to reformat before
+                // running downstream Range-Doppler operators.
             }
         }
     }
@@ -427,164 +420,10 @@ public class UmbraSICDProductDirectory extends JSONProductDirectory {
         return boundingBox;
     }
 
-    private void derivePRF(final MetadataElement absRoot) {
-        // PRF can be derived from the effective velocity and the azimuth spacing.
-        // PRF = V_eff / AzimuthSpacing
-
-        final MetadataElement orbitVectors = absRoot.getElement(AbstractMetadata.orbit_state_vectors);
-        if (orbitVectors == null || orbitVectors.getElements().length == 0) {
-            return;
-        }
-
-        // Use the velocity from the center-most orbit vector as a good estimate for V_eff
-        final MetadataElement centerVec = orbitVectors.getElements()[orbitVectors.getElements().length / 2];
-        final double vx = centerVec.getAttributeDouble(AbstractMetadata.orbit_vector_x_vel);
-        final double vy = centerVec.getAttributeDouble(AbstractMetadata.orbit_vector_y_vel);
-        final double vz = centerVec.getAttributeDouble(AbstractMetadata.orbit_vector_z_vel);
-        final double v_eff = Math.sqrt(vx * vx + vy * vy + vz * vz);
-
-        final double azimuthSpacing = absRoot.getAttributeDouble(AbstractMetadata.azimuth_spacing);
-        if (v_eff > 0 && azimuthSpacing > 0) {
-            final double prf = v_eff / azimuthSpacing;
-            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.pulse_repetition_frequency, prf);
-        }
-    }
-
-    private void deriveRangeAndTiming(final MetadataElement absRoot, final MetadataElement collects, final MetadataElement SICD) {
-        if (collects == null || SICD == null) {
-            return;
-        }
-
-        final double slantCenter = collects.getAttributeDouble("slantRangeMeters");
-
-        // The slantResolution is the key to finding the true slant range pixel spacing.
-        // For a critically sampled system, the pixel spacing is equal to the resolution.
-        final MetadataElement slantResolution = getElem(SICD, "slantResolution", "slant_resolution");
-        final double slantRangeSpacing = slantResolution.getAttributeDouble("rangeMeters");
-
-        // To correctly find the slant range to the first pixel for a PFA product, we must use the 3D geometry.
-        // We can approximate the position of the first pixel relative to the scene center in the slant range plane.
-        final int nRg = absRoot.getAttributeInt(AbstractMetadata.num_samples_per_line);
-
-        // The first pixel is approximately half the total slant range extent before the scene center.
-        final double totalSlantRangeExtent = (nRg - 1) * slantRangeSpacing;
-        final double firstPixelSlant = slantCenter - (totalSlantRangeExtent / 2.0);
-
-        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.slant_range_to_first_pixel, firstPixelSlant);
-
-        // fs = c / (2 * ΔR)
-        final double rgSamplingRateHz = Constants.lightSpeed / (2.0 * slantRangeSpacing);
-        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.range_sampling_rate, rgSamplingRateHz / 1e6); // MHz
-    }
-
     @Override
     protected void addTiePointGrids(final Product product) {
-        final MetadataElement absRoot = AbstractMetadata.getAbstractedMetadata(product);
-
-        if (product.getTiePointGrid(OperatorUtils.TPG_SLANT_RANGE_TIME) != null) {
-            return;
-        }
-
-        // The slant_range_time TPG must contain ONE-WAY time values.
-        final double firstSampleSRT = absRoot.getAttributeDouble(AbstractMetadata.slant_range_to_first_pixel)
-                / Constants.lightSpeed; // seconds
-        final double rgSamplingRate = absRoot.getAttributeDouble(AbstractMetadata.range_sampling_rate) * 1e6; // from MHz to Hz
-        final double rgTimeInterval = 1.0 / rgSamplingRate; // in seconds
-
-        final int numRgSamples = product.getSceneRasterWidth();
-        final int numAzLines = product.getSceneRasterHeight();
-
-        final int gridWidth = Math.min(numRgSamples, 64);
-        final int gridHeight = Math.min(numAzLines, 64);
-
-        final float[] slantRangeTimes = new float[gridWidth * gridHeight];
-        for (int j = 0; j < gridHeight; j++) {
-            for (int i = 0; i < gridWidth; i++) {
-                final double rg = i * (double) (numRgSamples - 1) / (gridWidth - 1);
-                final double srt = firstSampleSRT + rg * rgTimeInterval;
-                slantRangeTimes[j * gridWidth + i] = (float) (srt * 1e9); // to nanoseconds
-            }
-        }
-
-        final TiePointGrid slantRangeTimeGrid = new TiePointGrid(
-                OperatorUtils.TPG_SLANT_RANGE_TIME, gridWidth, gridHeight, 0, 0,
-                (double) (numRgSamples - 1) / (gridWidth - 1), (double) (numAzLines - 1) / (gridHeight - 1),
-                slantRangeTimes);
-        slantRangeTimeGrid.setUnit(Unit.NANOSECONDS);
-        product.addTiePointGrid(slantRangeTimeGrid);
-
-        // Add incidence angle tie-point grid
-        if (product.getTiePointGrid(OperatorUtils.TPG_INCIDENT_ANGLE) == null) {
-            final MetadataElement origMetadata = AbstractMetadata.getOriginalProductMetadata(product);
-            final MetadataElement productElem = origMetadata.getElement("ProductMetadata");
-            MetadataElement collectsElem = productElem.containsElement("collects") ?
-                    productElem.getElement("collects") : null;
-
-            if (collectsElem != null) {
-                final MetadataElement collects = collectsElem.getElement("collects");
-                final double incAngleCenter = collects.getAttributeDouble("angleIncidenceDegrees");
-
-                // Estimate the change in incidence angle across the scene.
-                // For a 5km scene, the change is a few degrees. We can model this linearly.
-                final double sceneSizeMeters = 5000.0; // Based on "5x5_KM" sceneSize
-                final double slantRangeMeters = collects.getAttributeDouble("slantRangeMeters");
-                final double alt = slantRangeMeters * Math.cos(Math.toRadians(incAngleCenter));
-                final double groundRangeCenter = slantRangeMeters * Math.sin(Math.toRadians(incAngleCenter));
-
-                final double groundRangeStart = groundRangeCenter - (sceneSizeMeters / 2.0);
-                final double groundRangeEnd = groundRangeCenter + (sceneSizeMeters / 2.0);
-
-                final double incAngleStart = Math.toDegrees(Math.atan2(groundRangeStart, alt));
-                final double incAngleEnd = Math.toDegrees(Math.atan2(groundRangeEnd, alt));
-
-                final float[] incidenceAngles = new float[gridWidth * gridHeight];
-                for (int j = 0; j < gridHeight; j++) {
-                    for (int i = 0; i < gridWidth; i++) {
-                        double ratio = (double) i / (gridWidth - 1);
-                        incidenceAngles[j * gridWidth + i] = (float) (incAngleStart + ratio * (incAngleEnd - incAngleStart));
-                    }
-                }
-
-                final TiePointGrid incidenceAngleGrid = new TiePointGrid(OperatorUtils.TPG_INCIDENT_ANGLE,
-                        gridWidth, gridHeight, 0, 0,
-                        (double) (numRgSamples - 1) / (gridWidth - 1), (double) (numAzLines - 1) / (gridHeight - 1),
-                        incidenceAngles);
-                incidenceAngleGrid.setUnit(Unit.DEGREES);
-                product.addTiePointGrid(incidenceAngleGrid);
-            }
-        }
-
-        // Add zero_doppler_time tie-point grid
-        final double dtLine = absRoot.getAttributeDouble(AbstractMetadata.line_time_interval); // s
-        final int numRg = product.getSceneRasterWidth();
-        final int numAz = product.getSceneRasterHeight();
-
-        final int gw = Math.min(numRg, 64);
-        final int gh = Math.min(numAz, 64);
-
-        final float[] zdt = new float[gw * gh];
-
-        // Map each TPG row to its corresponding image-line index
-        final double azStep = (double) (numAz - 1) / (gh - 1);
-
-        for (int j = 0; j < gh; j++) {
-            final double lineIdx = j * azStep;           // image line index
-            final double azOffsetSec = lineIdx * dtLine; // seconds since first_line_time
-            final float valNs = (float) (azOffsetSec * 1.0e9);
-            for (int i = 0; i < gw; i++) zdt[j * gw + i] = valNs;
-        }
-
-        final TiePointGrid tpg = new TiePointGrid(
-                "zero_doppler_time",
-                gw, gh, 0, 0,
-                (double) (numRg - 1) / (gw - 1),          // X step
-                (double) (numAz - 1) / (gh - 1),          // Y step  <<< important
-                zdt
-        );
-        tpg.setUnit(Unit.NANOSECONDS);
-        product.addTiePointGrid(tpg);
-
-        debugGeometry(product);
+        // PFA product — no zero-Doppler tie-point grids. InversePFAOp builds the
+        // physically-correct TPGs on the resampled output.
     }
 
     @Override
@@ -600,27 +439,6 @@ public class UmbraSICDProductDirectory extends JSONProductDirectory {
     @Override
     protected String getProductType() {
         return productType;
-    }
-
-    private void addZeroDoppler(final MetadataElement absRoot) {
-        final MetadataElement dopplerCentroidCoefficientsElem = absRoot.getElement(AbstractMetadata.dop_coefficients);
-        if (dopplerCentroidCoefficientsElem.getElements().length > 0) {
-            return; // Doppler already exists
-        }
-
-        final MetadataElement dopplerListElem = new MetadataElement(AbstractMetadata.dop_coefficients);
-        dopplerCentroidCoefficientsElem.addElement(dopplerListElem);
-
-        // Set a zero-valued polynomial to enforce zero-doppler geometry
-        final ProductData.UTC startTime = absRoot.getAttributeUTC(AbstractMetadata.first_line_time);
-        dopplerListElem.setAttributeUTC(AbstractMetadata.dop_coef_time, startTime);
-
-        final MetadataElement coefElem = new MetadataElement(AbstractMetadata.coefficient + '.' + 1);
-        dopplerListElem.addElement(coefElem);
-
-        AbstractMetadata.addAbstractedAttribute(coefElem, AbstractMetadata.dop_coef,
-                ProductData.TYPE_FLOAT64, "", "Doppler Centroid Coefficient");
-        AbstractMetadata.setAttribute(coefElem, AbstractMetadata.dop_coef, 0.0);
     }
 
     private void addOrbitStateVectors(final MetadataElement absRoot, final MetadataElement positionPoly,
@@ -663,8 +481,6 @@ public class UmbraSICDProductDirectory extends JSONProductDirectory {
                 AbstractMetadata.setAttribute(absRoot, AbstractMetadata.STATE_VECTOR_TIME, vUTC);
             }
         }
-
-        debugOSV(absRoot);
     }
 
     private static double[] getCoefficients(MetadataElement poly) {
@@ -697,62 +513,6 @@ public class UmbraSICDProductDirectory extends JSONProductDirectory {
             d[i - 1] = p[i] * i;
         }
         return d;
-    }
-
-    private void debugGeometry(Product p) {
-        final MetadataElement abs = AbstractMetadata.getAbstractedMetadata(p);
-        System.out.println("first_line_time: " + abs.getAttributeUTC(AbstractMetadata.first_line_time));
-        System.out.println("last_line_time : " + abs.getAttributeUTC(AbstractMetadata.last_line_time));
-        System.out.println("line_time_interval[s]: " + abs.getAttributeDouble(AbstractMetadata.line_time_interval));
-        System.out.println("slant_first[m]: " + abs.getAttributeDouble(AbstractMetadata.slant_range_to_first_pixel));
-        System.out.println("rg_fs[MHz]: " + abs.getAttributeDouble(AbstractMetadata.range_sampling_rate));
-
-        TiePointGrid srt = p.getTiePointGrid(OperatorUtils.TPG_SLANT_RANGE_TIME);
-        if (srt != null) {
-            float a = srt.getSampleFloat(0, 0);
-            float b = srt.getSampleFloat(Math.max(0, srt.getGridWidth() - 1), 0);
-            System.out.println("SRT ns min/max (first row): " + a + " .. " + b);
-        } else {
-            System.out.println("SRT grid MISSING");
-        }
-        TiePointGrid zdt = p.getTiePointGrid("zero_doppler_time");
-        if (zdt != null) {
-            float a = zdt.getSampleFloat(0, 0);
-            float b = zdt.getSampleFloat(0, Math.max(0, zdt.getGridHeight() - 1));
-            System.out.println("ZDT ns first/last line: " + a + " .. " + b);
-        } else {
-            System.out.println("ZDT grid MISSING");
-        }
-
-        final MetadataElement osv = abs.getElement(AbstractMetadata.orbit_state_vectors);
-        if (osv != null && osv.getNumElements() > 0) {
-            MetadataElement v0 = osv.getElements()[0];
-            MetadataElement vN = osv.getElements()[osv.getNumElements() - 1];
-            System.out.println("OSV time span: " +
-                    v0.getAttributeUTC(AbstractMetadata.orbit_vector_time) + " .. " +
-                    vN.getAttributeUTC(AbstractMetadata.orbit_vector_time));
-        } else {
-            System.out.println("OSVs MISSING");
-        }
-    }
-
-    private void debugOSV(final MetadataElement absRoot) {
-        final MetadataElement osv = absRoot.getElement(AbstractMetadata.orbit_state_vectors);
-        if (osv == null || osv.getNumElements() == 0) {
-            System.out.println("OSVs missing");
-            return;
-        }
-        MetadataElement vMid = osv.getElements()[osv.getNumElements()/2];
-        double x = vMid.getAttributeDouble(AbstractMetadata.orbit_vector_x_pos);
-        double y = vMid.getAttributeDouble(AbstractMetadata.orbit_vector_y_pos);
-        double z = vMid.getAttributeDouble(AbstractMetadata.orbit_vector_z_pos);
-        double vx = vMid.getAttributeDouble(AbstractMetadata.orbit_vector_x_vel);
-        double vy = vMid.getAttributeDouble(AbstractMetadata.orbit_vector_y_vel);
-        double vz = vMid.getAttributeDouble(AbstractMetadata.orbit_vector_z_vel);
-
-        double r = Math.sqrt(x*x + y*y + z*z);
-        double v = Math.sqrt(vx*vx + vy*vy + vz*vz);
-        System.out.printf("OSV mid |r|: %.3f m, |v|: %.3f m/s%n", r, v);
     }
 
 }

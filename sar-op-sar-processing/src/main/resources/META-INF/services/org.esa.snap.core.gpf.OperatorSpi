@@ -16,3 +16,4 @@ eu.esa.sar.sar.gpf.DeburstWSSOp$Spi
 eu.esa.sar.sar.gpf.MultilookOp$Spi
 eu.esa.sar.sar.gpf.BandPassFilterOp$Spi
 eu.esa.sar.sar.gpf.pyrate.BatchSnaphuUnwrapOp$Spi
+eu.esa.sar.sar.gpf.reformat.InversePFAOp$Spi

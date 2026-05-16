@@ -150,6 +150,14 @@ public class CreateStackOp extends Operator {
                     throw new OperatorException("For S1 TOPS SLC products, TOPS Coregistration should be used");
                 }
 
+                if (prodAbsRoot != null && "PFA".equals(
+                        prodAbsRoot.getAttributeString(AbstractMetadata.algorithm, ""))) {
+                    throw new OperatorException(MessageFormat.format(
+                            "Product ''{0}'' is PFA-focused (e.g. Umbra SICD). Run the Inverse-PFA " +
+                            "Reformat operator first to obtain a zero-Doppler SLC, then re-stack for InSAR.",
+                            prod.getName()));
+                }
+
                 if (prod.getSceneGeoCoding() == null) {
                     throw new OperatorException(
                             MessageFormat.format("Product ''{0}'' has no geo-coding", prod.getName()));

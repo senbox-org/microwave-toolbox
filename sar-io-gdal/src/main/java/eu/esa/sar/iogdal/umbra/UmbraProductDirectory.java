@@ -22,12 +22,14 @@ import org.esa.snap.core.datamodel.Band;
 import org.esa.snap.core.datamodel.MetadataElement;
 import org.esa.snap.core.datamodel.Product;
 import org.esa.snap.core.datamodel.ProductData;
+import org.esa.snap.core.datamodel.TiePointGrid;
 import org.esa.snap.core.util.ProductUtils;
 import org.esa.snap.core.util.SystemUtils;
 import org.esa.snap.dataio.gdal.reader.plugins.GTiffDriverProductReaderPlugIn;
 import org.esa.snap.dataio.geotiff.GeoTiffProductReaderPlugIn;
 import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import org.esa.snap.engine_utilities.datamodel.Unit;
+import org.esa.snap.engine_utilities.gpf.OperatorUtils;
 import org.esa.snap.engine_utilities.gpf.ReaderUtils;
 import org.esa.snap.engine_utilities.util.ZipUtils;
 import org.json.simple.JSONObject;
@@ -326,6 +328,20 @@ public class UmbraProductDirectory extends JSONProductDirectory {
 
             AbstractMetadata.setAttribute(absRoot, AbstractMetadata.range_looks, looks.getAttributeDouble("range", 1));
             AbstractMetadata.setAttribute(absRoot, AbstractMetadata.azimuth_looks, looks.getAttributeDouble("azimuth", 1));
+
+            // GEC is already terrain-corrected to the ellipsoid; downstream Range-Doppler
+            // TC will refuse it via the standard is_terrain_corrected check.
+            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.is_terrain_corrected, 1);
+
+            // Calibration scale factor: Umbra's JSON schema has used several names across
+            // product revisions. Try the most-likely fields, log if none found.
+            final double scaleFactor = findCalibrationScale(gec, productElem);
+            if (scaleFactor > 0.0) {
+                AbstractMetadata.setAttribute(absRoot, AbstractMetadata.calibration_factor, scaleFactor);
+            } else {
+                SystemUtils.LOG.warning("Umbra GEC: no calibration scale factor found in JSON; " +
+                        "Calibration operator will refuse this product until the field is identified.");
+            }
         } else if(derivedProduct.containsElement("detected_image")) {
             MetadataElement detected_image = derivedProduct.getElement("detected_image");
             MetadataElement groundResolution = detected_image.getElement("ground_resolution");
@@ -476,7 +492,51 @@ public class UmbraProductDirectory extends JSONProductDirectory {
 
     @Override
     protected void addTiePointGrids(final Product product) {
+        if (product.getTiePointGrid(OperatorUtils.TPG_INCIDENT_ANGLE) != null) {
+            return;
+        }
+        final MetadataElement origMetadata = AbstractMetadata.getOriginalProductMetadata(product);
+        final MetadataElement productElem = origMetadata.getElement("ProductMetadata");
+        if (productElem == null || !productElem.containsElement("collects")) {
+            return;
+        }
+        final MetadataElement collects = productElem.getElement("collects").getElement("collects");
+        if (!collects.containsAttribute("angleIncidenceDegrees")) {
+            return;
+        }
+        final double incCenter = collects.getAttributeDouble("angleIncidenceDegrees");
 
+        // Constant 2×2 TPG — Umbra GEC scenes are small (typically 5×5 km), so a single
+        // scene-center incidence angle is the right granularity. UmbraCalibrator reads
+        // this in the GEC-fallback path.
+        final int gw = 2, gh = 2;
+        final float[] data = new float[gw * gh];
+        java.util.Arrays.fill(data, (float) incCenter);
+        final int numRg = product.getSceneRasterWidth();
+        final int numAz = product.getSceneRasterHeight();
+        final TiePointGrid tpg = new TiePointGrid(OperatorUtils.TPG_INCIDENT_ANGLE,
+                gw, gh, 0, 0, (double) (numRg - 1) / (gw - 1), (double) (numAz - 1) / (gh - 1),
+                data);
+        tpg.setUnit(Unit.DEGREES);
+        product.addTiePointGrid(tpg);
+    }
+
+    private static double findCalibrationScale(MetadataElement gec, MetadataElement productElem) {
+        final String[] candidates = {
+                "scaleFactor", "betaNoughtScaleFactor", "radiometricScaleFactor",
+                "calibrationScaleFactor", "betaZeroScaleFactor"
+        };
+        for (String name : candidates) {
+            if (gec.containsAttribute(name)) {
+                double v = gec.getAttributeDouble(name);
+                if (v > 0.0) return v;
+            }
+            if (productElem.containsAttribute(name)) {
+                double v = productElem.getAttributeDouble(name);
+                if (v > 0.0) return v;
+            }
+        }
+        return 0.0;
     }
 
     @Override

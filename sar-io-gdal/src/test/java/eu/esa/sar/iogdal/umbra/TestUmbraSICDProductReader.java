@@ -18,12 +18,18 @@ package eu.esa.sar.iogdal.umbra;
 import eu.esa.sar.commons.test.ProductValidator;
 import eu.esa.sar.commons.test.ReaderTest;
 import eu.esa.sar.commons.test.TestData;
+import org.esa.snap.core.datamodel.MetadataElement;
 import org.esa.snap.core.datamodel.Product;
+import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
+import org.esa.snap.engine_utilities.gpf.OperatorUtils;
 import org.junit.Before;
 import org.junit.Test;
 
 import java.io.File;
 
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assume.assumeTrue;
 
 /**
@@ -62,6 +68,33 @@ public class TestUmbraSICDProductReader extends ReaderTest {
             validator.validateProduct();
             //validator.validateMetadata();
             validator.validateBands(new String[]{"i_VV", "q_VV", "Intensity_VV"});
+
+            final MetadataElement absRoot = AbstractMetadata.getAbstractedMetadata(prod);
+
+            // Real metadata that must remain
+            assertEquals("PFA", absRoot.getAttributeString(AbstractMetadata.algorithm));
+            assertEquals("SICD", absRoot.getAttributeString(AbstractMetadata.PRODUCT_TYPE));
+            assertEquals("COMPLEX", absRoot.getAttributeString(AbstractMetadata.SAMPLE_TYPE));
+
+            // OSVs must still be present (synthesized from ARP polynomial — physically correct)
+            final MetadataElement osvList = absRoot.getElement(AbstractMetadata.orbit_state_vectors);
+            assertNotNull(osvList);
+            assertEquals(21, osvList.getNumElements());
+
+            // Fake fields must be GONE
+            assertEquals("Doppler centroid polynomial was synthesized as zero — must be absent for PFA",
+                    0, absRoot.getElement(AbstractMetadata.dop_coefficients).getNumElements());
+            assertEquals("slant_range_to_first_pixel must be NO_METADATA for a PFA product",
+                    AbstractMetadata.NO_METADATA, absRoot.getAttributeDouble(AbstractMetadata.slant_range_to_first_pixel),
+                    1e-9);
+            assertEquals("bistatic_correction_applied must be 0 for a PFA product",
+                    0, absRoot.getAttributeInt(AbstractMetadata.bistatic_correction_applied));
+            assertNull("slant_range_time TPG must not be synthesized for PFA",
+                    prod.getTiePointGrid(OperatorUtils.TPG_SLANT_RANGE_TIME));
+            assertNull("incident_angle TPG must not be synthesized for PFA",
+                    prod.getTiePointGrid(OperatorUtils.TPG_INCIDENT_ANGLE));
+            assertNull("zero_doppler_time TPG must not be synthesized for PFA",
+                    prod.getTiePointGrid("zero_doppler_time"));
         }
     }
 

@@ -135,6 +135,17 @@
                 <attr name="helpId" stringvalue="MultitemporalCompositingOp"/>
                 <attr name="icon" stringvalue="rstbIcon"/>
             </file>
+            <file name="eu-esa-sar-sar-gpf-reformat-InversePFAOp-Action.instance">
+                <attr name="instanceCreate" methodvalue="org.openide.awt.Actions.alwaysEnabled"/>
+                <attr name="delegate" methodvalue="org.esa.snap.graphbuilder.rcp.actions.OperatorAction.create"/>
+                <attr name="displayName" stringvalue="Inverse-PFA Reformat"/>
+                <attr name="operatorName" stringvalue="Inverse-PFA"/>
+                <attr name="dialogTitle" stringvalue="Inverse-PFA Reformat"/>
+                <attr name="targetProductNameSuffix" stringvalue="_zdop"/>
+                <attr name="ShortDescription" stringvalue="Resample a PFA SICD onto a zero-Doppler grid"/>
+                <attr name="helpId" stringvalue="InversePFAOp"/>
+                <attr name="icon" stringvalue="esaIcon"/>
+            </file>
             <file name="eu-esa-sar-sar-gpf-filtering-SpeckleFilterOp-Action.instance">
                 <attr name="instanceCreate" methodvalue="org.openide.awt.Actions.alwaysEnabled"/>
                 <attr name="delegate" methodvalue="org.esa.snap.graphbuilder.rcp.actions.OperatorAction.create"/>
@@ -372,6 +383,10 @@
                 <file name="eu-esa-sar-sar-gpf-BandPassFilterOp-Action.shadow">
                     <attr name="originalFile" stringvalue="Actions/Operators/eu-esa-sar-sar-gpf-BandPassFilter-Action.instance"/>
                     <attr name="position" intvalue="2200"/>
+                </file>
+                <file name="eu-esa-sar-sar-gpf-reformat-InversePFAOp-Action.shadow">
+                    <attr name="originalFile" stringvalue="Actions/Operators/eu-esa-sar-sar-gpf-reformat-InversePFAOp-Action.instance"/>
+                    <attr name="position" intvalue="2300"/>
                 </file>
 			</folder>
         </folder>

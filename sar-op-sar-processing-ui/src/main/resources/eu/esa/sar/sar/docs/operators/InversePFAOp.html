@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
+    <title>Inverse-PFA Reformat</title>
+    <link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<table class="header">
+    <tr class="header">
+        <td class="header">Inverse-PFA Reformat</td>
+        <td class="header" align="right">
+            <a href="nbdocs://org.esa.snap.snap.help/org/esa/snap/snap/help/docs/general/overview/SnapOverview.html">
+                <img src="../images/snap_header.jpg" border="0"/></a>
+        </td>
+    </tr>
+</table>
+
+<h3>Purpose</h3>
+<p>Resample a SICD product produced with the Polar Format Algorithm (PFA) onto a
+zero-Doppler slant-range / azimuth-time grid. The output is a Single Look Complex
+(SLC) product directly consumable by SNAP's Range-Doppler operators (Terrain
+Correction, Calibration, InSAR).</p>
+
+<h3>When to use</h3>
+<p>Use this operator on Umbra Spotlight SICD products, or any SICD with
+<code>Grid.Type = PLANE</code> and <code>Grid.ImagePlane = GROUND</code>, where the
+abstracted metadata field <code>algorithm</code> equals <code>"PFA"</code>.</p>
+
+<h3>Input requirements</h3>
+<ul>
+    <li>Source product opened by the Umbra SICD reader (or any reader that sets
+        <code>algorithm = "PFA"</code> and surfaces the SICD XML into
+        <code>original_product_metadata</code>).</li>
+    <li>Real and imaginary bands (Unit = REAL / IMAGINARY).</li>
+    <li>SICD XML subtree containing PFA, Grid, GeoData, SCPCOA, Timeline,
+        ImageFormation, and RadarCollection blocks.</li>
+</ul>
+
+<h3>Parameters</h3>
+<table border="1">
+    <tr><th>Parameter</th><th>Default</th><th>Description</th></tr>
+    <tr><td>Output azimuth samples</td><td>Source N_az</td><td>Output line count.</td></tr>
+    <tr><td>Output range samples</td><td>Source N_rg</td><td>Output sample count.</td></tr>
+    <tr><td>Output sampling</td><td>native</td><td><code>native</code>, <code>square_pixels_slant</code>, or <code>custom</code>.</td></tr>
+    <tr><td>Sinc kernel half-width</td><td>8</td><td>Knab-windowed sinc kernel half-width (4-16).</td></tr>
+    <tr><td>Apply phase correction</td><td>true</td><td>Off only for debugging. InSAR requires this on.</td></tr>
+    <tr><td>Anchor grid step</td><td>64</td><td>Anchor grid stride in output pixels. Smaller = more accurate, slower.</td></tr>
+</table>
+
+<h3>Output</h3>
+<p>A complex SLC with:</p>
+<ul>
+    <li><code>algorithm = "zero-Doppler (Inverse-PFA from SICD)"</code></li>
+    <li>Slant range to first pixel, range sampling rate, PRF, and line time interval
+        set to the new grid's parameters.</li>
+    <li>Tie-point grids: <code>slant_range_time</code>, <code>incident_angle</code>,
+        <code>zero_doppler_time</code>.</li>
+    <li>Tie-point geocoding from the new grid's scene corners.</li>
+    <li>Doppler centroid coefficients = [0.0] (now actually zero-Doppler, not just labeled).</li>
+</ul>
+
+<h3>Limitations</h3>
+<ul>
+    <li>Ground-plane PFA only. Slant-plane SICDs are rejected at <code>initialize()</code>.</li>
+    <li>No STDeskew unwind &mdash; products with <code>PFA.STDeskew.Applied = true</code> are rejected.</li>
+    <li>Single polarization per run.</li>
+    <li>CPU only.</li>
+    <li>Output keeps the SICD's radiometric scaling; run Calibration downstream as usual.</li>
+</ul>
+
+<br>
+<hr>
+</body>
+</html>

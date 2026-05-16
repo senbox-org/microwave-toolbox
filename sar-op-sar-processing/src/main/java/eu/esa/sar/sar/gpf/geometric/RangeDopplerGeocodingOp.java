@@ -299,6 +299,13 @@ public class RangeDopplerGeocodingOp extends Operator {
             validator.checkIfMapProjected(false);
             validator.checkIfTOPSARBurstProduct(false);
 
+            if ("PFA".equals(AbstractMetadata.getAbstractedMetadata(sourceProduct)
+                    .getAttributeString(AbstractMetadata.algorithm, ""))) {
+                throw new OperatorException("Source is a PFA-focused product (e.g. Umbra SICD). " +
+                        "Run the Inverse-PFA Reformat operator first to obtain a zero-Doppler SLC, " +
+                        "then re-run Terrain Correction.");
+            }
+
             checkUserInput();
 
             getSourceImageDimension();

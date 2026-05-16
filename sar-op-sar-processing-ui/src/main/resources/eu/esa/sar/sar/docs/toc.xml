@@ -52,6 +52,7 @@
                 <tocitem text="Complex to Detected GR" target="SLCtoPRI"/>
                 <tocitem text="Multilook" target="MultilookOp"/>
                 <tocitem text="Band-pass Filter" target="BandPassFilterOp"/>
+                <tocitem text="Inverse-PFA Reformat" target="InversePFAOp"/>
             </tocitem>
         </tocitem>
     </tocitem>
