@@ -16,7 +16,9 @@
 package eu.esa.sar.sar.gpf.geometric.gslc;
 
 import com.bc.ceres.core.ProgressMonitor;
+import com.bc.ceres.test.LongTestRunner;
 import eu.esa.sar.commons.test.ProcessorTest;
+import eu.esa.sar.commons.test.TestData;
 import eu.esa.sar.insar.gpf.coregistration.GCPManager;
 import org.esa.snap.core.datamodel.Band;
 import org.esa.snap.core.datamodel.Placemark;
@@ -25,8 +27,8 @@ import org.esa.snap.core.datamodel.ProductNodeGroup;
 import org.esa.snap.core.gpf.GPF;
 import org.esa.snap.engine_utilities.datamodel.Unit;
 import org.esa.snap.engine_utilities.util.TestUtils;
-import org.junit.Ignore;
 import org.junit.Test;
+import org.junit.runner.RunWith;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -54,14 +56,21 @@ import static org.junit.Assume.assumeTrue;
  *         Tells us whether scalar bias suffices or whether polynomial / LUT bias is
  *         needed for the full scene.</li>
  * </ul>
+ * <p>
+ * <b>Long test.</b> This harness drives real SAR products through multi-operator chains, so it is
+ * gated off by default and enabled explicitly:
+ * <pre>
+ *   mvn test -pl sar-op-sar-processing -Dtest=GSLCDiagnosticTest -Denable.long.tests=true
+ * </pre>
+ * It remains fixture-gated on top of that, so it skips cleanly where the input products are absent.
  */
-@Ignore("Internal test harness")
+@RunWith(LongTestRunner.class)
 public class GSLCDiagnosticTest extends ProcessorTest {
 
     private static final File MASTER_FILE = new File(
-            "E:/out/ASA_IMS_1PNUPA20031203_061259_000000162022_00120_09192_0099_Orb.dim");
+            TestData.inputSAR + "ASAR/ASA_IMS_1PNUPA20031203_061259_000000162022_00120_09192_0099_Orb.dim");
     private static final File SLAVE_FILE  = new File(
-            "E:/out/ASA_IMS_1PXPDE20040211_061300_000000142024_00120_10194_0013_Orb.dim");
+            TestData.inputSAR + "ASAR/ASA_IMS_1PXPDE20040211_061300_000000142024_00120_10194_0013_Orb.dim");
 
     /** geoRegion box for the subset diagnostic (~8 km × 8 km, mid-scene). */
     private static final double CENTRE_LAT = 29.13;
@@ -451,9 +460,6 @@ public class GSLCDiagnosticTest extends ProcessorTest {
         params.put("demName", "Copernicus 30m Global DEM");
         params.put("imgResamplingMethod", resampler);
         params.put("outputFlattened", false);
-        params.put("alignToStandardGrid", true);
-        params.put("standardGridOriginX", 0.0);
-        params.put("standardGridOriginY", 0.0);
         params.put("nodataValueAtSea", false);
         params.put("rangeOffsetPixels", rangeOffsetPx);
         params.put("azimuthOffsetPixels", azimuthOffsetPx);

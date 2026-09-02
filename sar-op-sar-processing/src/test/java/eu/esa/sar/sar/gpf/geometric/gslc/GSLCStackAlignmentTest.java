@@ -15,7 +15,9 @@
  */
 package eu.esa.sar.sar.gpf.geometric.gslc;
 
+import com.bc.ceres.test.LongTestRunner;
 import eu.esa.sar.commons.test.ProcessorTest;
+import eu.esa.sar.commons.test.TestData;
 import eu.esa.sar.insar.gpf.coregistration.CreateStackOp;
 import eu.esa.sar.sar.gpf.geometric.GSLCGeocodingOp;
 import org.esa.snap.core.datamodel.GeoPos;
@@ -25,8 +27,8 @@ import org.esa.snap.core.datamodel.Product;
 import org.esa.snap.core.gpf.OperatorSpi;
 import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import org.esa.snap.engine_utilities.util.TestUtils;
-import org.junit.Ignore;
 import org.junit.Test;
+import org.junit.runner.RunWith;
 
 import java.io.File;
 
@@ -48,14 +50,21 @@ import static org.junit.Assume.assumeTrue;
  * </ol>
  * Prints every intermediate value so the failure mode is obvious even when an assertion
  * fires. File-existence gated; skipped on machines without the fixtures.
+ * <p>
+ * <b>Long test.</b> This harness drives real SAR products through multi-operator chains, so it is
+ * gated off by default and enabled explicitly:
+ * <pre>
+ *   mvn test -pl sar-op-sar-processing -Dtest=GSLCStackAlignmentTest -Denable.long.tests=true
+ * </pre>
+ * It remains fixture-gated on top of that, so it skips cleanly where the input products are absent.
  */
-@Ignore("Internal test harness")
+@RunWith(LongTestRunner.class)
 public class GSLCStackAlignmentTest extends ProcessorTest {
 
     private static final File MASTER_FILE = new File(
-            "E:/out/ASA_IMS_1PNUPA20031203_061259_000000162022_00120_09192_0099_Orb.dim");
+            TestData.inputSAR + "ASAR/ASA_IMS_1PNUPA20031203_061259_000000162022_00120_09192_0099_Orb.dim");
     private static final File SLAVE_FILE  = new File(
-            "E:/out/ASA_IMS_1PXPDE20040211_061300_000000142024_00120_10194_0013_Orb.dim");
+            TestData.inputSAR + "ASAR/ASA_IMS_1PXPDE20040211_061300_000000142024_00120_10194_0013_Orb.dim");
 
     private static final OperatorSpi GSLC_SPI = new GSLCGeocodingOp.Spi();
     private static final OperatorSpi STACK_SPI = new CreateStackOp.Spi();
@@ -75,8 +84,8 @@ public class GSLCStackAlignmentTest extends ProcessorTest {
             printSlcInfo("master SLC", masterSLC);
             printSlcInfo("slave  SLC", slaveSLC);
 
-            // --- Run GSLCGeocoding with the current defaults (outputFlattened=false,
-            //     alignToStandardGrid=true). --------------------------------------------
+            // --- Run GSLCGeocoding with the current defaults (outputFlattened=false;
+            //     standard-grid alignment is always on). ------------------------------
             final Product masterGSLC = runDefaultGslc(masterSLC, "master");
             final Product slaveGSLC  = runDefaultGslc(slaveSLC,  "slave");
 
@@ -212,9 +221,6 @@ public class GSLCStackAlignmentTest extends ProcessorTest {
         // Defaults that the InSAR pipeline depends on — set explicitly so the test
         // documents the requirement and survives any future default flips.
         op.setParameter("outputFlattened", false);
-        op.setParameter("alignToStandardGrid", true);
-        op.setParameter("standardGridOriginX", 0.0);
-        op.setParameter("standardGridOriginY", 0.0);
         final Product target = op.getTargetProduct();
         assertNotNull(label + " GSLC must not be null", target);
         return target;
