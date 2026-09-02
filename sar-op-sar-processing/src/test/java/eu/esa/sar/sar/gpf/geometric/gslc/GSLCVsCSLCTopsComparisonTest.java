@@ -1,17 +1,20 @@
 package eu.esa.sar.sar.gpf.geometric.gslc;
 
 import com.bc.ceres.core.ProgressMonitor;
+import com.bc.ceres.test.LongTestRunner;
 import eu.esa.sar.commons.test.ProcessorTest;
+import eu.esa.sar.commons.test.TestData;
 import org.esa.snap.core.dataio.ProductIO;
 import org.esa.snap.core.datamodel.Band;
 import org.esa.snap.core.datamodel.Product;
 import org.esa.snap.core.gpf.GPF;
 import org.esa.snap.engine_utilities.datamodel.Unit;
 import org.esa.snap.engine_utilities.util.TestUtils;
-import org.junit.Ignore;
 import org.junit.Test;
+import org.junit.runner.RunWith;
 
 import java.io.File;
+import java.nio.file.Files;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -22,19 +25,26 @@ import static org.junit.Assume.assumeTrue;
 /**
  * Layer 4: side-by-side GSLC vs traditional (radar-geometry CSLC) InSAR on an S1 IW TOPS pair.
  * File-gated on a Napoli/Campi Flegrei pair — SKIPPED until that data is provided. Emits mean
- * coherence + a coherence histogram for each pipeline and writes both interferograms to E:/out
- * for fringe inspection. The coherence-ratio assertion is a low measure-not-gate floor, mirroring
+ * coherence + a coherence histogram for each pipeline and writes both interferograms to a temp
+ * folder for fringe inspection. The coherence-ratio assertion is a low measure-not-gate floor, mirroring
  * the ENVISAT ASAR comparison test — the goal is to quantify the gap, not block on it.
  *
  * This harness is the reusable core for the follow-on Approach-3 standalone validation tool.
  *
  * Set MASTER/SLAVE to the Napoli IW SLC pair (same track/subswath overlap) to enable.
+ * <p>
+ * <b>Long test.</b> This harness drives real SAR products through multi-operator chains, so it is
+ * gated off by default and enabled explicitly:
+ * <pre>
+ *   mvn test -pl sar-op-sar-processing -Dtest=GSLCVsCSLCTopsComparisonTest -Denable.long.tests=true
+ * </pre>
+ * It remains fixture-gated on top of that, so it skips cleanly where the input products are absent.
  */
-@Ignore("Internal test harness")
+@RunWith(LongTestRunner.class)
 public class GSLCVsCSLCTopsComparisonTest extends ProcessorTest {
 
-    private static final File MASTER = new File("E:/TestData/s1tbx/SAR/S1/Napoli/master_IW_SLC.zip");
-    private static final File SLAVE  = new File("E:/TestData/s1tbx/SAR/S1/Napoli/slave_IW_SLC.zip");
+    private static final File MASTER = new File(TestData.inputSAR + "S1/Napoli/master_IW_SLC.zip");
+    private static final File SLAVE  = new File(TestData.inputSAR + "S1/Napoli/slave_IW_SLC.zip");
     private static final String SUBSWATH = "IW1";
     private static final String POL = "VV";
     private static final int FIRST_BURST = 1, LAST_BURST = 3;
@@ -166,7 +176,7 @@ public class GSLCVsCSLCTopsComparisonTest extends ProcessorTest {
     }
 
     private static void writeOut(Product p, String name) throws Exception {
-        final File dir = new File("E:/out");
+        final File dir = Files.createTempDirectory("gslc-tops-out").toFile();
         if (dir.isDirectory() || dir.mkdirs()) {
             final File out = new File(dir, name + ".dim");
             ProductIO.writeProduct(p, out, "BEAM-DIMAP", false, ProgressMonitor.NULL);

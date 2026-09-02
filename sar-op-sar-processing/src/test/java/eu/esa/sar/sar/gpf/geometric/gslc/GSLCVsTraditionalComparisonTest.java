@@ -16,7 +16,9 @@
 package eu.esa.sar.sar.gpf.geometric.gslc;
 
 import com.bc.ceres.core.ProgressMonitor;
+import com.bc.ceres.test.LongTestRunner;
 import eu.esa.sar.commons.test.ProcessorTest;
+import eu.esa.sar.commons.test.TestData;
 import eu.esa.sar.insar.gpf.coregistration.GCPManager;
 import org.esa.snap.core.dataio.ProductIO;
 import org.esa.snap.core.datamodel.Band;
@@ -27,8 +29,8 @@ import org.esa.snap.core.datamodel.ProductNodeGroup;
 import org.esa.snap.core.gpf.GPF;
 import org.esa.snap.engine_utilities.datamodel.Unit;
 import org.esa.snap.engine_utilities.util.TestUtils;
-import org.junit.Ignore;
 import org.junit.Test;
+import org.junit.runner.RunWith;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -58,14 +60,21 @@ import static org.junit.Assume.assumeTrue;
  *                (slave is auto-geocoded against masterGSLC's grid by CreateStack)
  *  GSLC (B):     Apply-Orbit-File (done) → GSLC(master) → GSLC(slave) → CreateStack → Interferogram
  * </pre>
+ * <p>
+ * <b>Long test.</b> This harness drives real SAR products through multi-operator chains, so it is
+ * gated off by default and enabled explicitly:
+ * <pre>
+ *   mvn test -pl sar-op-sar-processing -Dtest=GSLCVsTraditionalComparisonTest -Denable.long.tests=true
+ * </pre>
+ * It remains fixture-gated on top of that, so it skips cleanly where the input products are absent.
  */
-@Ignore("Internal test harness")
+@RunWith(LongTestRunner.class)
 public class GSLCVsTraditionalComparisonTest extends ProcessorTest {
 
     private static final File MASTER_FILE = new File(
-            "E:/out/ASA_IMS_1PNUPA20031203_061259_000000162022_00120_09192_0099_Orb.dim");
+            TestData.inputSAR + "ASAR/ASA_IMS_1PNUPA20031203_061259_000000162022_00120_09192_0099_Orb.dim");
     private static final File SLAVE_FILE  = new File(
-            "E:/out/ASA_IMS_1PXPDE20040211_061300_000000142024_00120_10194_0013_Orb.dim");
+            TestData.inputSAR + "ASAR/ASA_IMS_1PXPDE20040211_061300_000000142024_00120_10194_0013_Orb.dim");
 
     /**
      * Minimum coherence-ratio (best gslc / traditional) the test asserts. Set low because
@@ -167,7 +176,7 @@ public class GSLCVsTraditionalComparisonTest extends ProcessorTest {
                     flat, coh, fqi[0], fqi[1], 0.5 * (fqi[0] + fqi[1]), ms / 1000.0);
 
             // Write to disk for visual inspection
-            final File outDir = new File("E:/out");
+            final File outDir = createTmpFolder("gslc-out");
             if (outDir.isDirectory() || outDir.mkdirs()) {
                 final File out = new File(outDir, "gslc_ifg_" + tag + "_flat" + flat + ".dim");
                 ProductIO.writeProduct(ifg, out, "BEAM-DIMAP", false, ProgressMonitor.NULL);
@@ -340,7 +349,7 @@ public class GSLCVsTraditionalComparisonTest extends ProcessorTest {
 
             // Visualization: write the best GSLC interferogram + the traditional one to
             // disk so they can be opened in SNAP and the fringes inspected visually.
-            final File outDir = new File("E:/out");
+            final File outDir = createTmpFolder("gslc-out");
             if (outDir.isDirectory() || outDir.mkdirs()) {
                 final File gslcOut = new File(outDir, "gslc_ifg_" + tag + ".dim");
                 final File tradOut = new File(outDir, "trad_ifg_" + tag + ".dim");
@@ -613,9 +622,6 @@ public class GSLCVsTraditionalComparisonTest extends ProcessorTest {
         gslcMasterParams.put("demName", "Copernicus 30m Global DEM");
         gslcMasterParams.put("imgResamplingMethod", imgResampler);
         gslcMasterParams.put("outputFlattened", outputFlattened);
-        gslcMasterParams.put("alignToStandardGrid", true);
-        gslcMasterParams.put("standardGridOriginX", 0.0);
-        gslcMasterParams.put("standardGridOriginY", 0.0);
         gslcMasterParams.put("nodataValueAtSea", false);
         gslcMasterParams.put("applySolidEarthTide", applySET);
         final Product masterGSLC = GPF.createProduct("GSLC-Terrain-Correction", gslcMasterParams, master);

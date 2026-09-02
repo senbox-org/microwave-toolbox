@@ -19,6 +19,12 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assume.assumeTrue;
 
+import org.esa.snap.core.datamodel.ProductData;
+
+import org.esa.snap.engine_utilities.datamodel.Unit;
+
+import static org.junit.Assert.assertNull;
+
 public class GSLCGeocodingOpTest extends ProcessorTest {
 
     private GSLCGeocodingOp op;
@@ -100,7 +106,7 @@ public class GSLCGeocodingOpTest extends ProcessorTest {
      * compatible with InSAR stacking: same pixel size, and the pixel corner offsets between
      * them are integer multiples of the pixel size in both axes (so master pixel
      * {@code (i,j)} maps to slave pixel {@code (i+dx, j+dy)} for integer {@code dx,dy}).
-     * That's the property {@code alignToStandardGrid=true} (default) guarantees, and it's
+     * That's the property the always-on standard-grid alignment guarantees, and it's
      * what CreateStack relies on instead of a user-supplied reference product.
      */
     @Test
@@ -142,5 +148,56 @@ public class GSLCGeocodingOpTest extends ProcessorTest {
         op.setParameter("imgResamplingMethod", "BILINEAR_INTERPOLATION");
         op.setParameter("nodataValueAtSea", false);
         return op.getTargetProduct();
+    }
+    /**
+     * The separable phase terms must be present and declared as phase in float64.
+     * <p>
+     * These bands exist so the product's phase convention is REVERSIBLE rather than baked in: a
+     * consumer multiplies by exp(-j*phase) to remove a term or exp(+j*phase) to restore it. That is
+     * only usable if the bands carry enough precision — the flattening phase is 4*pi*R/lambda with
+     * R ~ 9e5 m, so float32 quantisation there is ~13 rad and would make the term useless. This test
+     * pins the contract (presence, unit, dtype); the numerical agreement with ISCE3's
+     * carrierPhaseRaster / flattenPhaseRaster is Phase 1a of the cross-tool validation spec.
+     */
+    @Test
+    public void testSeparablePhaseTermsContract() throws Exception {
+        assumeTrue(inputFile1 + " not found", inputFile1.exists());
+
+        final Product src = TestUtils.readSourceProduct(inputFile1);
+        final GSLCGeocodingOp op = new GSLCGeocodingOp();
+        op.setSourceProduct(src);
+        op.setParameter("outputPhaseTerms", true);
+        op.setParameter("nodataValueAtSea", false);
+        final Product tgt = op.getTargetProduct();
+
+        for (final String name : new String[]{"azimuthCarrierPhase", "flatteningPhase"}) {
+            final Band b = tgt.getBand(name);
+            assertNotNull("separable phase term band missing: " + name, b);
+            assertEquals("band " + name + " must be tagged as phase", Unit.PHASE, b.getUnit());
+            assertEquals("band " + name + " must be float64 — float32 is ~13 rad at these magnitudes",
+                    ProductData.TYPE_FLOAT64, b.getDataType());
+        }
+
+        // the interpolation kernel must be stamped so CreateStack builds the secondary with the
+        // SAME kernel as the reference (asymmetric kernels decorrelate the legs)
+        assertEquals("BISINC_5_POINT_INTERPOLATION",
+                org.esa.snap.engine_utilities.datamodel.AbstractMetadata.getAbstractedMetadata(tgt)
+                        .getAttributeString("gslc_img_resampling", null));
+
+        // Default true (InSAR-ready convention: InterferogramOp's exact carrier-difference
+        // subtraction needs the bands on both stack legs) — but explicitly opt-out-able.
+        final GSLCGeocodingOp byDefault = new GSLCGeocodingOp();
+        byDefault.setSourceProduct(TestUtils.readSourceProduct(inputFile1));
+        byDefault.setParameter("nodataValueAtSea", false);
+        assertNotNull("phase-term bands are on by default (InSAR-ready convention)",
+                byDefault.getTargetProduct().getBand("azimuthCarrierPhase"));
+
+        final GSLCGeocodingOp plain = new GSLCGeocodingOp();
+        plain.setSourceProduct(TestUtils.readSourceProduct(inputFile1));
+        plain.setParameter("outputPhaseTerms", false);
+        plain.setParameter("nodataValueAtSea", false);
+        final Product plainTgt = plain.getTargetProduct();
+        assertNull("phase-term bands must honour opt-out", plainTgt.getBand("azimuthCarrierPhase"));
+        assertNull("phase-term bands must honour opt-out", plainTgt.getBand("flatteningPhase"));
     }
 }
