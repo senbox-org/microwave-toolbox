@@ -16,7 +16,7 @@
 package eu.esa.sar.io.pcidsk;
 
 import com.bc.ceres.core.ProgressMonitor;
-import eu.esa.sar.commons.io.FileImageInputStreamExtImpl;
+import org.esa.snap.dataio.FileImageInputStreamExtImpl;
 import eu.esa.sar.commons.io.SARReader;
 import eu.esa.sar.io.binary.BinaryDBReader;
 import eu.esa.sar.io.binary.BinaryFileReader;

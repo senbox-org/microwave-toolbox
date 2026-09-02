@@ -15,7 +15,7 @@
  */
 package eu.esa.sar.io.polsarpro;
 
-import eu.esa.sar.commons.io.FileImageOutputStreamExtImpl;
+import org.esa.snap.dataio.FileImageOutputStreamExtImpl;
 import eu.esa.sar.commons.polsar.PolBandUtils;
 import org.esa.snap.core.dataio.ProductWriterPlugIn;
 import org.esa.snap.core.dataio.dimap.EnviHeader;

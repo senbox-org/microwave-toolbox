@@ -16,7 +16,7 @@
 package eu.esa.sar.io.uavsar;
 
 import com.bc.ceres.core.ProgressMonitor;
-import eu.esa.sar.commons.io.FileImageInputStreamExtImpl;
+import org.esa.snap.dataio.FileImageInputStreamExtImpl;
 import eu.esa.sar.commons.io.SARReader;
 import org.esa.snap.core.dataio.ProductReaderPlugIn;
 import org.esa.snap.core.datamodel.*;

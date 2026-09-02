@@ -16,7 +16,7 @@
 package eu.esa.microwave.io.generic;
 
 import com.bc.ceres.core.ProgressMonitor;
-import eu.esa.sar.commons.io.FileImageInputStreamExtImpl;
+import org.esa.snap.dataio.FileImageInputStreamExtImpl;
 import eu.esa.microwave.dat.dialogs.GenericBinaryDialog;
 import eu.esa.sar.io.binary.ArrayCopy;
 import eu.esa.sar.io.binary.BinaryFileReader;

@@ -15,7 +15,7 @@
  */
 package eu.esa.sar.io.sentinel1;
 
-import eu.esa.sar.commons.io.FileImageInputStreamExtImpl;
+import org.esa.snap.dataio.FileImageInputStreamExtImpl;
 import eu.esa.sar.io.binary.BinaryFileReader;
 import eu.esa.sar.io.binary.IllegalBinaryFormatException;
 import org.esa.snap.core.datamodel.MetadataAttribute;
