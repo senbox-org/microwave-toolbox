@@ -1,0 +1,403 @@
+/*
+ * Copyright (C) 2026 by Array Systems Computing Inc. http://www.array.ca
+ *
+ * This program is free software; you can redistribute it and/or modify it
+ * under the terms of the GNU General Public License as published by the Free
+ * Software Foundation; either version 3 of the License, or (at your option)
+ * any later version.
+ * This program is distributed in the hope that it will be useful, but WITHOUT
+ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+ * FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for
+ * more details.
+ *
+ * You should have received a copy of the GNU General Public License along
+ * with this program; if not, see http://www.gnu.org/licenses/
+ */
+package eu.esa.sar.fex.gpf.ice;
+
+import com.bc.ceres.core.ProgressMonitor;
+import org.esa.snap.core.datamodel.Band;
+import org.esa.snap.core.datamodel.MetadataElement;
+import org.esa.snap.core.datamodel.Product;
+import org.esa.snap.core.datamodel.ProductData;
+import org.esa.snap.core.datamodel.RasterDataNode;
+import org.esa.snap.core.gpf.Operator;
+import org.esa.snap.core.gpf.OperatorException;
+import org.esa.snap.core.gpf.OperatorSpi;
+import org.esa.snap.core.gpf.Tile;
+import org.esa.snap.core.gpf.annotations.OperatorMetadata;
+import org.esa.snap.core.gpf.annotations.Parameter;
+import org.esa.snap.core.gpf.annotations.SourceProduct;
+import org.esa.snap.core.gpf.annotations.TargetProduct;
+import org.esa.snap.core.util.ProductUtils;
+import org.esa.snap.core.util.SystemUtils;
+import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
+import org.esa.snap.engine_utilities.datamodel.Unit;
+import org.esa.snap.engine_utilities.gpf.OperatorUtils;
+
+import java.awt.Rectangle;
+import java.util.Map;
+
+/**
+ * Incidence-angle-normalized HH/HV (or VV/VH) threshold cascade + optional
+ * GLCM texture for 3-class (+ ambiguous) sea-ice classification. See
+ * {@code docs/Sea-Ice-Classification-Op-Spec.md} for the full algorithm
+ * specification and the explicit low-confidence caveat in its §1 — this is
+ * a deliberately classical (non-ML) classifier that plateaus at 3 coarse
+ * classes, not a substitute for the CNN-based literature.
+ * <p>
+ * <b>Compute model:</b> fully per-pixel, plain tile-streamed
+ * {@link #computeTileStack}, same as {@code DamageProxyMapOp}.
+ * <p>
+ * <b>Unit generalization beyond the spec's Inputs section:</b> the spec
+ * text names only {@code Unit.INTENSITY_DB}/{@code Unit.AMPLITUDE_DB} as
+ * accepted co-/cross-pol units. This implementation also accepts linear
+ * {@code Unit.INTENSITY}/{@code Unit.AMPLITUDE} and converts internally
+ * (10*log10 / 20*log10), the same generalization already applied in
+ * {@code WaterExtentMappingOp}/{@code DamageProxyMapOp} — documented here
+ * rather than silently widening the spec's stated input contract.
+ */
+@OperatorMetadata(alias = "Sea-Ice-Classification",
+        category = "Radar/SAR Applications/Ice",
+        authors = "SAR Toolbox Team",
+        version = "1.0",
+        copyright = "Copyright (C) 2026 by Array Systems Computing Inc.",
+        description = "Classical (non-ML) dual-pol threshold cascade for 3-class sea-ice type classification.")
+public final class SeaIceClassificationOp extends Operator {
+
+    @SourceProduct(alias = "source")
+    private Product sourceProduct;
+    @TargetProduct
+    private Product targetProduct;
+
+    @Parameter(description = "Co-pol (HH preferred, else VV) backscatter band. If empty, auto-detected.",
+            defaultValue = "", label = "Co-Pol Band")
+    private String coPolBandName = "";
+
+    @Parameter(description = "Cross-pol (HV preferred, else VH) backscatter band. If empty, auto-detected.",
+            defaultValue = "", label = "Cross-Pol Band")
+    private String crossPolBandName = "";
+
+    @Parameter(description = "Local incidence angle band or tie-point grid. If empty, auto-detected; "
+            + "if none is found, incidence-angle normalization is disabled with a warning.",
+            defaultValue = "", label = "Incidence Angle Band")
+    private String incidenceAngleBandName = "";
+
+    @Parameter(description = "Apply eq. 1 incidence-angle normalization before classification.",
+            defaultValue = "true", label = "Incidence Angle Normalization")
+    private boolean incidenceAngleNormalization = true;
+
+    @Parameter(description = "Exponent n in eq. 1. Literature reports roughly 1-2 depending on ice type.",
+            defaultValue = "1.0", label = "Normalization Exponent")
+    private double normalizationExponent = 1.0;
+
+    @Parameter(description = "Reference incidence angle (degrees) in eq. 1.",
+            defaultValue = "30.0", label = "Reference Incidence Angle (deg)")
+    private double referenceIncidenceAngle = 30.0;
+
+    @Parameter(description = "Cross-pol threshold (dB) for the open-water rule.",
+            defaultValue = "-24.0", label = "HV Open Water Max (dB)")
+    private double hvOpenWaterMax = -24.0;
+
+    @Parameter(description = "Co-pol threshold (dB) for the open-water rule.",
+            defaultValue = "-16.0", label = "HH Open Water Max (dB)")
+    private double hhOpenWaterMax = -16.0;
+
+    @Parameter(description = "Cross-pol threshold (dB) for the deformed-ice rule.",
+            defaultValue = "-16.0", label = "HV Deformed Min (dB)")
+    private double hvDeformedMin = -16.0;
+
+    @Parameter(description = "Use an upstream GLCM Contrast band in the rule cascade.",
+            defaultValue = "true", label = "Use Texture Features")
+    private boolean useTextureFeatures = true;
+
+    @Parameter(description = "Prefix used to locate '<prefix>_Contrast'. If empty, the co-pol band name is used.",
+            defaultValue = "", label = "Texture Band Prefix")
+    private String textureBandPrefix = "";
+
+    @Parameter(description = "GLCM Contrast threshold for the open-water rule. Inactive (null) until user-calibrated.",
+            label = "Contrast Open Water Max")
+    private Double contrastOpenWaterMax = null;
+
+    @Parameter(description = "GLCM Contrast threshold for the deformed-ice rule. Inactive (null) until user-calibrated.",
+            label = "Contrast Deformed Min")
+    private Double contrastDeformedMin = null;
+
+    @Parameter(description = "Optional pre-collocated wind-speed band (m/s), e.g. from Wind-Field-Estimation.",
+            defaultValue = "", label = "Wind Speed Band")
+    private String windSpeedBandName = "";
+
+    @Parameter(description = "Below this wind speed (m/s), open-water/level-ice pixels are flagged ambiguous.",
+            defaultValue = "3.0", label = "Low Wind Threshold (m/s)")
+    private double lowWindThreshold = 3.0;
+
+    @Parameter(description = "dB (or contrast-unit, see class javadoc) distance to a threshold mapped to confidence 1.0.",
+            defaultValue = "5.0", label = "Confidence Norm")
+    private double confidenceNormDb = 5.0;
+
+    @Parameter(description = "Emit the confidence band.", defaultValue = "true", label = "Output Confidence")
+    private boolean outputConfidence = true;
+
+    public static final String ICE_CLASS_BAND_NAME = "ice_class";
+    public static final String ICE_CLASS_CONFIDENCE_BAND_NAME = "ice_class_confidence";
+    public static final String CO_POL_NORMALIZED_BAND_NAME = "co_pol_normalized";
+    public static final String CROSS_POL_NORMALIZED_BAND_NAME = "cross_pol_normalized";
+
+    private Band coPolSourceBand;
+    private Band crossPolSourceBand;
+    private RasterDataNode incidenceAngleSource; // nullable; Band or TiePointGrid
+    private Band contrastSourceBand; // nullable
+    private Band windSpeedSourceBand; // nullable
+
+    private boolean normalizationActive;
+
+    private Band classTargetBand;
+    private Band confidenceTargetBand; // nullable
+    private Band coPolNormalizedTargetBand; // nullable
+    private Band crossPolNormalizedTargetBand; // nullable
+
+    private int width;
+    private int height;
+
+    @Override
+    public void initialize() throws OperatorException {
+        try {
+            width = sourceProduct.getSceneRasterWidth();
+            height = sourceProduct.getSceneRasterHeight();
+
+            final MetadataElement absRoot = AbstractMetadata.getAbstractedMetadata(sourceProduct);
+
+            coPolSourceBand = coPolBandName.isEmpty()
+                    ? findPolBand(sourceProduct, absRoot, "hh", "vv")
+                    : getRequiredBand(coPolBandName, "Co-Pol Band");
+            if (coPolSourceBand == null) {
+                throw new OperatorException("Sea-Ice-Classification requires a calibrated co-pol (HH or VV) "
+                        + "backscatter band.");
+            }
+            crossPolSourceBand = crossPolBandName.isEmpty()
+                    ? findPolBand(sourceProduct, absRoot, "hv", "vh")
+                    : getRequiredBand(crossPolBandName, "Cross-Pol Band");
+            if (crossPolSourceBand == null) {
+                throw new OperatorException("Sea-Ice-Classification requires a calibrated cross-pol (HV or VH) "
+                        + "backscatter band.");
+            }
+
+            final String coPol = OperatorUtils.getPolarizationFromBandName(coPolSourceBand.getName());
+            if (coPol != null && coPol.equalsIgnoreCase("vv")) {
+                SystemUtils.LOG.warning("Sea-Ice-Classification: using VV/VH (co-pol band '"
+                        + coPolSourceBand.getName() + "'). HH/HV sensors (RCM, RADARSAT-2 ScanSAR) are "
+                        + "preferred for ice-type discrimination in the operational literature; "
+                        + "Sentinel-1 IW's default VV/VH combination is known to be suboptimal.");
+            }
+
+            resolveIncidenceAngleSource();
+            resolveTextureBand();
+            windSpeedSourceBand = resolveOptionalBand(windSpeedBandName, "Wind Speed Band");
+
+            createTargetProduct();
+
+        } catch (Throwable e) {
+            OperatorUtils.catchOperatorException(getId(), e);
+        }
+    }
+
+    /** Finds the first calibrated band whose polarization matches one of {@code preferredPols}, in priority order. */
+    private static Band findPolBand(final Product product, final MetadataElement absRoot,
+                                     final String... preferredPols) {
+        for (final String wantedPol : preferredPols) {
+            for (final Band band : product.getBands()) {
+                final Unit.UnitType unitType = Unit.getUnitType(band);
+                if (unitType != Unit.UnitType.INTENSITY && unitType != Unit.UnitType.INTENSITY_DB
+                        && unitType != Unit.UnitType.AMPLITUDE && unitType != Unit.UnitType.AMPLITUDE_DB) {
+                    continue;
+                }
+                final String pol = OperatorUtils.getBandPolarization(band.getName(), absRoot);
+                if (pol != null && pol.equalsIgnoreCase(wantedPol)) {
+                    return band;
+                }
+            }
+        }
+        return null;
+    }
+
+    private Band getRequiredBand(final String bandName, final String paramLabel) {
+        final Band band = sourceProduct.getBand(bandName);
+        if (band == null) {
+            throw new OperatorException(paramLabel + " '" + bandName + "' was not found in the source product.");
+        }
+        return band;
+    }
+
+    private Band resolveOptionalBand(final String bandName, final String paramLabel) {
+        if (bandName == null || bandName.isEmpty()) {
+            return null;
+        }
+        final Band band = getRequiredBand(bandName, paramLabel);
+        validateCollocated(band, paramLabel);
+        return band;
+    }
+
+    private void validateCollocated(final RasterDataNode node, final String paramLabel) {
+        if (node.getRasterWidth() != width || node.getRasterHeight() != height) {
+            throw new OperatorException(paramLabel + " '" + node.getName() + "' (" + node.getRasterWidth()
+                    + "x" + node.getRasterHeight() + ") is not on the same grid as the source product (" + width
+                    + "x" + height + "). Collocate it onto the source product first.");
+        }
+    }
+
+    private void resolveIncidenceAngleSource() {
+        if (!incidenceAngleBandName.isEmpty()) {
+            RasterDataNode node = sourceProduct.getBand(incidenceAngleBandName);
+            if (node == null) {
+                node = sourceProduct.getTiePointGrid(incidenceAngleBandName);
+            }
+            if (node == null) {
+                throw new OperatorException("Incidence Angle Band '" + incidenceAngleBandName
+                        + "' was not found as a band or tie-point grid in the source product.");
+            }
+            validateCollocated(node, "Incidence Angle Band");
+            incidenceAngleSource = node;
+        } else {
+            incidenceAngleSource = OperatorUtils.getIncidenceAngle(sourceProduct);
+        }
+
+        normalizationActive = incidenceAngleNormalization;
+        if (normalizationActive && incidenceAngleSource == null) {
+            SystemUtils.LOG.warning("Sea-Ice-Classification: no incidence angle band/tie-point grid found; "
+                    + "incidence-angle normalization disabled.");
+            normalizationActive = false;
+        }
+    }
+
+    private void resolveTextureBand() {
+        if (!useTextureFeatures) {
+            return;
+        }
+        final String prefix = textureBandPrefix.isEmpty() ? coPolSourceBand.getName() : textureBandPrefix;
+        contrastSourceBand = sourceProduct.getBand(prefix + "_Contrast");
+        if (contrastSourceBand == null) {
+            SystemUtils.LOG.warning("Sea-Ice-Classification: no '" + prefix + "_Contrast' band found "
+                    + "(expected from an upstream GLCM run); proceeding texture-free.");
+        } else {
+            validateCollocated(contrastSourceBand, "Texture Band Prefix");
+        }
+    }
+
+    private void createTargetProduct() {
+        targetProduct = new Product(sourceProduct.getName() + "_IceClass",
+                sourceProduct.getProductType(), width, height);
+
+        ProductUtils.copyProductNodes(sourceProduct, targetProduct);
+
+        classTargetBand = new Band(ICE_CLASS_BAND_NAME, ProductData.TYPE_INT8, width, height);
+        classTargetBand.setUnit(Unit.CLASS);
+        classTargetBand.setDescription("0=open water, 1=level ice, 2=deformed ice, 3=ambiguous (low wind).");
+        targetProduct.addBand(classTargetBand);
+
+        if (outputConfidence) {
+            confidenceTargetBand = new Band(ICE_CLASS_CONFIDENCE_BAND_NAME, ProductData.TYPE_FLOAT32, width, height);
+            confidenceTargetBand.setDescription("Min-distance-to-threshold heuristic, NOT a calibrated probability.");
+            targetProduct.addBand(confidenceTargetBand);
+        }
+
+        if (normalizationActive) {
+            coPolNormalizedTargetBand = new Band(CO_POL_NORMALIZED_BAND_NAME, ProductData.TYPE_FLOAT32, width, height);
+            coPolNormalizedTargetBand.setUnit(Unit.DB);
+            coPolNormalizedTargetBand.setDescription("Co-pol backscatter after eq. 1 incidence-angle normalization.");
+            targetProduct.addBand(coPolNormalizedTargetBand);
+
+            crossPolNormalizedTargetBand = new Band(CROSS_POL_NORMALIZED_BAND_NAME, ProductData.TYPE_FLOAT32, width, height);
+            crossPolNormalizedTargetBand.setUnit(Unit.DB);
+            crossPolNormalizedTargetBand.setDescription("Cross-pol backscatter after eq. 1 incidence-angle normalization.");
+            targetProduct.addBand(crossPolNormalizedTargetBand);
+        }
+    }
+
+    @Override
+    public void computeTileStack(final Map<Band, Tile> targetTiles, final Rectangle targetRectangle,
+                                  final ProgressMonitor pm) throws OperatorException {
+        try {
+            final Tile coPolTile = getSourceTile(coPolSourceBand, targetRectangle);
+            final Tile crossPolTile = getSourceTile(crossPolSourceBand, targetRectangle);
+            final Tile incidenceAngleTile = normalizationActive
+                    ? getSourceTile(incidenceAngleSource, targetRectangle) : null;
+            final Tile contrastTile = (contrastSourceBand != null)
+                    ? getSourceTile(contrastSourceBand, targetRectangle) : null;
+            final Tile windSpeedTile = (windSpeedSourceBand != null)
+                    ? getSourceTile(windSpeedSourceBand, targetRectangle) : null;
+
+            final Unit.UnitType coPolUnit = Unit.getUnitType(coPolSourceBand);
+            final Unit.UnitType crossPolUnit = Unit.getUnitType(crossPolSourceBand);
+
+            final int x0 = targetRectangle.x;
+            final int y0 = targetRectangle.y;
+            final int w = targetRectangle.width;
+            final int h = targetRectangle.height;
+
+            for (int y = y0; y < y0 + h; y++) {
+                for (int x = x0; x < x0 + w; x++) {
+
+                    double coPolDb = toDb(coPolTile.getSampleDouble(x, y), coPolUnit);
+                    double crossPolDb = toDb(crossPolTile.getSampleDouble(x, y), crossPolUnit);
+
+                    if (normalizationActive) {
+                        final double theta = incidenceAngleTile.getSampleDouble(x, y);
+                        coPolDb = IceClassificationRules.normalizeIncidenceAngle(
+                                coPolDb, theta, referenceIncidenceAngle, normalizationExponent);
+                        crossPolDb = IceClassificationRules.normalizeIncidenceAngle(
+                                crossPolDb, theta, referenceIncidenceAngle, normalizationExponent);
+                        writeIfPresent(targetTiles, coPolNormalizedTargetBand, x, y, coPolDb);
+                        writeIfPresent(targetTiles, crossPolNormalizedTargetBand, x, y, crossPolDb);
+                    }
+
+                    final Double contrast = (contrastTile != null) ? contrastTile.getSampleDouble(x, y) : null;
+                    final Double windSpeed = (windSpeedTile != null) ? windSpeedTile.getSampleDouble(x, y) : null;
+
+                    final byte ruleClass = IceClassificationRules.classify(coPolDb, crossPolDb,
+                            hvOpenWaterMax, hhOpenWaterMax, hvDeformedMin,
+                            contrast, contrastOpenWaterMax, contrastDeformedMin);
+                    final byte finalClass = IceClassificationRules.applyLowWindGate(
+                            ruleClass, windSpeed, lowWindThreshold);
+
+                    writeIfPresent(targetTiles, classTargetBand, x, y, finalClass);
+
+                    if (confidenceTargetBand != null) {
+                        final double confidence = IceClassificationRules.confidence(coPolDb, crossPolDb, contrast,
+                                hvOpenWaterMax, hhOpenWaterMax, hvDeformedMin,
+                                contrastOpenWaterMax, contrastDeformedMin, confidenceNormDb);
+                        writeIfPresent(targetTiles, confidenceTargetBand, x, y, confidence);
+                    }
+                }
+            }
+        } catch (Throwable e) {
+            OperatorUtils.catchOperatorException(getId(), e);
+        }
+    }
+
+    private static void writeIfPresent(final Map<Band, Tile> targetTiles, final Band band,
+                                        final int x, final int y, final double value) {
+        final Tile tile = targetTiles.get(band);
+        if (tile != null) {
+            tile.getDataBuffer().setElemDoubleAt(tile.getDataBufferIndex(x, y), value);
+        }
+    }
+
+    /** Converts a raw sample to dB using its band's own unit convention (see the class javadoc's unit-generalization note). */
+    private static double toDb(final double raw, final Unit.UnitType unitType) {
+        if (unitType == Unit.UnitType.INTENSITY_DB || unitType == Unit.UnitType.AMPLITUDE_DB) {
+            return raw;
+        }
+        final double scale = (unitType == Unit.UnitType.AMPLITUDE) ? 20.0 : 10.0;
+        final double linear = Math.max(raw, 1e-10);
+        return scale * Math.log10(linear);
+    }
+
+    /**
+     * Operator SPI.
+     */
+    public static class Spi extends OperatorSpi {
+        public Spi() {
+            super(SeaIceClassificationOp.class);
+        }
+    }
+}

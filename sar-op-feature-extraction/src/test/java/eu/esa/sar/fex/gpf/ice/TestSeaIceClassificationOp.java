@@ -1,0 +1,167 @@
+/*
+ * Copyright (C) 2026 by Array Systems Computing Inc. http://www.array.ca
+ *
+ * This program is free software; you can redistribute it and/or modify it
+ * under the terms of the GNU General Public License as published by the Free
+ * Software Foundation; either version 3 of the License, or (at your option)
+ * any later version.
+ * This program is distributed in the hope that it will be useful, but WITHOUT
+ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+ * FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for
+ * more details.
+ *
+ * You should have received a copy of the GNU General Public License along
+ * with this program; if not, see http://www.gnu.org/licenses/
+ */
+package eu.esa.sar.fex.gpf.ice;
+
+import com.bc.ceres.core.ProgressMonitor;
+import org.esa.snap.core.datamodel.Band;
+import org.esa.snap.core.datamodel.Product;
+import org.esa.snap.core.datamodel.ProductData;
+import org.esa.snap.core.gpf.OperatorException;
+import org.esa.snap.core.gpf.annotations.OperatorMetadata;
+import org.esa.snap.engine_utilities.datamodel.Unit;
+import org.esa.snap.engine_utilities.util.TestUtils;
+import org.junit.Test;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.fail;
+
+/**
+ * Unit/integration tests for {@link SeaIceClassificationOp}, covering
+ * test-plan item 4 of {@code docs/Sea-Ice-Classification-Op-Spec.md} §7
+ * (item 5, the real-scene-vs-ice-chart comparison, needs external data and
+ * is not run here).
+ * <p>
+ * All scenarios omit an incidence-angle band and a GLCM Contrast band
+ * deliberately, to exercise the documented graceful-degradation path
+ * (normalization/texture auto-disable with a warning rather than failing)
+ * instead of fabricating a synthetic tie-point grid.
+ */
+public class TestSeaIceClassificationOp {
+
+    @Test
+    public void testSpiCreatesOperator() {
+        final SeaIceClassificationOp op = (SeaIceClassificationOp) new SeaIceClassificationOp.Spi().createOperator();
+        assertNotNull(op);
+    }
+
+    @Test
+    public void testOperatorMetadata() {
+        final OperatorMetadata md = SeaIceClassificationOp.class.getAnnotation(OperatorMetadata.class);
+        assertNotNull(md);
+        assertEquals("Sea-Ice-Classification", md.alias());
+    }
+
+    @Test
+    public void testRequiresCrossPolBand() {
+        final Product srcProduct = TestUtils.createProduct("GRD", 4, 4);
+        addDbBand(srcProduct, "Sigma0_HH", 4, 4, constant(16, -18f));
+
+        final SeaIceClassificationOp op = new SeaIceClassificationOp();
+        op.setSourceProduct(srcProduct);
+
+        try {
+            op.getTargetProduct();
+            fail("Expected an OperatorException when no cross-pol band is present");
+        } catch (OperatorException e) {
+            // expected
+        }
+    }
+
+    /**
+     * Three zones, no incidence-angle/texture bands: open water (rows 0-1),
+     * level ice (rows 2-3), deformed ice (rows 4-5).
+     */
+    @Test
+    public void testThreeZoneClassification() throws Exception {
+        final int w = 6, h = 6;
+        final Product srcProduct = TestUtils.createProduct("GRD", w, h);
+
+        final float[] hh = new float[w * h];
+        final float[] hv = new float[w * h];
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                final int idx = y * w + x;
+                if (y <= 1) {
+                    hh[idx] = -18f; // open water
+                    hv[idx] = -26f;
+                } else if (y <= 3) {
+                    hh[idx] = -14f; // level ice
+                    hv[idx] = -20f;
+                } else {
+                    hh[idx] = -8f; // deformed ice
+                    hv[idx] = -10f;
+                }
+            }
+        }
+        addDbBand(srcProduct, "Sigma0_HH", w, h, hh);
+        addDbBand(srcProduct, "Sigma0_HV", w, h, hv);
+
+        final SeaIceClassificationOp op = new SeaIceClassificationOp();
+        op.setSourceProduct(srcProduct);
+
+        final Product target = op.getTargetProduct();
+        final Band classBand = target.getBand(SeaIceClassificationOp.ICE_CLASS_BAND_NAME);
+        assertNotNull(classBand);
+
+        assertEquals(IceClassificationRules.OPEN_WATER, readIntPixel(classBand, 2, 0));
+        assertEquals(IceClassificationRules.LEVEL_ICE, readIntPixel(classBand, 2, 2));
+        assertEquals(IceClassificationRules.DEFORMED_ICE, readIntPixel(classBand, 2, 4));
+    }
+
+    @Test
+    public void testLowWindReassignsOpenWaterToAmbiguous() throws Exception {
+        final int w = 4, h = 2;
+        final Product srcProduct = TestUtils.createProduct("GRD", w, h);
+
+        addDbBand(srcProduct, "Sigma0_HH", w, h, constant(w * h, -18f)); // open-water-like everywhere
+        addDbBand(srcProduct, "Sigma0_HV", w, h, constant(w * h, -26f));
+
+        final float[] wind = new float[w * h];
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                wind[y * w + x] = (x < 2) ? 1.0f : 5.0f; // low wind on the left half, calm-but-windy on the right
+            }
+        }
+        final Band windBand = new Band("wind_speed", ProductData.TYPE_FLOAT32, w, h);
+        windBand.setUnit(Unit.METERS_PER_DAY); // unit irrelevant to the operator; it just reads the raw sample
+        srcProduct.addBand(windBand);
+        windBand.setData(ProductData.createInstance(wind));
+
+        final SeaIceClassificationOp op = new SeaIceClassificationOp();
+        op.setSourceProduct(srcProduct);
+        op.setParameter("windSpeedBandName", "wind_speed");
+
+        final Product target = op.getTargetProduct();
+        final Band classBand = target.getBand(SeaIceClassificationOp.ICE_CLASS_BAND_NAME);
+
+        assertEquals("low-wind side must be reassigned ambiguous",
+                IceClassificationRules.AMBIGUOUS_LOW_WIND, readIntPixel(classBand, 0, 0));
+        assertEquals("higher-wind side must stay open water",
+                IceClassificationRules.OPEN_WATER, readIntPixel(classBand, 3, 0));
+    }
+
+    private static Band addDbBand(final Product product, final String name, final int w, final int h,
+                                   final float[] data) {
+        final Band band = new Band(name, ProductData.TYPE_FLOAT32, w, h);
+        band.setUnit(Unit.INTENSITY_DB);
+        product.addBand(band);
+        band.setData(ProductData.createInstance(data));
+        return band;
+    }
+
+    private static float[] constant(final int size, final float value) {
+        final float[] data = new float[size];
+        java.util.Arrays.fill(data, value);
+        return data;
+    }
+
+    private static int readIntPixel(final Band band, final int x, final int y) throws java.io.IOException {
+        final int[] value = new int[1];
+        band.readPixels(x, y, 1, 1, value, ProgressMonitor.NULL);
+        return value[0];
+    }
+}

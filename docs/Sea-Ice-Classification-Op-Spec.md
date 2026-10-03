@@ -1,6 +1,6 @@
 # Sea Ice Classification Operator — Spec
 
-**Status:** proposed
+**Status:** implemented (`eu.esa.sar.fex.gpf.ice.SeaIceClassificationOp`)
 **Owner:** sar-op-feature-extraction
 **Companion to:** `sar-op-insar`'s existing `OffsetTrackingOp` (filed
 under `Radar/SAR Applications/Ice` — this op reuses that *menu category*
@@ -49,8 +49,14 @@ a per-pixel local incidence angle band `theta` (a standard tie-point band
 in most SNAP calibrated products):
 
 ```
-sigma0_norm = sigma0_dB - n * 10*log10( cos(theta_ref) / cos(theta) )    (eq. 1)
+sigma0_norm = sigma0_dB - n * 10*log10( cos(theta) / cos(theta_ref) )    (eq. 1)
 ```
+
+**Corrected during implementation** (see §8a): an earlier draft of this
+equation had the ratio inverted, which would have made the "corrected"
+value *more* attenuated at `theta > theta_ref` instead of compensating for
+backscatter's well-known falloff with increasing incidence angle. The
+version above is the corrected one.
 
 applied independently to HH and HV (or VV/VH) when
 `incidenceAngleNormalization = true`. `n` (`normalizationExponent`,
@@ -205,6 +211,31 @@ Optional:
 - No new third-party libraries.
 - Hard upstream dependency (for full functionality, not strictly required
   at the API level): snap-engine's `GLCMOp` for texture features.
+
+## 8a. Implementation notes (additions/corrections beyond the table above)
+
+1. **Eq. 1 sign error, corrected** — see the note under §2.1 above. Caught
+   by test-plan item 1 itself (`testIncidenceAngleNormalizationDirection`)
+   failing against the originally-drafted formula, not by inspection; fixed
+   rather than weakening the test to match broken math.
+2. **`confidenceNormDb` parameter added** (default 5.0) — §2.5 describes the
+   confidence heuristic only as "normalized distance... clamped to [0,1]"
+   without specifying the dB scale that maps to 1.0; this parameter supplies
+   it, analogous to `Damage-Proxy-Map-Op-Spec.md`'s `ampNormDb`. When GLCM
+   Contrast thresholds are active, the same normalizer is applied to
+   contrast-unit distances too — a known, documented dimensional
+   inconsistency (contrast has no natural dB scale), acceptable only
+   because §2.5 already scopes this confidence value as an approximate
+   heuristic, not a calibrated probability.
+3. **Input units generalized**: §3 names only `Unit.INTENSITY_DB`/
+   `Unit.AMPLITUDE_DB` as accepted co-/cross-pol units. The implementation
+   also accepts linear `Unit.INTENSITY`/`Unit.AMPLITUDE` and converts
+   internally, the same generalization already applied in
+   `WaterExtentMappingOp`/`DamageProxyMapOp`.
+4. **VV/VH usage logs a warning, not an error** — per §3's caveat that
+   Sentinel-1 IW's default VV/VH is suboptimal for ice-type discrimination;
+   the operator still runs, it just tells the user why results may be
+   weaker than with an HH/HV sensor.
 
 ## 9. Out of scope
 
