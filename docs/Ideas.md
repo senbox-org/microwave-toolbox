@@ -23,15 +23,11 @@ this list once it has a spec doc.
 
 | Spec | Module | Effort | Risk | One-line summary |
 |---|---|---|---|---|
-| [Damage-Proxy-Map-Op-Spec.md](Damage-Proxy-Map-Op-Spec.md) | sar-op-feature-extraction | S | Low | Pre/co-event coherence-drop + amplitude-change fusion for rapid disaster (earthquake/collapse) damage mapping, ARIA/JPL methodology. Algorithmically the simplest of the remaining three. |
-| [Sea-Ice-Classification-Op-Spec.md](Sea-Ice-Classification-Op-Spec.md) | sar-op-feature-extraction | M | Medium | Incidence-angle-normalized HH/HV threshold cascade + optional GLCM texture for 3-class (open water / level ice / deformed ice) classification. Lowest confidence of the remaining three — classical methods plateau at 3 classes and need per-region threshold tuning. |
+| [Sea-Ice-Classification-Op-Spec.md](Sea-Ice-Classification-Op-Spec.md) | sar-op-feature-extraction | M | Medium | Incidence-angle-normalized HH/HV threshold cascade + optional GLCM texture for 3-class (open water / level ice / deformed ice) classification. Lowest confidence of the remaining two — classical methods plateau at 3 classes and need per-region threshold tuning. |
 | [SAR-Bathymetry-Op-Spec.md](SAR-Bathymetry-Op-Spec.md) | sar-op-feature-extraction | L | High | Nearshore bathymetry from wave-dispersion inversion (tiled 2-D FFT spectral estimation + Newton-Raphson depth solve). Highest effort/risk of the batch — new iterative-solver + interpolation pipeline, needs a coastal AOI mask and either a deep-water reference region or external wave-period data. |
 
-**Recommended implementation order:** Damage-Proxy-Map →
-Sea-Ice-Classification → SAR-Bathymetry. Damage-Proxy-Map is the easiest
-remaining pick (no iterative solve, no spectral analysis — just a weighted
-combination of two terms) but has more friction sourcing a good pre/co-event
-disaster test pair. Sea-Ice-Classification is algorithmically simple but the
+**Recommended implementation order:** Sea-Ice-Classification →
+SAR-Bathymetry. Sea-Ice-Classification is algorithmically simple but the
 spec itself flags real uncertainty about threshold universality and
 real-world accuracy. SAR-Bathymetry is explicitly the highest-effort,
 least-certain spec of the batch (own spec's §1) and is the natural last pick.
@@ -50,4 +46,5 @@ was done — not forgotten, just not yet spec'd:
 
 | Spec | Module | Date | Notes |
 |---|---|---|---|
-| [Water-Extent-Mapping-Op-Spec.md](Water-Extent-Mapping-Op-Spec.md) | `eu.esa.sar.fex.gpf.water` (`WaterExtentMappingOp`, `FuzzyMembership`, `HysteresisRegionGrower`) | 2026-10-03 | Compiled and unit/integration-tested (18 tests, all passing) against the real snap-engine/microwave-toolbox build. Region growing was split out into a new whole-scene `HysteresisRegionGrower` rather than reusing the tile-bound, single-threshold `eu.esa.sar.fex.gpf.RegionGrower` (see spec §6 and the class javadoc for why). Slope is delegated to the existing core `Compute-Slope-Aspect` operator via `GPF.createProduct`, not reimplemented. See spec §8a for a real parameter interaction (VV/VH weighting vs. flooded-vegetation detection) found while writing the tests. Not committed to git (no git repo in this working directory). |
+| [Water-Extent-Mapping-Op-Spec.md](Water-Extent-Mapping-Op-Spec.md) | `eu.esa.sar.fex.gpf.water` (`WaterExtentMappingOp`, `FuzzyMembership`, `HysteresisRegionGrower`) | 2026-10-03 | Compiled and unit/integration-tested (18 tests, all passing) against the real snap-engine/microwave-toolbox build. Region growing was split out into a new whole-scene `HysteresisRegionGrower` rather than reusing the tile-bound, single-threshold `eu.esa.sar.fex.gpf.RegionGrower` (see spec §6 and the class javadoc for why). Slope is delegated to the existing core `Compute-Slope-Aspect` operator via `GPF.createProduct`, not reimplemented. See spec §8a for a real parameter interaction (VV/VH weighting vs. flooded-vegetation detection) found while writing the tests. Committed on branch `apps` at `a01527afc`. |
+| [Damage-Proxy-Map-Op-Spec.md](Damage-Proxy-Map-Op-Spec.md) | `eu.esa.sar.fex.gpf.disaster` (`DamageProxyMapOp`, `DamageScore`, `CoherenceBaseline`) | 2026-10-03 | Compiled and unit/integration-tested (19 tests, all passing; full module regression suite also green at 122/122). Core per-pixel math (eq. 2-6, confidence gate, classification) factored into a pure, GPF-free `DamageScore` class; coherence-band discovery/date-pairing/co-event selection factored into `CoherenceBaseline` (re-implements, rather than imports, `SBASInversionOp`'s band-naming convention, per spec §6). See spec §8a for implementation additions beyond the original table: a `coPolarization` parameter, the "which date is pre-event amplitude when K>1" resolution, a dB-conversion generalization, and confirmation that classification is intentionally not confidence-gated. |

@@ -1,0 +1,179 @@
+/*
+ * Copyright (C) 2026 by Array Systems Computing Inc. http://www.array.ca
+ *
+ * This program is free software; you can redistribute it and/or modify it
+ * under the terms of the GNU General Public License as published by the Free
+ * Software Foundation; either version 3 of the License, or (at your option)
+ * any later version.
+ * This program is distributed in the hope that it will be useful, but WITHOUT
+ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+ * FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for
+ * more details.
+ *
+ * You should have received a copy of the GNU General Public License along
+ * with this program; if not, see http://www.gnu.org/licenses/
+ */
+package eu.esa.sar.fex.gpf.disaster;
+
+import com.bc.ceres.core.ProgressMonitor;
+import org.esa.snap.core.datamodel.Band;
+import org.esa.snap.core.datamodel.Product;
+import org.esa.snap.core.datamodel.ProductData;
+import org.esa.snap.core.gpf.OperatorException;
+import org.esa.snap.core.gpf.annotations.OperatorMetadata;
+import org.esa.snap.engine_utilities.datamodel.Unit;
+import org.esa.snap.engine_utilities.util.TestUtils;
+import org.junit.Test;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.fail;
+
+/**
+ * Unit/integration tests for {@link DamageProxyMapOp}, covering test-plan
+ * item 4 of {@code docs/Damage-Proxy-Map-Op-Spec.md} §7 (item 5, the real
+ * disaster-pair comparison, needs external data and is not run here).
+ */
+public class TestDamageProxyMapOp {
+
+    @Test
+    public void testSpiCreatesOperator() {
+        final DamageProxyMapOp op = (DamageProxyMapOp) new DamageProxyMapOp.Spi().createOperator();
+        assertNotNull(op);
+    }
+
+    @Test
+    public void testOperatorMetadata() {
+        final OperatorMetadata md = DamageProxyMapOp.class.getAnnotation(OperatorMetadata.class);
+        assertNotNull(md);
+        assertEquals("Damage-Proxy-Map", md.alias());
+    }
+
+    @Test
+    public void testRequiresAtLeastTwoCoherenceBands() {
+        final Product srcProduct = TestUtils.createProduct("GRD", 4, 4);
+        addCohBand(srcProduct, "coh_IW1_VV_01Jan2023_01Feb2023", 4, 4, constant(16, 0.5f));
+
+        final DamageProxyMapOp op = new DamageProxyMapOp();
+        op.setSourceProduct(srcProduct);
+
+        try {
+            op.getTargetProduct();
+            fail("Expected an OperatorException with only one coherence band");
+        } catch (OperatorException e) {
+            // expected
+        }
+    }
+
+    /**
+     * 8x8 synthetic scene: a "collapsed block" (3x3, coherence 0.8->0.2,
+     * amplitude +8 dB) that must be flagged likely damage; an unperturbed
+     * background that must stay no-damage; and an unperturbed "vegetation"
+     * region seeded at gammaPreMean=0.25 (below the default
+     * minPreCoherence=0.3) that must show confidence=0 without becoming a
+     * false positive (its score is also genuinely ~0 since nothing changed
+     * there).
+     */
+    @Test
+    public void testSyntheticUrbanDamageScene() throws Exception {
+        final int w = 8, h = 8;
+        final Product srcProduct = TestUtils.createProduct("GRD", w, h);
+
+        final float[] cohCo = new float[w * h];
+        final float[] ampPre = new float[w * h];
+        final float[] ampCo = new float[w * h];
+
+        final double collapsedAmpCo = 0.01 * Math.pow(10.0, 8.0 / 10.0); // +8 dB in intensity (power) terms
+
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                final int idx = y * w + x;
+                final boolean isCollapsed = x >= 2 && x <= 4 && y >= 2 && y <= 4;
+                final boolean isVegetation = y >= 6;
+
+                ampPre[idx] = 0.01f;
+                if (isCollapsed) {
+                    cohCo[idx] = 0.2f; // dropped from the 0.8 baseline below
+                    ampCo[idx] = (float) collapsedAmpCo;
+                } else if (isVegetation) {
+                    cohCo[idx] = 0.25f; // unperturbed, but the baseline below is also 0.25 < minPreCoherence
+                    ampCo[idx] = 0.01f;
+                } else {
+                    cohCo[idx] = 0.8f; // unperturbed urban background
+                    ampCo[idx] = 0.01f;
+                }
+            }
+        }
+
+        // The pre-event baseline coherence must match cohCo's per-zone value
+        // wherever nothing actually changed, and be set per-pixel here since
+        // the vegetation zone needs its OWN (low) baseline rather than the
+        // collapsed-block/background 0.8 used elsewhere.
+        final float[] cohPreBaseline = new float[w * h];
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                final int idx = y * w + x;
+                cohPreBaseline[idx] = (y >= 6) ? 0.25f : 0.8f;
+            }
+        }
+
+        // Pre-event baseline pair (01Jan2023 -> 01Feb2023) and co-event pair
+        // (01Feb2023 -> 15Mar2023), sharing 01Feb2023 as the common
+        // last-pre-event reference date.
+        addCohBand(srcProduct, "coh_IW1_VV_01Jan2023_01Feb2023", w, h, cohPreBaseline);
+        addCohBand(srcProduct, "coh_IW1_VV_01Feb2023_15Mar2023", w, h, cohCo);
+
+        addAmpBand(srcProduct, "Sigma0_VV_01Feb2023", w, h, ampPre);
+        addAmpBand(srcProduct, "Sigma0_VV_15Mar2023", w, h, ampCo);
+
+        final DamageProxyMapOp op = new DamageProxyMapOp();
+        op.setSourceProduct(srcProduct);
+
+        final Product target = op.getTargetProduct();
+        final Band classBand = target.getBand(DamageProxyMapOp.DPM_CLASS_BAND_NAME);
+        final Band confidenceBand = target.getBand(DamageProxyMapOp.DPM_CONFIDENCE_BAND_NAME);
+        assertNotNull(classBand);
+        assertNotNull(confidenceBand);
+
+        assertEquals("collapsed block must be classified likely damage",
+                DamageProxyMapOp.CLASS_LIKELY_DAMAGE, readIntPixel(classBand, 3, 3));
+        assertEquals("unperturbed background must be classified no damage",
+                DamageProxyMapOp.CLASS_NO_DAMAGE, readIntPixel(classBand, 0, 0));
+        assertEquals("unperturbed vegetation must be classified no damage (no real change occurred)",
+                DamageProxyMapOp.CLASS_NO_DAMAGE, readIntPixel(classBand, 0, 6));
+        assertEquals("vegetation's low pre-event baseline coherence must drive confidence to 0",
+                0, readIntPixel(confidenceBand, 0, 6));
+        assertEquals("unperturbed background must be confident",
+                1, readIntPixel(confidenceBand, 0, 0));
+    }
+
+    private static Band addCohBand(final Product product, final String name, final int w, final int h,
+                                    final float[] data) {
+        final Band band = new Band(name, ProductData.TYPE_FLOAT32, w, h);
+        band.setUnit(Unit.COHERENCE);
+        product.addBand(band);
+        band.setData(ProductData.createInstance(data));
+        return band;
+    }
+
+    private static Band addAmpBand(final Product product, final String name, final int w, final int h,
+                                    final float[] data) {
+        final Band band = new Band(name, ProductData.TYPE_FLOAT32, w, h);
+        band.setUnit(Unit.INTENSITY);
+        product.addBand(band);
+        band.setData(ProductData.createInstance(data));
+        return band;
+    }
+
+    private static float[] constant(final int size, final float value) {
+        final float[] data = new float[size];
+        java.util.Arrays.fill(data, value);
+        return data;
+    }
+
+    private static int readIntPixel(final Band band, final int x, final int y) throws java.io.IOException {
+        final int[] value = new int[1];
+        band.readPixels(x, y, 1, 1, value, ProgressMonitor.NULL);
+        return value[0];
+    }
+}

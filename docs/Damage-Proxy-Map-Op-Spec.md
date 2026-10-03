@@ -1,6 +1,6 @@
 # Damage Proxy Map Operator — Spec
 
-**Status:** proposed
+**Status:** implemented (`eu.esa.sar.fex.gpf.disaster.DamageProxyMapOp`)
 **Owner:** sar-op-feature-extraction
 **Companion to:** existing `CoherenceOp`/`CreateStackOp`/`MultiMasterInSAROp` in `sar-op-insar` (cross-module input dependency — this op reads their output bands by naming convention, same decoupled pattern `SBASInversionOp` uses; no Java compile-time dependency on `sar-op-insar` is required) and, within `sar-op-feature-extraction`, sits alongside `FloodDetectionOp`/`OilSpillDetectionOp` as another disaster/application-facing operator.
 
@@ -215,6 +215,38 @@ output bands in one pass, same pattern as `SBASInversionOp`.
 
 - No new third-party libraries — reuses existing band I/O, `ProductUtils`,
   and the date-token parsing already present in `Network`.
+
+## 8a. Implementation notes (additions/clarifications beyond the table above)
+
+1. **`coPolarization` parameter added** (string, default `""` = auto-detect
+   from the co-event coherence band name). The spec's §4 table didn't
+   enumerate one, but amplitude-band lookup needs it to disambiguate
+   dual/quad-pol stacks — without it, `findAmplitudeBand` could match the
+   wrong polarization's band when more than one is present on the same
+   date.
+2. **Which date is "pre-event amplitude" when K &gt; 1 pre-event baseline
+   pairs exist**: the spec's eq. 1 averages coherence across all K baseline
+   pairs, but amplitude is inherently single-date. The implementation uses
+   the co-event pair's own *master* date (the last pre-event acquisition,
+   immediately before the event) rather than, say, averaging amplitude
+   across all K pre-event dates — simpler, well-defined for any K, and the
+   most physically meaningful single "before" snapshot. This wasn't pinned
+   down in the original spec text; documented here and in the operator's
+   class javadoc rather than left implicit in code.
+3. **dB conversion generalized**: eq. 4 is written for linear amplitude
+   (`20*log10` ratio). Since `20*log10(A) = 10*log10(A^2) = 10*log10(I)`,
+   the implementation converts each of the pre/co amplitude-or-intensity
+   bands to dB using its *own* unit-appropriate scale (10 for intensity, 20
+   for amplitude, pass-through if already dB) and then differences them —
+   giving the same physical backscatter-power-ratio dB regardless of which
+   unit convention the two input bands happen to use, rather than assuming
+   both are linear amplitude as eq. 4's literal notation does.
+4. **Classification is not confidence-gated**: per a literal reading of
+   §2.4/§2.5, `DPM_class` depends only on the DPM score thresholds;
+   `confidence` only gates the binary `DPM_mask`. A pixel can be classified
+   "likely damage" while `DPM_confidence=0` if its score happens to be high
+   despite an unreliable baseline — this is intentional (matches the spec
+   text as written) and confirmed by the test suite, not an oversight.
 
 ## 9. Out of scope
 
