@@ -237,6 +237,71 @@ Optional:
    the operator still runs, it just tells the user why results may be
    weaker than with an HH/HV sensor.
 
+## 8b. Robustness fixes from an adversarial production-readiness review
+
+1. **No-data handling was entirely absent.** A raw `0` co-/cross-pol
+   sample (the standard SAR no-data/border fill value) floors to exactly
+   -100dB via `toDb()`, which sits below both default open-water
+   thresholds (`hhOpenWaterMax=-16`, `hvOpenWaterMax=-24`) — confirmed by
+   hand-tracing the actual math — and also far from every threshold,
+   so the old confidence heuristic returned 1.0 (maximum confidence) for
+   it too. A geocoded scene's padding ring would render as
+   maximally-confident open water. Fixed: `computeTileStack` now checks
+   `isPixelValid()` on co-pol, cross-pol, and (when normalization is
+   active) the incidence-angle source before computing anything, voiding
+   an invalid pixel to a new `CLASS_NO_DATA = -1` and NaN on the
+   confidence/normalized-band outputs. Contrast and wind-speed, being
+   optional *contributing* inputs rather than always-required ones,
+   degrade per-pixel to "unavailable" on invalidity instead of voiding the
+   whole classification (GLCM in particular commonly has invalid pixels at
+   its own window's borders).
+2. **Incidence-angle auto-detection missed the common terrain-corrected
+   case.** `OperatorUtils.getIncidenceAngle` only checks the
+   `"incident_angle"` tie-point grid; a geocoded/terrain-corrected product
+   (an extremely common "ready to classify" input, produced by
+   `RangeDopplerGeocodingOp`) instead carries incidence angle as a
+   full-resolution Band named `"incidenceAngleFromEllipsoid"`,
+   `"localIncidenceAngle"`, or `"projectedLocalIncidenceAngle"` — none of
+   which the old auto-detection ever looked for, silently disabling
+   normalization (a core part of the algorithm's stated purpose) for that
+   input type with only a log-level warning. Fixed: auto-detection now
+   falls back to those three band names, in that order, before giving up.
+3. **Confidence heuristic's dimensional inconsistency was worse than
+   this doc's own self-assessment admitted.** Mixing dB-unit backscatter
+   distances and contrast-unit texture distances under one
+   `confidenceNormDb` meant any texture-driven pixel whose contrast
+   distance was even moderately large (tens-to-hundreds, typical for GLCM)
+   saturated to confidence=1.0 regardless of how close it actually was to
+   the threshold on that scene's real contrast scale — actively misleading
+   (false certainty), not just "approximate," in exactly the
+   texture-calibrated scenario §2.2's recommended
+   `Calibration -> GLCM -> Sea-Ice-Classification` graph exists to enable.
+   Fixed: added a separate `confidenceNormContrast` parameter (default
+   20.0); `IceClassificationRules.confidence` now computes independent
+   [0,1] sub-confidences for the dB-unit and contrast-unit distances and
+   takes their minimum, rather than normalizing a mixed-unit raw distance
+   by one scale.
+4. **Dead-weight texture I/O when both contrast thresholds are null** (the
+   documented default) — `classify()`/`confidence()` already short-circuit
+   the texture sub-condition to "inactive" in that case, so a genuine
+   upstream Contrast band was being fully read per-pixel for a value that
+   provably could never affect any output. Fixed: `resolveTextureBand()`
+   now skips resolving/reading the band entirely when both thresholds are
+   null.
+5. **Parameter validation gaps**: `initialize()` now rejects a
+   non-positive `confidenceNormDb`/`confidenceNormContrast` (previously
+   either being `<= 0` could produce `0/0 = NaN` in the confidence
+   calculation) and a negative `lowWindThreshold`.
+6. **Added info-level logging** of the resolved co-/cross-pol bands,
+   incidence-angle source (and whether normalization ended up active),
+   texture band, and wind-speed band.
+7. **Test coverage gaps closed**: an exact-magnitude assertion for eq. 1
+   (the prior direction-only check wouldn't have caught a scale error), a
+   tied-threshold determinism case, a no-data pixel, the
+   terrain-correction incidence-angle Band fallback, and the fixed
+   confidence normalizer (both in isolation and as the binding term when
+   it's lower than the dB sub-confidence) are now all tested.
+
 ## 9. Out of scope
 
 - Fine-grained WMO ice-stage classification (nilas, grey ice, grey-white

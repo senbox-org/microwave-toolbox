@@ -105,31 +105,55 @@ public final class IceClassificationRules {
     /**
      * §2.5: a simple min-distance-to-active-threshold heuristic, not a
      * calibrated probability (documented as such in the operator's output
-     * band description too). When texture thresholds are active, their
-     * contrast-unit distances are mixed into the same min() as the dB-unit
-     * backscatter distances and normalized by the same {@code confidenceNormDb}
-     * — a known dimensional inconsistency, acceptable only because the
-     * spec itself already scopes this as an approximate heuristic rather
-     * than a rigorous probability.
+     * band description too).
+     * <p>
+     * <b>Fixed dimensional inconsistency:</b> an earlier version normalized
+     * both the dB-unit backscatter distances AND the contrast-unit texture
+     * distances by the same {@code confidenceNormDb}. GLCM contrast has no
+     * fixed physical scale (the spec itself notes absolute contrast values
+     * are scene/quantization-dependent) — in practice that meant any
+     * contrast-driven pixel whose distance-to-threshold was even moderately
+     * far in contrast-units (tens to hundreds, typical for GLCM) saturated
+     * to confidence=1.0 regardless of how close it actually was to the
+     * threshold on that scene's real contrast scale, making the confidence
+     * band actively misleading (false certainty) whenever texture was the
+     * deciding factor — exactly the scenario the recommended
+     * {@code Calibration -> GLCM -> Sea-Ice-Classification} graph exists to
+     * enable. Fixed by computing two independent [0,1] sub-confidences —
+     * one for the dB-unit distances normalized by {@code confidenceNormDb},
+     * one for the contrast-unit distance (when active) normalized by the
+     * separate {@code confidenceNormContrast} — and taking their minimum,
+     * rather than mixing raw distances of two different units under one
+     * divisor.
      */
     public static double confidence(final double coPolDb, final double crossPolDb, final Double contrast,
                                      final double hvOpenWaterMax, final double hhOpenWaterMax,
                                      final double hvDeformedMin,
                                      final Double contrastOpenWaterMax, final Double contrastDeformedMin,
-                                     final double confidenceNormDb) {
+                                     final double confidenceNormDb, final double confidenceNormContrast) {
 
-        double minDistance = Math.min(Math.abs(crossPolDb - hvOpenWaterMax), Math.abs(coPolDb - hhOpenWaterMax));
-        minDistance = Math.min(minDistance, Math.abs(crossPolDb - hvDeformedMin));
+        double minDistanceDb = Math.min(Math.abs(crossPolDb - hvOpenWaterMax), Math.abs(coPolDb - hhOpenWaterMax));
+        minDistanceDb = Math.min(minDistanceDb, Math.abs(crossPolDb - hvDeformedMin));
+        double confidenceFromDb = clamp01(minDistanceDb / confidenceNormDb);
 
+        Double minDistanceContrast = null;
         if (contrast != null) {
             if (contrastOpenWaterMax != null) {
-                minDistance = Math.min(minDistance, Math.abs(contrast - contrastOpenWaterMax));
+                minDistanceContrast = Math.abs(contrast - contrastOpenWaterMax);
             }
             if (contrastDeformedMin != null) {
-                minDistance = Math.min(minDistance, Math.abs(contrast - contrastDeformedMin));
+                final double d = Math.abs(contrast - contrastDeformedMin);
+                minDistanceContrast = (minDistanceContrast == null) ? d : Math.min(minDistanceContrast, d);
             }
         }
+        if (minDistanceContrast == null) {
+            return confidenceFromDb;
+        }
+        final double confidenceFromContrast = clamp01(minDistanceContrast / confidenceNormContrast);
+        return Math.min(confidenceFromDb, confidenceFromContrast);
+    }
 
-        return Math.max(0.0, Math.min(1.0, minDistance / confidenceNormDb));
+    private static double clamp01(final double v) {
+        return Math.max(0.0, Math.min(1.0, v));
     }
 }

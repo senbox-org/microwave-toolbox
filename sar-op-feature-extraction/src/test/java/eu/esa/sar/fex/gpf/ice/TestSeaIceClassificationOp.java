@@ -144,6 +144,71 @@ public class TestSeaIceClassificationOp {
                 IceClassificationRules.OPEN_WATER, readIntPixel(classBand, 3, 0));
     }
 
+    /**
+     * A no-data HH pixel (the standard SAR border/invalid-region fill
+     * value) must come out as CLASS_NO_DATA, not silently floor to ~-100dB
+     * and read as maximal-confidence open water (confirmed by hand-tracing
+     * the actual default thresholds/formula in the adversarial review).
+     */
+    @Test
+    public void testNoDataPixelIsExcludedNotMisclassified() throws Exception {
+        final int w = 4, h = 4;
+        final Product srcProduct = TestUtils.createProduct("GRD", w, h);
+
+        final float[] hh = constant(w * h, -8f); // otherwise all "deformed ice"
+        final float[] hv = constant(w * h, -10f);
+        final Band hhBand = addDbBand(srcProduct, "Sigma0_HH", w, h, hh);
+        addDbBand(srcProduct, "Sigma0_HV", w, h, hv);
+
+        hhBand.setNoDataValue(-9999.0);
+        hhBand.setNoDataValueUsed(true);
+        hh[0] = -9999f;
+        hhBand.setData(ProductData.createInstance(hh));
+
+        final SeaIceClassificationOp op = new SeaIceClassificationOp();
+        op.setSourceProduct(srcProduct);
+
+        final Product target = op.getTargetProduct();
+        final Band classBand = target.getBand(SeaIceClassificationOp.ICE_CLASS_BAND_NAME);
+
+        assertEquals("a no-data HH pixel must come out as CLASS_NO_DATA, not a confident classification",
+                SeaIceClassificationOp.CLASS_NO_DATA, readIntPixel(classBand, 0, 0));
+        assertEquals("a genuinely valid deformed-ice pixel elsewhere must be unaffected",
+                IceClassificationRules.DEFORMED_ICE, readIntPixel(classBand, 2, 2));
+    }
+
+    /**
+     * Terrain-corrected/geocoded products (an extremely common "ready to
+     * classify" input) carry incidence angle as a full-resolution Band
+     * (e.g. "incidenceAngleFromEllipsoid"), not the "incident_angle"
+     * tie-point grid OperatorUtils.getIncidenceAngle looks for. Without the
+     * Band-name fallback, normalization silently disabled itself here with
+     * only a log warning.
+     */
+    @Test
+    public void testIncidenceAngleFallsBackToTerrainCorrectionBandName() throws Exception {
+        final int w = 2, h = 1;
+        final Product srcProduct = TestUtils.createProduct("GRD", w, h);
+        addDbBand(srcProduct, "Sigma0_HH", w, h, constant(w * h, -18f));
+        addDbBand(srcProduct, "Sigma0_HV", w, h, constant(w * h, -26f));
+
+        final Band incidenceAngleBand = new Band("incidenceAngleFromEllipsoid", ProductData.TYPE_FLOAT32, w, h);
+        incidenceAngleBand.setUnit(Unit.DEGREES);
+        srcProduct.addBand(incidenceAngleBand);
+        incidenceAngleBand.setData(ProductData.createInstance(new float[]{40f, 40f}));
+
+        final SeaIceClassificationOp op = new SeaIceClassificationOp();
+        op.setSourceProduct(srcProduct);
+
+        final Product target = op.getTargetProduct();
+        // Normalization only stays active (and these diagnostic bands only get added) if the
+        // Band-name fallback found "incidenceAngleFromEllipsoid" — without it, normalization
+        // silently disables and neither band would exist.
+        assertNotNull("incidence-angle normalization must have found the terrain-correction band",
+                target.getBand(SeaIceClassificationOp.CO_POL_NORMALIZED_BAND_NAME));
+        assertNotNull(target.getBand(SeaIceClassificationOp.CROSS_POL_NORMALIZED_BAND_NAME));
+    }
+
     private static Band addDbBand(final Product product, final String name, final int w, final int h,
                                    final float[] data) {
         final Band band = new Band(name, ProductData.TYPE_FLOAT32, w, h);

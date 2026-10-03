@@ -45,6 +45,18 @@ public class TestIceClassificationRules {
                 1, Double.compare(corrected, -20.0));
     }
 
+    /**
+     * Direction-only checks (above) would not catch a scale error (wrong
+     * multiplier, log base, missing n) that happened to preserve direction
+     * — an adversarial review flagged this gap. Hand-computed:
+     * cos(40 deg)=0.76604, cos(30 deg)=0.86603, ratio=0.88454,
+     * log10=-0.05327, *10*1.0=-0.5327, corrected = -20 - (-0.5327) = -19.4673.
+     */
+    @Test
+    public void testIncidenceAngleNormalizationExactMagnitude() {
+        assertEquals(-19.4672333, IceClassificationRules.normalizeIncidenceAngle(-20.0, 40.0, 30.0, 1.0), 1e-6);
+    }
+
     /** Test-plan item 2: rule cascade, including boundary pixels and the texture sub-conditions. */
     @Test
     public void testClassifyOpenWater() {
@@ -92,6 +104,23 @@ public class TestIceClassificationRules {
                 IceClassificationRules.classify(-20.0, -28.0, HV_OPEN, HH_OPEN, HV_DEFORMED, 999.0, null, null));
     }
 
+    /**
+     * A misconfigured/inverted threshold set (hvOpenWaterMax == hvDeformedMin) is never
+     * validated by the operator (it's a plausible operator-UI typo, not a crash), but the
+     * cascade itself must still resolve deterministically rather than depend on evaluation
+     * order in a way that could regress silently: the open-water branch is checked first, so
+     * it always wins a tie.
+     */
+    @Test
+    public void testClassifyTiedThresholdsAreDeterministic() {
+        final double tied = -16.0; // hvOpenWaterMax == hvDeformedMin == hhOpenWaterMax
+        // crossPolDb/coPolDb sit exactly on the tied value, satisfying BOTH the open-water "<="
+        // and the deformed-ice ">=" conditions simultaneously.
+        assertEquals("open-water branch (checked first) must win when hvOpenWaterMax == hvDeformedMin",
+                IceClassificationRules.OPEN_WATER,
+                IceClassificationRules.classify(tied, tied, tied, tied, tied, null, null, null));
+    }
+
     /** Test-plan item 3: low-wind gating. */
     @Test
     public void testLowWindGateReassignsOpenWater() {
@@ -126,7 +155,7 @@ public class TestIceClassificationRules {
     @Test
     public void testConfidenceIsZeroAtExactBoundary() {
         assertEquals(0.0, IceClassificationRules.confidence(HH_OPEN, HV_OPEN, null,
-                HV_OPEN, HH_OPEN, HV_DEFORMED, null, null, 5.0), EPS);
+                HV_OPEN, HH_OPEN, HV_DEFORMED, null, null, 5.0, 20.0), EPS);
     }
 
     @Test
@@ -134,6 +163,33 @@ public class TestIceClassificationRules {
         // crossPolDb is 10 dB from hvOpenWaterMax/hvDeformedMin and coPolDb is far from hhOpenWaterMax;
         // with confidenceNormDb=5.0 the normalized distance clamps to 1.0.
         assertEquals(1.0, IceClassificationRules.confidence(-40.0, -34.0, null,
-                HV_OPEN, HH_OPEN, HV_DEFORMED, null, null, 5.0), EPS);
+                HV_OPEN, HH_OPEN, HV_DEFORMED, null, null, 5.0, 20.0), EPS);
+    }
+
+    /**
+     * The fixed dimensional-inconsistency case: a contrast value moderately
+     * far (in contrast-units) from its threshold must NOT automatically
+     * saturate to confidence=1.0 just because that raw distance is large
+     * relative to a dB-scaled normalizer — it needs its own
+     * confidenceNormContrast scale. Backscatter here is far from every dB
+     * threshold (confidenceFromDb clamps to 1.0 on its own), so the result
+     * is entirely driven by the contrast term, isolating what's being tested.
+     */
+    @Test
+    public void testConfidenceContrastTermUsesItsOwnNormalizer() {
+        // contrast is 10 units from its threshold; confidenceNormContrast=20 -> 10/20=0.5, not 1.0.
+        final double confidence = IceClassificationRules.confidence(-40.0, -34.0, 50.0,
+                HV_OPEN, HH_OPEN, HV_DEFORMED, 40.0, null, 5.0, 20.0);
+        assertEquals(0.5, confidence, EPS);
+    }
+
+    @Test
+    public void testConfidenceIsMinOfDbAndContrastSubScores() {
+        // Backscatter is far from every dB threshold (confidenceFromDb would clamp to 1.0 alone),
+        // but contrast is close to its threshold (confidenceFromContrast is small) -> overall
+        // confidence must be driven down by the contrast term, not swamped by the dB term.
+        final double confidence = IceClassificationRules.confidence(-40.0, -34.0, 41.0,
+                HV_OPEN, HH_OPEN, HV_DEFORMED, 40.0, null, 5.0, 20.0);
+        assertEquals(1.0 / 20.0, confidence, EPS);
     }
 }

@@ -131,9 +131,16 @@ public final class SeaIceClassificationOp extends Operator {
             defaultValue = "3.0", label = "Low Wind Threshold (m/s)")
     private double lowWindThreshold = 3.0;
 
-    @Parameter(description = "dB (or contrast-unit, see class javadoc) distance to a threshold mapped to confidence 1.0.",
-            defaultValue = "5.0", label = "Confidence Norm")
+    @Parameter(description = "dB distance to a backscatter threshold mapped to confidence 1.0.",
+            defaultValue = "5.0", label = "Confidence Norm (dB)")
     private double confidenceNormDb = 5.0;
+
+    @Parameter(description = "GLCM-contrast-unit distance to a texture threshold mapped to confidence 1.0. "
+            + "Only matters when Contrast Open Water Max / Contrast Deformed Min are set: a separate "
+            + "normalizer is needed because contrast units are not dB and have no fixed physical scale "
+            + "(the literature notes absolute GLCM contrast is scene/quantization-dependent).",
+            defaultValue = "20.0", label = "Confidence Norm (Contrast)")
+    private double confidenceNormContrast = 20.0;
 
     @Parameter(description = "Emit the confidence band.", defaultValue = "true", label = "Output Confidence")
     private boolean outputConfidence = true;
@@ -142,6 +149,13 @@ public final class SeaIceClassificationOp extends Operator {
     public static final String ICE_CLASS_CONFIDENCE_BAND_NAME = "ice_class_confidence";
     public static final String CO_POL_NORMALIZED_BAND_NAME = "co_pol_normalized";
     public static final String CROSS_POL_NORMALIZED_BAND_NAME = "cross_pol_normalized";
+
+    /** Distinguishes "input was invalid/no-data here" from a real rule-cascade class (0-3). */
+    public static final byte CLASS_NO_DATA = -1;
+
+    private static final String[] INCIDENCE_ANGLE_BAND_FALLBACKS = {
+            "incidenceAngleFromEllipsoid", "localIncidenceAngle", "projectedLocalIncidenceAngle"
+    }; // names RangeDopplerGeocodingOp writes on terrain-corrected/geocoded products
 
     private Band coPolSourceBand;
     private Band crossPolSourceBand;
@@ -162,6 +176,16 @@ public final class SeaIceClassificationOp extends Operator {
     @Override
     public void initialize() throws OperatorException {
         try {
+            if (!(confidenceNormDb > 0.0)) {
+                throw new OperatorException("Confidence Norm (dB) must be > 0 (was " + confidenceNormDb + ").");
+            }
+            if (!(confidenceNormContrast > 0.0)) {
+                throw new OperatorException("Confidence Norm (Contrast) must be > 0 (was " + confidenceNormContrast + ").");
+            }
+            if (lowWindThreshold < 0.0) {
+                throw new OperatorException("Low Wind Threshold must be >= 0 (was " + lowWindThreshold + ").");
+            }
+
             width = sourceProduct.getSceneRasterWidth();
             height = sourceProduct.getSceneRasterHeight();
 
@@ -195,6 +219,13 @@ public final class SeaIceClassificationOp extends Operator {
             windSpeedSourceBand = resolveOptionalBand(windSpeedBandName, "Wind Speed Band");
 
             createTargetProduct();
+
+            SystemUtils.LOG.info("Sea-Ice-Classification: co-pol=" + coPolSourceBand.getName()
+                    + ", cross-pol=" + crossPolSourceBand.getName()
+                    + ", incidence-angle=" + (incidenceAngleSource != null ? incidenceAngleSource.getName() : "<none>")
+                    + " (normalization " + (normalizationActive ? "active" : "disabled") + ")"
+                    + ", texture=" + (contrastSourceBand != null ? contrastSourceBand.getName() : "<none>")
+                    + ", windSpeed=" + (windSpeedSourceBand != null ? windSpeedSourceBand.getName() : "<none>"));
 
         } catch (Throwable e) {
             OperatorUtils.catchOperatorException(getId(), e);
@@ -245,6 +276,18 @@ public final class SeaIceClassificationOp extends Operator {
         }
     }
 
+    /**
+     * Resolves the incidence-angle source. Beyond an explicit
+     * {@code incidenceAngleBandName} or the tie-point grid
+     * {@code OperatorUtils.getIncidenceAngle} looks for, this also falls
+     * back to the full-resolution Bands {@code RangeDopplerGeocodingOp}
+     * (SNAP's Terrain-Correction operator) writes on geocoded/
+     * terrain-corrected products — an extremely common "ready to classify"
+     * input type that carries no {@code "incident_angle"} tie-point grid at
+     * all. Without this fallback, normalization — "a core part of the
+     * algorithm's stated purpose" per §2.1 — silently disabled itself for
+     * that common case with only a log-level warning.
+     */
     private void resolveIncidenceAngleSource() {
         if (!incidenceAngleBandName.isEmpty()) {
             RasterDataNode node = sourceProduct.getBand(incidenceAngleBandName);
@@ -259,18 +302,34 @@ public final class SeaIceClassificationOp extends Operator {
             incidenceAngleSource = node;
         } else {
             incidenceAngleSource = OperatorUtils.getIncidenceAngle(sourceProduct);
+            if (incidenceAngleSource == null) {
+                for (final String fallbackName : INCIDENCE_ANGLE_BAND_FALLBACKS) {
+                    final Band band = sourceProduct.getBand(fallbackName);
+                    if (band != null) {
+                        incidenceAngleSource = band;
+                        break;
+                    }
+                }
+            }
         }
 
         normalizationActive = incidenceAngleNormalization;
         if (normalizationActive && incidenceAngleSource == null) {
-            SystemUtils.LOG.warning("Sea-Ice-Classification: no incidence angle band/tie-point grid found; "
-                    + "incidence-angle normalization disabled.");
+            SystemUtils.LOG.warning("Sea-Ice-Classification: no incidence angle tie-point grid, terrain-correction "
+                    + "band, or explicit Incidence Angle Band found; incidence-angle normalization disabled.");
             normalizationActive = false;
         }
     }
 
     private void resolveTextureBand() {
         if (!useTextureFeatures) {
+            return;
+        }
+        if (contrastOpenWaterMax == null && contrastDeformedMin == null) {
+            // Neither threshold is calibrated, so a contrast value can never change classify()'s
+            // or confidence()'s output (both short-circuit the texture sub-condition to "inactive"
+            // on a null threshold) - skip resolving/reading the band entirely rather than paying
+            // full per-pixel tile I/O for a value that provably cannot affect any output pixel.
             return;
         }
         final String prefix = textureBandPrefix.isEmpty() ? coPolSourceBand.getName() : textureBandPrefix;
@@ -291,12 +350,17 @@ public final class SeaIceClassificationOp extends Operator {
 
         classTargetBand = new Band(ICE_CLASS_BAND_NAME, ProductData.TYPE_INT8, width, height);
         classTargetBand.setUnit(Unit.CLASS);
-        classTargetBand.setDescription("0=open water, 1=level ice, 2=deformed ice, 3=ambiguous (low wind).");
+        classTargetBand.setDescription("0=open water, 1=level ice, 2=deformed ice, 3=ambiguous (low wind), "
+                + "-1=no-data (invalid/no-data input, not computed).");
+        classTargetBand.setNoDataValue(CLASS_NO_DATA);
+        classTargetBand.setNoDataValueUsed(true);
         targetProduct.addBand(classTargetBand);
 
         if (outputConfidence) {
             confidenceTargetBand = new Band(ICE_CLASS_CONFIDENCE_BAND_NAME, ProductData.TYPE_FLOAT32, width, height);
             confidenceTargetBand.setDescription("Min-distance-to-threshold heuristic, NOT a calibrated probability.");
+            confidenceTargetBand.setNoDataValue(Double.NaN);
+            confidenceTargetBand.setNoDataValueUsed(true);
             targetProduct.addBand(confidenceTargetBand);
         }
 
@@ -304,11 +368,15 @@ public final class SeaIceClassificationOp extends Operator {
             coPolNormalizedTargetBand = new Band(CO_POL_NORMALIZED_BAND_NAME, ProductData.TYPE_FLOAT32, width, height);
             coPolNormalizedTargetBand.setUnit(Unit.DB);
             coPolNormalizedTargetBand.setDescription("Co-pol backscatter after eq. 1 incidence-angle normalization.");
+            coPolNormalizedTargetBand.setNoDataValue(Double.NaN);
+            coPolNormalizedTargetBand.setNoDataValueUsed(true);
             targetProduct.addBand(coPolNormalizedTargetBand);
 
             crossPolNormalizedTargetBand = new Band(CROSS_POL_NORMALIZED_BAND_NAME, ProductData.TYPE_FLOAT32, width, height);
             crossPolNormalizedTargetBand.setUnit(Unit.DB);
             crossPolNormalizedTargetBand.setDescription("Cross-pol backscatter after eq. 1 incidence-angle normalization.");
+            crossPolNormalizedTargetBand.setNoDataValue(Double.NaN);
+            crossPolNormalizedTargetBand.setNoDataValueUsed(true);
             targetProduct.addBand(crossPolNormalizedTargetBand);
         }
     }
@@ -337,6 +405,23 @@ public final class SeaIceClassificationOp extends Operator {
             for (int y = y0; y < y0 + h; y++) {
                 for (int x = x0; x < x0 + w; x++) {
 
+                    // Co-pol/cross-pol are always required; incidence angle is required too when
+                    // normalization is active, since that's "a core part of the algorithm's stated
+                    // purpose" (§2.1), not an optional refinement. Without this check, a raw-0
+                    // no-data sample floors to ~-100dB via toDb() and reads as maximal-confidence
+                    // open water (confirmed by hand-tracing the actual default thresholds/formula).
+                    boolean valid = coPolSourceBand.isPixelValid(x, y) && crossPolSourceBand.isPixelValid(x, y);
+                    if (valid && normalizationActive) {
+                        valid = incidenceAngleSource.isPixelValid(x, y);
+                    }
+                    if (!valid) {
+                        writeIfPresent(targetTiles, classTargetBand, x, y, CLASS_NO_DATA);
+                        writeIfPresent(targetTiles, confidenceTargetBand, x, y, Double.NaN);
+                        writeIfPresent(targetTiles, coPolNormalizedTargetBand, x, y, Double.NaN);
+                        writeIfPresent(targetTiles, crossPolNormalizedTargetBand, x, y, Double.NaN);
+                        continue;
+                    }
+
                     double coPolDb = toDb(coPolTile.getSampleDouble(x, y), coPolUnit);
                     double crossPolDb = toDb(crossPolTile.getSampleDouble(x, y), crossPolUnit);
 
@@ -350,8 +435,15 @@ public final class SeaIceClassificationOp extends Operator {
                         writeIfPresent(targetTiles, crossPolNormalizedTargetBand, x, y, crossPolDb);
                     }
 
-                    final Double contrast = (contrastTile != null) ? contrastTile.getSampleDouble(x, y) : null;
-                    final Double windSpeed = (windSpeedTile != null) ? windSpeedTile.getSampleDouble(x, y) : null;
+                    // Contrast/wind-speed are optional, contributing inputs: an invalid pixel in
+                    // either degrades gracefully to "unavailable for this pixel" (same as the band
+                    // not being supplied at all), rather than voiding the whole classification -
+                    // GLCM in particular commonly has invalid pixels at its own window's borders,
+                    // and that alone shouldn't block a co-/cross-pol-only classification.
+                    final Double contrast = (contrastTile != null && contrastSourceBand.isPixelValid(x, y))
+                            ? contrastTile.getSampleDouble(x, y) : null;
+                    final Double windSpeed = (windSpeedTile != null && windSpeedSourceBand.isPixelValid(x, y))
+                            ? windSpeedTile.getSampleDouble(x, y) : null;
 
                     final byte ruleClass = IceClassificationRules.classify(coPolDb, crossPolDb,
                             hvOpenWaterMax, hhOpenWaterMax, hvDeformedMin,
@@ -364,7 +456,7 @@ public final class SeaIceClassificationOp extends Operator {
                     if (confidenceTargetBand != null) {
                         final double confidence = IceClassificationRules.confidence(coPolDb, crossPolDb, contrast,
                                 hvOpenWaterMax, hhOpenWaterMax, hvDeformedMin,
-                                contrastOpenWaterMax, contrastDeformedMin, confidenceNormDb);
+                                contrastOpenWaterMax, contrastDeformedMin, confidenceNormDb, confidenceNormContrast);
                         writeIfPresent(targetTiles, confidenceTargetBand, x, y, confidence);
                     }
                 }
