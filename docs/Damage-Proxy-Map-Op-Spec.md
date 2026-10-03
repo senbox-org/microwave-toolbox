@@ -248,6 +248,57 @@ output bands in one pass, same pattern as `SBASInversionOp`.
    despite an unreliable baseline — this is intentional (matches the spec
    text as written) and confirmed by the test suite, not an oversight.
 
+## 8b. Robustness fixes from an adversarial production-readiness review
+
+1. **No-data handling was entirely absent.** An asymmetric no-data pattern
+   between the pre-event and co-event coherence bands (realistic at scene
+   edges, since each pair has its own per-pair decorrelation-estimation
+   window) — e.g. a valid 0.8 pre-event baseline against a no-data (often
+   `0`) co-event value — read as a full-scale coherence drop and surfaced
+   as a false `DPM_class=2` ("likely damage"), not just a diagnostic
+   artifact. Fixed: `computeTileStack` now checks `isPixelValid()` on
+   every coherence/amplitude band contributing to a pixel before computing
+   anything, and voids the whole pixel to a new `CLASS_NO_DATA = -1` /
+   `DPM_mask=-1` / `DPM_confidence=-1` / NaN (score and diagnostic bands)
+   on any invalid input, all now properly declared as each band's no-data
+   value.
+2. **Co-event auto-selection (no `eventDate`) had no structural
+   validation.** "Pick the pair with the latest slave date" is only
+   unambiguous for the minimal 2-pair case; with 3+ coherence pairs
+   (plausible if a user feeds a multi-temporal monitoring stack rather than
+   a curated pair), auto-selection could silently guess wrong with no
+   error. A stricter date-interval-nesting validation was tried and
+   rejected — it falsely flagged the legitimate "star" network topology
+   (several pairs sharing one reference master date) that
+   `TestCoherenceBaseline` already exercises, since that shape is
+   geometrically indistinguishable from a genuinely ambiguous network using
+   date intervals alone. Fixed instead with a simple, safe rule:
+   `selectCoEvent` now requires an explicit `eventDate` whenever more than
+   2 coherence pairs are present.
+3. **Polarization auto-detection could silently pair the wrong
+   polarization's amplitude band.** `OperatorUtils.getBandPolarization`
+   returns `""` (not `null`) when a band name carries no polarization
+   token and product metadata fallback is also empty; `findAmplitudeBand`
+   previously treated an empty `pol` as "don't filter," silently matching
+   the first date-matching band by iteration order — in a dual/quad-pol
+   stack this could pair, say, a VH amplitude band with VV coherence.
+   Fixed: with `pol` blank, more than one date-matching calibrated
+   candidate is now rejected explicitly as ambiguous, directing the user
+   to set `coPolarization`.
+4. **Parameter validation gaps**: `initialize()` now rejects non-positive
+   `epsilonCoh`, `epsilonAmp`, and `ampNormDb` (previously any of these
+   being `<= 0` could silently produce a `0/0 = NaN` or distorted score).
+5. **`DPM_class`'s band description now states explicitly** that it is
+   NOT gated by `DPM_confidence` (point 7 above was previously only
+   documented in this markdown file, not visible to a user reading band
+   descriptions in SNAP Desktop's Product Explorer).
+6. **Added info-level logging** of the resolved co-event/pre-event pairs,
+   detected polarization, and resolved amplitude bands — previously there
+   was no diagnostic trail for any of the silent-heuristic decisions above.
+7. **Test coverage gaps closed**: a no-data co-event pixel, the >2-pairs
+   rejection, and the ambiguous-polarization rejection (plus its
+   resolution via an explicit `coPolarization`) are now all tested.
+
 ## 9. Out of scope
 
 - Automatic urban/built-up mask derivation (user supplies one, or omits it

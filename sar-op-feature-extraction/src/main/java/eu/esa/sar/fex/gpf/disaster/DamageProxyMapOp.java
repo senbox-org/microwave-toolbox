@@ -29,6 +29,7 @@ import org.esa.snap.core.gpf.annotations.Parameter;
 import org.esa.snap.core.gpf.annotations.SourceProduct;
 import org.esa.snap.core.gpf.annotations.TargetProduct;
 import org.esa.snap.core.util.ProductUtils;
+import org.esa.snap.core.util.SystemUtils;
 import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import org.esa.snap.engine_utilities.datamodel.Unit;
 import org.esa.snap.engine_utilities.gpf.OperatorUtils;
@@ -142,6 +143,8 @@ public final class DamageProxyMapOp extends Operator {
     public static final byte CLASS_NO_DAMAGE = 0;
     public static final byte CLASS_POSSIBLE_DAMAGE = 1;
     public static final byte CLASS_LIKELY_DAMAGE = 2;
+    /** Distinguishes "input was invalid/no-data here" from the real CLASS_NO_DAMAGE=0. */
+    public static final byte CLASS_NO_DATA = -1;
 
     private Band[] preEventCoherenceBands;
     private Band coEventCoherenceBand;
@@ -169,6 +172,15 @@ public final class DamageProxyMapOp extends Operator {
             if (lowThreshold >= damageThreshold) {
                 throw new OperatorException("Low Threshold (" + lowThreshold
                         + ") must be less than Damage Threshold (" + damageThreshold + ").");
+            }
+            if (!(epsilonCoh > 0.0)) {
+                throw new OperatorException("Coherence Epsilon must be > 0 (was " + epsilonCoh + ").");
+            }
+            if (!(epsilonAmp > 0.0)) {
+                throw new OperatorException("Amplitude Epsilon must be > 0 (was " + epsilonAmp + ").");
+            }
+            if (!(ampNormDb > 0.0)) {
+                throw new OperatorException("Amplitude Norm (dB) must be > 0 (was " + ampNormDb + ").");
             }
 
             width = sourceProduct.getSceneRasterWidth();
@@ -216,13 +228,36 @@ public final class DamageProxyMapOp extends Operator {
 
             createTargetProduct();
 
+            final StringBuilder preDates = new StringBuilder();
+            for (final CoherenceBaseline.CoherencePair p : selection.preEvent) {
+                if (preDates.length() > 0) {
+                    preDates.append(", ");
+                }
+                preDates.append(p.masterDate).append('_').append(p.slaveDate);
+            }
+            SystemUtils.LOG.info("Damage-Proxy-Map: co-event pair=" + selection.coEvent.masterDate + "_"
+                    + selection.coEvent.slaveDate + " (band " + coEventCoherenceBand.getName() + "), pre-event "
+                    + "baseline pair(s)=[" + preDates + "], polarization=" + pol
+                    + ", pre-amplitude=" + preAmplitudeBand.getName() + ", co-amplitude=" + coAmplitudeBand.getName());
+
         } catch (Throwable e) {
             OperatorUtils.catchOperatorException(getId(), e);
         }
     }
 
-    /** Finds a calibrated amplitude/intensity band whose name contains {@code dateToken} and matches {@code pol}. */
+    /**
+     * Finds a calibrated amplitude/intensity band whose name contains {@code dateToken} and
+     * matches {@code pol}. When {@code pol} is blank (the coherence band name carried no
+     * polarization token and product-level metadata fallback also came up empty —
+     * {@code OperatorUtils.getBandPolarization} returns {@code ""}, not {@code null}, in that
+     * case), this does NOT silently fall back to "match the first date-matching band in
+     * iteration order": in a dual/quad-pol stack that would silently pair the wrong
+     * polarization's amplitude with the coherence band. Instead, with {@code pol} blank, more
+     * than one date-matching calibrated band is treated as ambiguous and rejected explicitly,
+     * directing the user to set {@code coPolarization}.
+     */
     private static Band findAmplitudeBand(final Product product, final String dateToken, final String pol) {
+        final List<Band> candidates = new ArrayList<>();
         for (final Band band : product.getBands()) {
             final Unit.UnitType unitType = Unit.getUnitType(band);
             if (unitType != Unit.UnitType.INTENSITY && unitType != Unit.UnitType.INTENSITY_DB
@@ -232,15 +267,33 @@ public final class DamageProxyMapOp extends Operator {
             if (!band.getName().contains(dateToken)) {
                 continue;
             }
-            if (pol != null && !pol.isEmpty()) {
+            candidates.add(band);
+        }
+
+        if (pol != null && !pol.isEmpty()) {
+            for (final Band band : candidates) {
                 final String bandPol = OperatorUtils.getPolarizationFromBandName(band.getName());
-                if (bandPol == null || bandPol.isEmpty() || !bandPol.equalsIgnoreCase(pol)) {
-                    continue;
+                if (bandPol != null && bandPol.equalsIgnoreCase(pol)) {
+                    return band;
                 }
             }
-            return band;
+            return null;
         }
-        return null;
+
+        if (candidates.size() > 1) {
+            final StringBuilder names = new StringBuilder();
+            for (final Band b : candidates) {
+                if (names.length() > 0) {
+                    names.append(", ");
+                }
+                names.append(b.getName());
+            }
+            throw new OperatorException("Ambiguous amplitude band for date '" + dateToken + "': no polarization "
+                    + "could be auto-detected (the coherence band name carried none, and product metadata "
+                    + "fallback was also empty), and " + candidates.size() + " calibrated candidates matched "
+                    + "that date: [" + names + "]. Set the 'Polarization' parameter explicitly.");
+        }
+        return candidates.isEmpty() ? null : candidates.get(0);
     }
 
     private Band resolveOptionalBand(final String bandName, final String paramLabel) {
@@ -267,34 +320,51 @@ public final class DamageProxyMapOp extends Operator {
 
         scoreTargetBand = new Band(DPM_SCORE_BAND_NAME, ProductData.TYPE_FLOAT32, width, height);
         scoreTargetBand.setUnit(Unit.INDEX);
-        scoreTargetBand.setDescription("Combined damage proxy score (eq. 6).");
+        scoreTargetBand.setDescription("Combined damage proxy score (eq. 6). NaN where input coherence/amplitude was invalid/no-data.");
+        scoreTargetBand.setNoDataValue(Double.NaN);
+        scoreTargetBand.setNoDataValueUsed(true);
         targetProduct.addBand(scoreTargetBand);
 
         maskTargetBand = new Band(DPM_MASK_BAND_NAME, ProductData.TYPE_INT8, width, height);
-        maskTargetBand.setDescription("1 where DPM_score >= damageThreshold and confidence == 1, 0 otherwise.");
+        maskTargetBand.setDescription("1 where DPM_score >= damageThreshold and confidence == 1, 0 otherwise. "
+                + "-1 where the input was invalid/no-data.");
+        maskTargetBand.setNoDataValue(-1);
+        maskTargetBand.setNoDataValueUsed(true);
         targetProduct.addBand(maskTargetBand);
 
         if (outputClassified) {
             classTargetBand = new Band(DPM_CLASS_BAND_NAME, ProductData.TYPE_INT8, width, height);
             classTargetBand.setUnit(Unit.CLASS);
-            classTargetBand.setDescription("0=no damage, 1=possible damage, 2=likely damage.");
+            classTargetBand.setDescription("0=no damage, 1=possible damage, 2=likely damage, -1=no-data "
+                    + "(invalid input, not computed). NOTE: unlike DPM_mask, this class is NOT gated by "
+                    + "DPM_confidence - a pixel can read 'likely damage' here while DPM_confidence=0 "
+                    + "(unreliable pre-event baseline); check both bands together.");
+            classTargetBand.setNoDataValue(CLASS_NO_DATA);
+            classTargetBand.setNoDataValueUsed(true);
             targetProduct.addBand(classTargetBand);
         }
 
         if (outputConfidence) {
             confidenceTargetBand = new Band(DPM_CONFIDENCE_BAND_NAME, ProductData.TYPE_INT8, width, height);
             confidenceTargetBand.setDescription("0 where the pre-event baseline was already decorrelated or "
-                    + "the pixel is layover/shadow/outside the urban mask; 1 otherwise.");
+                    + "the pixel is layover/shadow/outside the urban mask; 1 otherwise. "
+                    + "-1 where the input itself was invalid/no-data.");
+            confidenceTargetBand.setNoDataValue(-1);
+            confidenceTargetBand.setNoDataValueUsed(true);
             targetProduct.addBand(confidenceTargetBand);
         }
 
         coherenceLossTargetBand = new Band(COHERENCE_LOSS_BAND_NAME, ProductData.TYPE_FLOAT32, width, height);
         coherenceLossTargetBand.setDescription("Normalized coherence loss (eq. 3), diagnostic.");
+        coherenceLossTargetBand.setNoDataValue(Double.NaN);
+        coherenceLossTargetBand.setNoDataValueUsed(true);
         targetProduct.addBand(coherenceLossTargetBand);
 
         amplitudeChangeTargetBand = new Band(AMPLITUDE_CHANGE_DB_BAND_NAME, ProductData.TYPE_FLOAT32, width, height);
         amplitudeChangeTargetBand.setUnit(Unit.DB);
         amplitudeChangeTargetBand.setDescription("Co-event minus pre-event backscatter, dB (eq. 4), diagnostic.");
+        amplitudeChangeTargetBand.setNoDataValue(Double.NaN);
+        amplitudeChangeTargetBand.setNoDataValueUsed(true);
         targetProduct.addBand(amplitudeChangeTargetBand);
     }
 
@@ -323,6 +393,36 @@ public final class DamageProxyMapOp extends Operator {
 
             for (int y = y0; y < y0 + h; y++) {
                 for (int x = x0; x < x0 + w; x++) {
+
+                    // Any invalid/no-data input voids the pixel outright: an asymmetric
+                    // no-data pattern between pre/co coherence (realistic at scene edges,
+                    // since each pair has its own per-pair decorrelation-estimation window)
+                    // would otherwise read as a full-scale coherence drop and surface as a
+                    // false "likely damage" - exactly the worst place for a disaster-response
+                    // product to hallucinate damage.
+                    boolean valid = coEventCoherenceBand.isPixelValid(x, y)
+                            && preAmplitudeBand.isPixelValid(x, y) && coAmplitudeBand.isPixelValid(x, y);
+                    if (valid) {
+                        for (final Band preBand : preEventCoherenceBands) {
+                            if (!preBand.isPixelValid(x, y)) {
+                                valid = false;
+                                break;
+                            }
+                        }
+                    }
+                    if (!valid) {
+                        writeIfPresent(targetTiles, scoreTargetBand, x, y, Double.NaN);
+                        writeIfPresent(targetTiles, maskTargetBand, x, y, -1);
+                        writeIfPresent(targetTiles, coherenceLossTargetBand, x, y, Double.NaN);
+                        writeIfPresent(targetTiles, amplitudeChangeTargetBand, x, y, Double.NaN);
+                        if (classTargetBand != null) {
+                            writeIfPresent(targetTiles, classTargetBand, x, y, CLASS_NO_DATA);
+                        }
+                        if (confidenceTargetBand != null) {
+                            writeIfPresent(targetTiles, confidenceTargetBand, x, y, -1);
+                        }
+                        continue;
+                    }
 
                     double gammaPreSum = 0.0;
                     for (final Tile preCohTile : preCohTiles) {

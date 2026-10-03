@@ -147,6 +147,94 @@ public class TestDamageProxyMapOp {
                 1, readIntPixel(confidenceBand, 0, 0));
     }
 
+    @Test
+    public void testRejectsMoreThanTwoPairsWithoutEventDate() {
+        final int w = 2, h = 2;
+        final Product srcProduct = TestUtils.createProduct("GRD", w, h);
+        addCohBand(srcProduct, "coh_IW1_VV_01Jan2023_01Feb2023", w, h, constant(w * h, 0.8f));
+        addCohBand(srcProduct, "coh_IW1_VV_01Feb2023_15Mar2023", w, h, constant(w * h, 0.3f));
+        addCohBand(srcProduct, "coh_IW1_VV_01Feb2023_20Apr2023", w, h, constant(w * h, 0.3f));
+        addAmpBand(srcProduct, "Sigma0_VV_01Feb2023", w, h, constant(w * h, 0.01f));
+        addAmpBand(srcProduct, "Sigma0_VV_20Apr2023", w, h, constant(w * h, 0.01f));
+
+        final DamageProxyMapOp op = new DamageProxyMapOp();
+        op.setSourceProduct(srcProduct);
+
+        try {
+            op.getTargetProduct();
+            fail("Expected an OperatorException: auto-selection is ambiguous with more than 2 coherence pairs");
+        } catch (OperatorException e) {
+            // expected
+        }
+    }
+
+    @Test
+    public void testAmbiguousPolarizationRequiresExplicitParameter() {
+        final int w = 2, h = 2;
+        final Product srcProduct = TestUtils.createProduct("GRD", w, h);
+        // Coherence band name carries no polarization token, so auto-detection returns "".
+        addCohBand(srcProduct, "coh_IW1_01Jan2023_01Feb2023", w, h, constant(w * h, 0.8f));
+        addCohBand(srcProduct, "coh_IW1_01Feb2023_15Mar2023", w, h, constant(w * h, 0.2f));
+        // Two calibrated amplitude candidates for the same date, no polarization filter possible.
+        addAmpBand(srcProduct, "Sigma0_VV_01Feb2023", w, h, constant(w * h, 0.01f));
+        addAmpBand(srcProduct, "Sigma0_VH_01Feb2023", w, h, constant(w * h, 0.001f));
+        addAmpBand(srcProduct, "Sigma0_VV_15Mar2023", w, h, constant(w * h, 0.01f));
+        addAmpBand(srcProduct, "Sigma0_VH_15Mar2023", w, h, constant(w * h, 0.001f));
+
+        final DamageProxyMapOp op = new DamageProxyMapOp();
+        op.setSourceProduct(srcProduct);
+
+        try {
+            op.getTargetProduct();
+            fail("Expected an OperatorException: ambiguous amplitude band without a detectable polarization");
+        } catch (OperatorException e) {
+            // expected
+        }
+
+        // Setting coPolarization explicitly resolves the ambiguity.
+        final DamageProxyMapOp op2 = new DamageProxyMapOp();
+        op2.setSourceProduct(srcProduct);
+        op2.setParameter("coPolarization", "vv");
+        assertNotNull(op2.getTargetProduct());
+    }
+
+    /**
+     * A no-data co-event coherence pixel against a VALID pre-event baseline
+     * (an asymmetric, realistic no-data pattern — each coherence pair has
+     * its own per-pair decorrelation-estimation window) must come out as
+     * CLASS_NO_DATA, not a spurious "likely damage" — the exact failure
+     * mode the adversarial review traced through the math by hand.
+     */
+    @Test
+    public void testNoDataCoEventPixelIsExcludedNotMisclassified() throws Exception {
+        final int w = 2, h = 2;
+        final Product srcProduct = TestUtils.createProduct("GRD", w, h);
+
+        final float[] cohPre = constant(w * h, 0.8f);
+        final float[] cohCo = constant(w * h, 0.8f); // unperturbed everywhere except pixel 0
+        final Band coCohBand = addCohBand(srcProduct, "coh_IW1_VV_01Jan2023_01Feb2023", w, h, cohPre);
+        final Band coEventCohBand = addCohBand(srcProduct, "coh_IW1_VV_01Feb2023_15Mar2023", w, h, cohCo);
+        addAmpBand(srcProduct, "Sigma0_VV_01Feb2023", w, h, constant(w * h, 0.01f));
+        addAmpBand(srcProduct, "Sigma0_VV_15Mar2023", w, h, constant(w * h, 0.01f));
+
+        coEventCohBand.setNoDataValue(0.0);
+        coEventCohBand.setNoDataValueUsed(true);
+        cohCo[0] = 0.0f; // pixel (0,0): no-data in the co-event pair only, valid (0.8) in the baseline
+        coEventCohBand.setData(ProductData.createInstance(cohCo));
+
+        final DamageProxyMapOp op = new DamageProxyMapOp();
+        op.setSourceProduct(srcProduct);
+
+        final Product target = op.getTargetProduct();
+        final Band classBand = target.getBand(DamageProxyMapOp.DPM_CLASS_BAND_NAME);
+
+        assertEquals("a no-data co-event coherence pixel must come out as CLASS_NO_DATA, "
+                        + "not a false 'likely damage' from an apparent full-scale coherence drop",
+                DamageProxyMapOp.CLASS_NO_DATA, readIntPixel(classBand, 0, 0));
+        assertEquals("an unaffected pixel elsewhere must classify normally",
+                DamageProxyMapOp.CLASS_NO_DAMAGE, readIntPixel(classBand, 1, 1));
+    }
+
     private static Band addCohBand(final Product product, final String name, final int w, final int h,
                                     final float[] data) {
         final Band band = new Band(name, ProductData.TYPE_FLOAT32, w, h);

@@ -142,6 +142,22 @@ public final class CoherenceBaseline {
             }
             coEvent = matches.get(0);
         } else {
+            // Auto-selecting "the pair with the latest slave date" as the co-event pair is only
+            // safe when there are exactly 2 pairs total - the minimal, unambiguous-by-construction
+            // case (one baseline pair, one co-event pair). With 3+ pairs, a redundant/multi-reference
+            // network (plausible input from MultiMasterInSAROp/SBASInversionOp, or any ongoing
+            // time-series-monitoring stack that happens to also be used for damage mapping) can
+            // have a topology where "latest slave date" is not actually the pair spanning the real
+            // event - silently guessing would be a quiet wrong answer, not a crash. A stricter,
+            // date-interval-nesting check was tried here and rejected: it falsely flagged the
+            // perfectly legitimate "star" network (several pairs sharing one reference master date)
+            // that TestCoherenceBaseline already exercises, because that shape is geometrically
+            // indistinguishable from a genuinely ambiguous network using date intervals alone.
+            if (pairs.size() > 2) {
+                throw new IllegalArgumentException("Cannot auto-select a co-event pair from " + pairs.size()
+                        + " coherence bands without eventDate - auto-selection is only unambiguous for the "
+                        + "minimal case of exactly 2 pairs (1 baseline + 1 co-event). Pass eventDate explicitly.");
+            }
             CoherencePair latest = pairs.get(0);
             for (final CoherencePair p : pairs) {
                 if (p.slaveEpochMillis > latest.slaveEpochMillis) {
