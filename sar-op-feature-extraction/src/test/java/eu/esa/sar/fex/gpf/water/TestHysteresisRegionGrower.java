@@ -103,4 +103,69 @@ public class TestHysteresisRegionGrower {
     public void testRejectsGrowThresholdNotBelowSeedThreshold() {
         HysteresisRegionGrower.grow(new float[]{0.5f}, 1, 1, 0.3, 0.5, 10);
     }
+
+    @Test(expected = IllegalArgumentException.class)
+    public void testRejectsNaNSeedThreshold() {
+        // Without an explicit NaN check, "growThreshold >= NaN" is false (all NaN comparisons
+        // are false in Java), so this would otherwise silently pass validation and return an
+        // all-false mask instead of raising.
+        HysteresisRegionGrower.grow(new float[]{0.5f}, 1, 1, Double.NaN, 0.3, 10);
+    }
+
+    @Test(expected = IllegalArgumentException.class)
+    public void testRejectsNaNGrowThreshold() {
+        HysteresisRegionGrower.grow(new float[]{0.5f}, 1, 1, 0.5, Double.NaN, 10);
+    }
+
+    @Test(expected = IllegalArgumentException.class)
+    public void testRejectsScoresLengthMismatch() {
+        HysteresisRegionGrower.grow(new float[]{0.5f, 0.5f, 0.5f}, 2, 2, 0.5, 0.3, 10);
+    }
+
+    /** A NaN score (not a NaN threshold) is a legitimate "no-data, exclude this pixel" signal, not an error. */
+    @Test
+    public void testNaNScoreIsExcludedNotRejected() {
+        final float[] scores = {Float.NaN, 0.9f, 0.1f, 0.1f};
+        final boolean[] result = HysteresisRegionGrower.grow(scores, 2, 2, 0.5, 0.3, 10);
+        assertFalse("a NaN score must never be seeded or grown into", result[0]);
+        assertTrue(result[1]);
+    }
+
+    /**
+     * Test-plan item 3's boundary semantics: the `>=` comparisons are load-bearing for pixel
+     * classification at the exact threshold value, but were previously untested (every existing
+     * fixture used values strictly above/below the thresholds, so a `>` vs `>=` regression would
+     * have passed unnoticed).
+     */
+    @Test
+    public void testPixelExactlyAtSeedThresholdIsSeeded() {
+        final float[] scores = {(float) SEED_THRESHOLD, 0.0f, 0.0f, 0.0f};
+        final boolean[] result = HysteresisRegionGrower.grow(scores, 2, 2, SEED_THRESHOLD, GROW_THRESHOLD, 10);
+        assertTrue(result[0]);
+    }
+
+    @Test
+    public void testPixelExactlyAtGrowThresholdIsAbsorbed() {
+        final float[] scores = {0.9f, (float) GROW_THRESHOLD};
+        final boolean[] result = HysteresisRegionGrower.grow(scores, 2, 1, SEED_THRESHOLD, GROW_THRESHOLD, 10);
+        assertTrue("a neighbour exactly at growThreshold must be absorbed (>=, not >)", result[1]);
+    }
+
+    /**
+     * Test-plan item 3's "8-connected" claim, isolated to a pure diagonal hop: every existing
+     * fixture happened to also be reachable 4-connected, so a regression to true 4-connectivity
+     * would have passed every prior test in this file unnoticed.
+     */
+    @Test
+    public void testPureDiagonalNeighbourIsReachable() {
+        // 3x3: seed at (0,0), grow-eligible only at the diagonal (1,1); (1,0) and (0,1) are
+        // deliberately left below growThreshold so the only path to (1,1) is the diagonal hop.
+        final float[] scores = {
+                0.9f, 0.0f, 0.0f,
+                0.0f, 0.4f, 0.0f,
+                0.0f, 0.0f, 0.0f};
+        final boolean[] result = HysteresisRegionGrower.grow(scores, 3, 3, SEED_THRESHOLD, GROW_THRESHOLD, 10);
+        assertTrue("a pure-diagonal (Chebyshev) neighbour must be reachable under true 8-connectivity",
+                result[1 * 3 + 1]);
+    }
 }

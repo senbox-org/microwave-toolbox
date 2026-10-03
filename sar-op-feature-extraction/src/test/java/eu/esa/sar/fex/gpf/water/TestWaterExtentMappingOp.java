@@ -75,6 +75,44 @@ public class TestWaterExtentMappingOp {
     }
 
     @Test
+    public void testThrowsWhenSteepnessNotPositive() {
+        final Product srcProduct = TestUtils.createProduct("GRD", 4, 4);
+        addFloatBand(srcProduct, "Sigma0_VV", Unit.INTENSITY_DB, 4, 4, constant(4 * 4, -20f));
+        addFloatBand(srcProduct, "slope", Unit.DEGREES, 4, 4, constant(4 * 4, 0f));
+
+        final WaterExtentMappingOp op = new WaterExtentMappingOp();
+        op.setSourceProduct(srcProduct);
+        op.setParameter("slopeBandName", "slope");
+        op.setParameter("vvSteepness", 0.0); // a steepness of 0 divides by zero in the sigmoid
+
+        try {
+            op.getTargetProduct();
+            fail("Expected an OperatorException for a non-positive steepness");
+        } catch (OperatorException e) {
+            // expected
+        }
+    }
+
+    @Test
+    public void testThrowsWhenWeightsNegative() {
+        final Product srcProduct = TestUtils.createProduct("GRD", 4, 4);
+        addFloatBand(srcProduct, "Sigma0_VV", Unit.INTENSITY_DB, 4, 4, constant(4 * 4, -20f));
+        addFloatBand(srcProduct, "slope", Unit.DEGREES, 4, 4, constant(4 * 4, 0f));
+
+        final WaterExtentMappingOp op = new WaterExtentMappingOp();
+        op.setSourceProduct(srcProduct);
+        op.setParameter("slopeBandName", "slope");
+        op.setParameter("wVV", -0.1);
+
+        try {
+            op.getTargetProduct();
+            fail("Expected an OperatorException for a negative weight");
+        } catch (OperatorException e) {
+            // expected
+        }
+    }
+
+    @Test
     public void testRequiresCoPolBand() {
         final Product srcProduct = TestUtils.createProduct("GRD", 4, 4);
         // Only a cross-pol band, no VV/HH.
@@ -208,6 +246,93 @@ public class TestWaterExtentMappingOp {
                 WaterExtentMappingOp.CLASS_FLOODED_VEGETATION, readIntPixel(classBand, 4, 2));
         assertEquals("dry land must stay classified no-water",
                 WaterExtentMappingOp.CLASS_NO_WATER, readIntPixel(classBand, 1, 0));
+    }
+
+    /**
+     * A no-data VV pixel (the standard SAR border/invalid-region fill value)
+     * must come out as CLASS_NO_DATA, not get floored to ~-100dB and read as
+     * maximal water membership (the exact failure mode the adversarial
+     * review found: zero-padded border pixels silently misclassified as
+     * high-confidence water).
+     */
+    @Test
+    public void testNoDataPixelIsExcludedNotMisclassified() throws Exception {
+        final int w = 4, h = 4;
+        final Product srcProduct = TestUtils.createProduct("GRD", w, h);
+
+        final float[] vv = constant(w * h, -22f); // otherwise all "open water"
+        final float[] vh = constant(w * h, -28f);
+        final Band vvBand = addFloatBand(srcProduct, "Sigma0_VV", Unit.INTENSITY_DB, w, h, vv);
+        addFloatBand(srcProduct, "Sigma0_VH", Unit.INTENSITY_DB, w, h, vh);
+        addFloatBand(srcProduct, "slope", Unit.DEGREES, w, h, constant(w * h, 0f));
+
+        vvBand.setNoDataValue(-9999.0);
+        vvBand.setNoDataValueUsed(true);
+        // Mark pixel (0,0) as no-data by writing the declared no-data value into VV there.
+        vv[0] = -9999f;
+        vvBand.setData(ProductData.createInstance(vv));
+
+        final WaterExtentMappingOp op = new WaterExtentMappingOp();
+        op.setSourceProduct(srcProduct);
+        op.setParameter("slopeBandName", "slope");
+
+        final Product target = op.getTargetProduct();
+        final Band classBand = target.getBand(WaterExtentMappingOp.CLASS_BAND_NAME);
+        final Band maskBand = target.getBand(WaterExtentMappingOp.MASK_BAND_NAME);
+
+        assertEquals("a no-data VV pixel must come out as CLASS_NO_DATA, not a confident classification",
+                WaterExtentMappingOp.CLASS_NO_DATA, readIntPixel(classBand, 0, 0));
+        assertEquals("the no-data sentinel must also propagate to the mask band",
+                -1, readIntPixel(maskBand, 0, 0));
+        assertEquals("a genuinely valid open-water pixel elsewhere must be unaffected",
+                WaterExtentMappingOp.CLASS_WATER, readIntPixel(classBand, 2, 2));
+    }
+
+    /**
+     * Forces the target product to be computed across multiple JAI tiles
+     * (the whole-scene doExecute/computeTileStack split's reason for
+     * existing was never actually exercised at a non-origin tile offset by
+     * any prior test) and confirms classification at a pixel far from
+     * (0,0) still matches the same expectations as the single-tile test.
+     */
+    @Test
+    public void testClassificationCorrectAcrossMultipleTiles() throws Exception {
+        final int w = 24, h = 24;
+        final Product srcProduct = TestUtils.createProduct("GRD", w, h);
+        srcProduct.setPreferredTileSize(6, 6); // forces a 4x4 grid of tiles over the 24x24 scene
+
+        final float[] vv = new float[w * h];
+        final float[] vh = new float[w * h];
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                final int idx = y * w + x;
+                final boolean isWaterRow = y >= 9 && y <= 15;
+                if (isWaterRow) {
+                    vv[idx] = -22f;
+                    vh[idx] = -28f;
+                } else {
+                    vv[idx] = -5f;
+                    vh[idx] = -10f;
+                }
+            }
+        }
+        addFloatBand(srcProduct, "Sigma0_VV", Unit.INTENSITY_DB, w, h, vv);
+        addFloatBand(srcProduct, "Sigma0_VH", Unit.INTENSITY_DB, w, h, vh);
+        addFloatBand(srcProduct, "slope", Unit.DEGREES, w, h, constant(w * h, 0f));
+
+        final WaterExtentMappingOp op = new WaterExtentMappingOp();
+        op.setSourceProduct(srcProduct);
+        op.setParameter("slopeBandName", "slope");
+
+        final Product target = op.getTargetProduct();
+        final Band classBand = target.getBand(WaterExtentMappingOp.CLASS_BAND_NAME);
+
+        // (20, 20) and (20, 3) both fall in tiles away from the origin tile under a 6x6 tiling
+        // of a 24x24 scene; this is exactly the alignment a srcIdx=ty*width+tx bug would scramble.
+        assertEquals("water zone pixel in a non-origin tile must still classify correctly",
+                WaterExtentMappingOp.CLASS_WATER, readIntPixel(classBand, 20, 12));
+        assertEquals("dry-land pixel in a non-origin tile must still classify correctly",
+                WaterExtentMappingOp.CLASS_NO_WATER, readIntPixel(classBand, 20, 3));
     }
 
     private static Band addFloatBand(final Product product, final String name, final String unit,

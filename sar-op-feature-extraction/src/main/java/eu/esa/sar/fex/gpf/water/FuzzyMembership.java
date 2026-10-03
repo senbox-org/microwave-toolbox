@@ -45,7 +45,10 @@ public final class FuzzyMembership {
      * simply omit inactive terms (e.g. no HAND band supplied) from both
      * arrays rather than pre-normalizing themselves.
      *
-     * @param memberships membership scores in [0, 1], one per active criterion
+     * @param memberships membership scores in [0, 1], one per active criterion; a NaN entry
+     *                    is rejected rather than silently poisoning the result — callers are
+     *                    expected to filter out invalid/no-data pixels before calling this,
+     *                    not rely on it to absorb them
      * @param weights     non-negative weights, same length as {@code memberships},
      *                    summing to a positive value
      */
@@ -63,6 +66,10 @@ public final class FuzzyMembership {
 
         double logSum = 0.0;
         for (int i = 0; i < memberships.length; i++) {
+            if (Double.isNaN(memberships[i])) {
+                throw new IllegalArgumentException("membership[" + i + "] is NaN - caller must exclude "
+                        + "invalid/no-data pixels before computing a fuzzy score, not pass NaN through");
+            }
             final double mu = Math.max(memberships[i], MIN_MEMBERSHIP);
             logSum += (weights[i] / weightSum) * Math.log(mu);
         }

@@ -31,6 +31,7 @@ import org.esa.snap.core.gpf.annotations.SourceProduct;
 import org.esa.snap.core.gpf.annotations.TargetProduct;
 import org.esa.snap.core.dataop.resamp.ResamplingFactory;
 import org.esa.snap.core.util.ProductUtils;
+import org.esa.snap.core.util.SystemUtils;
 import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import org.esa.snap.engine_utilities.datamodel.Unit;
 import org.esa.snap.engine_utilities.gpf.OperatorUtils;
@@ -171,6 +172,8 @@ public final class WaterExtentMappingOp extends Operator {
     public static final byte CLASS_WATER = 1;
     public static final byte CLASS_PERMANENT_WATER = 2;
     public static final byte CLASS_FLOODED_VEGETATION = 3;
+    /** Distinguishes "input was invalid/no-data here" from the real CLASS_NO_WATER=0. */
+    public static final byte CLASS_NO_DATA = -1;
 
     private static final double DB_FLOOR_LINEAR = 1e-10; // avoids log10(0) for near-zero calibrated samples
 
@@ -207,6 +210,18 @@ public final class WaterExtentMappingOp extends Operator {
             if (maxGrowIterations < 1) {
                 throw new OperatorException("Max Grow Iterations must be at least 1.");
             }
+            validatePositive("VV Steepness", vvSteepness);
+            validatePositive("VH Steepness", vhSteepness);
+            validatePositive("Slope Steepness", slopeSteepness);
+            validatePositive("HAND Steepness", handSteepness);
+            if (wVV < 0 || wVH < 0 || wSlope < 0 || wHand < 0) {
+                throw new OperatorException("Fuzzy combination weights (VV/VH/Slope/HAND) must all be >= 0.");
+            }
+            if (wVV + wSlope <= 0) {
+                // VV and slope are always active; VH/HAND may or may not be, so this is the
+                // tightest check possible here without yet knowing which optional bands exist.
+                throw new OperatorException("At least one of VV Weight / Slope Weight must be > 0.");
+            }
 
             width = sourceProduct.getSceneRasterWidth();
             height = sourceProduct.getSceneRasterHeight();
@@ -227,13 +242,41 @@ public final class WaterExtentMappingOp extends Operator {
             }
 
             resolveSlopeBand();
-            handSourceBand = resolveOptionalBand(handBandName, "HAND Band Name");
-            referenceWaterSourceBand = resolveOptionalBand(referenceWaterBandName, "Reference Water Band Name");
+            try {
+                handSourceBand = resolveOptionalBand(handBandName, "HAND Band Name");
+                referenceWaterSourceBand = resolveOptionalBand(referenceWaterBandName, "Reference Water Band Name");
 
-            createTargetProduct();
+                createTargetProduct();
+            } catch (Throwable e) {
+                // resolveSlopeBand() may have already created internalSlopeProduct (a real
+                // GPF.createProduct chain, potentially with its own DEM resources); the
+                // framework does not call dispose() when initialize() throws, so without this
+                // the sub-product would be orphaned on every failed configure/retry.
+                disposeInternalSlopeProduct();
+                throw e;
+            }
+
+            SystemUtils.LOG.info("Water-Extent-Mapping: co-pol=" + vvSourceBand.getName()
+                    + ", cross-pol=" + (vhSourceBand != null ? vhSourceBand.getName() : "<none>")
+                    + ", slope=" + slopeSourceBand.getName() + (slopeComputedInternally ? " (internal DEM)" : "")
+                    + ", HAND=" + (handSourceBand != null ? handSourceBand.getName() : "<none>")
+                    + ", referenceWater=" + (referenceWaterSourceBand != null ? referenceWaterSourceBand.getName() : "<none>"));
 
         } catch (Throwable e) {
             OperatorUtils.catchOperatorException(getId(), e);
+        }
+    }
+
+    private static void validatePositive(final String paramLabel, final double value) {
+        if (!(value > 0.0)) { // also rejects NaN
+            throw new OperatorException(paramLabel + " must be > 0 (was " + value + ").");
+        }
+    }
+
+    private void disposeInternalSlopeProduct() {
+        if (internalSlopeProduct != null) {
+            internalSlopeProduct.dispose();
+            internalSlopeProduct = null;
         }
     }
 
@@ -320,17 +363,25 @@ public final class WaterExtentMappingOp extends Operator {
 
         classTargetBand = new Band(CLASS_BAND_NAME, ProductData.TYPE_INT8, width, height);
         classTargetBand.setUnit(Unit.CLASS);
-        classTargetBand.setDescription("0=no water, 1=open/flood water, 2=permanent water, 3=flooded vegetation.");
+        classTargetBand.setDescription("0=no water, 1=open/flood water, 2=permanent water, 3=flooded vegetation, "
+                + "-1=no-data (invalid/no-data input pixel, not computed).");
+        classTargetBand.setNoDataValue(CLASS_NO_DATA);
+        classTargetBand.setNoDataValueUsed(true);
         targetProduct.addBand(classTargetBand);
 
         maskTargetBand = new Band(MASK_BAND_NAME, ProductData.TYPE_INT8, width, height);
-        maskTargetBand.setDescription("1 where water_class > 0, 0 otherwise.");
+        maskTargetBand.setDescription("1 where water_class > 0, 0 where water_class == 0, "
+                + "-1 where the input was invalid/no-data.");
+        maskTargetBand.setNoDataValue(-1);
+        maskTargetBand.setNoDataValueUsed(true);
         targetProduct.addBand(maskTargetBand);
 
         if (slopeComputedInternally) {
             slopeDiagTargetBand = new Band(SLOPE_DIAG_BAND_NAME, ProductData.TYPE_FLOAT32, width, height);
             slopeDiagTargetBand.setUnit(Unit.DEGREES);
             slopeDiagTargetBand.setDescription("Slope computed internally via Compute-Slope-Aspect (diagnostic).");
+            slopeDiagTargetBand.setNoDataValue(Double.NaN);
+            slopeDiagTargetBand.setNoDataValueUsed(true);
             targetProduct.addBand(slopeDiagTargetBand);
         }
     }
@@ -351,35 +402,76 @@ public final class WaterExtentMappingOp extends Operator {
             final float[] slopeDeg = readBandRaw(slopeSourceBand);
             final float[] handM = (handSourceBand != null) ? readBandRaw(handSourceBand) : null;
             final float[] refWaterPct = (referenceWaterSourceBand != null) ? readBandRaw(referenceWaterSourceBand) : null;
-            pm.worked(30);
+            pm.worked(20);
 
-            fwsArray = computeFuzzyWaterScore(vvDb, vhDb, slopeDeg, handM);
+            // Any contributing band's no-data/invalid pixel voids the whole pixel: with no
+            // trustworthy input there is no basis for a confident classification one way or
+            // the other, so it must come out as CLASS_NO_DATA, not silently fall through the
+            // membership/threshold math (e.g. a 0 linear sample at a scene's no-data border
+            // would otherwise floor to ~-100dB and read as maximal water membership).
+            final boolean[] valid = computeValidityMask();
+            pm.worked(10);
+
+            fwsArray = computeFuzzyWaterScore(vvDb, vhDb, slopeDeg, handM, valid);
             pm.worked(30);
 
             final boolean[] grown = HysteresisRegionGrower.grow(fwsArray, width, height,
                     fuzzyThreshold, growThreshold, maxGrowIterations);
-            pm.worked(30);
+            pm.worked(20);
 
-            classArray = classify(grown, vhDb, vvDb, refWaterPct);
+            classArray = classify(grown, vhDb, vvDb, refWaterPct, valid);
             maskArray = new byte[width * height];
             for (int i = 0; i < maskArray.length; i++) {
-                maskArray[i] = (byte) (classArray[i] > CLASS_NO_WATER ? 1 : 0);
+                maskArray[i] = (classArray[i] == CLASS_NO_DATA) ? (byte) -1
+                        : (byte) (classArray[i] > CLASS_NO_WATER ? 1 : 0);
             }
 
             if (slopeComputedInternally) {
-                slopeDiagArray = slopeDeg;
+                slopeDiagArray = slopeDeg.clone();
+                for (int i = 0; i < slopeDiagArray.length; i++) {
+                    if (!valid[i]) {
+                        slopeDiagArray[i] = Float.NaN;
+                    }
+                }
             }
 
             pm.worked(10);
         } catch (Throwable e) {
             OperatorUtils.catchOperatorException(getId(), e);
         } finally {
-            if (internalSlopeProduct != null) {
-                internalSlopeProduct.dispose();
-                internalSlopeProduct = null;
-            }
+            disposeInternalSlopeProduct();
             pm.done();
         }
+    }
+
+    /**
+     * A pixel is valid only if every band actually contributing to its fuzzy score is valid
+     * there (per {@link org.esa.snap.core.datamodel.RasterDataNode#isPixelValid(int, int)},
+     * which honours both a declared no-data value and any valid-pixel expression). HAND and
+     * reference-water are included when supplied, since they do contribute a term/branch when
+     * present; the optional bands are not independently nulled out per-pixel, to keep the
+     * output's confidence semantics simple (either the pixel was computed from fully-trusted
+     * inputs, or it is CLASS_NO_DATA — no partial-credit middle ground).
+     */
+    private boolean[] computeValidityMask() {
+        final boolean[] valid = new boolean[width * height];
+        for (int y = 0; y < height; y++) {
+            for (int x = 0; x < width; x++) {
+                final int i = y * width + x;
+                boolean ok = vvSourceBand.isPixelValid(x, y) && slopeSourceBand.isPixelValid(x, y);
+                if (ok && vhSourceBand != null) {
+                    ok = vhSourceBand.isPixelValid(x, y);
+                }
+                if (ok && handSourceBand != null) {
+                    ok = handSourceBand.isPixelValid(x, y);
+                }
+                if (ok && referenceWaterSourceBand != null) {
+                    ok = referenceWaterSourceBand.isPixelValid(x, y);
+                }
+                valid[i] = ok;
+            }
+        }
+        return valid;
     }
 
     /**
@@ -410,7 +502,8 @@ public final class WaterExtentMappingOp extends Operator {
     }
 
     private float[] computeFuzzyWaterScore(final float[] vvDb, final float[] vhDb,
-                                            final float[] slopeDeg, final float[] handM) {
+                                            final float[] slopeDeg, final float[] handM,
+                                            final boolean[] valid) {
 
         final int numTerms = 2 + (vhDb != null ? 1 : 0) + (handM != null ? 1 : 0); // VV + slope always active
         final double[] weights = new double[numTerms];
@@ -427,6 +520,10 @@ public final class WaterExtentMappingOp extends Operator {
         final float[] fws = new float[width * height];
         final double[] memberships = new double[numTerms];
         for (int i = 0; i < fws.length; i++) {
+            if (!valid[i]) {
+                fws[i] = Float.NaN;
+                continue;
+            }
             int mi = 0;
             memberships[mi++] = FuzzyMembership.sigmoid(vvDb[i], vvThreshold, vvSteepness);
             if (vhDb != null) {
@@ -442,13 +539,17 @@ public final class WaterExtentMappingOp extends Operator {
     }
 
     /**
-     * Classification priority order per §2.4: permanent water first, then
-     * (optionally) flooded vegetation, then generic open/flood water.
+     * Classification priority order per §2.4: no-data first (voids everything else), then
+     * permanent water, then (optionally) flooded vegetation, then generic open/flood water.
      */
     private byte[] classify(final boolean[] grown, final float[] vhDb, final float[] vvDb,
-                             final float[] refWaterPct) {
+                             final float[] refWaterPct, final boolean[] valid) {
         final byte[] result = new byte[grown.length];
         for (int i = 0; i < grown.length; i++) {
+            if (!valid[i]) {
+                result[i] = CLASS_NO_DATA;
+                continue;
+            }
             if (!grown[i]) {
                 result[i] = CLASS_NO_WATER;
                 continue;
@@ -506,10 +607,7 @@ public final class WaterExtentMappingOp extends Operator {
         classArray = null;
         maskArray = null;
         slopeDiagArray = null;
-        if (internalSlopeProduct != null) {
-            internalSlopeProduct.dispose();
-            internalSlopeProduct = null;
-        }
+        disposeInternalSlopeProduct();
     }
 
     /**

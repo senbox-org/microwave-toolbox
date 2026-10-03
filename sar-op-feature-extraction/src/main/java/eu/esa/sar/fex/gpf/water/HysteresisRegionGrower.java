@@ -48,8 +48,18 @@ public final class HysteresisRegionGrower {
     public static boolean[] grow(final float[] scores, final int width, final int height,
                                   final double seedThreshold, final double growThreshold,
                                   final int maxIterations) {
+        if (Double.isNaN(seedThreshold) || Double.isNaN(growThreshold)) {
+            // Without this, "growThreshold >= seedThreshold" below is false for NaN either way
+            // (all NaN comparisons are false in Java), silently passing a broken configuration
+            // through to produce an all-false mask instead of raising.
+            throw new IllegalArgumentException("seedThreshold/growThreshold must not be NaN");
+        }
         if (growThreshold >= seedThreshold) {
             throw new IllegalArgumentException("growThreshold must be less than seedThreshold");
+        }
+        if (scores.length != width * height) {
+            throw new IllegalArgumentException("scores.length (" + scores.length
+                    + ") must equal width*height (" + (width * height) + ")");
         }
 
         final boolean[] inRegion = new boolean[scores.length];

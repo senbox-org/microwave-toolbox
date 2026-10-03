@@ -200,9 +200,12 @@ strong evidence *against* water), which can drag the combined fuzzy score
 *below* `growThreshold` before the pixel is ever grown into the mask — so
 the post-hoc §2.4 flooded-vegetation delta rule never gets a chance to
 apply. In the worked example used for the test (VV=-20 dB, VH=-14 dB),
-default weights give `FWS ≈ 0.135` (below the default `growThreshold=0.3`),
-while down-weighting VH (e.g. `wVV=0.65`, `wVH=0.05`, `wSlope=0.30`) gives
-`FWS ≈ 0.67` and correctly reaches the flooded-vegetation classification.
+default weights give `FWS ≈ 0.116` (below the default `growThreshold=0.3`;
+an earlier draft of this note claimed ≈0.135, which doesn't recompute from
+the code's actual defaults — caught by an adversarial review, corrected
+here, the qualitative conclusion is unaffected), while down-weighting VH
+(e.g. `wVV=0.65`, `wVH=0.05`, `wSlope=0.30`) gives `FWS ≈ 0.67` and
+correctly reaches the flooded-vegetation classification.
 
 This mirrors a real, literature-documented difficulty (flooded vegetation
 is intrinsically ambiguous in backscatter precisely because VH rises
@@ -214,6 +217,61 @@ documented here rather than silently "fixed" by changing the defaults,
 since lowering `wVH` globally would weaken open-water/land separation for
 everyone who doesn't need the flooded-vegetation class
 (`outputFloodedVegetation` defaults to `false` for exactly this reason).
+
+## 8b. Robustness fixes from an adversarial production-readiness review
+
+A follow-up adversarial review (independent of the implementation pass)
+found and these were then fixed:
+
+1. **No-data handling was entirely absent.** A no-data (or otherwise
+   invalid/masked) pixel in VV, VH, slope, HAND, or reference-water would
+   flow straight through the dB conversion and fuzzy-membership math — a
+   `0` linear VV sample (the standard SAR border/invalid-region fill
+   value) floors to ≈-100dB, which reads as *maximal* water membership
+   under the default threshold, silently painting scene borders as
+   high-confidence water. Fixed: `doExecute` now builds a per-pixel
+   validity mask via `RasterDataNode.isPixelValid()` across every band
+   actually contributing to that pixel's score, and any invalid input
+   voids the whole pixel to a new `CLASS_NO_DATA = -1` (distinct from
+   `CLASS_NO_WATER = 0`), propagated to `water_mask` (-1) and
+   `fuzzy_water_score`/`slope` (NaN, both already no-data-enabled bands).
+2. **Resource leak on a failed `initialize()` after slope resolution.**
+   `resolveSlopeBand()` can create a real `Compute-Slope-Aspect`
+   sub-product (with its own DEM resources) via `GPF.createProduct`; if a
+   *later* step in `initialize()` then throws (e.g. a bad `handBandName`),
+   the SNAP framework does not call `dispose()` on a failed `initialize()`,
+   so that sub-product was permanently orphaned. Fixed by disposing it
+   explicitly in a catch block around the remaining initialization steps.
+3. **NaN silently poisoned results instead of raising.** `FuzzyMembership.weightedGeometricMean`
+   now rejects a NaN membership with `IllegalArgumentException` — callers
+   (i.e. this operator) are expected to exclude invalid pixels *before*
+   calling it (per fix 1), not rely on it to silently absorb them.
+   `HysteresisRegionGrower.grow` now also rejects a NaN `seedThreshold`/
+   `growThreshold` (a configuration error) explicitly, rather than relying
+   on "all NaN comparisons are false" to silently produce an all-false
+   mask. A NaN *score* at a given pixel (the no-data signal from fix 1)
+   remains a legitimate, intentional "exclude this pixel" input — these
+   are two different things rejecting different levels of the system.
+4. **Parameter validation gaps**: `initialize()` now rejects a non-positive
+   steepness (`vvSteepness`/`vhSteepness`/`slopeSteepness`/`handSteepness`
+   — a steepness of 0 divides by zero in the sigmoid) and a negative fuzzy
+   weight, both previously silently accepted.
+5. **Test coverage gaps closed**: exact-threshold boundary behavior
+   (`>=`, previously only exercised with values strictly off the
+   threshold), true 8-connectivity isolated to a pure-diagonal hop
+   (previously every fixture was also reachable 4-connected), and the
+   whole-scene `doExecute`/`computeTileStack` split exercised across a
+   real multi-tile product (previously every test product was smaller
+   than one JAI tile, so `srcIdx` alignment at a non-origin tile offset
+   was never actually tested).
+
+Not fixed (left as-is, with reasoning): the full-scene memory footprint
+(several float/byte arrays for the whole raster, already disclosed in the
+class javadoc as a known v1 scaling limitation) was not restructured into
+a streaming/tiled algorithm — doing so would require a fundamentally
+different region-growing approach (e.g. a tiled union-find with
+cross-tile merging) and is a larger redesign than a "fix," not a
+robustness gap in the current design's own terms.
 
 ## 9. Out of scope
 
