@@ -1,6 +1,6 @@
 # SAR Bathymetry Retrieval Operator — Spec
 
-**Status:** proposed
+**Status:** implemented (`eu.esa.sar.fex.gpf.oceantools.BathymetryRetrievalOp`)
 **Owner:** sar-op-feature-extraction
 **Companion to:** existing `WindFieldEstimationOp` (both are empirical/
 spectral ocean retrievals on the same GRD/wave-mode product family; see
@@ -44,9 +44,15 @@ efficiency.
 ### 2.2 Spectral estimation
 
 Per tile: detrend (subtract tile mean), apply a 2-D Hanning window, compute
-the 2-D FFT as two passes of a 1-D FFT (`org.apache.commons.math3.transform.FastFourierTransformer`,
-rows then columns — the standard separable approach for a real 2-D FFT;
-no new FFT library needed). Form the power spectrum `S(kx, ky)`.
+the 2-D FFT as two passes of a 1-D FFT using `edu.emory.mathcs.jtransforms.fft.DoubleFFT_1D`
+— **not** commons-math3 as an earlier draft of this spec assumed: confirmed
+by reading `WindFieldEstimationOp.java` (same module), which already does
+tiled 2-D FFT via JTransforms (`perform2DFFT`/`computeSpectrum`) and
+annulus-based wavenumber-band filtering (`applyAnnulusToSpec`) for its own
+wind-direction estimation. That machinery is a close structural match for
+this op's needs and is worth reusing/adapting rather than re-implementing;
+it does **not** include azimuth-cutoff compensation, which this op still
+needs to add new. Form the power spectrum `S(kx, ky)`.
 
 Restrict the search to the physically plausible ocean-swell wavenumber
 band:
@@ -210,19 +216,84 @@ explicitly in the operator's `doExecute`/`initialize` split.
 5. **Integration: real site** — a Sentinel-1 scene over a charted shallow
    coastal area with published Co-ReSyF or equivalent validation (e.g.
    German Bight), compare `bathymetry` against nautical-chart depths.
+6. **Integration: Copernicus Marine reference comparison** — Copernicus
+   Marine launched a global coastal satellite-derived bathymetry product
+   (Nov 2025) including a wave-kinematics layer; unlike a single published
+   validation site, this gives a standing, authoritative, free reference
+   for *any* coastal Sentinel-1 scene, not just the handful of sites with
+   their own published validation papers. Compare `bathymetry` against the
+   corresponding Copernicus Marine tile for at least one scene outside the
+   classic German Bight/Portuguese-coast validation sites, to check the
+   implementation generalizes rather than having been tuned to one place.
 
 ## 8. Dependencies
 
-- Apache commons-math3 `FastFourierTransformer` (already a dependency per
-  `SBAS-Inversion-Op-Spec.md` §8) — used for the two-pass separable 2-D
-  FFT; requires tile padding to a power-of-two side length (handled in
-  §2.1).
+- `edu.emory.mathcs.jtransforms.fft.DoubleFFT_1D` — already a transitive
+  dependency of `sar-op-feature-extraction` (confirmed: already imported
+  and used by `WindFieldEstimationOp.java` in the same module) — used for
+  the two-pass separable 2-D FFT; requires tile padding to a power-of-two
+  side length (handled in §2.1).
 - No new third-party libraries.
-- **Audit item, not assumed:** check whether `WindFieldEstimationOp`
-  already contains azimuth-cutoff-compensation or cross-spectral
-  estimation code that §2.2 could reuse instead of re-implementing —
-  flagged explicitly since I could not confirm this from outside the
-  codebase.
+- **Resolved (was an audit item):** `WindFieldEstimationOp` has reusable
+  tiled-2D-FFT and annulus-wavenumber-filtering machinery (`perform2DFFT`/
+  `computeSpectrum`/`applyAnnulusToSpec`), worth adapting rather than
+  re-implementing from scratch, but it does **not** include azimuth-cutoff
+  compensation — that part of §2.2 is still new code.
+
+## 8a. Implementation notes (additions/corrections beyond the table above)
+
+1. **Pixel spacing resolved via `CrsGeoCoding`-independent Vincenty distance,
+   not metadata.** The operator computes `pixelSpacingX`/`pixelSpacingY`
+   directly from the source product's geo-coding (two short geodesic
+   distances at the scene center), rather than trying metadata
+   `range_spacing`/`azimuth_spacing` first the way `ComputeSlopeAspectOp`
+   does — simpler, and correct for any geocoding type (map-projected or
+   tie-point), not just products carrying that specific metadata field.
+2. **`sourceBandName` parameter added** (default empty = auto-detect
+   VV/HH-preferred, falling back to any calibrated band) — the spec's own
+   §4 table didn't list one, but ocean scenes are sometimes single-pol with
+   no polarization token in the band name at all, so an explicit override
+   is needed the same way the other three ops in this batch needed one.
+3. **`interpolateNearest` added as its own `IDWInterpolator` method**
+   rather than approximating "nearest" via IDW with an extreme power — a
+   dedicated nearest-sample pick has none of the numerical edge cases
+   (huge exponents, floating-point tie-breaking) an extreme-power
+   approximation would.
+4. **The wave-period bootstrap's exact selection rule, left ambiguous in
+   this spec's original text** ("the `depthMax`-deepest-estimated tiles"
+   — on inspection, physically ill-defined, since you can't estimate depth
+   without already knowing the period you're trying to bootstrap): resolved
+   as "the top decile of valid tiles by wavelength (lowest wavenumber),
+   averaged via the deep-water limit `omega=sqrt(g*k)`" when no
+   `deepWaterRegionBandName` is supplied. Documented in
+   `resolveWavePeriod`'s javadoc, not left implicit.
+5. **A real accuracy-conditioning finding, confirmed by direct
+   calculation while building the integration test, not asserted from
+   theory:** the depth-from-wavenumber inversion's sensitivity
+   (`dDepth/dWavenumber`) grows sharply as depth approaches the method's
+   deep-water asymptote relative to wavelength — e.g. at depth=45m with a
+   ~150m wavelength (`depth/wavelength ≈ 0.3`), `dDepth/dWavenumber ≈
+   -2500`, meaning an FFT-resolution-scale wavenumber error (unavoidable
+   at any finite tile size) produces a depth error an order of magnitude
+   larger than the same wavenumber error would at depth=10-20m
+   (`dDepth/dWavenumber` roughly -350 to -1100 there). This is the
+   method's own known conditioning near its validity ceiling — the spec's
+   own test-plan item 2 already named this for the solver in isolation —
+   not an implementation defect, confirmed by feeding the FFT's actual
+   recovered wavenumber into `DispersionInversion.solve` directly and
+   getting the identical result the full operator produced. Practical
+   consequence for users: treat `depthMax` as a hard ceiling on what the
+   method will *attempt*, not a claim that accuracy is uniform up to that
+   ceiling — accuracy degrades well before 60m, closer to the 10-40m range
+   the original Wiehle & Lehner/Co-ReSyF validation figures (§1, §7 item
+   4-6) actually cover.
+6. **Test coverage**: `TestDispersionInversion` (6), `TestSpectralEstimator`
+   (5, including exact wavelength/direction recovery within one FFT bin
+   for a known plane wave), `TestIDWInterpolator` (6), and
+   `TestBathymetryRetrievalOp` (4, including an end-to-end synthetic
+   two-depth-zone scene) all pass — 21 tests total, chosen (per finding 5
+   above) to sit in the method's well-conditioned depth range rather than
+   near its ceiling.
 
 ## 9. Out of scope
 
@@ -236,6 +307,25 @@ explicitly in the operator's `doExecute`/`initialize` split.
   a future enhancement if interpolation quality proves insufficient).
 - Temporal averaging across repeat passes to improve depth-estimate
   stability (v1 is single-scene).
+- **Wavelet-based spectral estimation** — recent literature (Portuguese
+  nearshore and Eastern Florida Sentinel-1 studies, 2024) reports wavelets
+  extending the valid depth-inversion range further into the shoaling zone
+  than a windowed-FFT approach can, since wavelets handle the
+  non-stationary wavelength-shortening signal better than an approach
+  assuming local stationarity per tile. Flagged here as a credible Tier-2
+  upgrade path for a future version, not adopted for v1: FFT is simpler to
+  implement correctly and validate first, and the dependency (JTransforms)
+  is already available, whereas a wavelet implementation would need new
+  library research.
+- **Deep-learning / physics-enhanced hybrid retrieval** — recent work
+  (2025) reports substantially better accuracy than the classical
+  wave-dispersion approach (one study: RMSE 1.44m -> 0.78m in the 0-30m
+  range using a physics-informed DL model on dual-pol Sentinel-1).
+  Deliberately excluded here, consistent with the ML-exclusion policy
+  applied throughout this gap-analysis batch (Water-Extent-Mapping,
+  Sea-Ice-Classification) — noted so the accuracy ceiling of the classical
+  v1 approach is known, not hidden, in case this tradeoff needs revisiting
+  later.
 
 ## 10. References
 
@@ -252,4 +342,6 @@ explicitly in the operator's `doExecute`/`initialize` split.
   synthetic aperture radar wave mode imagettes.* Journal of Geophysical
   Research, 103(C4), 7833-7846 (azimuth-cutoff compensation).
 - Co-ReSyF project (ESA-funded), methodology archived on Zenodo.
+- Copernicus Marine Service, global coastal satellite-derived bathymetry
+  product (launched Nov 2025; intertidal/optical/wave-kinematics layers).
 - `SAR-Application-Operators-Gap-Analysis.md` §B.3 #6.

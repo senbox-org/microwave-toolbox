@@ -16,4 +16,5 @@ eu.esa.sar.fex.gpf.changedetection.RPCAOp$Spi
 eu.esa.sar.fex.gpf.water.WaterExtentMappingOp$Spi
 eu.esa.sar.fex.gpf.disaster.DamageProxyMapOp$Spi
 eu.esa.sar.fex.gpf.ice.SeaIceClassificationOp$Spi
+eu.esa.sar.fex.gpf.oceantools.BathymetryRetrievalOp$Spi
 
