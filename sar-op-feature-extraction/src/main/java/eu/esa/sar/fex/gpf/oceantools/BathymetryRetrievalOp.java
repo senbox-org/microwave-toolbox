@@ -423,14 +423,14 @@ public final class BathymetryRetrievalOp extends Operator {
                     continue;
                 }
 
-                final double[][] tilePixels = readTile(tx, ty, tw, th);
-                if (tilePixels == null) {
+                final TileData tileData = readTile(tx, ty, tw, th);
+                if (tileData == null) {
                     continue; // too much invalid/no-data source coverage to trust this tile
                 }
 
                 final SpectralEstimator.PeakResult peak = SpectralEstimator.findDominantWave(
-                        tilePixels, pixelSpacingX, pixelSpacingY, minWavelength, maxWavelength,
-                        azimuthCutoffWavelength);
+                        tileData.samples, tileData.valid, pixelSpacingX, pixelSpacingY, minWavelength,
+                        maxWavelength, azimuthCutoffWavelength);
                 if (peak.valid && peak.quality > MIN_TILE_QUALITY) {
                     results.add(new TileSpectrum(centerX, centerY, peak));
                 }
@@ -439,26 +439,46 @@ public final class BathymetryRetrievalOp extends Operator {
         return results;
     }
 
-    /** Reads one tile's source samples, or null if too much of it is invalid/no-data to trust. */
-    private double[][] readTile(final int tx, final int ty, final int tw, final int th) {
+    /** One tile's raw source samples plus a matching per-pixel validity mask (see {@link #readTile}). */
+    private static final class TileData {
+        final double[][] samples;
+        final boolean[][] valid;
+
+        TileData(final double[][] samples, final boolean[][] valid) {
+            this.samples = samples;
+            this.valid = valid;
+        }
+    }
+
+    /**
+     * Reads one tile's source samples and per-pixel validity, or null if too much of it is
+     * invalid/no-data to trust. The validity mask is passed through to {@code SpectralEstimator} so
+     * that a minority-invalid tile (e.g. one straddling a coastal-mask/land boundary, which this
+     * operator's nearshore AOI makes routine, not rare) doesn't let invalid samples - commonly a
+     * no-data fill such as 0 - pollute the tile mean/FFT as if they were real data.
+     */
+    private TileData readTile(final int tx, final int ty, final int tw, final int th) {
         final Tile srcTile = getSourceTile(sourceBand, new Rectangle(tx, ty, tw, th));
-        final double[][] result = new double[th][tw];
+        final double[][] samples = new double[th][tw];
+        final boolean[][] valid = new boolean[th][tw];
         int invalidCount = 0;
         for (int y = 0; y < th; y++) {
             for (int x = 0; x < tw; x++) {
                 final int ax = tx + x;
                 final int ay = ty + y;
-                if (!sourceBand.isPixelValid(ax, ay)) {
+                final boolean pixelValid = sourceBand.isPixelValid(ax, ay);
+                valid[y][x] = pixelValid;
+                if (!pixelValid) {
                     invalidCount++;
                 }
-                result[y][x] = srcTile.getSampleDouble(ax, ay);
+                samples[y][x] = srcTile.getSampleDouble(ax, ay);
             }
         }
         final int total = tw * th;
         if (invalidCount > total / 2) {
             return null; // majority invalid - not a usable tile
         }
-        return result;
+        return new TileData(samples, valid);
     }
 
     private static int getMaskSample(final Band band, final int x, final int y) {

@@ -295,6 +295,81 @@ explicitly in the operator's `doExecute`/`initialize` split.
    above) to sit in the method's well-conditioned depth range rather than
    near its ceiling.
 
+## 8b. Robustness fixes from an adversarial production-readiness review
+
+A follow-up adversarial review (independent of the implementation pass,
+and of this spec's own §8a) found and these were then fixed:
+
+1. **No per-pixel validity masking in the spectral-estimation path.**
+   `BathymetryRetrievalOp.readTile` only rejected a tile outright if a
+   *majority* of its pixels were invalid/no-data; any minority-invalid
+   tile (realistic and routine here, not a corner case — a tile
+   straddling a coastal-mask/land boundary is exactly where this
+   operator's nearshore AOI runs) still passed every pixel's raw value,
+   including a no-data fill (commonly `0`), straight into
+   `SpectralEstimator.findDominantWave` with no masking at all. That
+   polluted the tile mean (and therefore the detrended/windowed signal)
+   with the invalid region's value, creating a sharp *internal* step at
+   the mask boundary that a Hann window — which only tapers the tile's
+   outer edge — cannot suppress, injecting spurious spectral energy that
+   could win the peak search and report a confidently-wrong (not
+   low-quality-flagged) depth in exactly the near-shore region where
+   accuracy matters most. Fixed: `readTile` now also returns a per-pixel
+   validity mask; `SpectralEstimator.findDominantWave` gained an
+   overload taking that mask, computing the tile mean over valid pixels
+   only and zero-filling (the neutral "no deviation from the mean"
+   value) any invalid pixel post-detrend rather than windowing its raw
+   value.
+2. **Azimuth-cutoff compensation's quality score was computed on the
+   compensated power it is trying to boost, not the physical power that
+   boost is approximating.** The Gaussian compensation factor
+   (`exp(ky²·β²)`, capped at 100x) amplifies power at high azimuth
+   wavenumber uniformly, whether that power is a real wave signal the
+   azimuth MTF suppressed or just the ever-present speckle/leakage noise
+   floor at that wavenumber — at this operator's own *default*
+   parameters (`azimuthCutoffWavelength=200`), the cap saturates well
+   inside the default search annulus, so a noise bin there could win the
+   peak search and, scored on its own (amplified) power, still report
+   high confidence. Fixed: peak *location* is still chosen on
+   compensated power (that boost is still needed to recover a real
+   high-ky wave the MTF suppressed), but `quality` is now scored on raw,
+   uncompensated power at that same location against the raw background
+   — an amplified-noise pick now honestly reports low confidence instead
+   of inheriting the compensation factor's inflation. Also fixed a
+   misleading comment on `MAX_AZIMUTH_COMPENSATION` that described the
+   cap as acting near `k_azimuth -> 0` (where the Gaussian is ~1, i.e.
+   no boost at all) rather than at large `|k_azimuth|`, where it
+   actually engages.
+3. **Newton-Raphson divergence (`Result.invalid()` reached via the
+   solver's own convergence logic, not upfront parameter validation) was
+   entirely untested** — traced by direct calculation and confirmed
+   self-limiting (no infinite loop or oscillation risk: when no real
+   root exists, `Math.cosh` overflow drives `sech -> 0` within a handful
+   of iterations, hitting the existing `fPrime == 0.0` guard well inside
+   `maxIterations`), but a regression to that guard would have gone
+   undetected. Fixed by adding a test that constructs a genuine
+   no-real-root case (`omega` above the dispersion relation's deep-water
+   supremum for a given `k`) and asserts rejection.
+4. **Test coverage gaps closed**: a minority-invalid tile masked
+   correctly, the azimuth-compensation path active at all (every
+   pre-existing test used `azimuthCutoffWavelength=0.0`), and the
+   raw-vs-compensated-power confidence split (a deliberately
+   adversarial two-wave tile where the compensated-power search picks
+   the physically weaker signal, and confidence must reflect that) are
+   now all tested. Total: 26 tests in this module's three math classes
+   (up from 21), 189/189 in the full module regression.
+
+Not fixed (left as-is, with reasoning): `IDWInterpolator`'s disclosed
+"naive O(validPixels * numSamples)" cost (§2.5, acceptable per its own
+javadoc "since the coastal AOI and the sparse sample count are both
+expected to be modest") was estimated during this review at several
+seconds to tens of seconds for a 2-million-pixel coastal AOI against a
+few thousand samples, scaling linearly into the multi-minute range for a
+larger full-scene coastal strip — a real, now-quantified cost, but
+restructuring it with a spatial index is a larger v2 change than a
+robustness "fix," consistent with how `Water-Extent-Mapping-Op-Spec.md`
+§8b treated its own analogous full-scene memory-footprint finding.
+
 ## 9. Out of scope
 
 - Automatic coastline/AOI delineation (user supplies `coastalMaskBandName`).

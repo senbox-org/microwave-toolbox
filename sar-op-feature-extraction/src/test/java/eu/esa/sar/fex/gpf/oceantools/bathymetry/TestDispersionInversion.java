@@ -94,6 +94,24 @@ public class TestDispersionInversion {
         assertFalse("a converged depth above depthMax must be rejected, not silently returned", result.valid);
     }
 
+    /**
+     * No real root exists when {@code omega^2 >= g*k} (the dispersion relation's deep-water limit,
+     * {@code g*k*tanh(k*d) -> g*k} as {@code d -> infinity}, is a strict upper bound on the
+     * left-hand side) - confirms the Newton-Raphson loop's own divergence handling (not just
+     * upfront parameter validation) is actually reachable and returns {@code Result.invalid()}
+     * rather than looping indefinitely or returning a wrong value.
+     */
+    @Test
+    public void testRejectsWhenNoRealRootExists() {
+        final double k = 2.0 * Math.PI / 100.0;
+        final double omegaAtInfiniteDepth = Math.sqrt(G * k); // supremum of g*k*tanh(k*d) over d >= 0
+        final double omega = omegaAtInfiniteDepth * 1.1; // 10% above the supremum - no d solves this
+
+        final DispersionInversion.Result result = DispersionInversion.solve(k, omega, 60.0, 1e-6, 30);
+        assertFalse("no depth satisfies the dispersion relation here; must reject, not hang or return a value",
+                result.valid);
+    }
+
     @Test
     public void testRejectsInvalidInputs() {
         assertFalse(DispersionInversion.solve(0.0, 1.0, 60.0, 1e-6, 20).valid);

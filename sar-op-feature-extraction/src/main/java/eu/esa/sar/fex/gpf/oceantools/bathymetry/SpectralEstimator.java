@@ -32,7 +32,11 @@ import edu.emory.mathcs.jtransforms.fft.DoubleFFT_1D;
  */
 public final class SpectralEstimator {
 
-    private static final double MAX_AZIMUTH_COMPENSATION = 100.0; // caps the Gaussian boost near k_azimuth -> 0 MTF
+    // Caps the Gaussian boost at LARGE |k_azimuth| (the Gaussian grows without bound as ky increases;
+    // near k_azimuth -> 0 it is ~1, i.e. no boost at all). Note this cap does not by itself prevent a
+    // noise-driven peak at high ky from winning the search - see the raw-vs-compensated-power split
+    // in findDominantWave, which scores confidence on raw (uncompensated) power for exactly that reason.
+    private static final double MAX_AZIMUTH_COMPENSATION = 100.0;
 
     private SpectralEstimator() {
     }
@@ -62,7 +66,11 @@ public final class SpectralEstimator {
     }
 
     /**
-     * Finds the dominant ocean-swell wavenumber/direction in one square tile.
+     * Finds the dominant ocean-swell wavenumber/direction in one square tile, treating every pixel
+     * as valid. Prefer {@link #findDominantWave(double[][], boolean[][], double, double, double,
+     * double, double)} when the tile may contain invalid/no-data samples (e.g. a tile straddling a
+     * coastal mask boundary) - without a validity mask, an invalid sample's raw value (commonly a
+     * no-data fill such as 0) pollutes the tile mean and is windowed/FFT'd like real data.
      *
      * @param tile                   square pixel intensity array, {@code tile[y][x]}; any size
      *                               (padded internally to the next power of two for FFT efficiency,
@@ -81,21 +89,41 @@ public final class SpectralEstimator {
     public static PeakResult findDominantWave(final double[][] tile, final double pixelSpacingX,
                                                final double pixelSpacingY, final double minWavelength,
                                                final double maxWavelength, final double azimuthCutoffWavelength) {
+        return findDominantWave(tile, null, pixelSpacingX, pixelSpacingY, minWavelength, maxWavelength,
+                azimuthCutoffWavelength);
+    }
+
+    /**
+     * As {@link #findDominantWave(double[][], double, double, double, double, double)}, but with an
+     * explicit per-pixel validity mask: an invalid sample contributes to neither the tile mean nor
+     * the windowed signal (it is zero-filled post-detrend, the neutral "no deviation from the mean"
+     * value), instead of letting its raw value - often a no-data fill such as 0 - create a spurious
+     * internal step at a mask boundary that a Hann window (which only tapers the tile's outer edge)
+     * cannot suppress.
+     *
+     * @param valid per-pixel validity, same shape as {@code tile}, or {@code null} to treat every
+     *              pixel as valid
+     */
+    public static PeakResult findDominantWave(final double[][] tile, final boolean[][] valid,
+                                               final double pixelSpacingX, final double pixelSpacingY,
+                                               final double minWavelength, final double maxWavelength,
+                                               final double azimuthCutoffWavelength) {
         final int n = nextPowerOfTwo(Math.max(tile.length, tile.length > 0 ? tile[0].length : 0));
         if (n < 8) {
             return PeakResult.invalid(); // tile too small to say anything meaningful
         }
 
-        final double[][] padded = detrendWindowAndPad(tile, n);
-        final double[][] power = powerSpectrum(padded, n);
-        applyAzimuthCutoffCompensation(power, n, pixelSpacingY, azimuthCutoffWavelength);
+        final double[][] padded = detrendWindowAndPad(tile, valid, n);
+        final double[][] rawPower = powerSpectrum(padded, n);
+        final double[][] compensatedPower = copyOf(rawPower, n);
+        applyAzimuthCutoffCompensation(compensatedPower, n, pixelSpacingY, azimuthCutoffWavelength);
 
         final double kMin = 2.0 * Math.PI / maxWavelength;
         final double kMax = 2.0 * Math.PI / minWavelength;
 
         int bestR = -1, bestC = -1;
-        double bestPower = -1.0;
-        double sumInAnnulus = 0.0;
+        double bestCompensatedPower = -1.0;
+        double sumRawInAnnulus = 0.0;
         int countInAnnulus = 0;
         final int half = n / 2;
 
@@ -107,10 +135,15 @@ public final class SpectralEstimator {
                 if (k < kMin || k > kMax) {
                     continue;
                 }
-                sumInAnnulus += power[r][c];
+                sumRawInAnnulus += rawPower[r][c];
                 countInAnnulus++;
-                if (power[r][c] > bestPower) {
-                    bestPower = power[r][c];
+                // Peak LOCATION is chosen on compensated power (restoring real signal the azimuth
+                // MTF suppressed), but CONFIDENCE (below) is scored on raw power only - compensation
+                // can amplify noise exactly as much as a real signal at the same wavenumber, so a
+                // compensation-only quality score would be fooled by amplified noise into reporting
+                // high confidence for what might be an edge artifact (see class javadoc).
+                if (compensatedPower[r][c] > bestCompensatedPower) {
+                    bestCompensatedPower = compensatedPower[r][c];
                     bestR = r;
                     bestC = c;
                 }
@@ -121,9 +154,10 @@ public final class SpectralEstimator {
             return PeakResult.invalid(); // annulus empty or degenerate for this tile size/spacing
         }
 
-        final double meanBackground = (sumInAnnulus - bestPower) / (countInAnnulus - 1);
-        final double quality = (bestPower > 0.0)
-                ? Math.max(0.0, Math.min(1.0, 1.0 - meanBackground / bestPower))
+        final double bestPowerRaw = rawPower[bestR][bestC];
+        final double meanBackgroundRaw = (sumRawInAnnulus - bestPowerRaw) / (countInAnnulus - 1);
+        final double quality = (bestPowerRaw > 0.0)
+                ? Math.max(0.0, Math.min(1.0, 1.0 - meanBackgroundRaw / bestPowerRaw))
                 : 0.0;
 
         final double kxPeak = 2.0 * Math.PI * (bestC - half) / (n * pixelSpacingX);
@@ -133,24 +167,42 @@ public final class SpectralEstimator {
         return PeakResult.of(kPeak, Math.atan2(kyPeak, kxPeak), quality);
     }
 
-    /** Pads to n x n (zero fill), subtracts the (unpadded) tile mean, and applies a 2-D Hanning window. */
-    private static double[][] detrendWindowAndPad(final double[][] tile, final int n) {
+    private static double[][] copyOf(final double[][] source, final int n) {
+        final double[][] copy = new double[n][];
+        for (int r = 0; r < n; r++) {
+            copy[r] = source[r].clone();
+        }
+        return copy;
+    }
+
+    /**
+     * Pads to n x n (zero fill), subtracts the tile mean computed over valid pixels only, and
+     * applies a 2-D Hanning window; an invalid pixel (per {@code valid}, or none if {@code null})
+     * is forced to exactly 0 post-detrend rather than windowing its raw (often no-data-fill) value.
+     */
+    private static double[][] detrendWindowAndPad(final double[][] tile, final boolean[][] valid, final int n) {
         final int h = tile.length;
         final int w = (h > 0) ? tile[0].length : 0;
 
         double sum = 0.0;
-        for (final double[] row : tile) {
-            for (final double v : row) {
-                sum += v;
+        int count = 0;
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                if (valid == null || valid[y][x]) {
+                    sum += tile[y][x];
+                    count++;
+                }
             }
         }
-        final double mean = (h > 0 && w > 0) ? sum / (h * w) : 0.0;
+        final double mean = (count > 0) ? sum / count : 0.0;
 
         final double[][] result = new double[n][n];
         for (int y = 0; y < h; y++) {
             final double wy = hann(y, h);
             for (int x = 0; x < w; x++) {
-                result[y][x] = (tile[y][x] - mean) * wy * hann(x, w);
+                if (valid == null || valid[y][x]) {
+                    result[y][x] = (tile[y][x] - mean) * wy * hann(x, w);
+                }
             }
         }
         return result;
