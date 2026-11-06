@@ -28,6 +28,7 @@ import org.esa.snap.core.gpf.OperatorSpi;
 import org.esa.snap.core.gpf.annotations.OperatorMetadata;
 import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import org.esa.snap.engine_utilities.datamodel.Unit;
+import org.esa.snap.engine_utilities.gpf.StackUtils;
 import org.esa.snap.engine_utilities.util.TestUtils;
 import org.geotools.referencing.crs.DefaultGeographicCRS;
 import org.junit.Test;
@@ -420,5 +421,456 @@ public class TestCreateStackOp extends ProcessorTest {
 
         AbstractMetadata.setAttribute(abs, "gslc_img_resampling", "  ");
         assertNull("blank stamp treated as absent", CreateStackOp.readMasterImgResampling(master));
+    }
+
+    // --- polarimetric matrix (C2) products ---
+
+    /**
+     * A C2 covariance product: C11/C22 carry unit "intensity", C12_real/C12_imag carry
+     * "real"/"imaginary" as {@code OperatorUtils.addBands} assigns them.
+     */
+    private static Product createC2Product(final String name, final int w, final int h) {
+        final Product product = TestUtils.createProduct("C2", w, h);
+        product.setName(name);
+        TestUtils.createBand(product, "C11", ProductData.TYPE_FLOAT32, Unit.INTENSITY, w, h, true);
+        TestUtils.createBand(product, "C12_real", ProductData.TYPE_FLOAT32, Unit.REAL, w, h, true);
+        TestUtils.createBand(product, "C12_imag", ProductData.TYPE_FLOAT32, Unit.IMAGINARY, w, h, true);
+        TestUtils.createBand(product, "C22", ProductData.TYPE_FLOAT32, Unit.INTENSITY, w, h, true);
+        return product;
+    }
+
+    private static boolean hasBandStartingWith(final Product product, final String prefix) {
+        for (String name : product.getBandNames()) {
+            if (name.startsWith(prefix)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Stacking C2 products must keep every matrix element. The automatic reference-band pick
+     * lands on C12_real/C12_imag, and matching secondary bands purely on that unit drops the
+     * intensity-valued C11 and C22 from every acquisition without any warning.
+     */
+    @Test
+    public void testCreateStackC2ProductsKeepAllMatrixBands() throws Exception {
+        final Product refProduct = createC2Product("date1", 20, 20);
+        final Product secProduct = createC2Product("date2", 20, 20);
+
+        final CreateStackOp op = (CreateStackOp) spi.createOperator();
+        op.setSourceProducts(refProduct, secProduct);
+        op.setTestParameters(CreateStackOp.MASTER_EXTENT, CreateStackOp.INITIAL_OFFSET_GEOLOCATION);
+
+        final Product targetProduct = op.getTargetProduct();
+        assertNotNull(targetProduct);
+
+        for (String elem : new String[]{"C11", "C12_real", "C12_imag", "C22"}) {
+            assertTrue(elem + " missing for the reference acquisition",
+                    hasBandStartingWith(targetProduct, elem + "_ref"));
+            assertTrue(elem + " missing for the secondary acquisition",
+                    hasBandStartingWith(targetProduct, elem + "_sec"));
+        }
+    }
+
+    /**
+     * Source band names given without the {@code ::product} qualifier - the only form a hand
+     * written GPT graph can express - must contribute the band from every source product that
+     * owns it. Resolving them all to sourceProduct[0] fills the stack with the first
+     * acquisition and leaves the later dates empty.
+     */
+    @Test
+    public void testCreateStackUnqualifiedSourceBandsUseEverySourceProduct() throws Exception {
+        final Product refProduct = createC2Product("date1", 20, 20);
+        final Product secProduct = createC2Product("date2", 20, 20);
+
+        final CreateStackOp op = (CreateStackOp) spi.createOperator();
+        op.setSourceProducts(refProduct, secProduct);
+        op.setParameter("masterBands", new String[]{"C12_real", "C12_imag"});
+        op.setParameter("sourceBands", new String[]{"C11", "C22"});
+        op.setTestParameters(CreateStackOp.MASTER_EXTENT, CreateStackOp.INITIAL_OFFSET_GEOLOCATION);
+
+        final Product targetProduct = op.getTargetProduct();
+        assertNotNull(targetProduct);
+
+        assertTrue("C11 of the second acquisition missing from the stack",
+                hasBandStartingWith(targetProduct, "C11_sec"));
+        assertTrue("C22 of the second acquisition missing from the stack",
+                hasBandStartingWith(targetProduct, "C22_sec"));
+    }
+
+    /**
+     * A trailing real band with no imaginary partner left in the selection must be reported,
+     * not indexed past the end of the list.
+     */
+    @Test
+    public void testCreateStackUnpairedRealSourceBandIsReported() {
+        final Product refProduct = createC2Product("date1", 20, 20);
+        final Product secProduct = createC2Product("date2", 20, 20);
+
+        final CreateStackOp op = (CreateStackOp) spi.createOperator();
+        op.setSourceProducts(refProduct, secProduct);
+        op.setParameter("masterBands", new String[]{"C11"});
+        op.setParameter("sourceBands", new String[]{"C22", "C12_real"});
+        op.setTestParameters(CreateStackOp.MASTER_EXTENT, CreateStackOp.INITIAL_OFFSET_GEOLOCATION);
+
+        try {
+            op.getTargetProduct();
+            fail("expected an OperatorException for the unpaired real band");
+        } catch (OperatorException e) {
+            assertTrue("unexpected message: " + e.getMessage(),
+                    e.getMessage().contains("pairs"));
+        }
+    }
+
+    /**
+     * PolBandUtils.getProductBands fills its output array in the order of the band-name list it is
+     * handed, and DualPolProcessor then reads dataBuffers[0..3] as C11, C12_real, C12_imag, C22.
+     * So Reference_bands must be written in canonical matrix order. getReferenceBands() picking the
+     * first Unit.REAL band (C12_real) put that pair at the head of the list, which assembled the
+     * reference date's covariance matrix with C11 <- C12_real and no error at all.
+     */
+    @Test
+    public void testCreateStackC2ReferenceBandsAreInMatrixOrder() throws Exception {
+        final Product refProduct = createC2Product("date1", 20, 20);
+        final Product secProduct = createC2Product("date2", 20, 20);
+
+        final CreateStackOp op = (CreateStackOp) spi.createOperator();
+        op.setSourceProducts(refProduct, secProduct);
+        op.setTestParameters(CreateStackOp.MASTER_EXTENT, CreateStackOp.INITIAL_OFFSET_GEOLOCATION);
+
+        final Product targetProduct = op.getTargetProduct();
+        final String[] refBands = StackUtils.getReferenceBandNames(targetProduct);
+
+        assertEquals(4, refBands.length);
+        assertTrue("expected C11 first, got " + refBands[0], refBands[0].startsWith("C11"));
+        assertTrue("expected C12_real second, got " + refBands[1], refBands[1].startsWith("C12_real"));
+        assertTrue("expected C12_imag third, got " + refBands[2], refBands[2].startsWith("C12_imag"));
+        assertTrue("expected C22 fourth, got " + refBands[3], refBands[3].startsWith("C22"));
+    }
+
+    /**
+     * The secondary naming loop reuses the previous suffix for an IMAGINARY band so that an i/q
+     * pair shares one _secN tag. On the first iteration that previous suffix is still the
+     * REFERENCE one, so an imaginary-first selection produced a name that already existed and the
+     * band was dropped by the silent `getBand(name) == null` guard - no band, no sourceRasterMap
+     * entry, no warning.
+     */
+    @Test
+    public void testCreateStackImaginaryFirstSelectionKeepsBothSecondaryBands() throws Exception {
+        final Product refProduct = createC2Product("date1", 20, 20);
+        final Product secProduct = createC2Product("date2", 20, 20);
+
+        final CreateStackOp op = (CreateStackOp) spi.createOperator();
+        op.setSourceProducts(refProduct, secProduct);
+        op.setParameter("masterBands", new String[]{"C11"});
+        op.setParameter("sourceBands", new String[]{"C12_imag", "C12_real"});
+        op.setTestParameters(CreateStackOp.MASTER_EXTENT, CreateStackOp.INITIAL_OFFSET_GEOLOCATION);
+
+        final Product targetProduct = op.getTargetProduct();
+
+        final Band imagBand = findBandStartingWith(targetProduct, "C12_imag_sec");
+        final Band realBand = findBandStartingWith(targetProduct, "C12_real_sec");
+        assertNotNull("C12_imag of the second acquisition was dropped", imagBand);
+        assertNotNull("C12_real of the second acquisition was dropped", realBand);
+
+        // The whole coregistration chain pairs a complex band with its partner through the shared
+        // _secN tag (WarpOp / RemodulateOp look up derampDemodPhase + getBandSuffix(name), and
+        // DemodulateOp looks up init_offsets + the same suffix). Splitting the pair across two tags
+        // makes those lookups silently miss.
+        assertEquals("the i/q pair must share one secondary tag",
+                StackUtils.getBandSuffix(realBand.getName()),
+                StackUtils.getBandSuffix(imagBand.getName()));
+    }
+
+    /**
+     * ERS and ENVISAT ASAR CEOS products name the complex pair with the bare letters 'i' and 'q'.
+     * complexPairKey() only recognised an 'i_'/'q_' prefix or a '_real'/'_imag' suffix, so both
+     * keys came back null, the partner test failed and the secondary's q band was given a tag of
+     * its own - i_sec1_01Aug1995 alongside q_sec2_01Aug1995. Every downstream lookup that pairs a
+     * band with its partner through the shared _secN tag then misses.
+     */
+    @Test
+    public void testCreateStackBareIQPairSharesOneSecondaryTag() throws Exception {
+        final Product refProduct = createBareIQProduct("date1", 20, 20);
+        final Product secProduct = createBareIQProduct("date2", 20, 20);
+
+        final CreateStackOp op = (CreateStackOp) spi.createOperator();
+        op.setSourceProducts(refProduct, secProduct);
+        op.setTestParameters(CreateStackOp.MASTER_EXTENT, CreateStackOp.INITIAL_OFFSET_GEOLOCATION);
+
+        final Product targetProduct = op.getTargetProduct();
+
+        final Band iBand = findBandStartingWith(targetProduct, "i_sec");
+        final Band qBand = findBandStartingWith(targetProduct, "q_sec");
+        assertNotNull("i of the second acquisition was dropped", iBand);
+        assertNotNull("q of the second acquisition was dropped", qBand);
+        assertEquals("the i/q pair must share one secondary tag",
+                StackUtils.getBandSuffix(iBand.getName()),
+                StackUtils.getBandSuffix(qBand.getName()));
+    }
+
+    /**
+     * A dual-pol secondary (RCM compact pol CH/CV, S1 SM VV/VH) carries one _secN tag per complex
+     * pair, so i/q_CH become _sec1 and i/q_CV _sec2 of the same acquisition. DemodulateOp looks up
+     * init_offsets + that tag, so each tag needs exactly one entry. These fixtures are geocoded, so
+     * this runs the GEOCODED offset path, which wrote one entry per band (i and q duplicates) and,
+     * matching by date, an init_offsets_ref_* entry for same-date acquisitions. The orbit path
+     * (last band's entry only) needs real orbits: see sar-test-stacks TestCreateStackOp
+     * #testOrbitOffsets_DualPol_OneEntryPerSecondaryTag (long test, ASAR Santorini).
+     */
+    @Test
+    public void testCreateStack_DualPolSecondary_OneInitOffsetPerSecondaryTag() throws Exception {
+        final int w = 50, h = 50;
+        final double pixelSize = 0.001;
+        final Product ref = createGeocodedDualPolProduct("ref", w, h, 10.000, 50.000, pixelSize);
+        final Product sec = createGeocodedDualPolProduct("sec", w, h,
+                10.000 + 3 * pixelSize, 50.000 - 7 * pixelSize, pixelSize);
+
+        final CreateStackOp op = (CreateStackOp) spi.createOperator();
+        op.setSourceProducts(ref, sec);
+        op.setTestParameters(CreateStackOp.MASTER_EXTENT, CreateStackOp.INITIAL_OFFSET_ORBIT);
+        final Product target = op.getTargetProduct();
+
+        final java.util.Set<String> tags = new java.util.TreeSet<>();
+        for (final String name : target.getBandNames()) {
+            if (name.contains(StackUtils.SEC)) {
+                tags.add("init_offsets" + StackUtils.getBandSuffix(name));
+            }
+        }
+        assertEquals("one secondary tag per polarisation pair: " + tags, 2, tags.size());
+
+        final MetadataElement oo = AbstractMetadata.getAbstractedMetadata(target).getElement("Orbit_Offsets");
+        assertNotNull(oo);
+        final java.util.Set<String> got = new java.util.TreeSet<>();
+        for (final MetadataElement e : oo.getElements()) {
+            assertTrue("duplicate entry " + e.getName(), got.add(e.getName()));
+            assertEquals(-3, e.getAttributeInt("init_offset_X"));
+            assertEquals(-7, e.getAttributeInt("init_offset_Y"));
+        }
+        assertEquals(tags, got);
+    }
+
+    /** The orbit path's writer, driven with the band names of the RCM CH/CV stack that exposed it. */
+    @Test
+    public void testAddInitOffsets_OneEntryPerSecondaryTag() {
+        final MetadataElement oo = new MetadataElement("Orbit_Offsets");
+        CreateStackOp.addInitOffsets(oo, java.util.Arrays.asList(
+                "i_RCH_sec1_04Feb2025", "q_RCH_sec1_04Feb2025",
+                "i_RCV_sec2_04Feb2025", "q_RCV_sec2_04Feb2025"), -33, -77);
+
+        assertEquals(2, oo.getNumElements());
+        for (final String name : new String[]{"init_offsets_sec1_04Feb2025", "init_offsets_sec2_04Feb2025"}) {
+            final MetadataElement e = oo.getElement(name);
+            assertNotNull(name + " missing", e);
+            assertEquals(-33, e.getAttributeInt("init_offset_X"));
+            assertEquals(-77, e.getAttributeInt("init_offset_Y"));
+        }
+    }
+
+    private static Product createGeocodedDualPolProduct(final String name, final int w, final int h,
+                                                        final double easting, final double northing,
+                                                        final double pixelSize) throws Exception {
+        final Product p = createGeocodedProduct(name, w, h, easting, northing, pixelSize);
+        for (final Band b : p.getBands().clone()) {
+            p.removeBand(b);
+        }
+        for (final String pol : new String[]{"CH", "CV"}) {
+            TestUtils.createBand(p, "i_" + pol, ProductData.TYPE_FLOAT32, Unit.REAL, w, h, true);
+            TestUtils.createBand(p, "q_" + pol, ProductData.TYPE_FLOAT32, Unit.IMAGINARY, w, h, true);
+        }
+        return p;
+    }
+
+    private static Product createBareIQProduct(final String name, final int w, final int h) {
+        final Product p = TestUtils.createProduct("SLC", w, h);
+        for (final Band b : p.getBands().clone()) {
+            p.removeBand(b);
+        }
+        p.setName(name);
+        TestUtils.createBand(p, "i", ProductData.TYPE_FLOAT32, Unit.REAL, w, h, true);
+        TestUtils.createBand(p, "q", ProductData.TYPE_FLOAT32, Unit.IMAGINARY, w, h, true);
+        AbstractMetadata.setAttribute(AbstractMetadata.getAbstractedMetadata(p),
+                AbstractMetadata.SAMPLE_TYPE, "COMPLEX");
+        return p;
+    }
+
+    /**
+     * Bypassing the reference-unit filter for polarimetric matrix products must admit the matrix
+     * elements, not every band whose name merely contains an element token. Sigma0_C11_db and
+     * coh_C11_win both `contains("C11")`, neither is a VirtualBand and neither carries a PHASE
+     * unit, so the earlier guards do not exclude them - and once in the stack they can take C11's
+     * slot in the positionally-read band list.
+     */
+    @Test
+    public void testCreateStackC2DoesNotStackLookalikeBands() throws Exception {
+        final Product refProduct = createC2Product("date1", 20, 20);
+        final Product secProduct = createC2Product("date2", 20, 20);
+        TestUtils.createBand(secProduct, "Sigma0_C11_db", ProductData.TYPE_FLOAT32, Unit.INTENSITY, 20, 20, true);
+        TestUtils.createBand(secProduct, "coh_C11_win", ProductData.TYPE_FLOAT32, Unit.COHERENCE, 20, 20, true);
+        TestUtils.createBand(secProduct, "elevation", ProductData.TYPE_FLOAT32, Unit.METERS, 20, 20, true);
+
+        final CreateStackOp op = (CreateStackOp) spi.createOperator();
+        op.setSourceProducts(refProduct, secProduct);
+        op.setTestParameters(CreateStackOp.MASTER_EXTENT, CreateStackOp.INITIAL_OFFSET_GEOLOCATION);
+
+        final Product targetProduct = op.getTargetProduct();
+
+        assertFalse("Sigma0_C11_db is not a matrix element",
+                hasBandStartingWith(targetProduct, "Sigma0_C11_db"));
+        assertFalse("coh_C11_win is not a matrix element",
+                hasBandStartingWith(targetProduct, "coh_C11_win"));
+        assertFalse("elevation is not a matrix element",
+                hasBandStartingWith(targetProduct, "elevation"));
+        assertTrue(hasBandStartingWith(targetProduct, "C11_sec"));
+    }
+
+    /**
+     * A band whose name contains an element token must not be able to displace the real element as
+     * the reference band - it becomes slot 0 of the positionally-read matrix.
+     */
+    @Test
+    public void testCreateStackC2LookalikeBandIsNotChosenAsReference() throws Exception {
+        final Product refProduct = TestUtils.createProduct("C2", 20, 20);
+        refProduct.setName("date1");
+        TestUtils.createBand(refProduct, "Sigma0_C11_db", ProductData.TYPE_FLOAT32, Unit.INTENSITY, 20, 20, true);
+        TestUtils.createBand(refProduct, "C11", ProductData.TYPE_FLOAT32, Unit.INTENSITY, 20, 20, true);
+        TestUtils.createBand(refProduct, "C12_real", ProductData.TYPE_FLOAT32, Unit.REAL, 20, 20, true);
+        TestUtils.createBand(refProduct, "C12_imag", ProductData.TYPE_FLOAT32, Unit.IMAGINARY, 20, 20, true);
+        TestUtils.createBand(refProduct, "C22", ProductData.TYPE_FLOAT32, Unit.INTENSITY, 20, 20, true);
+        final Product secProduct = createC2Product("date2", 20, 20);
+
+        final CreateStackOp op = (CreateStackOp) spi.createOperator();
+        op.setSourceProducts(refProduct, secProduct);
+        op.setTestParameters(CreateStackOp.MASTER_EXTENT, CreateStackOp.INITIAL_OFFSET_GEOLOCATION);
+
+        final Product targetProduct = op.getTargetProduct();
+        final String[] refBands = StackUtils.getReferenceBandNames(targetProduct);
+
+        assertEquals(4, refBands.length);
+        assertTrue("expected the real C11 first, got " + refBands[0], refBands[0].startsWith("C11_ref"));
+    }
+
+    /**
+     * The canonical order must come from the matrix definition, not from the order the source
+     * product happens to list its bands in - for C3's nine elements as much as for C2's four.
+     */
+    @Test
+    public void testCreateStackC3BandsAreInMatrixOrderRegardlessOfProductOrder() throws Exception {
+        final String[] scrambled = {"C22", "C33", "C23_real", "C23_imag", "C11",
+                "C13_real", "C13_imag", "C12_real", "C12_imag"};
+        final Product refProduct = createC3Product("date1", scrambled);
+        final Product secProduct = createC3Product("date2", scrambled);
+
+        final CreateStackOp op = (CreateStackOp) spi.createOperator();
+        op.setSourceProducts(refProduct, secProduct);
+        op.setTestParameters(CreateStackOp.MASTER_EXTENT, CreateStackOp.INITIAL_OFFSET_GEOLOCATION);
+
+        final Product targetProduct = op.getTargetProduct();
+
+        assertMatrixOrder("Reference_bands", StackUtils.getReferenceBandNames(targetProduct));
+        final String[] secProductNames = StackUtils.getSecondaryProductNames(targetProduct);
+        assertEquals(1, secProductNames.length);
+        assertMatrixOrder("Secondary_bands",
+                StackUtils.getSecondaryBandNames(targetProduct, secProductNames[0]));
+    }
+
+    private static void assertMatrixOrder(final String what, final String[] bandNames) {
+        final String[] expected = {"C11", "C12_real", "C12_imag", "C13_real", "C13_imag",
+                "C22", "C23_real", "C23_imag", "C33"};
+        assertEquals(what + " length", expected.length, bandNames.length);
+        for (int i = 0; i < expected.length; ++i) {
+            assertTrue(what + "[" + i + "] expected " + expected[i] + ", got " + bandNames[i],
+                    bandNames[i].startsWith(expected[i] + "_"));
+        }
+    }
+
+    private static Product createC3Product(final String name, final String[] bandOrder) {
+        final Product product = TestUtils.createProduct("C3", 20, 20);
+        product.setName(name);
+        for (String elem : bandOrder) {
+            final String unit = elem.endsWith("_real") ? Unit.REAL
+                    : elem.endsWith("_imag") ? Unit.IMAGINARY : Unit.INTENSITY;
+            TestUtils.createBand(product, elem, ProductData.TYPE_FLOAT32, unit, 20, 20, true);
+        }
+        return product;
+    }
+
+    /**
+     * The reported symptom was "subsequent dates contain duplicated values from the first
+     * acquisition". Band names alone cannot catch that - only the pixels can.
+     */
+    @Test
+    public void testCreateStackC2SecondaryBandsCarryTheirOwnPixels() throws Exception {
+        final Product refProduct = createC2Product("date1", 20, 20);
+        final Product secProduct = createC2Product("date2", 20, 20);
+        fillBand(refProduct.getBand("C11"), 10.0f);
+        fillBand(secProduct.getBand("C11"), 77.0f);
+
+        final CreateStackOp op = (CreateStackOp) spi.createOperator();
+        op.setSourceProducts(refProduct, secProduct);
+        op.setTestParameters(CreateStackOp.MASTER_EXTENT, CreateStackOp.INITIAL_OFFSET_GEOLOCATION);
+
+        final Product targetProduct = op.getTargetProduct();
+
+        final Band secC11 = findBandStartingWith(targetProduct, "C11_sec");
+        assertNotNull("no secondary C11 in the stack", secC11);
+        final float[] pixels = new float[4];
+        secC11.readPixels(0, 0, 2, 2, pixels, com.bc.ceres.core.ProgressMonitor.NULL);
+        assertEquals("secondary C11 carries the reference acquisition's pixels",
+                77.0f, pixels[0], 1e-6f);
+    }
+
+    /**
+     * The MASTER_EXTENT / no-resampling case wires the target band straight to the source image, so
+     * it never enters computeTile. Repeat the provenance check under MAX_EXTENT with resampling,
+     * which does go through the tile path and sourceRasterMap, and with a third acquisition.
+     */
+    @Test
+    public void testCreateStackC2SecondaryPixelsSurviveResampling() throws Exception {
+        final Product refProduct = createC2Product("date1", 20, 20);
+        final Product sec1Product = createC2Product("date2", 20, 20);
+        final Product sec2Product = createC2Product("date3", 20, 20);
+        fillBand(refProduct.getBand("C11"), 100.0f);
+        fillBand(sec1Product.getBand("C11"), 200.0f);
+        fillBand(sec2Product.getBand("C11"), 300.0f);
+
+        final CreateStackOp op = (CreateStackOp) spi.createOperator();
+        op.setSourceProducts(refProduct, sec1Product, sec2Product);
+        op.setParameter("resamplingType", ResamplingFactory.BILINEAR_INTERPOLATION_NAME);
+        op.setTestParameters(CreateStackOp.MAX_EXTENT, CreateStackOp.INITIAL_OFFSET_GEOLOCATION);
+
+        final Product targetProduct = op.getTargetProduct();
+
+        final java.util.List<Float> secValues = new java.util.ArrayList<>();
+        for (Band band : targetProduct.getBands()) {
+            if (band.getName().startsWith("C11_sec")) {
+                final float[] pixels = new float[1];
+                band.readPixels(10, 10, 1, 1, pixels, com.bc.ceres.core.ProgressMonitor.NULL);
+                secValues.add(pixels[0]);
+            }
+        }
+
+        assertEquals("expected one C11 per secondary acquisition", 2, secValues.size());
+        assertTrue("no secondary carries date 2's pixels: " + secValues,
+                secValues.stream().anyMatch(v -> Math.abs(v - 200.0f) < 1e-3f));
+        assertTrue("no secondary carries date 3's pixels: " + secValues,
+                secValues.stream().anyMatch(v -> Math.abs(v - 300.0f) < 1e-3f));
+    }
+
+    private static void fillBand(final Band band, final float value) {
+        final int size = band.getRasterWidth() * band.getRasterHeight();
+        final float[] values = new float[size];
+        java.util.Arrays.fill(values, value);
+        band.setData(ProductData.createInstance(values));
+    }
+
+    private static Band findBandStartingWith(final Product product, final String prefix) {
+        for (Band band : product.getBands()) {
+            if (band.getName().startsWith(prefix)) {
+                return band;
+            }
+        }
+        return null;
     }
 }

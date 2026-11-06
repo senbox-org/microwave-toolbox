@@ -50,6 +50,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import static eu.esa.snap.core.dataio.CfConstants.*;
+
 /**
  * Provides some NetCDF related utility methods.
  */
@@ -137,7 +139,7 @@ public class NetCDFUtils {
     }
 
     private static double getScalingFactor(final NcAttributeMap attMap) {
-        Number numValue = attMap.getNumericValue(NetcdfConstants.SCALE_FACTOR_ATT_NAME);
+        Number numValue = attMap.getNumericValue(SCALE_FACTOR);
         if (numValue == null) {
             numValue = attMap.getNumericValue(NetcdfConstants.SLOPE_ATT_NAME);
         }
@@ -145,7 +147,7 @@ public class NetCDFUtils {
     }
 
     private static double getAddOffset(final NcAttributeMap attMap) {
-        Number numValue = attMap.getNumericValue(NetcdfConstants.ADD_OFFSET_ATT_NAME);
+        Number numValue = attMap.getNumericValue(ADD_OFFSET);
         if (numValue == null) {
             numValue = attMap.getNumericValue(NetcdfConstants.INTERCEPT_ATT_NAME);
         }
@@ -153,9 +155,9 @@ public class NetCDFUtils {
     }
 
     private static Number getNoDataValue(final NcAttributeMap attMap) {
-        Number noDataValue = attMap.getNumericValue(NetcdfConstants.FILL_VALUE_ATT_NAME);
+        Number noDataValue = attMap.getNumericValue(FILL_VALUE);
         if (noDataValue == null) {
-            noDataValue = attMap.getNumericValue(NetcdfConstants.MISSING_VALUE_ATT_NAME);
+            noDataValue = attMap.getNumericValue(MISSING_VALUE);
         }
         return noDataValue;
     }
@@ -172,11 +174,11 @@ public class NetCDFUtils {
         float pixelSizeY;
 
         final NcAttributeMap lonAttrMap = NcAttributeMap.create(lonVar);
-        final Number lonValidMin = lonAttrMap.getNumericValue(NetcdfConstants.VALID_MIN_ATT_NAME);
+        final Number lonValidMin = lonAttrMap.getNumericValue(VALID_MIN);
         final Number lonStep = lonAttrMap.getNumericValue(NetcdfConstants.STEP_ATT_NAME);
 
         final NcAttributeMap latAttrMap = NcAttributeMap.create(latVar);
-        final Number latValidMin = latAttrMap.getNumericValue(NetcdfConstants.VALID_MIN_ATT_NAME);
+        final Number latValidMin = latAttrMap.getNumericValue(VALID_MIN);
         final Number latStep = latAttrMap.getNumericValue(NetcdfConstants.STEP_ATT_NAME);
 
         boolean yFlipped;
@@ -612,7 +614,7 @@ public class NetCDFUtils {
         if (productType == null) {
             productType = attMap.getStringValue("Product_Type");
             if (productType == null) {
-                productType = attMap.getStringValue("Conventions");
+                productType = attMap.getStringValue(CONVENTIONS);
                 if (productType == null) {
                     productType = defaultType;
                 }
@@ -624,7 +626,7 @@ public class NetCDFUtils {
     public static String getProductDescription(final NcAttributeMap attMap) {
         String description = attMap.getStringValue("description");
         if (description == null) {
-            description = attMap.getStringValue("title");
+            description = attMap.getStringValue(TITLE);
             if (description == null) {
                 description = attMap.getStringValue("comment");
             }
@@ -742,10 +744,10 @@ public class NetCDFUtils {
                 }
             }
 
-            // otherwise go by the largest size
-            if (bestRasterDim == null ||
-                    (bestRasterDim.getDimX().getLength() * bestRasterDim.getDimY().getLength()) <
-                            (rasterDim.getDimX().getLength() * rasterDim.getDimY().getLength())) {
+            // otherwise go by the largest size. Compute in long: a single frame of a large
+            // CSG/S1 raster can exceed Integer.MAX_VALUE pixels, and an int product would wrap
+            // negative and make the biggest raster compare as the smallest.
+            if (bestRasterDim == null || rasterSize(bestRasterDim) < rasterSize(rasterDim)) {
                 bestRasterDim = rasterDim;
             }
             // Otherwise, the best is the one which holds the most variables
@@ -756,6 +758,14 @@ public class NetCDFUtils {
         }
 
         return bestRasterDim;
+    }
+
+    /**
+     * Number of pixels in a raster dimension, as a long so that rasters larger than
+     * {@link Integer#MAX_VALUE} pixels compare correctly.
+     */
+    private static long rasterSize(final NcRasterDim rasterDim) {
+        return (long) rasterDim.getDimX().getLength() * (long) rasterDim.getDimY().getLength();
     }
 
     private static boolean contains(List<Variable> varList, String[] nameList) {
