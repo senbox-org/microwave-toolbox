@@ -1052,6 +1052,10 @@ public class RangeDopplerGeocodingOp extends Operator {
 
             final GeoidModel egm = DEMFactory.getGeoidModel(dem);   // EGM2008 for the Copernicus DEM
             final double[][] egmWorkspace = new double[4][4];   // reused for every sea pixel
+            // per-tile scratch, reset before each use: allocating these per pixel (and per band)
+            // was ~24 GB of int[]/double[] churn over one S1 GRD terrain correction
+            final double[] localIncidenceAngles = new double[2];
+            final int[] subSwathIndex = new int[1];
 
             final GeoPos posFirst = targetProduct.getSceneGeoCoding().getGeoPos(new PixelPos(0, 0), null);
             // Use targetImageHeight - 1 (the last valid row), not targetImageHeight (one past).
@@ -1098,8 +1102,8 @@ public class RangeDopplerGeocodingOp extends Operator {
                         saveNoDataValueToTarget(index, tgtTiles, demBuffer);
                     } else {
 
-                        final double[] localIncidenceAngles = {SARGeocoding.NonValidIncidenceAngle,
-                                SARGeocoding.NonValidIncidenceAngle};
+                        localIncidenceAngles[0] = SARGeocoding.NonValidIncidenceAngle;
+                        localIncidenceAngles[1] = SARGeocoding.NonValidIncidenceAngle;
 
                         if (saveLocalIncidenceAngle || saveProjectedLocalIncidenceAngle || saveSigmaNought) {
 
@@ -1149,7 +1153,7 @@ public class RangeDopplerGeocodingOp extends Operator {
                         }
 
                         for (TileData tileData : tgtTiles) {
-                            int[] subSwathIndex = {INVALID_SUB_SWATH_INDEX};
+                            subSwathIndex[0] = INVALID_SUB_SWATH_INDEX;
                             double v = getPixelValue(posData.azimuthIndex, posData.rangeIndex, tileData, subSwathIndex);
 
                             if (v != tileData.noDataValue && tileData.applyRadiometricNormalization) {
@@ -1748,6 +1752,9 @@ public class RangeDopplerGeocodingOp extends Operator {
         private ProductData dataBufferI = null;
         private ProductData dataBufferQ = null;
         private int subSwathIndex = -1;
+        // reused across getSamples() calls (called once per output pixel per band)
+        private int[][] subSwathIndices = null;
+        private final int[] sampleSubSwathIndex = new int[1];
 
         ResamplingRaster(final TileData tileData) {
             this.tileData = tileData;
@@ -1782,7 +1789,7 @@ public class RangeDopplerGeocodingOp extends Operator {
 
         public boolean getSamples(final int[] x, final int[] y, final double[][] samples) {
 
-            final int[][] subSwathIndices = new int[y.length][x.length];
+            final int[][] subSwathIndices = getSubSwathIndicesBuffer(y.length, x.length);
             boolean allPixelsFromSameSubSwath = true;
             boolean allValid = true;
 
@@ -1811,8 +1818,9 @@ public class RangeDopplerGeocodingOp extends Operator {
                         samples[i][j] = v * v + vq * vq;
                     }
 
-                    final int[] subSwathIndex = {-1};
                     if (tileData.applyRetroCalibration) {
+                        final int[] subSwathIndex = sampleSubSwathIndex;
+                        subSwathIndex[0] = -1;
                         samples[i][j] = tileData.calibrator.applyRetroCalibration(
                                 x[j], y[i], samples[i][j], tileData.bandPolar, tileData.bandUnit, subSwathIndex);
 
@@ -1861,6 +1869,20 @@ public class RangeDopplerGeocodingOp extends Operator {
 
         int getSubSwathIndex() {
             return this.subSwathIndex;
+        }
+
+        /** Zeroed [rows][cols] buffer, reallocated only when the resampling kernel size changes. */
+        private int[][] getSubSwathIndicesBuffer(final int rows, final int cols) {
+            int[][] buf = subSwathIndices;
+            if (buf == null || buf.length != rows || (rows > 0 && buf[0].length != cols)) {
+                buf = new int[rows][cols];
+                subSwathIndices = buf;
+            } else {
+                for (int[] row : buf) {
+                    Arrays.fill(row, 0);
+                }
+            }
+            return buf;
         }
     }
 
