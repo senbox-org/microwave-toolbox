@@ -979,6 +979,10 @@ public class SARSimTerrainCorrectionOp extends Operator {
                 }
             }
 
+            // per-tile scratch, reset before each use (was allocated per pixel / per band)
+            final double[] localIncidenceAngles = new double[2];
+            final int[] subSwathIndex = new int[1];
+
             for (int y = y0; y < ymax; y++) {
                 final int yy = y - y0 + 1;
 
@@ -1048,8 +1052,8 @@ public class SARSimTerrainCorrectionOp extends Operator {
                             demBuffer.setElemDoubleAt(index, demNoDataValue);
                         }
                     } else {
-                        final double[] localIncidenceAngles =
-                                {SARGeocoding.NonValidIncidenceAngle, SARGeocoding.NonValidIncidenceAngle};
+                        localIncidenceAngles[0] = SARGeocoding.NonValidIncidenceAngle;
+                        localIncidenceAngles[1] = SARGeocoding.NonValidIncidenceAngle;
 
                         if (saveLocalIncidenceAngle || saveProjectedLocalIncidenceAngle || saveSigmaNought) {
 
@@ -1106,7 +1110,7 @@ public class SARSimTerrainCorrectionOp extends Operator {
                                 continue;
                             }
 
-                            final int[] subSwathIndex = {INVALID_SUB_SWATH_INDEX};
+                            subSwathIndex[0] = INVALID_SUB_SWATH_INDEX;
                             double v = getPixelValue(pixelPos.y, pixelPos.x, tileData, subSwathIndex);
 
                             if (v != tileData.noDataValue && tileData.applyRadiometricNormalization) {

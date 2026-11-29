@@ -377,7 +377,7 @@ public final class SARGeocoding {
                 idx = i;
             }
 
-            final double[] srgrCoefficients = new double[srgrConvParams[idx].coefficients.length];
+            final double[] srgrCoefficients = srgrScratch(srgrConvParams[idx].coefficients.length);
             if (idx == srgrConvParams.length - 1) {
                 idx--;
             }
@@ -400,6 +400,20 @@ public final class SARGeocoding {
 
             return (slantRange - nearEdgeSlantRange) / rangeSpacing;
         }
+    }
+
+    // computeRangeIndex runs once per output pixel; a new coefficient array per call was the largest
+    // allocation site of GRD terrain correction. The polynomial degree is the array length, so the
+    // scratch array always has exactly the requested length.
+    private static final ThreadLocal<double[]> SRGR_SCRATCH = new ThreadLocal<>();
+
+    static double[] srgrScratch(final int length) {
+        double[] s = SRGR_SCRATCH.get();
+        if (s == null || s.length != length) {
+            s = new double[length];
+            SRGR_SCRATCH.set(s);
+        }
+        return s;
     }
 
     public static double computeSRGRRatio(
@@ -507,7 +521,7 @@ public final class SARGeocoding {
                 idx = i;
             }
 
-            final double[] srgrCoefficients = new double[srgrConvParams[idx].coefficients.length];
+            final double[] srgrCoefficients = srgrScratch(srgrConvParams[idx].coefficients.length);
             if (idx == srgrConvParams.length - 1) {
                 idx--;
             }
