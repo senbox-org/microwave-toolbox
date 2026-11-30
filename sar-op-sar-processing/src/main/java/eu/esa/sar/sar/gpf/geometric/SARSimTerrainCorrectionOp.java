@@ -23,6 +23,7 @@ import eu.esa.sar.calibration.gpf.support.Calibrator;
 import eu.esa.sar.commons.OrbitStateVectors;
 import eu.esa.sar.insar.gpf.coregistration.GCPManager;
 import eu.esa.sar.insar.gpf.coregistration.WarpData;
+import eu.esa.sar.commons.S1BistaticCorrection;
 import eu.esa.sar.commons.CRSGeoCodingHandler;
 import eu.esa.sar.commons.SARGeocoding;
 import eu.esa.sar.commons.SARUtils;
@@ -251,7 +252,7 @@ public class SARSimTerrainCorrectionOp extends Operator {
     private Calibrator calibrator = null;
     private Band maskBand = null;
     private boolean skipBistaticCorrection = false;
-    private double bistaticCorrectionRefRange = 0.0;
+    private S1BistaticCorrection bistaticResidual = null; // Sentinel-1 bistatic azimuth residual; null = none
 
     private boolean orthoDataProduced = false;  // check if any ortho data is actually produced
     private boolean processingStarted = false;
@@ -415,8 +416,9 @@ public class SARSimTerrainCorrectionOp extends Operator {
         mission = RangeDopplerGeocodingOp.getMissionType(absRoot);
 
         skipBistaticCorrection = absRoot.getAttributeInt(AbstractMetadata.bistatic_correction_applied, 0) == 1;
-        if (skipBistaticCorrection && mission != null && mission.startsWith("SENTINEL-1")) {
-            bistaticCorrectionRefRange = AbstractMetadata.getAttributeDouble(absRoot, AbstractMetadata.slant_range_to_first_pixel);
+        if (skipBistaticCorrection) {   // Sentinel-1 residual, see RangeDopplerGeocodingOp.getMetadata
+            bistaticResidual = S1BistaticCorrection.createForGeocoding(absRoot,
+                    AbstractMetadata.getOriginalProductMetadata(sourceProduct), mission, "SARSim-Terrain-Correction");
         }
 
         srgrFlag = AbstractMetadata.getAttributeBoolean(absRoot, AbstractMetadata.srgr_flag);
@@ -1029,9 +1031,9 @@ public class SARSimTerrainCorrectionOp extends Operator {
                         zeroDoppler = zeroDopplerTime + slantRange / Constants.lightSpeedInMetersPerDay;
                         slantRange = SARGeocoding.computeSlantRangeFast(orbit, firstLineUTC, lineTimeInterval,
                                 zeroDoppler, earthPoint, sensorPos);
-                    } else if (bistaticCorrectionRefRange > 0.0) {
-                        // Bistatic residual correction (Section 4.7.3 of UZH-S1-GC-AD v1.12)
-                        zeroDoppler = zeroDopplerTime + (slantRange - bistaticCorrectionRefRange) / Constants.lightSpeedInMetersPerDay;
+                    } else if (bistaticResidual != null) {
+                        // Sentinel-1: IPF bulk correction applied; add the residual rank*PRI - (tau + tau_mid)/2
+                        zeroDoppler = zeroDopplerTime + bistaticResidual.getAzimuthTimeOffsetDays(slantRange);
                         slantRange = SARGeocoding.computeSlantRangeFast(orbit, firstLineUTC, lineTimeInterval,
                                 zeroDoppler, earthPoint, sensorPos);
                     }

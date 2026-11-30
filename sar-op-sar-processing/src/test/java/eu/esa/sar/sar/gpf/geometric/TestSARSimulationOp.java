@@ -78,8 +78,11 @@ public class TestSARSimulationOp extends ProcessorTest {
             band.readPixels(0, 0, 2, 2, floatValues, ProgressMonitor.NULL);
 
             // compare with expected outputs:
-            // Copernicus DEM heights converted with EGM2008 (was EGM96)
-            final float[] expected = new float[]{0.014030282f, 0.0016933962f, 5.3816795E-5f, 5.554929E-5f};
+            // Copernicus DEM heights converted with EGM2008 (was EGM96).
+            // SNAP-4397: ASAR has bistatic_correction_applied == 0, so the simulation now places targets with
+            // the full bistatic term R/c (~1.3 lines later), as Terrain-Correction and SARSim-Terrain-Correction
+            // do; it used to simulate with no bistatic term (was {0.014030282, 0.0016933962, 5.3816795E-5, 5.554929E-5}).
+            final float[] expected = new float[]{0.010339561f, 0.0012997264f, 0.0036401993f, 4.5704466E-4f};
             assertArrayEquals(Arrays.toString(floatValues), expected, floatValues, 0.0001f);
         }
     }

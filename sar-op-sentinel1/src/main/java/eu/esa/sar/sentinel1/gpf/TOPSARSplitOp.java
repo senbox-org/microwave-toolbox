@@ -23,6 +23,7 @@ import org.locationtech.jts.geom.GeometryFactory;
 import org.locationtech.jts.geom.LinearRing;
 import org.locationtech.jts.io.ParseException;
 import org.locationtech.jts.io.WKTReader;
+import eu.esa.sar.commons.S1BistaticCorrection;
 import eu.esa.sar.commons.Sentinel1Utils;
 import org.esa.snap.core.dataio.ProductSubsetBuilder;
 import org.esa.snap.core.dataio.ProductSubsetDef;
@@ -383,6 +384,7 @@ public final class TOPSARSplitOp extends Operator {
         AbstractMetadata.setAttribute(absTgt, AbstractMetadata.incidence_far, incidenceFar);
 
         absTgt.setAttributeString(AbstractMetadata.swath, subswath);
+        S1BistaticCorrection.retainSwath(absTgt, subswath);
 
         for (int i = 0; i < selectedPolarisations.length; i++) {
             if (i == 0) {

@@ -421,7 +421,7 @@ public class S1ETADCorrectionOp extends Operator {
 
     /**
      * True when any ETAD azimuth layer is selected. These are the layers that carry the bistatic
-     * shift, which {@code GSLCGeocodingOp} would otherwise apply a second time.
+     * shift, which the geocoders would otherwise apply a second time.
      */
     private boolean azimuthCorrectionsSelected() {
         return sumOfAzimuthCorrections || geodeticCorrectionAz || bistaticShiftCorrectionAz
@@ -440,11 +440,11 @@ public class S1ETADCorrectionOp extends Operator {
      * Set to 1 when an ETAD AZIMUTH correction was resampled into the pixels.
      * <p>
      * Recorded separately from {@link #ETAD_GEOMETRY_APPLIED} because the azimuth layers include the
-     * bistatic shift, and {@code GSLCGeocodingOp} applies its own bistatic azimuth residual
-     * unconditionally for Sentinel-1. Measurement on a real IW product shows the two describe the
-     * same range-dependent quantity to within 1% (ETAD across-swath span -0.1700 ms versus GSLC's
-     * (rFar-rNear)/c = 0.1687 ms), so the geocoder must not re-apply it. Without this flag the
-     * geocoder cannot tell whether ETAD's azimuth terms were selected.
+     * bistatic shift, and the geocoders (Terrain-Correction, GSLC, SARSim-Terrain-Correction,
+     * Terrain-Flattening) otherwise apply their own Sentinel-1 bistatic azimuth residual
+     * ({@code eu.esa.sar.commons.S1BistaticCorrection}). ETAD's {@code bistaticCorrectionAz} is exactly
+     * that residual, rank*PRI - (tau + tau_mid)/2, so the geocoder must not re-apply it. Without this
+     * flag the geocoder cannot tell whether ETAD's azimuth terms were selected.
      */
     public static final String ETAD_AZIMUTH_APPLIED = "etad_azimuth_applied";
 

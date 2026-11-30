@@ -21,6 +21,7 @@ import eu.esa.sar.calibration.gpf.CalibrationOp;
 import eu.esa.sar.calibration.gpf.calibrators.Sentinel1Calibrator;
 import eu.esa.sar.calibration.gpf.support.CalibrationFactory;
 import eu.esa.sar.calibration.gpf.support.Calibrator;
+import eu.esa.sar.commons.S1BistaticCorrection;
 import eu.esa.sar.commons.CRSGeoCodingHandler;
 import eu.esa.sar.commons.OrbitStateVectors;
 import eu.esa.sar.commons.SARGeocoding;
@@ -81,7 +82,7 @@ import java.util.logging.Logger;
  * (8.3) Compute zero Doppler time t(i,j) for point p(Px, Py, Pz) using Doppler frequency function;
  * (8.4) Compute satellite position s(i,j) and slant range r(i,j) = |s(i,j) - p| for zero Doppler time t(i,j);
  * (8.5) Compute bias-corrected zero Doppler time tc(i,j) = t(i,j) + r(i,j)/c, where c is the light speed
- *       (skipped if bistatic_correction_applied, except for the Sentinel-1 range-dependent residual);
+ *       (if bistatic_correction_applied, replaced by the Sentinel-1 residual of S1BistaticCorrection, else none);
  * (8.6) Update satellite position s(tc(i,j)) and slant range r(tc(i,j)) = |s(tc(i,j)) - p| for time tc(i,j);
  * (8.7) Compute azimuth image index Ia using zero Doppler time tc(i,j);
  * (8.8) Compute range image index Ir using slant range r(tc(i,j)) or ground range;
@@ -273,7 +274,7 @@ public class RangeDopplerGeocodingOp extends Operator {
     private boolean nearRangeOnLeft = true; // temp fix for descending Radarsat2
     private String mission = null;
     private boolean skipBistaticCorrection = false;
-    private double bistaticCorrectionRefRange = 0.0; // reference slant range used by IPF for bistatic correction
+    private S1BistaticCorrection bistaticResidual = null; // Sentinel-1 bistatic azimuth residual; null = none
 
     private boolean isLayoverShadowMaskAvailable = false;
     private byte[][] layoverShadowMask = null;
@@ -455,13 +456,14 @@ public class RangeDopplerGeocodingOp extends Operator {
             nearEdgeSlantRange = AbstractMetadata.getAttributeDouble(absRoot, AbstractMetadata.slant_range_to_first_pixel);
         }
 
-        // Bistatic residual correction applies only to Sentinel-1 (Section 4.7.3 of UZH-S1-GC-AD v1.12).
-        // The S-1 IPF applies a bulk bistatic correction using a near-range reference; the residual
-        // accounts for the range-dependent variation not covered by the bulk correction.
-        // Other missions (TerraSAR-X, COSMO, RCM, etc.) apply a full per-sample correction,
-        // so no residual is needed.
-        if (skipBistaticCorrection && mission != null && mission.startsWith("SENTINEL-1")) {
-            bistaticCorrectionRefRange = AbstractMetadata.getAttributeDouble(absRoot, AbstractMetadata.slant_range_to_first_pixel);
+        // The Sentinel-1 IPF tags azimuth with a bulk bistatic correction for one reference range; what is
+        // left is a range-dependent residual plus a per-sub-swath constant, rank*PRI - (tau + tau_mid)/2
+        // (Gisinger et al. 2021, IEEE TGRS, eq. 21; S1 ETAD ATBD; isce s1-reader bistatic_delay), modelled by
+        // S1BistaticCorrection - null when not Sentinel-1 or when ETAD already applied it. Other missions
+        // with bistatic_correction_applied apply a full per-sample correction, so no residual is needed.
+        if (skipBistaticCorrection) {
+            bistaticResidual = S1BistaticCorrection.createForGeocoding(absRoot,
+                    AbstractMetadata.getOriginalProductMetadata(sourceProduct), mission, "Terrain-Correction");
         }
 
         // used for retro-calibration or when useAvgSceneHeight is true
@@ -1236,6 +1238,8 @@ public class RangeDopplerGeocodingOp extends Operator {
                                 srgrConvParams
                         );
                         sarPosition.setTileConstraints(x0, y0, w, h);
+                        // same azimuth geometry as getPosition, including the bistatic term
+                        sarPosition.setBistaticCorrection(skipBistaticCorrection, bistaticResidual);
 
                         final SARPosition.PositionData posData = new SARPosition.PositionData();
                         final GeoPos geoPos = new GeoPos();
@@ -1582,10 +1586,9 @@ public class RangeDopplerGeocodingOp extends Operator {
             zeroDopplerTime += data.slantRange / Constants.lightSpeedInMetersPerDay;
             data.slantRange = SARGeocoding.computeSlantRangeFast(orbit, firstLineUTC, lineTimeInterval,
                     zeroDopplerTime, data.earthPoint, data.sensorPos);
-        } else if (bistaticCorrectionRefRange > 0.0) {
-            // Bistatic residual correction (Section 4.7.3 of UZH-S1-GC-AD v1.12):
-            // IPF applied bulk correction using a reference range; apply the range-dependent residual.
-            zeroDopplerTime += (data.slantRange - bistaticCorrectionRefRange) / Constants.lightSpeedInMetersPerDay;
+        } else if (bistaticResidual != null) {
+            // Sentinel-1: IPF bulk correction applied; add the residual rank*PRI - (tau + tau_mid)/2
+            zeroDopplerTime += bistaticResidual.getAzimuthTimeOffsetDays(data.slantRange);
             data.slantRange = SARGeocoding.computeSlantRangeFast(orbit, firstLineUTC, lineTimeInterval,
                     zeroDopplerTime, data.earthPoint, data.sensorPos);
         }

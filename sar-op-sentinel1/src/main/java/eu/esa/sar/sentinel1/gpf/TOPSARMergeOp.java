@@ -18,6 +18,7 @@ package eu.esa.sar.sentinel1.gpf;
 import com.bc.ceres.core.ProgressMonitor;
 import com.google.common.collect.BiMap;
 import com.google.common.collect.HashBiMap;
+import eu.esa.sar.commons.S1BistaticCorrection;
 import eu.esa.sar.commons.Sentinel1Utils;
 import org.esa.snap.core.datamodel.*;
 import org.esa.snap.core.gpf.Operator;
@@ -549,6 +550,13 @@ public final class TOPSARMergeOp extends Operator {
             }
         }
         absTgt.addElement(burstBoundaryTgt);
+
+        // Split keeps only its own sub-swath in the bistatic parameters; re-unite them for the merged product
+        final MetadataElement[] srcAbsRoots = new MetadataElement[numOfSubSwath];
+        for (int p = 0; p < numOfSubSwath; p++) {
+            srcAbsRoots[p] = AbstractMetadata.getAbstractedMetadata(sourceProduct[p]);
+        }
+        S1BistaticCorrection.mergeSwaths(absTgt, srcAbsRoots);
 
         absTgt.removeElement(absTgt.getElement("ESD Measurement"));
         final MetadataElement ESDMeasurementTgt = new MetadataElement("ESD Measurement");

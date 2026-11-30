@@ -18,6 +18,7 @@ package eu.esa.sar.sar.gpf.geometric;
 import com.bc.ceres.core.ProgressMonitor;
 import eu.esa.sar.commons.CRSGeoCodingHandler;
 import eu.esa.sar.commons.OrbitStateVectors;
+import eu.esa.sar.commons.S1BistaticCorrection;
 import eu.esa.sar.commons.SARGeocoding;
 import eu.esa.sar.commons.SARUtils;
 import eu.esa.sar.commons.Sentinel1Utils;
@@ -417,7 +418,6 @@ public class GSLCGeocodingOp extends Operator {
 
     private boolean nearRangeOnLeft = true;
     private boolean skipBistaticCorrection = false;
-    private double bistaticCorrectionRefRange = 0.0;
     private String mission = null;
 
     // TOPS burst-level processing fields
@@ -644,61 +644,36 @@ public class GSLCGeocodingOp extends Operator {
         }
     }
 
-    /**
-     * Written by {@code S1ETADCorrectionOp}; a literal here because {@code sar-op-sentinel1} is a
-     * test-scope dependency of this module and so is not on the main compile classpath.
-     */
-    static final String ETAD_AZIMUTH_APPLIED = "etad_azimuth_applied";
+    /** Written by {@code S1ETADCorrectionOp} when an ETAD azimuth correction was resampled into the pixels. */
+    static final String ETAD_AZIMUTH_APPLIED = S1BistaticCorrection.ETAD_AZIMUTH_APPLIED;
 
     /**
-     * Reference range for the bistatic azimuth residual, or 0 to suppress the residual entirely.
+     * Sentinel-1 bistatic azimuth residual, or null to apply none.
      * <p>
-     * The IPF applies a bulk bistatic correction using a reference range and records that in
-     * {@code bistatic_correction_applied}; this operator then applies the range-dependent residual
-     * (Section 4.7.3 of UZH-S1-GC-AD v1.12). But ETAD's azimuth layers contain the same term, so once
-     * ETAD has resampled the pixels with an azimuth correction the residual must not be applied
-     * again.
-     * <p>
-     * These are demonstrably the same quantity, not merely similar. Measured on a real S1B IW
-     * product, ETAD's {@code bistaticCorrectionAz} varies by -0.1700 ms across the sub-swath while
-     * this operator's residual, {@code (rFar - rNear)/c}, spans 0.1687 ms — a 0.8% match. The signs
-     * differ because ETAD states the correction to remove from the measurement whereas this adds it
-     * to the predicted time. At ~0.083 azimuth lines the term is ~1.15 m, or ~0.08 output pixels at
-     * the default posting: small, but range-dependent-only and therefore common-mode, so it degrades
-     * precisely the absolute geolocation ETAD is applied to improve.
-     * <p>
-     * ETAD's is a measured correction and this one a geometric model, so ETAD's takes precedence.
-     *
-     * @param skipBistatic       {@code bistatic_correction_applied == 1}, i.e. the IPF applied the bulk term
-     * @param mission            mission name; the residual is a Sentinel-1 IPF behaviour only
-     * @param slantRangeToFirstPixel near-range, the residual's reference
-     * @param etadAzimuthApplied whether ETAD already resampled an azimuth correction into the pixels
-     * @return the reference range to use, or 0.0 for "apply no residual"
+     * The IPF tags azimuth with a bulk bistatic correction for one reference range and records that in
+     * {@code bistatic_correction_applied}. A target at geometric zero-Doppler time {@code t_g} then lies in
+     * the product at {@code t_g + rank_s*PRI_s - (tau + tau_mid)/2}, with {@code tau} the two-way range
+     * time, {@code tau_mid} that of the IW2 (EW3; SM: own) mid-swath and rank/PRI per sub-swath (Gisinger
+     * et al. 2021, IEEE TGRS 59(2), eq. 21; S1 ETAD ATBD; isce s1-reader {@code bistatic_delay}). This
+     * operator formerly added {@code (R - R_near)/c} instead - the opposite range slope, the wrong reference
+     * and no per-sub-swath constant - and argued that ETAD's opposite sign was a convention difference. It
+     * is not: ETAD's {@code bistaticCorrectionAz} equals the expression above sample for sample, and SNAP's
+     * ETAD resampler adds it to the geometric time ({@code dataTime = geometricTime + azCorr}); corner
+     * reflectors (Rosamond, Surat) confirm the sign and magnitude (-5.0 m / -3.7 m predicted shift against
+     * -4.7 m / -3.6 m measured). Once ETAD has resampled an azimuth correction into the pixels the term is
+     * already removed and must not be applied again; ETAD's measured correction takes precedence.
      */
-    static double resolveBistaticCorrectionRefRange(final boolean skipBistatic, final String mission,
-                                                    final double slantRangeToFirstPixel,
-                                                    final boolean etadAzimuthApplied) {
-        if (!skipBistatic || mission == null || !mission.startsWith("SENTINEL-1")) {
-            return 0.0;
-        }
-        if (etadAzimuthApplied) {
-            SystemUtils.LOG.info("GSLC: suppressing the bistatic azimuth residual - the ETAD azimuth "
-                    + "correction already applied to this product's pixels contains the same "
-                    + "range-dependent bistatic term.");
-            return 0.0;
-        }
-        return slantRangeToFirstPixel;
-    }
+    private S1BistaticCorrection bistaticResidual = null;
 
     private void getMetadata() throws Exception {
         absRoot = AbstractMetadata.getAbstractedMetadata(sourceProduct);
 
         mission = RangeDopplerGeocodingOp.getMissionType(absRoot);
         skipBistaticCorrection = absRoot.getAttributeInt(AbstractMetadata.bistatic_correction_applied, 0) == 1;
-        bistaticCorrectionRefRange = resolveBistaticCorrectionRefRange(
-                skipBistaticCorrection, mission,
-                AbstractMetadata.getAttributeDouble(absRoot, AbstractMetadata.slant_range_to_first_pixel),
-                absRoot.getAttributeInt(ETAD_AZIMUTH_APPLIED, 0) == 1);
+        if (skipBistaticCorrection) {
+            bistaticResidual = S1BistaticCorrection.createForGeocoding(absRoot,
+                    AbstractMetadata.getOriginalProductMetadata(sourceProduct), mission, "GSLC");
+        }
         srgrFlag = AbstractMetadata.getAttributeBoolean(absRoot, AbstractMetadata.srgr_flag);
 
         // SLC products are always in slant range geometry regardless of what the metadata says.
@@ -2301,8 +2276,9 @@ public class GSLCGeocodingOp extends Operator {
                     correctedTime += slantRange / Constants.lightSpeedInMetersPerDay;
                     slantRange = SARGeocoding.computeSlantRange(
                             correctedTime, orbit, earthPoint, sensorPos);
-                } else if (bistaticCorrectionRefRange > 0.0) {
-                    correctedTime += (slantRange - bistaticCorrectionRefRange) / Constants.lightSpeedInMetersPerDay;
+                } else if (bistaticResidual != null) {
+                    // Sentinel-1: IPF bulk correction applied; add the residual rank*PRI - (tau + tau_mid)/2
+                    correctedTime += bistaticResidual.getAzimuthTimeOffsetDays(slantRange);
                     slantRange = SARGeocoding.computeSlantRange(
                             correctedTime, orbit, earthPoint, sensorPos);
                 }
@@ -3218,10 +3194,9 @@ public class GSLCGeocodingOp extends Operator {
             zeroDopplerTime += data.slantRange / Constants.lightSpeedInMetersPerDay;
             data.slantRange = SARGeocoding.computeSlantRangeFast(orbit, firstLineUTC, lineTimeInterval,
                     zeroDopplerTime, data.earthPoint, data.sensorPos);
-        } else if (bistaticCorrectionRefRange > 0.0) {
-            // Bistatic residual correction (Section 4.7.3 of UZH-S1-GC-AD v1.12):
-            // IPF applied bulk correction using a reference range; apply the range-dependent residual.
-            zeroDopplerTime += (data.slantRange - bistaticCorrectionRefRange) / Constants.lightSpeedInMetersPerDay;
+        } else if (bistaticResidual != null) {
+            // Sentinel-1: IPF bulk correction applied; add the residual rank*PRI - (tau + tau_mid)/2
+            zeroDopplerTime += bistaticResidual.getAzimuthTimeOffsetDays(data.slantRange);
             data.slantRange = SARGeocoding.computeSlantRangeFast(orbit, firstLineUTC, lineTimeInterval,
                     zeroDopplerTime, data.earthPoint, data.sensorPos);
         }
