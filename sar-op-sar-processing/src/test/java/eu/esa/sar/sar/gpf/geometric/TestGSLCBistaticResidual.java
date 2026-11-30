@@ -73,6 +73,13 @@ public class TestGSLCBistaticResidual {
         assertFalse(S1BistaticCorrection.residualApplies(true, null, false));
     }
 
+    /** Mission names are matched regardless of case. */
+    @Test
+    @STTM("SNAP-4397")
+    public void missionMatchIsCaseInsensitive() {
+        assertTrue(S1BistaticCorrection.residualApplies(true, "Sentinel-1A", false));
+    }
+
     /** GSLC reads the flag S1ETADCorrectionOp writes. */
     @Test
     @STTM("SNAP-4397")

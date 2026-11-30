@@ -190,8 +190,9 @@ public class TestRangeDopplerOp extends ProcessorTest {
             band.readPixels(1000, 1000, 2, 2, floatValues, ProgressMonitor.NULL);
 
             // compare with expected outputs:
-            // Copernicus DEM heights converted with EGM2008 (was EGM96)
-            final float[] expected = new float[]{0.27581125f, 0.25590894f, 0.23816435f, 0.21164738f};
+            // Copernicus DEM heights converted with EGM2008 (was EGM96).
+            // SNAP-4398: exact SRGR ground range root (was {0.27581125, 0.25590894, 0.23816435, 0.21164738})
+            final float[] expected = new float[]{0.27596283f, 0.2558808f, 0.2382815f, 0.21163301f};
             assertArrayEquals(Arrays.toString(floatValues), expected, floatValues, 0.0001f);
         }
     }

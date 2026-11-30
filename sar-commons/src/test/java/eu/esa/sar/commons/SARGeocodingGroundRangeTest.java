@@ -229,17 +229,32 @@ public class SARGeocodingGroundRangeTest {
         // P(x) = x - 0.0015 x^2 + 6e-7 x^3 on [0, 2000]: local max ~201 at x~461, local min ~77 at x~1206,
         // so slant ranges in (77, 201) have three roots
         checkNonMonotonic(2000, new double[]{0.0, 1.0, -0.0015, 6e-7});
-        // strongly oscillating degree-7 polynomial
-        checkNonMonotonic(3000, new double[]{0.0, 1.0, -2e-3, 1.5e-6, -5e-10, 7e-14, -3e-18, 0.0});
+        // degree 7: P(x) = x + 150 T7(2x/3000 - 1), rising overall from -150 to 3150 with two local
+        // maxima and two local minima on [0, 3000]
+        checkNonMonotonic(3000, new double[]{-150.0, 5.9, -0.02613333333333333, 5.2266666666666665e-05,
+                -4.9777777777777776e-08, 2.4335802469135804e-11, -5.899588477366255e-15, 5.618655692729766e-19});
     }
 
     private static void checkNonMonotonic(final int width, final double[] c) {
         final double srLo = Maths.computePolynomialValue(0.0, c), srHi = Maths.computePolynomialValue(width, c);
+        assertTrue("test polynomial must rise end to end", srHi > srLo);
         double minP = Double.MAX_VALUE, maxP = -Double.MAX_VALUE;
+        int slopeChanges = 0;
+        double prevDelta = 0.0;
         for (int x = 0; x <= width; x++) {
-            minP = Math.min(minP, Maths.computePolynomialValue(x, c));
-            maxP = Math.max(maxP, Maths.computePolynomialValue(x, c));
+            final double p = Maths.computePolynomialValue(x, c);
+            minP = Math.min(minP, p);
+            maxP = Math.max(maxP, p);
+            if (x > 0) {
+                final double delta = p - Maths.computePolynomialValue(x - 1, c);
+                if (prevDelta != 0.0 && Math.signum(delta) != Math.signum(prevDelta)) {
+                    slopeChanges++;
+                }
+                prevDelta = delta;
+            }
         }
+        assertTrue("test polynomial must be non-monotonic", slopeChanges >= 2);
+        int checked = 0;
         for (int i = 0; i <= 50_000; i++) {
             final double sr = minP - 1.0 + (maxP - minP + 2.0) * i / 50_000;
             final double gr = SARGeocoding.computeGroundRange(width, 1.0, sr, c, 0.0);
@@ -248,8 +263,10 @@ public class SARGeocodingGroundRangeTest {
             } else {
                 assertTrue("slantRange=" + sr + " gr=" + gr, gr >= 0.0 && gr <= width);
                 assertEquals(sr, Maths.computePolynomialValue(gr, c), 1e-3);
+                checked++;
             }
         }
+        assertTrue("most slant ranges must lie inside the swath, checked " + checked, checked > 25_000);
     }
 
     private static AbstractMetadata.SRGRCoefficientList entry(double timeMJD, double[] base, double scale) {

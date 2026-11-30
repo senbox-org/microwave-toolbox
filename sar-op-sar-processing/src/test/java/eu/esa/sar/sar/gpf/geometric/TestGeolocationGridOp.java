@@ -79,8 +79,9 @@ public class TestGeolocationGridOp extends ProcessorTest {
 
             // compare with expected outputs:
             // SNAP-4397: ASAR (bistatic_correction_applied == 0) now gets the one-way R/c instead of 2R/c, about a
-            // quarter of a WSM line (was {2357.3801, 2176.2278, 2261.9229, 1921.1202})
-            final float[] expected = new float[]{2296.2363f, 2238.6157f, 2278.398f, 1972.9333f};
+            // quarter of a WSM line (was {2357.3801, 2176.2278, 2261.9229, 1921.1202}); SNAP-4398 exact SRGR ground range
+            // root moves it slightly further (was {2296.2363, 2238.6157, 2278.398, 1972.9333})
+            final float[] expected = new float[]{2295.452f, 2238.8164f, 2277.7449f, 1973.0516f};
             assertArrayEquals(Arrays.toString(floatValues), expected, floatValues, 0.0001f);
         }
     }

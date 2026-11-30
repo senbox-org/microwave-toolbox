@@ -27,6 +27,7 @@ import java.util.Arrays;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.StringTokenizer;
 import java.util.logging.Level;
@@ -202,7 +203,8 @@ public final class S1BistaticCorrection {
      */
     public static boolean residualApplies(final boolean bulkCorrectionApplied, final String mission,
                                           final boolean etadAzimuthApplied) {
-        return bulkCorrectionApplied && mission != null && mission.startsWith("SENTINEL-1") && !etadAzimuthApplied;
+        return bulkCorrectionApplied && mission != null
+                && mission.toUpperCase(Locale.ROOT).startsWith("SENTINEL-1") && !etadAzimuthApplied;
     }
 
     /**
@@ -237,7 +239,7 @@ public final class S1BistaticCorrection {
             if (model == null) {
                 SystemUtils.LOG.warning(operatorName + ": Sentinel-1 bistatic azimuth residual NOT applied - neither the "
                         + ELEMENT + " metadata nor the downlink rank/PRF annotations are in this product. Expect an "
-                        + "along-track geolocation error of a few metres (about -5 m for IW2).");
+                        + "along-track geolocation error of up to about 3.6 m (largest in IW1, under 1.5 m in IW3).");
                 return null;
             }
             SystemUtils.LOG.info(operatorName + ": Sentinel-1 bistatic parameters reconstructed from the original "
@@ -390,6 +392,22 @@ public final class S1BistaticCorrection {
         absRoot.addElement(elem);
     }
 
+    /**
+     * Add {@link #ELEMENT} to {@code absRoot} from the original annotations if it is missing (a product
+     * written by an older SNAP). Operators that prune the annotations (TOPSAR-Split) call this first so the
+     * parameters, in particular the reference sub-swath's mid-swath time, survive the pruning. Does nothing
+     * if the element is already there or nothing usable is annotated.
+     */
+    public static void ensureElement(final MetadataElement absRoot, final MetadataElement origProdRoot) {
+        if (absRoot == null || absRoot.getElement(ELEMENT) != null) {
+            return;
+        }
+        final MetadataElement elem = createElement(origProdRoot);
+        if (elem != null) {
+            absRoot.addElement(elem);
+        }
+    }
+
     /** Keep only {@code swathName} in {@link #ELEMENT} (TOPSAR-Split). */
     public static void retainSwath(final MetadataElement absRoot, final String swathName) {
         final MetadataElement elem = absRoot.getElement(ELEMENT);
@@ -408,9 +426,26 @@ public final class S1BistaticCorrection {
      * Split products). The target keeps its own element when no source has one.
      */
     public static void mergeSwaths(final MetadataElement targetAbsRoot, final MetadataElement... sourceAbsRoots) {
+        mergeSwaths(targetAbsRoot, sourceAbsRoots, null);
+    }
+
+    /**
+     * {@link #mergeSwaths(MetadataElement, MetadataElement...)}, reconstructing the element of a source
+     * written by an older SNAP from its original annotations ({@code sourceOrigRoots[i]}, may be null).
+     * <p>
+     * A Split product made by an older SNAP keeps only its own sub-swath's annotation, so its reconstructed
+     * IW1/IW3 (EW1/2/4/5) parameters use their own mid-swath time. When the reference sub-swath is among the
+     * merged sources, its exact mid-swath time replaces those approximations.
+     */
+    public static void mergeSwaths(final MetadataElement targetAbsRoot, final MetadataElement[] sourceAbsRoots,
+                                   final MetadataElement[] sourceOrigRoots) {
         MetadataElement merged = null;
-        for (MetadataElement src : sourceAbsRoots) {
-            final MetadataElement srcElem = src != null ? src.getElement(ELEMENT) : null;
+        for (int i = 0; i < sourceAbsRoots.length; i++) {
+            final MetadataElement src = sourceAbsRoots[i];
+            MetadataElement srcElem = src != null ? src.getElement(ELEMENT) : null;
+            if (srcElem == null && sourceOrigRoots != null && i < sourceOrigRoots.length) {
+                srcElem = createElement(sourceOrigRoots[i]);
+            }
             if (srcElem == null) {
                 continue;
             }
@@ -429,11 +464,43 @@ public final class S1BistaticCorrection {
         if (merged == null) {
             return;
         }
+        useReferenceTauMid(merged);
         final MetadataElement old = targetAbsRoot.getElement(ELEMENT);
         if (old != null) {
             targetAbsRoot.removeElement(old);
         }
         targetAbsRoot.addElement(merged);
+    }
+
+    /**
+     * Replace own-sub-swath approximations of {@code tau_mid} with the reference sub-swath's, when the
+     * reference is in {@code elem} with an exact value.
+     */
+    private static void useReferenceTauMid(final MetadataElement elem) {
+        MetadataElement ref = null;
+        for (MetadataElement e : elem.getElements()) {
+            final String name = e.getAttributeString(SWATH, e.getName());
+            if (name.equalsIgnoreCase(referenceSwath(name))
+                    && !TAU_MID_OWN_SWATH_APPROX.equals(e.getAttributeString(TAU_MID_SOURCE, ""))) {
+                ref = e;
+                break;
+            }
+        }
+        if (ref == null) {
+            return;
+        }
+        final double refTauMid = ref.getAttributeDouble(TAU_MID, Double.NaN);
+        if (!Double.isFinite(refTauMid)) {
+            return;
+        }
+        final String refSource = ref.getAttributeString(TAU_MID_SOURCE, TAU_MID_REFERENCE_SWATH);
+        for (MetadataElement e : elem.getElements()) {
+            if (TAU_MID_OWN_SWATH_APPROX.equals(e.getAttributeString(TAU_MID_SOURCE, ""))) {
+                e.setAttributeDouble(TAU_MID, refTauMid);
+                e.setAttributeString(TAU_MID_SOURCE, refSource);
+            }
+        }
+        elem.setAttributeString(REFERENCE_SWATH, ref.getAttributeString(SWATH, ref.getName()));
     }
 
     static String referenceSwath(final String anySwath) {

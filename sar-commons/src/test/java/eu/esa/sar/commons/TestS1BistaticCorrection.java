@@ -26,6 +26,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 /**
@@ -202,6 +203,66 @@ public class TestS1BistaticCorrection {
         assertArrayEquals(new String[]{"IW1", "IW2"}, model.getSwathNames());
     }
 
+    /**
+     * A product from an older SNAP has no element. TOPSAR-Split builds it from all sub-swaths' annotations
+     * before pruning them, so the split IW1 keeps IW2's exact mid-swath time.
+     */
+    @Test
+    @STTM("SNAP-4397")
+    public void ensureElementBeforePruningKeepsTheReferenceTauMid() {
+        final MetadataElement orig = slcOrigRoot(3);
+        final double iw2TauMid = S1BistaticCorrection.createElement(orig).getElement("IW2")
+                .getAttributeDouble(S1BistaticCorrection.TAU_MID);
+        final MetadataElement absRoot = new MetadataElement(AbstractMetadata.ABSTRACT_METADATA_ROOT);
+        S1BistaticCorrection.ensureElement(absRoot, orig);
+        S1BistaticCorrection.retainSwath(absRoot, "IW1");
+        final MetadataElement iw1 = absRoot.getElement(S1BistaticCorrection.ELEMENT).getElement("IW1");
+        assertEquals(iw2TauMid, iw1.getAttributeDouble(S1BistaticCorrection.TAU_MID), 0);
+        assertEquals(S1BistaticCorrection.TAU_MID_REFERENCE_SWATH, iw1.getAttributeString(S1BistaticCorrection.TAU_MID_SOURCE));
+
+        // an existing element is left alone
+        final MetadataElement kept = absRoot.getElement(S1BistaticCorrection.ELEMENT);
+        S1BistaticCorrection.ensureElement(absRoot, slcOrigRoot(3));
+        assertSame(kept, absRoot.getElement(S1BistaticCorrection.ELEMENT));
+        assertArrayEquals(new String[]{"IW1"}, S1BistaticCorrection.fromElement(kept).getSwathNames());
+        // nothing annotated: nothing added
+        final MetadataElement bare = new MetadataElement(AbstractMetadata.ABSTRACT_METADATA_ROOT);
+        S1BistaticCorrection.ensureElement(bare, new MetadataElement(AbstractMetadata.ORIGINAL_PRODUCT_METADATA));
+        assertNull(bare.getElement(S1BistaticCorrection.ELEMENT));
+    }
+
+    /**
+     * Merge of Split products written by an older SNAP: each source has no element and only its own
+     * sub-swath's annotation. The element is rebuilt per source, and IW2's exact mid-swath time replaces
+     * IW1's own-swath approximation.
+     */
+    @Test
+    @STTM("SNAP-4397")
+    public void mergeRebuildsLegacySourcesWithTheReferenceTauMid() {
+        final MetadataElement origIW1 = slcOrigRootOf(0);
+        final MetadataElement origIW2 = slcOrigRootOf(1);
+        final double iw2Mid = SRT[1] + (NS[1] - 1) / (2 * FS);
+        final MetadataElement a = new MetadataElement(AbstractMetadata.ABSTRACT_METADATA_ROOT);
+        final MetadataElement b = new MetadataElement(AbstractMetadata.ABSTRACT_METADATA_ROOT);
+        final MetadataElement target = new MetadataElement(AbstractMetadata.ABSTRACT_METADATA_ROOT);
+        S1BistaticCorrection.mergeSwaths(target, new MetadataElement[]{a, b}, new MetadataElement[]{origIW1, origIW2});
+
+        final MetadataElement elem = target.getElement(S1BistaticCorrection.ELEMENT);
+        final S1BistaticCorrection model = S1BistaticCorrection.fromElement(elem);
+        assertArrayEquals(new String[]{"IW1", "IW2"}, model.getSwathNames());
+        assertFalse(model.isTauMidApproximate());
+        assertEquals("IW2", elem.getAttributeString(S1BistaticCorrection.REFERENCE_SWATH));
+        assertEquals(iw2Mid, elem.getElement("IW1").getAttributeDouble(S1BistaticCorrection.TAU_MID), 1e-15);
+        assertEquals(iw2Mid, elem.getElement("IW2").getAttributeDouble(S1BistaticCorrection.TAU_MID), 1e-15);
+        // the sources' metadata is not modified
+        assertNull(a.getElement(S1BistaticCorrection.ELEMENT));
+
+        // without the reference sub-swath the approximation stays, and is flagged
+        final MetadataElement t2 = new MetadataElement(AbstractMetadata.ABSTRACT_METADATA_ROOT);
+        S1BistaticCorrection.mergeSwaths(t2, new MetadataElement[]{a, b}, new MetadataElement[]{origIW1, slcOrigRootOf(2)});
+        assertTrue(S1BistaticCorrection.fromElement(t2.getElement(S1BistaticCorrection.ELEMENT)).isTauMidApproximate());
+    }
+
     @Test
     @STTM("SNAP-4397")
     public void residualGate() {
@@ -270,6 +331,16 @@ public class TestS1BistaticCorrection {
                         SW[s], SRT[s], NS[s], RANK[s], PRF[s], FS, true));
             }
         }
+        return orig;
+    }
+
+    /** Original_Product_Metadata with only sub-swath {@code s}'s annotations, as an old Split product keeps. */
+    private static MetadataElement slcOrigRootOf(final int s) {
+        final MetadataElement orig = new MetadataElement(AbstractMetadata.ORIGINAL_PRODUCT_METADATA);
+        final MetadataElement annotation = new MetadataElement("annotation");
+        orig.addElement(annotation);
+        annotation.addElement(slcAnnotation("s1a-" + SW[s].toLowerCase() + "-slc-vv.xml",
+                SW[s], SRT[s], NS[s], RANK[s], PRF[s], FS, true));
         return orig;
     }
 

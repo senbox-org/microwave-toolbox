@@ -254,6 +254,15 @@ public class SARSimTerrainCorrectionOp extends Operator {
     private boolean skipBistaticCorrection = false;
     private S1BistaticCorrection bistaticResidual = null; // Sentinel-1 bistatic azimuth residual; null = none
 
+    /**
+     * Azimuth time offset [days] added to a target's geometric zero-Doppler time, by the rule of
+     * {@link S1BistaticCorrection#azimuthTimeOffsetDays}: full R/c without an IPF bulk correction, the
+     * Sentinel-1 residual with one, nothing for other missions.
+     */
+    double bistaticAzimuthOffsetDays(final double slantRange) {
+        return S1BistaticCorrection.azimuthTimeOffsetDays(skipBistaticCorrection, bistaticResidual, slantRange);
+    }
+
     private boolean orthoDataProduced = false;  // check if any ortho data is actually produced
     private boolean processingStarted = false;
     private boolean isPolsar = false;
@@ -1025,15 +1034,11 @@ public class SARSimTerrainCorrectionOp extends Operator {
                     double slantRange = SARGeocoding.computeSlantRangeFast(orbit, firstLineUTC, lineTimeInterval,
                             zeroDopplerTime, earthPoint, sensorPos);
 
+                    // Bistatic correction: full R/c, or the Sentinel-1 residual rank*PRI - (tau + tau_mid)/2
                     double zeroDoppler = zeroDopplerTime;
-                    if (!skipBistaticCorrection) {
-                        // Full bistatic correction: product has no bulk correction applied
-                        zeroDoppler = zeroDopplerTime + slantRange / Constants.lightSpeedInMetersPerDay;
-                        slantRange = SARGeocoding.computeSlantRangeFast(orbit, firstLineUTC, lineTimeInterval,
-                                zeroDoppler, earthPoint, sensorPos);
-                    } else if (bistaticResidual != null) {
-                        // Sentinel-1: IPF bulk correction applied; add the residual rank*PRI - (tau + tau_mid)/2
-                        zeroDoppler = zeroDopplerTime + bistaticResidual.getAzimuthTimeOffsetDays(slantRange);
+                    final double bistaticOffset = bistaticAzimuthOffsetDays(slantRange);
+                    if (bistaticOffset != 0.0) {
+                        zeroDoppler = zeroDopplerTime + bistaticOffset;
                         slantRange = SARGeocoding.computeSlantRangeFast(orbit, firstLineUTC, lineTimeInterval,
                                 zeroDoppler, earthPoint, sensorPos);
                     }

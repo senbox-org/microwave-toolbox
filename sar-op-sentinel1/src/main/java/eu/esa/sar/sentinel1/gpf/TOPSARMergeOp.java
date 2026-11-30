@@ -553,10 +553,12 @@ public final class TOPSARMergeOp extends Operator {
 
         // Split keeps only its own sub-swath in the bistatic parameters; re-unite them for the merged product
         final MetadataElement[] srcAbsRoots = new MetadataElement[numOfSubSwath];
+        final MetadataElement[] srcOrigRoots = new MetadataElement[numOfSubSwath];
         for (int p = 0; p < numOfSubSwath; p++) {
             srcAbsRoots[p] = AbstractMetadata.getAbstractedMetadata(sourceProduct[p]);
+            srcOrigRoots[p] = AbstractMetadata.getOriginalProductMetadata(sourceProduct[p]);
         }
-        S1BistaticCorrection.mergeSwaths(absTgt, srcAbsRoots);
+        S1BistaticCorrection.mergeSwaths(absTgt, srcAbsRoots, srcOrigRoots);
 
         absTgt.removeElement(absTgt.getElement("ESD Measurement"));
         final MetadataElement ESDMeasurementTgt = new MetadataElement("ESD Measurement");

@@ -416,16 +416,19 @@ public class S1ETADCorrectionOp extends Operator {
     private void updateTargetProductMetadata() {
 
         writeETADProvenance(targetProduct, etadProduct != null ? etadProduct.getName() : null,
-                resamplingImage, outputPhaseCorrections, azimuthCorrectionsSelected());
+                resamplingImage, outputPhaseCorrections,
+                bistaticAzimuthSelected(sumOfAzimuthCorrections, bistaticShiftCorrectionAz));
     }
 
     /**
-     * True when any ETAD azimuth layer is selected. These are the layers that carry the bistatic
-     * shift, which the geocoders would otherwise apply a second time.
+     * True when the selected ETAD azimuth layers include the bistatic shift, which the geocoders
+     * would otherwise apply a second time. Only the bistatic layer and the sum of azimuth corrections
+     * contain it ({@code BaseCorrector.getAzimuthTimeCorrectionForCurrentTile}); the geodetic and
+     * FM-mismatch layers on their own do not, and must leave the geocoder's residual in place.
      */
-    private boolean azimuthCorrectionsSelected() {
-        return sumOfAzimuthCorrections || geodeticCorrectionAz || bistaticShiftCorrectionAz
-                || fmMismatchCorrectionAz;
+    static boolean bistaticAzimuthSelected(final boolean sumOfAzimuthCorrections,
+                                           final boolean bistaticShiftCorrectionAz) {
+        return sumOfAzimuthCorrections || bistaticShiftCorrectionAz;
     }
 
     /** Set to 1 whenever this operator has run. */
@@ -437,14 +440,15 @@ public class S1ETADCorrectionOp extends Operator {
     /** Name of the ETAD product used. */
     public static final String ETAD_PRODUCT = "etad_product";
     /**
-     * Set to 1 when an ETAD AZIMUTH correction was resampled into the pixels.
+     * Set to 1 when an ETAD azimuth correction containing the bistatic shift (the bistatic layer or
+     * the sum of azimuth corrections) was resampled into the pixels.
      * <p>
      * Recorded separately from {@link #ETAD_GEOMETRY_APPLIED} because the azimuth layers include the
      * bistatic shift, and the geocoders (Terrain-Correction, GSLC, SARSim-Terrain-Correction,
      * Terrain-Flattening) otherwise apply their own Sentinel-1 bistatic azimuth residual
      * ({@code eu.esa.sar.commons.S1BistaticCorrection}). ETAD's {@code bistaticCorrectionAz} is exactly
      * that residual, rank*PRI - (tau + tau_mid)/2, so the geocoder must not re-apply it. Without this
-     * flag the geocoder cannot tell whether ETAD's azimuth terms were selected.
+     * flag the geocoder cannot tell whether ETAD's bistatic term was applied.
      */
     public static final String ETAD_AZIMUTH_APPLIED = "etad_azimuth_applied";
 
@@ -468,13 +472,14 @@ public class S1ETADCorrectionOp extends Operator {
      * @param etadProductName       ETAD product name, may be null
      * @param resamplingImage       whether the image was resampled
      * @param outputPhaseCorrections whether phase corrections were requested
-     * @param azimuthCorrectionsSelected whether any ETAD azimuth layer was selected; only meaningful
-     *                                   when the image was resampled
+     * @param bistaticAzimuthSelected whether the selected ETAD azimuth layers include the bistatic
+     *                                shift (see {@link #bistaticAzimuthSelected}); only meaningful
+     *                                when the image was resampled
      */
     public static void writeETADProvenance(final Product targetProduct, final String etadProductName,
                                            final boolean resamplingImage,
                                            final boolean outputPhaseCorrections,
-                                           final boolean azimuthCorrectionsSelected) {
+                                           final boolean bistaticAzimuthSelected) {
 
         final MetadataElement absRoot = AbstractMetadata.getAbstractedMetadata(targetProduct);
         if (absRoot == null) {
@@ -486,7 +491,7 @@ public class S1ETADCorrectionOp extends Operator {
         setIntFlag(absRoot, ETAD_PHASE_APPLIED, (resamplingImage && outputPhaseCorrections) ? 1 : 0);
         // Only the resampling mode moves pixels, so an azimuth selection alone changes nothing.
         setIntFlag(absRoot, ETAD_AZIMUTH_APPLIED,
-                (resamplingImage && azimuthCorrectionsSelected) ? 1 : 0);
+                (resamplingImage && bistaticAzimuthSelected) ? 1 : 0);
         // Retained for backward compatibility, and now actually written.
         setIntFlag(absRoot, "etad_correction_flag", 1);
 

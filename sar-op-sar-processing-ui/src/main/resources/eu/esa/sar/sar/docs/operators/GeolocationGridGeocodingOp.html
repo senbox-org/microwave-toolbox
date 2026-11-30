@@ -37,17 +37,22 @@
         </li>
         <li> Compute slant range R for the cell using slant range time and bi-quadratic interpolation;</li>
         <li> Compute zero Doppler time T for the cell;</li>
-        <li> Compute bias-corrected zero Doppler time Tc = T + R*2/C, where C is the light speed
-            (not applied to COSMO-SkyMed, TerraSAR-X and RADARSAT-2 products);</li>
+        <li> Compute bias-corrected zero Doppler time Tc = T + &Delta;t, where &Delta;t is the bistatic offset, by the same rule as Range-Doppler Terrain Correction: the full
+            one-way travel time R/c when the product records no bistatic correction
+            (bistatic_correction_applied = 0); for Sentinel-1 products with the IPF bulk correction,
+            the residual rank&middot;PRI &minus; (&tau; + &tau;<sub>mid</sub>)/2, with &tau; the two-way
+            range time and &tau;<sub>mid</sub> that of the IW2 (EW3) mid-swath, unless an ETAD azimuth
+            correction has already been applied; nothing for other missions that correct every sample in
+            their processor;</li>
         <li> Compute azimuth index Ia using zero Doppler time Tc;</li>
         <li> Compute range image index Ir using slant range R;</li>
         <li> Compute pixel value x(Ia,Ir) using bi-linear interpolation and set it for current sample in target image.
         </li>
     </ol>
 </ol>
-<p>Note on step (e): the code adds the full two-way travel time 2R/c. Range-Doppler Terrain Correction adds
-    R/c (half the two-way travel time) for the same bistatic correction, so the two operators place pixels at
-    different azimuth positions. Do not mix their outputs in one stack.</p><h4>Parameters Used</h4>
+<p>Note on step (e): the operator formerly added the two-way travel time 2R/c and exempted only some
+    missions by name. Since SNAP 15 it applies the same bistatic rule as Range-Doppler Terrain Correction,
+    so the two operators place pixels consistently, up to the accuracy of the product's geolocation grid.</p><h4>Parameters Used</h4>
 
 <p>
     The following parameters are used by the operator:

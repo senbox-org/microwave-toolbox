@@ -384,6 +384,9 @@ public final class TOPSARSplitOp extends Operator {
         AbstractMetadata.setAttribute(absTgt, AbstractMetadata.incidence_far, incidenceFar);
 
         absTgt.setAttributeString(AbstractMetadata.swath, subswath);
+        // A product from an older SNAP has no bistatic element; build it from the annotations of all
+        // sub-swaths before they are pruned, so the reference sub-swath's mid-swath time is kept.
+        S1BistaticCorrection.ensureElement(absTgt, AbstractMetadata.getOriginalProductMetadata(sourceProduct));
         S1BistaticCorrection.retainSwath(absTgt, subswath);
 
         for (int i = 0; i < selectedPolarisations.length; i++) {

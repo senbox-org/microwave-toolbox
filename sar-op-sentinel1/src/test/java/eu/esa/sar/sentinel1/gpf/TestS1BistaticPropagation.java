@@ -32,7 +32,9 @@ import java.io.File;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assume.assumeTrue;
 
 /**
@@ -82,6 +84,46 @@ public class TestS1BistaticPropagation {
         } finally {
             slc.dispose();
         }
+    }
+
+    /**
+     * Products written by an older SNAP have no Bistatic_Correction element. Split must build it before it
+     * prunes the other sub-swaths' annotations, and Merge must rebuild it for legacy Split products and use
+     * IW2's exact mid-swath time for IW1.
+     */
+    @Test
+    @STTM("SNAP-4397")
+    public void legacyProductsWithoutTheElement() throws Exception {
+        assumeTrue(SLC + " not found", SLC.exists());
+        final Product slc = ProductIO.readProduct(SLC);
+        try {
+            final double tauMid = element(slc).getElement("IW2").getAttributeDouble(S1BistaticCorrection.TAU_MID);
+            removeElement(slc);
+
+            final Product iw1 = split(slc, "IW1");
+            assertArrayEquals(new String[]{"IW1"}, model(iw1).getSwathNames());
+            assertEquals(tauMid, element(iw1).getElement("IW1").getAttributeDouble(S1BistaticCorrection.TAU_MID), 0);
+
+            // legacy Split products: no element, and only their own sub-swath's annotation
+            final Product iw2 = split(slc, "IW2");
+            removeElement(iw1);
+            removeElement(iw2);
+            final TOPSARMergeOp merge = new TOPSARMergeOp();
+            merge.setSourceProducts(deburst(iw1), deburst(iw2));
+            final Product merged = merge.getTargetProduct();
+            final S1BistaticCorrection m = model(merged);
+            assertArrayEquals(new String[]{"IW1", "IW2"}, m.getSwathNames());
+            assertFalse(m.isTauMidApproximate());
+            assertEquals(tauMid, element(merged).getElement("IW1").getAttributeDouble(S1BistaticCorrection.TAU_MID), 0);
+        } finally {
+            slc.dispose();
+        }
+    }
+
+    private static void removeElement(final Product p) {
+        final MetadataElement absRoot = AbstractMetadata.getAbstractedMetadata(p);
+        absRoot.removeElement(absRoot.getElement(S1BistaticCorrection.ELEMENT));
+        assertNull(absRoot.getElement(S1BistaticCorrection.ELEMENT));
     }
 
     @Test

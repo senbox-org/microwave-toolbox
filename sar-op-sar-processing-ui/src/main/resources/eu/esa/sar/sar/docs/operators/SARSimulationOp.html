@@ -102,7 +102,13 @@
         <li>Compute zero Doppler time t for point P(x, y, z) using Doppler frequency function;</li>
         <li>Compute SAR sensor position S(X, Y, Z) at time t;</li>
         <li>Compute slant range r = |S - P|;</li>
-        <li>Compute bias-corrected zero Doppler time tc = t + r/c, where c is the light speed;</li>
+        <li>Compute bias-corrected zero Doppler time tc = t + &Delta;t, where &Delta;t is the bistatic offset, by the same rule as Range-Doppler Terrain Correction: the full
+            one-way travel time R/c when the product records no bistatic correction
+            (bistatic_correction_applied = 0); for Sentinel-1 products with the IPF bulk correction,
+            the residual rank&middot;PRI &minus; (&tau; + &tau;<sub>mid</sub>)/2, with &tau; the two-way
+            range time and &tau;<sub>mid</sub> that of the IW2 (EW3) mid-swath, unless an ETAD azimuth
+            correction has already been applied; nothing for other missions that correct every sample in
+            their processor;</li>
         <li>Update satellite position S(tc) and slant range r(tc) = |S(tc) &#8211; P| for the bias-corrected zero
             Doppler time tc;
         </li>

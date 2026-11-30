@@ -665,6 +665,15 @@ public class GSLCGeocodingOp extends Operator {
      */
     private S1BistaticCorrection bistaticResidual = null;
 
+    /**
+     * Azimuth time offset [days] added to a target's geometric zero-Doppler time, by the rule of
+     * {@link S1BistaticCorrection#azimuthTimeOffsetDays}: full R/c without an IPF bulk correction, the
+     * Sentinel-1 residual with one, nothing for other missions.
+     */
+    double bistaticAzimuthOffsetDays(final double slantRange) {
+        return S1BistaticCorrection.azimuthTimeOffsetDays(skipBistaticCorrection, bistaticResidual, slantRange);
+    }
+
     private void getMetadata() throws Exception {
         absRoot = AbstractMetadata.getAbstractedMetadata(sourceProduct);
 
@@ -2270,15 +2279,11 @@ public class GSLCGeocodingOp extends Operator {
                 double slantRange = SARGeocoding.computeSlantRange(
                         zeroDopplerTime, orbit, earthPoint, sensorPos);
 
-                // Bistatic correction
+                // Bistatic correction: full R/c, or the Sentinel-1 residual rank*PRI - (tau + tau_mid)/2
                 double correctedTime = zeroDopplerTime;
-                if (!skipBistaticCorrection) {
-                    correctedTime += slantRange / Constants.lightSpeedInMetersPerDay;
-                    slantRange = SARGeocoding.computeSlantRange(
-                            correctedTime, orbit, earthPoint, sensorPos);
-                } else if (bistaticResidual != null) {
-                    // Sentinel-1: IPF bulk correction applied; add the residual rank*PRI - (tau + tau_mid)/2
-                    correctedTime += bistaticResidual.getAzimuthTimeOffsetDays(slantRange);
+                final double bistaticOffset = bistaticAzimuthOffsetDays(slantRange);
+                if (bistaticOffset != 0.0) {
+                    correctedTime += bistaticOffset;
                     slantRange = SARGeocoding.computeSlantRange(
                             correctedTime, orbit, earthPoint, sensorPos);
                 }
@@ -3189,14 +3194,10 @@ public class GSLCGeocodingOp extends Operator {
         data.slantRange = SARGeocoding.computeSlantRangeFast(orbit, firstLineUTC, lineTimeInterval,
                 zeroDopplerTime, data.earthPoint, data.sensorPos);
 
-        if (!skipBistaticCorrection) {
-            // Full bistatic correction: product has no bulk correction applied
-            zeroDopplerTime += data.slantRange / Constants.lightSpeedInMetersPerDay;
-            data.slantRange = SARGeocoding.computeSlantRangeFast(orbit, firstLineUTC, lineTimeInterval,
-                    zeroDopplerTime, data.earthPoint, data.sensorPos);
-        } else if (bistaticResidual != null) {
-            // Sentinel-1: IPF bulk correction applied; add the residual rank*PRI - (tau + tau_mid)/2
-            zeroDopplerTime += bistaticResidual.getAzimuthTimeOffsetDays(data.slantRange);
+        // Bistatic correction: full R/c, or the Sentinel-1 residual rank*PRI - (tau + tau_mid)/2
+        final double bistaticOffset = bistaticAzimuthOffsetDays(data.slantRange);
+        if (bistaticOffset != 0.0) {
+            zeroDopplerTime += bistaticOffset;
             data.slantRange = SARGeocoding.computeSlantRangeFast(orbit, firstLineUTC, lineTimeInterval,
                     zeroDopplerTime, data.earthPoint, data.sensorPos);
         }
