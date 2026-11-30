@@ -18,6 +18,7 @@ package eu.esa.sar.sar.gpf.geometric;
 import com.bc.ceres.core.ProgressMonitor;
 import org.apache.commons.math3.util.FastMath;
 import eu.esa.sar.calibration.gpf.CalibrationOp;
+import eu.esa.sar.commons.S1BistaticCorrection;
 import eu.esa.sar.commons.OrbitStateVectors;
 import eu.esa.sar.commons.SARGeocoding;
 import eu.esa.sar.commons.SARUtils;
@@ -158,7 +159,7 @@ public final class TerrainFlatteningOp extends Operator {
     private boolean nearRangeOnLeft = true;
     private boolean orbitOnWest = true;
     private boolean skipBistaticCorrection = false;
-    private double bistaticCorrectionRefRange = 0.0;
+    private S1BistaticCorrection bistaticResidual = null; // Sentinel-1 bistatic azimuth residual; null = none
 
     private boolean detectShadow = true;
     private double threshold = 0.05;
@@ -319,10 +320,11 @@ public final class TerrainFlatteningOp extends Operator {
 
         final String mission = RangeDopplerGeocodingOp.getMissionType(absRoot);
 
-        // Bistatic residual correction applies only to Sentinel-1 (Section 4.7.3 of UZH-S1-GC-AD v1.12).
-        // Other missions apply a full per-sample correction, so no residual is needed.
-        if (skipBistaticCorrection && mission != null && mission.startsWith("SENTINEL-1")) {
-            bistaticCorrectionRefRange = nearEdgeSlantRange;
+        // Sentinel-1 bistatic residual, see RangeDopplerGeocodingOp.getMetadata. Other missions apply a
+        // full per-sample correction, so no residual is needed.
+        if (skipBistaticCorrection) {
+            bistaticResidual = S1BistaticCorrection.createForGeocoding(absRoot,
+                    AbstractMetadata.getOriginalProductMetadata(sourceProduct), mission, "Terrain-Flattening");
         }
         final String pass = absRoot.getAttributeString(AbstractMetadata.PASS);
         if ((mission.equals("RS2") || mission.equals("RCM")) && pass.contains("DESCENDING")) {
@@ -775,8 +777,8 @@ public final class TerrainFlatteningOp extends Operator {
             correctedTime += data.slantRange / Constants.lightSpeedInMetersPerDay;
             data.slantRange = SARGeocoding.computeSlantRangeFast(orbit, firstLineUTC, lineTimeInterval,
                     correctedTime, data.earthPoint, data.sensorPos);
-        } else if (bistaticCorrectionRefRange > 0.0) {
-            correctedTime += (data.slantRange - bistaticCorrectionRefRange) / Constants.lightSpeedInMetersPerDay;
+        } else if (bistaticResidual != null) {
+            correctedTime += bistaticResidual.getAzimuthTimeOffsetDays(data.slantRange);
             data.slantRange = SARGeocoding.computeSlantRangeFast(orbit, firstLineUTC, lineTimeInterval,
                     correctedTime, data.earthPoint, data.sensorPos);
         }
@@ -828,8 +830,8 @@ public final class TerrainFlatteningOp extends Operator {
             zeroDopplerTime += slantRange / Constants.lightSpeedInMetersPerDay;
             slantRange = SARGeocoding.computeSlantRangeFast(orbit, firstLineUTC, lineTimeInterval,
                     zeroDopplerTime, earthPoint, sensorPos);
-        } else if (bistaticCorrectionRefRange > 0.0) {
-            zeroDopplerTime += (slantRange - bistaticCorrectionRefRange) / Constants.lightSpeedInMetersPerDay;
+        } else if (bistaticResidual != null) {
+            zeroDopplerTime += bistaticResidual.getAzimuthTimeOffsetDays(slantRange);
             slantRange = SARGeocoding.computeSlantRangeFast(orbit, firstLineUTC, lineTimeInterval,
                     zeroDopplerTime, earthPoint, sensorPos);
         }

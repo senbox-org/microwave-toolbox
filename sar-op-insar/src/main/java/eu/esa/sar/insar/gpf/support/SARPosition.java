@@ -17,6 +17,7 @@ package eu.esa.sar.insar.gpf.support;
 
 import eu.esa.sar.commons.OrbitStateVectors;
 import eu.esa.sar.commons.SARGeocoding;
+import eu.esa.sar.commons.S1BistaticCorrection;
 import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import org.esa.snap.engine_utilities.datamodel.PosVector;
 import org.esa.snap.engine_utilities.util.Maths;
@@ -39,6 +40,10 @@ public class SARPosition {
     private final AbstractMetadata.SRGRCoefficientList[] srgrConvParams;
 
     private int x0, y0, w, h;
+
+    // bistatic azimuth term; default none (pure zero-Doppler geometry), see setBistaticCorrection
+    private boolean bulkBistaticApplied = true;
+    private S1BistaticCorrection bistaticResidual = null;
 
     public static class PositionData {
         public final PosVector earthPoint = new PosVector();
@@ -75,6 +80,19 @@ public class SARPosition {
 
     }
 
+    /**
+     * Place targets where the product has them in azimuth, by the Terrain-Correction rule
+     * ({@link S1BistaticCorrection#azimuthTimeOffsetDays}): full R/c when the product carries no bistatic
+     * correction, the Sentinel-1 residual when given, nothing otherwise. Without this call no term is applied.
+     *
+     * @param bulkCorrectionApplied {@code bistatic_correction_applied == 1}
+     * @param residual              Sentinel-1 residual or null
+     */
+    public void setBistaticCorrection(final boolean bulkCorrectionApplied, final S1BistaticCorrection residual) {
+        this.bulkBistaticApplied = bulkCorrectionApplied;
+        this.bistaticResidual = residual;
+    }
+
     public void setTileConstraints(int x0, int y0, int w, int h) {
         this.x0 = x0;
         this.y0 = y0;
@@ -84,7 +102,7 @@ public class SARPosition {
 
     public boolean getPosition(final PositionData data) {
 
-        final double zeroDopplerTime = SARGeocoding.getEarthPointZeroDopplerTime(
+        double zeroDopplerTime = SARGeocoding.getEarthPointZeroDopplerTime(
                 firstLineTime, lineTimeInterval, wavelength, data.earthPoint,
                 orbit.sensorPosition, orbit.sensorVelocity);
 
@@ -94,6 +112,14 @@ public class SARPosition {
 
         data.slantRange = SARGeocoding.computeSlantRange(
                 zeroDopplerTime, orbit, data.earthPoint, data.sensorPos);
+
+        final double bistaticDays = S1BistaticCorrection.azimuthTimeOffsetDays(
+                bulkBistaticApplied, bistaticResidual, data.slantRange);
+        if (bistaticDays != 0.0) {
+            zeroDopplerTime += bistaticDays;
+            data.slantRange = SARGeocoding.computeSlantRange(
+                    zeroDopplerTime, orbit, data.earthPoint, data.sensorPos);
+        }
 
         data.azimuthIndex = (zeroDopplerTime - firstLineTime) / lineTimeInterval;
 

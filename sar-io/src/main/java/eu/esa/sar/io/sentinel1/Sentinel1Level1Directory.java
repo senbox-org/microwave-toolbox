@@ -15,6 +15,7 @@
  */
 package eu.esa.sar.io.sentinel1;
 
+import eu.esa.sar.commons.S1BistaticCorrection;
 import eu.esa.sar.io.geotiffxml.GeoTiffUtils;
 import eu.esa.sar.commons.io.ImageIOFile;
 import eu.esa.sar.commons.io.JSONProductDirectory;
@@ -532,6 +533,8 @@ public class Sentinel1Level1Directory extends XMLProductDirectory implements Sen
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.avg_scene_height, heightSum / filenames.length);
 
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.bistatic_correction_applied, 1);
+        // per-sub-swath rank/PRF and reference mid-swath for the geocoders' bistatic azimuth residual
+        S1BistaticCorrection.addToAbstractedMetadata(absRoot, origProdRoot);
     }
 
     private double getBandTerrainHeight(final MetadataElement prodElem) {
