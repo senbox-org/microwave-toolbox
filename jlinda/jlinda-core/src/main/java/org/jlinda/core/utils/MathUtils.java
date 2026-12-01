@@ -1,6 +1,6 @@
 package org.jlinda.core.utils;
 
-import org.jblas.DoubleMatrix;
+import org.ejml.data.DMatrixRMaj;
 import org.jlinda.core.Constants;
 import org.jlinda.core.Window;
 
@@ -104,15 +104,29 @@ public class MathUtils {
 
     // TODO: move to simulation package
     // generates unit ramp (left to right)
-    public static DoubleMatrix ramp(final int nRows, final int nColumns) {
+    public static DMatrixRMaj ramp(final int nRows, final int nColumns) {
         // Ramp generation (to easy for function?)
         final double maxHeight = 1;
-        return DoubleMatrix.ones(nRows, 1).mmul(lying(new DoubleMatrix(increment(nColumns, 0, maxHeight / (nColumns - 1)))));
+        final double[] row = increment(nColumns, 0, maxHeight / (nColumns - 1));
+        final DMatrixRMaj ramp = new DMatrixRMaj(nRows, nColumns);
+        for (int r = 0; r < nRows; r++) {
+            System.arraycopy(row, 0, ramp.data, r * nColumns, nColumns);
+        }
+        return ramp;
     }
 
-    // lying vector (vectorize)
-    public static DoubleMatrix lying(DoubleMatrix inMatrix) {
-        return new DoubleMatrix(inMatrix.toArray()).transpose();
+    // lying vector (vectorize): 1 x n row of the elements in column order, like MATLAB's x(:)'
+    public static DMatrixRMaj lying(DMatrixRMaj inMatrix) {
+        final int rows = inMatrix.numRows;
+        final int cols = inMatrix.numCols;
+        final DMatrixRMaj out = new DMatrixRMaj(1, rows * cols);
+        int k = 0;
+        for (int c = 0; c < cols; c++) {
+            for (int r = 0; r < rows; r++) {
+                out.data[k++] = inMatrix.data[r * cols + c];
+            }
+        }
+        return out;
     }
 }
 

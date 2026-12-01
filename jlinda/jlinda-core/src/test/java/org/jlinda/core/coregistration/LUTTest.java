@@ -15,7 +15,7 @@
  */
 package org.jlinda.core.coregistration;
 
-import org.jblas.DoubleMatrix;
+import org.ejml.data.DMatrixRMaj;
 import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;
@@ -81,10 +81,10 @@ public class LUTTest {
         checkTable(simpleLut.getKernel());
     }
 
-    private static void checkTable(final DoubleMatrix kernel) {
-        final int rows = kernel.getRows();
+    private static void checkTable(final DMatrixRMaj kernel) {
+        final int rows = kernel.numRows;
         assertEquals(LUT.getInterval() + 1, rows);
-        assertEquals(4, kernel.getColumns());
+        assertEquals(4, kernel.numCols);
         for (int i = 0; i < rows; i++) {
             final double f = i / (double) LUT.getInterval();
             double sum = 0, ramp = 0;

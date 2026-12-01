@@ -51,13 +51,13 @@ import org.esa.snap.engine_utilities.gpf.ReaderUtils;
 import org.esa.snap.engine_utilities.gpf.StackUtils;
 import org.esa.snap.engine_utilities.gpf.TileIndex;
 import org.esa.snap.engine_utilities.util.ResourceUtils;
-import org.jblas.ComplexDoubleMatrix;
 import org.jlinda.core.SLCImage;
 import org.jlinda.core.coregistration.utils.CoregistrationUtils;
 import org.jlinda.core.utils.BandUtilsDoris;
 import org.jlinda.core.utils.CplxContainer;
 import org.jlinda.core.utils.ProductContainer;
 import org.jlinda.core.utils.TileUtilsDoris;
+import org.jlinda.core.utils.complex.DComplexMatrix;
 import org.json.simple.JSONObject;
 
 import java.awt.*;
@@ -968,10 +968,10 @@ public class SpectralDiversityOp extends Operator {
                                 final PixelPos mGCPPixelPos, final PixelPos sGCPPixelPos, final double[] offset) {
 
         try {
-            ComplexDoubleMatrix mI = getComplexDoubleMatrix(
+            DComplexMatrix mI = getComplexDoubleMatrix(
                     mBandI, mBandQ, mGCPPixelPos, fineWinWidth, fineWinHeight);
 
-            ComplexDoubleMatrix sI = getComplexDoubleMatrix(
+            DComplexMatrix sI = getComplexDoubleMatrix(
                     sBandI, sBandQ, sGCPPixelPos, fineWinWidth, fineWinHeight);
 
             final double[] fineOffset = {0, 0};
@@ -991,7 +991,7 @@ public class SpectralDiversityOp extends Operator {
         }
     }
 
-    private ComplexDoubleMatrix getComplexDoubleMatrix(
+    private DComplexMatrix getComplexDoubleMatrix(
             final Band band1, final Band band2, final PixelPos pixelPos, final int fineWinWidth, final int fineWinHeight) {
 
         Rectangle rectangle = defineRectangleMask(pixelPos, fineWinWidth, fineWinHeight);

@@ -41,9 +41,9 @@ import org.esa.snap.engine_utilities.gpf.InputProductValidator;
 import org.esa.snap.engine_utilities.gpf.OperatorUtils;
 import org.esa.snap.engine_utilities.gpf.StackUtils;
 import org.esa.snap.engine_utilities.gpf.TileIndex;
-import org.jblas.ComplexDoubleMatrix;
 import org.jlinda.core.coregistration.utils.CoregistrationUtils;
 import org.jlinda.core.utils.TileUtilsDoris;
+import org.jlinda.core.utils.complex.DComplexMatrix;
 
 import javax.media.jai.PlanarImage;
 import javax.media.jai.RasterFactory;
@@ -898,8 +898,8 @@ public class CrossCorrelationOp extends Operator {
             //SystemUtils.LOG.info("mGCP = ({}, {})" + mGCPPixelPos.x + mGCPPixelPos.y);
             //SystemUtils.LOG.info("Initial sGCP = ({}, {})" + sGCPPixelPos.x + sGCPPixelPos.y);
 
-            ComplexDoubleMatrix mI = getComplexDoubleMatrix(masterBand1, masterBand2, mGCPPixelPos, fineWin);
-            ComplexDoubleMatrix sI = getComplexDoubleMatrix(slaveBand1, slaveBand2, sGCPPixelPos, fineWin);
+            DComplexMatrix mI = getComplexDoubleMatrix(masterBand1, masterBand2, mGCPPixelPos, fineWin);
+            DComplexMatrix sI = getComplexDoubleMatrix(slaveBand1, slaveBand2, sGCPPixelPos, fineWin);
 
             final double[] fineOffset = {0.0, 0.0};
 
@@ -923,7 +923,7 @@ public class CrossCorrelationOp extends Operator {
         return false;
     }
 
-    private ComplexDoubleMatrix getComplexDoubleMatrix(
+    private DComplexMatrix getComplexDoubleMatrix(
             final Band band1, final Band band2, final PixelPos pixelPos, final CorrelationWindow corrWindow) {
 
         Rectangle rectangle = corrWindow.defineRectangleMask(pixelPos);

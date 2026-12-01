@@ -35,8 +35,10 @@ import org.jlinda.core.Orbit;
 import org.jlinda.core.Point;
 import org.jlinda.core.utils.DateUtils;
 
-import org.jblas.DoubleMatrix;
-import org.jblas.Solve;
+import org.ejml.data.DMatrixRMaj;
+import org.ejml.dense.row.CommonOps_DDRM;
+import org.ejml.dense.row.factory.LinearSolverFactory_DDRM;
+import org.ejml.interfaces.linsol.LinearSolverDense;
 
 import javax.imageio.stream.FileImageInputStream;
 import javax.imageio.stream.ImageInputStream;
@@ -429,8 +431,8 @@ public class Gaofen3ProductDirectory extends XMLProductDirectory  {
             }
 
             // Initiate Jacobian and residual:
-            DoubleMatrix jac = new DoubleMatrix(6, 2*nx);
-            DoubleMatrix residual = new DoubleMatrix(2*nx, 1);
+            DMatrixRMaj jac = new DMatrixRMaj(6, 2*nx);
+            DMatrixRMaj residual = new DMatrixRMaj(2*nx, 1);
 
             double[] rmsResidualList = new double[maxIter];
             Orbits.OrbitVector[] svList = new Orbits.OrbitVector[maxIter];
@@ -454,8 +456,8 @@ public class Gaofen3ProductDirectory extends XMLProductDirectory  {
                     GeoPos geoRD = computeLatLon(geoRPC.lat, geoRPC.lon, srSec, svCurrent);
                     double rLat = geoRD.lat - geoRPC.lat;
                     double rLon = geoRD.lon - geoRPC.lon;
-                    residual.put(2*j, 0, rLat * scaleFactor);
-                    residual.put(2*j + 1, 0, rLon * scaleFactor);
+                    residual.set(2*j, 0, rLat * scaleFactor);
+                    residual.set(2*j + 1, 0, rLon * scaleFactor);
 
                     // Estimate Jacobian by perturbing state vectors:
                     for (int k = 0; k < 3; k++) {
@@ -507,16 +509,16 @@ public class Gaofen3ProductDirectory extends XMLProductDirectory  {
                         double drLat_dv = (geo_dv1.lat - geo_dv0.lat)/(2*dv);
                         double drLon_dv = (geo_dv1.lon - geo_dv0.lon)/(2*dv);
 
-                        jac.put(k, 2*j, drLat_dp * scaleFactor);
-                        jac.put(k, 2*j+1, drLon_dp * scaleFactor);
-                        jac.put(k+3, 2*j, drLat_dv * scaleFactor);
-                        jac.put(k+3, 2*j+1, drLon_dv * scaleFactor);
+                        jac.set(k, 2*j, drLat_dp * scaleFactor);
+                        jac.set(k, 2*j+1, drLon_dp * scaleFactor);
+                        jac.set(k+3, 2*j, drLat_dv * scaleFactor);
+                        jac.set(k+3, 2*j+1, drLon_dv * scaleFactor);
                     }
                 }
 
                 // Check residual:
-                int nResidual = residual.columns*residual.rows;
-                double rmsResidual = Math.sqrt(residual.transpose().mmul(residual).get(0,0) / nResidual);
+                int nResidual = residual.numCols*residual.numRows;
+                double rmsResidual = Math.sqrt(CommonOps_DDRM.dot(residual, residual) / nResidual);
                 rmsResidualList[iter] = rmsResidual;
                 converged = rmsResidual < rmsResidualThreshold;
                 if (converged) {
@@ -546,9 +548,17 @@ public class Gaofen3ProductDirectory extends XMLProductDirectory  {
                 }
 
                 // Solve:
-                DoubleMatrix A = jac.mmul(jac.transpose()).add(DoubleMatrix.eye(6).mul(lambda));
-                DoubleMatrix rhs = jac.mmul(residual);
-                DoubleMatrix dbeta = Solve.solveLeastSquares(A, rhs);
+                DMatrixRMaj A = new DMatrixRMaj(6, 6);
+                CommonOps_DDRM.multTransB(jac, jac, A);
+                for (int d = 0; d < 6; d++) {
+                    A.add(d, d, lambda);
+                }
+                DMatrixRMaj rhs = new DMatrixRMaj(6, 1);
+                CommonOps_DDRM.mult(jac, residual, rhs);
+                final LinearSolverDense<DMatrixRMaj> lsq = LinearSolverFactory_DDRM.leastSquares(6, 6);
+                lsq.setA(A);   // A = J J^T + lambda I is positive definite
+                DMatrixRMaj dbeta = new DMatrixRMaj(6, 1);
+                lsq.solve(rhs, dbeta);
 
                 // Update state vector:
                 svCurrent.xPos = svCurrent.xPos - dbeta.get(0,0);

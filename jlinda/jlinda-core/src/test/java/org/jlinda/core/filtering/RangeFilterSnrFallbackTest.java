@@ -15,9 +15,11 @@
  */
 package org.jlinda.core.filtering;
 
-import org.jblas.ComplexDoubleMatrix;
-import org.jblas.DoubleMatrix;
+import org.ejml.data.DMatrixRMaj;
 import org.jlinda.core.SLCImage;
+import org.jlinda.core.utils.DMatrixUtils;
+import org.jlinda.core.utils.complex.DComplex;
+import org.jlinda.core.utils.complex.DComplexMatrix;
 import org.junit.Test;
 
 import java.util.Random;
@@ -40,16 +42,16 @@ public class RangeFilterSnrFallbackTest {
     @Test
     public void testLowSnrLinesReuseLastGoodShift() throws Exception {
         final Random rnd = new Random(42);
-        final ComplexDoubleMatrix ref = new ComplexDoubleMatrix(ROWS, COLS);
-        final ComplexDoubleMatrix sec = new ComplexDoubleMatrix(ROWS, COLS);
+        final DComplexMatrix ref = new DComplexMatrix(ROWS, COLS);
+        final DComplexMatrix sec = new DComplexMatrix(ROWS, COLS);
         for (int r = 0; r < ROWS; r++) {
             for (int c = 0; c < COLS; c++) {
                 // ifg = ref * conj(sec): a pure fringe in the first rows, unit-amplitude white phase noise after
                 final double phase = r < SIGNAL_ROWS
                         ? 2 * Math.PI * FRINGE_BIN * c / COLS
                         : 2 * Math.PI * rnd.nextDouble();
-                ref.put(r, c, new org.jblas.ComplexDouble(Math.cos(phase), Math.sin(phase)));
-                sec.put(r, c, new org.jblas.ComplexDouble(1, 0));
+                ref.put(r, c, new DComplex(Math.cos(phase), Math.sin(phase)));
+                sec.put(r, c, new DComplex(1, 0));
             }
         }
 
@@ -65,10 +67,10 @@ public class RangeFilterSnrFallbackTest {
         rf.defineParameters();
         rf.defineFilter();
 
-        final DoubleMatrix filter = rf.getFilter();
-        final double[] goodRow = filter.getRow(10).toArray();       // walking window rows 8..12: pure fringe
-        final double[] noiseRow = filter.getRow(30).toArray();      // walking window rows 28..32: pure noise
-        final double[] unfiltered = DoubleMatrix.ones(COLS).toArray();
+        final DMatrixRMaj filter = rf.getFilter();
+        final double[] goodRow = DMatrixUtils.toArray(DMatrixUtils.getRow(filter, 10));       // walking window rows 8..12: pure fringe
+        final double[] noiseRow = DMatrixUtils.toArray(DMatrixUtils.getRow(filter, 30));      // walking window rows 28..32: pure noise
+        final double[] unfiltered = DMatrixUtils.toArray(DMatrixUtils.ones(COLS, 1));
 
         assertFalse("signal line must be filtered", java.util.Arrays.equals(unfiltered, goodRow));
         assertArrayEquals("low-SNR line must reuse the last good shift", goodRow, noiseRow, 1e-12);

@@ -1,11 +1,13 @@
 package org.jlinda.core.utils;
 
 import org.apache.commons.math3.util.FastMath;
-import org.jblas.DoubleMatrix;
+import org.ejml.data.DMatrixRMaj;
 import org.junit.Assert;
 import org.junit.Test;
 
 import java.util.ArrayList;
+
+import static org.jlinda.core.utils.MatrixAssert.assertMatrixEquals;
 
 public class PolyUtilsTest {
 
@@ -55,7 +57,7 @@ public class PolyUtilsTest {
         double[] array_EXPECTED = {1, 2};
         double[] normArray_EXPECTED = {-0.1, 0};
 
-        Assert.assertEquals(new DoubleMatrix(normArray_EXPECTED), PolyUtils.normalize(new DoubleMatrix(array_EXPECTED)));
+        assertMatrixEquals(DMatrixUtils.column(normArray_EXPECTED), PolyUtils.normalize(DMatrixUtils.column(array_EXPECTED)));
     }
 
     @Test
@@ -102,7 +104,7 @@ public class PolyUtilsTest {
 
         // loop over assert
         for (int degree = 0; degree < maxDegree; degree++) {
-            double[] coeff_ACTUAL = PolyUtils.polyFit(new DoubleMatrix(x), new DoubleMatrix(y), degree + 1);
+            double[] coeff_ACTUAL = PolyUtils.polyFit(DMatrixUtils.column(x), DMatrixUtils.column(y), degree + 1);
             Assert.assertArrayEquals(coeff_EXPECTED.get(degree), coeff_ACTUAL, DELTA_03);
         }
 
@@ -120,7 +122,7 @@ public class PolyUtilsTest {
         }
 
         final double[] coeff_EXPECTED = {0.52048, 8.786103, -43.780634, -143.72893, 1652.73195};
-        final double[] coeff_ACTUAL = PolyUtils.polyFitNormalized(new DoubleMatrix(x), new DoubleMatrix(y), 4);
+        final double[] coeff_ACTUAL = PolyUtils.polyFitNormalized(DMatrixUtils.column(x), DMatrixUtils.column(y), 4);
         Assert.assertArrayEquals(coeff_EXPECTED, coeff_ACTUAL, DELTA_01);
     }
 
@@ -166,7 +168,7 @@ public class PolyUtilsTest {
 */
             double value_ACTUAL;
             for (int i = 0; i < x.length; i++) {
-                value_ACTUAL = PolyUtils.polyval(x[i], y[i], new DoubleMatrix(coeffs), degree);
+                value_ACTUAL = PolyUtils.polyval(x[i], y[i], DMatrixUtils.column(coeffs), degree);
                 Assert.assertEquals(values_EXPECTED[degree - 1][i], value_ACTUAL, DELTA_01);
             }
         }
@@ -176,11 +178,11 @@ public class PolyUtilsTest {
     @Test
     public void testPolyvalGrid() throws Exception {
 
-        final DoubleMatrix xMatrix = new DoubleMatrix(new double[]{0, 1, 2, 3});
-        final DoubleMatrix yMatrix = xMatrix.dup();
+        final DMatrixRMaj xMatrix = DMatrixUtils.column(0, 1, 2, 3);
+        final DMatrixRMaj yMatrix = xMatrix.copy();
         final double[] coeffsArrayTemplate = MathUtils.increment(60, 1, 1);
 
-        DoubleMatrix valueMatrix_EXPECTED = new DoubleMatrix(xMatrix.rows, xMatrix.rows);
+        DMatrixRMaj valueMatrix_EXPECTED = new DMatrixRMaj(xMatrix.numRows, xMatrix.numRows);
 
         for (int degree = 1; degree < 10; degree++) {
 
@@ -188,18 +190,18 @@ public class PolyUtilsTest {
             double[] coeffs = new double[numCoefs];
             System.arraycopy(coeffsArrayTemplate, 0, coeffs, 0, numCoefs);
 
-            DoubleMatrix coeff = new DoubleMatrix(coeffs);
-            double[][] polyval = PolyUtils.polyval(xMatrix.toArray(), yMatrix.toArray(), coeff.toArray(), degree);
-            DoubleMatrix valueMatrix_ACTUAL = new DoubleMatrix(polyval);
+            DMatrixRMaj coeff = DMatrixUtils.column(coeffs);
+            double[][] polyval = PolyUtils.polyval(DMatrixUtils.toArray(xMatrix), DMatrixUtils.toArray(yMatrix), DMatrixUtils.toArray(coeff), degree);
+            DMatrixRMaj valueMatrix_ACTUAL = new DMatrixRMaj(polyval);
 
             //// construct _EXPECTED_ MATRIX ////
-            for (int i = 0; i < xMatrix.rows; i++) {
-                for (int j = 0; j < yMatrix.rows; j++) {
-                    valueMatrix_EXPECTED.put(i, j, PolyUtils.polyval(xMatrix.get(i, 0), yMatrix.get(j, 0), coeff, degree));
+            for (int i = 0; i < xMatrix.numRows; i++) {
+                for (int j = 0; j < yMatrix.numRows; j++) {
+                    valueMatrix_EXPECTED.set(i, j, PolyUtils.polyval(xMatrix.get(i, 0), yMatrix.get(j, 0), coeff, degree));
                 }
             }
 
-            Assert.assertEquals(valueMatrix_EXPECTED, valueMatrix_ACTUAL);
+            assertMatrixEquals(valueMatrix_EXPECTED, valueMatrix_ACTUAL);
 
         }
     }

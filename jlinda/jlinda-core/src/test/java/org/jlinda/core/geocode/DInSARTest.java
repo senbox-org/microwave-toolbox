@@ -1,13 +1,13 @@
 package org.jlinda.core.geocode;
 
 import org.esa.snap.core.util.SystemUtils;
-import org.jblas.ComplexDouble;
-import org.jblas.ComplexDoubleMatrix;
-import org.jblas.DoubleMatrix;
+import org.ejml.data.DMatrixRMaj;
 import org.jlinda.core.Orbit;
 import org.jlinda.core.SLCImage;
 import org.jlinda.core.Window;
 import org.jlinda.core.utils.SarUtils;
+import org.jlinda.core.utils.complex.DComplex;
+import org.jlinda.core.utils.complex.DComplexMatrix;
 import org.junit.*;
 
 import java.io.File;
@@ -34,9 +34,9 @@ public class DInSARTest {
     private static final int ORBIT_DEGREE = 3;
     private static final double DELTA_02 = 2 * 1e-02; // 0.002m allowed
 
-    private static DoubleMatrix topoPhase; // unwrapped
-    private static ComplexDoubleMatrix defoCplxIfg; // expected
-    private static ComplexDoubleMatrix cplxIfg;
+    private static DMatrixRMaj topoPhase; // unwrapped
+    private static DComplexMatrix defoCplxIfg; // expected
+    private static DComplexMatrix cplxIfg;
 
     private static Window totalDataWindow;
 
@@ -63,8 +63,8 @@ public class DInSARTest {
         String inSARFileName = "9192_9693.srp";
 
         topoPhase = toDoubleMatrix(512, 512, readFloatFile(512, 512, topoDataDir + unwFileName));
-        defoCplxIfg = toComplexDoubleMatrix(512, 512, readComplexFloatFile(512, 512, defoDataDir + dInSARFileName));
-        cplxIfg = toComplexDoubleMatrix(512, 512, readComplexFloatFile(512, 512, defoDataDir + inSARFileName));
+        defoCplxIfg = toDComplexMatrix(512, 512, readComplexFloatFile(512, 512, defoDataDir + dInSARFileName));
+        cplxIfg = toDComplexMatrix(512, 512, readComplexFloatFile(512, 512, defoDataDir + inSARFileName));
 
         File masterResFile = new File(topoResDir + "9192.res");
         File topoResFile = new File(topoResDir + "6687.res");
@@ -103,7 +103,7 @@ public class DInSARTest {
     @Test
     public void testDinsar() throws Exception {
 
-        ComplexDoubleMatrix defoData = cplxIfg.dup();
+        DComplexMatrix defoData = cplxIfg.dup();
 
         DInSAR dinsar = new DInSAR(masterMeta, masterOrbit, defoSlaveMeta, defoSlaveOrbit, topoSlaveMeta, topoSlaveOrbit);
         dinsar.setDataWindow(totalDataWindow);
@@ -112,35 +112,35 @@ public class DInSARTest {
         dinsar.applyDInSAR(tileWindow, defoData, topoPhase);
 
         // subtracted expected minus computed and convert to deformation : check on +/- 0.001m level
-        ComplexDoubleMatrix expected = SarUtils.computeIfg(defoCplxIfg, defoData);
+        DComplexMatrix expected = SarUtils.computeIfg(defoCplxIfg, defoData);
 
         int numOfElements = expected.length;
 
         double[] defoDelta = new double[numOfElements];
         for (int i = 0; i < numOfElements; i++) {
-            defoDelta[i] = Math.atan2(expected.getImag(i), expected.getReal(i)) * PHASE2DEFO;
+            defoDelta[i] = Math.atan2(expected.get(i).imag(), expected.get(i).real()) * PHASE2DEFO;
         }
-        Assert.assertArrayEquals(DoubleMatrix.zeros(defoCplxIfg.length).toArray(), defoDelta, DELTA_02);
+        Assert.assertArrayEquals(new double[defoCplxIfg.length], defoDelta, DELTA_02);
     }
 
-    private static DoubleMatrix toDoubleMatrix(final int rows, final int cols, final float[] in) {
-        DoubleMatrix out = new DoubleMatrix(rows, cols);
-        for (int i = 0; i < out.rows; i++) {
-            for (int j = 0; j < out.columns; j++) {
-                out.put(i, j, in[i * cols + j]);
+    private static DMatrixRMaj toDoubleMatrix(final int rows, final int cols, final float[] in) {
+        DMatrixRMaj out = new DMatrixRMaj(rows, cols);
+        for (int i = 0; i < out.numRows; i++) {
+            for (int j = 0; j < out.numCols; j++) {
+                out.set(i, j, in[i * cols + j]);
             }
         }
         return out;
     }
 
-    private static ComplexDoubleMatrix toComplexDoubleMatrix(final int rows, final int cols, final float[] in) {
-        ComplexDoubleMatrix out = new ComplexDoubleMatrix(rows, cols);
+    private static DComplexMatrix toDComplexMatrix(final int rows, final int cols, final float[] in) {
+        DComplexMatrix out = new DComplexMatrix(rows, cols);
         for (int i = 0; i < rows; i++) {
             int cnt = 0;
             for (int j = 0; j < 2 * cols; j = j + 2) {
                 double re = in[i * (2 * cols) + j];
                 double im = in[i * (2 * cols) + (j + 1)];
-                out.put(i, cnt, new ComplexDouble(re, im));
+                out.put(i, cnt, new DComplex(re, im));
                 cnt++;
             }
         }

@@ -19,7 +19,7 @@ import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import org.esa.snap.engine_utilities.gpf.StackUtils;
 import org.esa.snap.engine_utilities.datamodel.Unit;
 import org.esa.snap.engine_utilities.gpf.OperatorUtils;
-import org.jblas.DoubleMatrix;
+import org.ejml.data.DMatrixRMaj;
 import org.jlinda.core.Orbit;
 import org.jlinda.core.SLCImage;
 import org.jlinda.core.Window;
@@ -279,7 +279,7 @@ public class Slant2HeightOp extends Operator {
 
                     // check out from source
                     Tile tileRealReference = getSourceTile(product.sourceRef.realBand, rect);
-                    final DoubleMatrix dataReference = TileUtilsDoris.pullDoubleMatrix(tileRealReference);// check out from source
+                    final DMatrixRMaj dataReference = TileUtilsDoris.pullDoubleMatrix(tileRealReference);// check out from source
 
                     // get class for this secondary from the map
                     Slant2Height slant2Height = slant2HeightMap.get(product.sourceSec.date);

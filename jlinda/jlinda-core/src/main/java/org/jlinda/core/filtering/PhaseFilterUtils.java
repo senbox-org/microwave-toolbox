@@ -1,14 +1,14 @@
 package org.jlinda.core.filtering;
 
-import org.jblas.ComplexDouble;
-import org.jblas.ComplexDoubleMatrix;
-import org.jblas.DoubleMatrix;
+import org.ejml.data.DMatrixRMaj;
+import org.ejml.dense.row.CommonOps_DDRM;
 import org.jlinda.core.Window;
+import org.jlinda.core.utils.ElementMath;
 import org.jlinda.core.utils.LinearAlgebraUtils;
 import org.jlinda.core.utils.SarUtils;
 import org.jlinda.core.utils.SpectralUtils;
+import org.jlinda.core.utils.complex.DComplexMatrix;
 
-import static org.jblas.MatrixFunctions.powi;
 import static org.jlinda.core.utils.MathUtils.isEven;
 
 public class PhaseFilterUtils {
@@ -32,8 +32,8 @@ public class PhaseFilterUtils {
      * and: ESA Florence 1997, vol2, pp969-972, Goldstein & Werner
      * "Radar ice motion interferometry".
      */
-    public static ComplexDoubleMatrix goldstein(
-            final ComplexDoubleMatrix data,
+    public static DComplexMatrix goldstein(
+            final DComplexMatrix data,
             final float alpha,
             final int overlap,
             final double[] smoothKernel) { // lying down
@@ -42,7 +42,7 @@ public class PhaseFilterUtils {
         final int size = data.rows;
         final int npix = data.columns;
 
-        final ComplexDoubleMatrix dataFilt = new ComplexDoubleMatrix(size, npix); // output
+        final DComplexMatrix dataFilt = new DComplexMatrix(size, npix); // output
 
         // ______ Get block from buffer ______
         final int numOut = size - (2 * overlap);  // number of output pixels
@@ -68,14 +68,14 @@ public class PhaseFilterUtils {
         // use FFT's for convolution with smoothkernel
         // this could also be done static, or in the calling routine
         // KERNEL2D is FFT2 of even kernel (no imag part after fft!)
-        ComplexDoubleMatrix kernel2D = null;
+        DComplexMatrix kernel2D = null;
         if (doSmooth) {
-            ComplexDoubleMatrix kernel1D = new ComplexDoubleMatrix(1, size);             // init to zeros
+            DComplexMatrix kernel1D = new DComplexMatrix(1, size);             // init to zeros
             for (int ii = -smooth; ii <= smooth; ++ii) {// 1d kernel function of block
                 int tmpValue_1 = (ii + size) % size;
                 int tmpValue_2 = ii + smooth;// used to be ii-SMOOTH: wrong
 //                PhaseFilterUtils.logger.info("tmp1: " + tmpValue_1 + "; tmp2: " + tmpValue_2);
-                kernel1D.put(0, tmpValue_1, new ComplexDouble(smoothKernel[tmpValue_2]));
+                kernel1D.put(0, tmpValue_1, smoothKernel[tmpValue_2], 0.0);
             }
 
             kernel2D = LinearAlgebraUtils.matTxmat(kernel1D, kernel1D);
@@ -101,31 +101,31 @@ public class PhaseFilterUtils {
             Window winFiltered = new Window(0, size - 1, outPixLo, outPixHi);
 
             // Construct BLOCK as part of DATA
-            ComplexDoubleMatrix block = new ComplexDoubleMatrix((int) winData.lines(), (int) winData.pixels());
+            DComplexMatrix block = new DComplexMatrix((int) winData.lines(), (int) winData.pixels());
             LinearAlgebraUtils.setdata(block, data, winData);
 
             // Get spectrum/amplitude/smooth/filter ______
             SpectralUtils.fft2D_inplace(block);
-            DoubleMatrix amplitude = SarUtils.magnitude(block);
+            DMatrixRMaj amplitude = SarUtils.magnitude(block);
 
             // ______ use FFT's for convolution with rect ______
             if (doSmooth){
 //                amplitude = smooth(amplitude, kernel2D);
-                ComplexDoubleMatrix outData = new ComplexDoubleMatrix(amplitude);      // or define fft(R4)
+                DComplexMatrix outData = new DComplexMatrix(amplitude);      // or define fft(R4)
                 SpectralUtils.fft2D_inplace(outData);                               // or define fft(R4)
                 LinearAlgebraUtils.dotmult_inplace(outData, kernel2D.conj());
                 SpectralUtils.invfft2D_inplace(outData);         // convolution, but still complex...
                 amplitude = outData.real();
             }
 
-            double maxAmplitude = amplitude.max();
+            double maxAmplitude = ElementMath.max(amplitude);
 
             final double goldsteinThreshold = 1e-20;
 
             if (maxAmplitude > goldsteinThreshold) { // how reliable this threshold is?
-                amplitude.divi(maxAmplitude);
-                powi(amplitude, alpha);
-                LinearAlgebraUtils.dotmult_inplace(block, new ComplexDoubleMatrix(amplitude));
+                CommonOps_DDRM.divide(amplitude, maxAmplitude);
+                ElementMath.powi(amplitude, alpha);
+                block.muli(amplitude);
             } else {
                 //PhaseFilterUtils.Logger.warn("no filtering, maxAmplitude < " + goldsteinThreshold + ", are zeros in this data block?");
             }
@@ -173,13 +173,13 @@ public class PhaseFilterUtils {
      * ifft2d(BLOCK .* KERNEL2D) is returned, so if required for
      * non symmetrical kernel, offer the conj(KERNEL2D)!
      */
-    public static ComplexDoubleMatrix convbuffer(final ComplexDoubleMatrix data, final ComplexDoubleMatrix kernel2d,
+    public static DComplexMatrix convbuffer(final DComplexMatrix data, final DComplexMatrix kernel2d,
                                                  final int overlap) {         // overlap in column direction
 
         // Allocate output matrix
         int nRows = data.rows;
         int nCols = data.columns;
-        final ComplexDoubleMatrix dataFiltered = new ComplexDoubleMatrix(nRows, nCols);          // allocate output (==0)
+        final DComplexMatrix dataFiltered = new DComplexMatrix(nRows, nCols);          // allocate output (==0)
 
         // ______ Get block from buffer ______
         int numout = nRows - (2 * overlap);       // number of output pixels per block
@@ -210,7 +210,7 @@ public class PhaseFilterUtils {
             Window winFiltered = new Window(0, nRows - 1, outPixLo, outPixHi);
 
             // Construct BLOCK as part of DATA ______
-            ComplexDoubleMatrix block = new ComplexDoubleMatrix((int) winData.lines(), (int) winData.pixels());
+            DComplexMatrix block = new DComplexMatrix((int) winData.lines(), (int) winData.pixels());
             LinearAlgebraUtils.setdata(block, data, winData);
 
             // Get spectrum/filter/ifft
@@ -246,15 +246,15 @@ public class PhaseFilterUtils {
      * spectrum per block by the KERNEL2D (input).
      * Blocks in range direction,
      */
-    public static ComplexDoubleMatrix spectralfilt(final ComplexDoubleMatrix data,
-                                                   final DoubleMatrix kernelInput,
+    public static DComplexMatrix spectralfilt(final DComplexMatrix data,
+                                                   final DMatrixRMaj kernelInput,
                                                    final int blockOverlap) {
 
 
         // arrange kernel for 2d filtering : start
-        // DoubleMatrix kernel2d = arrangeKernel2d(kernelInput, 1);
-        final int kernelLines = kernelInput.rows;
-        final int kernelPixels = kernelInput.columns;
+        // DMatrixRMaj kernel2d = arrangeKernel2d(kernelInput, 1);
+        final int kernelLines = kernelInput.numRows;
+        final int kernelPixels = kernelInput.numCols;
 
         final int scaleFactor = 1;
         final int size = kernelLines;
@@ -264,7 +264,7 @@ public class PhaseFilterUtils {
         final int extraL = isEven(kernelLines) ? 1 : 0; // 1 less to fill
         final int extraP = isEven(kernelPixels) ? 1 : 0; // 1 less to fill
 
-        DoubleMatrix kernel2d = new DoubleMatrix(size, size); // allocate THE matrix
+        DMatrixRMaj kernel2d = new DMatrixRMaj(size, size); // allocate THE matrix
 
         int rowCnt = 0;
         int colCnt;
@@ -274,13 +274,13 @@ public class PhaseFilterUtils {
             final int indexii = (ii + size) % size;
             for (int jj = -hbsP + extraP; jj <= hbsP; ++jj) {
                 final int indexjj = (jj + size) % size;
-                kernel2d.put(indexii, indexjj, kernelInput.get(rowCnt, colCnt));
+                kernel2d.set(indexii, indexjj, kernelInput.get(rowCnt, colCnt));
                 colCnt++;
             }
             rowCnt++;
         }
         if (scaleFactor != 1) {
-            kernel2d.muli(scaleFactor);
+            CommonOps_DDRM.scale(scaleFactor, kernel2d);
         }
 
         // Start with filtering
@@ -288,7 +288,7 @@ public class PhaseFilterUtils {
         // Allocate output matrix
         final int nRows = data.rows;
         final int nCols = data.columns;
-        final ComplexDoubleMatrix dataFiltered = new ComplexDoubleMatrix(nRows, nCols);
+        final DComplexMatrix dataFiltered = new DComplexMatrix(nRows, nCols);
 
         // ______ Get block from buffer ______
         final int numOut = nRows - (2 * blockOverlap);  // number of output pixels
@@ -318,13 +318,13 @@ public class PhaseFilterUtils {
             final Window winFiltered = new Window(0, nRows - 1, outPixLo, outPixHi);
 
             // Construct BLOCK as part of DATA
-            ComplexDoubleMatrix block = new ComplexDoubleMatrix((int) winData.lines(), (int) winData.pixels());
+            DComplexMatrix block = new DComplexMatrix((int) winData.lines(), (int) winData.pixels());
             LinearAlgebraUtils.setdata(block, data, winData);
 
             // ______ Get spectrum/filter/ifft ______
             SpectralUtils.fft2D_inplace(block);
-//            BLOCK.muli(new ComplexDoubleMatrix(kernel2d));                  // the filter...
-            LinearAlgebraUtils.dotmult_inplace(block, new ComplexDoubleMatrix(kernel2d));
+//            BLOCK.muli(new DComplexMatrix(kernel2d));                  // the filter...
+            block.muli(kernel2d);
             SpectralUtils.invfft2D_inplace(block);
 
             // Set correct part that is filtered in output matrix
@@ -346,10 +346,10 @@ public class PhaseFilterUtils {
     }
 
 
-    public static DoubleMatrix arrangeKernel2d(DoubleMatrix kernel2dIn, final double scaleFactor) {
+    public static DMatrixRMaj arrangeKernel2d(DMatrixRMaj kernel2dIn, final double scaleFactor) {
 
-        final int kernelLines = kernel2dIn.rows;
-        final int kernelPixels = kernel2dIn.columns;
+        final int kernelLines = kernel2dIn.numRows;
+        final int kernelPixels = kernel2dIn.numCols;
 
         final int size = kernelLines;
 
@@ -358,7 +358,7 @@ public class PhaseFilterUtils {
         final int extraL = isEven(kernelLines) ? 1 : 0; // 1 less to fill
         final int extraP = isEven(kernelPixels) ? 1 : 0; // 1 less to fill
 
-        DoubleMatrix kernel2dOut = new DoubleMatrix(size, size); // allocate THE matrix
+        DMatrixRMaj kernel2dOut = new DMatrixRMaj(size, size); // allocate THE matrix
         int rowCnt = 0;
         int colCnt;
 
@@ -367,14 +367,14 @@ public class PhaseFilterUtils {
             final int indexii = (ii + size) % size;
             for (int jj = -hbsP + extraP; jj <= hbsP; ++jj) {
                 final int indexjj = (jj + size) % size;
-                kernel2dOut.put(indexii, indexjj, kernel2dIn.get(rowCnt, colCnt));
+                kernel2dOut.set(indexii, indexjj, kernel2dIn.get(rowCnt, colCnt));
                 colCnt++;
             }
             rowCnt++;
         }
 
         if (scaleFactor != 1) {
-            kernel2dOut.muli(scaleFactor);
+            CommonOps_DDRM.scale(scaleFactor, kernel2dOut);
         }
 
         return kernel2dOut;
@@ -387,21 +387,21 @@ public class PhaseFilterUtils {
      * implementation as convolution with FFT's
      * input: KERNEL is the FFT of the kernel (block)
      */
-    public static DoubleMatrix smooth(final DoubleMatrix inData, final ComplexDoubleMatrix kernel2d) {
-        ComplexDoubleMatrix outData = new ComplexDoubleMatrix(inData);      // or define fft(R4)
+    public static DMatrixRMaj smooth(final DMatrixRMaj inData, final DComplexMatrix kernel2d) {
+        DComplexMatrix outData = new DComplexMatrix(inData);      // or define fft(R4)
         SpectralUtils.fft2D_inplace(outData);                               // or define fft(R4)
         LinearAlgebraUtils.dotmult_inplace(outData, kernel2d.conj());
         SpectralUtils.invfft2D_inplace(outData);         // convolution, but still complex...
         return outData.real();                           // you know it is real only...
     }
 
-    public static ComplexDoubleMatrix goldstein2D(ComplexDoubleMatrix inData, int blockSize, int overlap,
+    public static DComplexMatrix goldstein2D(DComplexMatrix inData, int blockSize, int overlap,
                                                   double[] smoothKernel, float alpha) {
 
         // allocate output - same dimensions as input (there will be 0 values because of overlap!)
         int totalY = inData.rows;
         int totalX = inData.columns;
-        final ComplexDoubleMatrix outData = new ComplexDoubleMatrix(totalY, totalX);
+        final DComplexMatrix outData = new DComplexMatrix(totalY, totalX);
 
         // squared block assumed!
         int numOut = blockSize - (2 * overlap);      // number of output pixels per block
@@ -435,7 +435,7 @@ public class PhaseFilterUtils {
             doSmooth = false;
         }
 
-        ComplexDoubleMatrix kernel2d = null;
+        DComplexMatrix kernel2d = null;
         if (doSmooth) {
             kernel2d = constructSmoothingKernel(smoothKernel, blockSize);
         }
@@ -477,14 +477,14 @@ public class PhaseFilterUtils {
                 Window winFiltered = new Window(outData_y0, outLin_yN, outPix_x0, outPix_xN);
 
                 // pull block of data from inData
-                ComplexDoubleMatrix block = new ComplexDoubleMatrix((int) winData.lines(), (int) winData.pixels());
+                DComplexMatrix block = new DComplexMatrix((int) winData.lines(), (int) winData.pixels());
                 LinearAlgebraUtils.setdata(block, inData, winData);
 
                 // Get spectrum / amplitude / smooth / filter ______
                 SpectralUtils.fft2D_inplace(block);
 
                 /// ---- this part depends on the filter [actual filtering]: start
-                DoubleMatrix amplitude = SarUtils.magnitude(block);
+                DMatrixRMaj amplitude = SarUtils.magnitude(block);
                 // ______ use FFT's for convolution with rect ______
                 if (doSmooth)
                     amplitude = smooth(amplitude, kernel2d);
@@ -526,25 +526,25 @@ public class PhaseFilterUtils {
 
     }
 
-    private static void goldsteinThresholding(double alpha, ComplexDoubleMatrix block, DoubleMatrix amplitude) {
+    private static void goldsteinThresholding(double alpha, DComplexMatrix block, DMatrixRMaj amplitude) {
 
-        double maxAmplitude = amplitude.max();
+        double maxAmplitude = ElementMath.max(amplitude);
 
         if (maxAmplitude > 1e-20) { // how reliable this threshold is?
-            amplitude.divi(maxAmplitude);
-            powi(amplitude, alpha);
-            LinearAlgebraUtils.dotmult_inplace(block, new ComplexDoubleMatrix(amplitude));
+            CommonOps_DDRM.divide(amplitude, maxAmplitude);
+            ElementMath.powi(amplitude, alpha);
+            block.muli(amplitude);
         } else {
 //            PhaseFilterUtils.logger.warning("no filtering, maxAmplitude < " + goldsteinThreshold + ", are zeros in this data block?");
         }
     }
 
-    public static DoubleMatrix constructRectKernel(final int size, final double[] kernel) {
+    public static DMatrixRMaj constructRectKernel(final int size, final double[] kernel) {
         final int overlapLines = (int) Math.floor(kernel.length / 2.);
         // ______ 1d kernel function ______
-        final DoubleMatrix kernel1d = new DoubleMatrix(1, size); // init to zeros
+        final DMatrixRMaj kernel1d = new DMatrixRMaj(1, size); // init to zeros
         for (int ii = -overlapLines; ii <= overlapLines; ++ii) {
-            kernel1d.put(0, (ii + size) % size, kernel[ii + overlapLines]);
+            kernel1d.set(0, (ii + size) % size, kernel[ii + overlapLines]);
         }
         return LinearAlgebraUtils.matTxmat(kernel1d, kernel1d);
     }
@@ -552,17 +552,17 @@ public class PhaseFilterUtils {
         // use FFT's for convolution with smoothkernel
     // this could also be done static, or in the calling routine
     // KERNEL2D is FFT2 of even kernel (no imag part after fft!)
-    static ComplexDoubleMatrix constructSmoothingKernel(final double[] inKernel, final int nLines) {
+    static DComplexMatrix constructSmoothingKernel(final double[] inKernel, final int nLines) {
 
-        ComplexDoubleMatrix kernel2D;
-        ComplexDoubleMatrix kernel1D = new ComplexDoubleMatrix(1, nLines);             // init to zeros
+        DComplexMatrix kernel2D;
+        DComplexMatrix kernel1D = new DComplexMatrix(1, nLines);             // init to zeros
 
         int smooth = inKernel.length / 2;
 
         for (int ii = -smooth; ii <= smooth; ++ii) {// 1d kernel function of block
             int tmpValue_1 = (ii + nLines) % nLines;
             int tmpValue_2 = ii + smooth;// used to be ii-SMOOTH: wrong
-            kernel1D.put(0, tmpValue_1, new ComplexDouble(inKernel[tmpValue_2]));
+            kernel1D.put(0, tmpValue_1, inKernel[tmpValue_2], 0.0);
         }
 
         kernel2D = LinearAlgebraUtils.matTxmat(kernel1D, kernel1D);
@@ -572,15 +572,15 @@ public class PhaseFilterUtils {
     }
 
 
-        public static ComplexDoubleMatrix convBuffer2D(ComplexDoubleMatrix inData,
+        public static DComplexMatrix convBuffer2D(DComplexMatrix inData,
                                                        int blockSize,
-                                                       ComplexDoubleMatrix kernel2d,
+                                                       DComplexMatrix kernel2d,
                                                        int overlap) {
 
             // allocate output - same dimensions as input (there will be 0 values because of overlap!)
             int totalY = inData.rows;
             int totalX = inData.columns;
-            final ComplexDoubleMatrix outData = new ComplexDoubleMatrix(totalY, totalX);
+            final DComplexMatrix outData = new DComplexMatrix(totalY, totalX);
 
             // squared block assumed!
             int numOut = blockSize - (2 * overlap);      // number of output pixels per block
@@ -642,7 +642,7 @@ public class PhaseFilterUtils {
                     Window winFiltered = new Window(outData_y0, outLin_yN, outPix_x0, outPix_xN);
 
                     // pull block of data from inData
-                    ComplexDoubleMatrix block = new ComplexDoubleMatrix((int) winData.lines(), (int) winData.pixels());
+                    DComplexMatrix block = new DComplexMatrix((int) winData.lines(), (int) winData.pixels());
                     LinearAlgebraUtils.setdata(block, inData, winData);
 
                     // get spectrum + filter + ifft

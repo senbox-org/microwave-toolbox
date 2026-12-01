@@ -2,7 +2,7 @@ package org.jlinda.core.coregistration.cross;
 
 import org.apache.commons.lang3.ArrayUtils;
 import org.esa.snap.core.util.SystemUtils;
-import org.jblas.DoubleMatrix;
+import org.ejml.data.DMatrixRMaj;
 import org.jlinda.core.SLCImage;
 import org.jlinda.core.Window;
 import org.jlinda.core.utils.MathUtils;
@@ -202,23 +202,23 @@ public class CrossGeometry {
         // -----------------------------------------------
 
         // declare matrices
-        DoubleMatrix sourceY = new DoubleMatrix(numberOfWindows, 1);
-        DoubleMatrix sourceX = new DoubleMatrix(numberOfWindows, 1);
-        DoubleMatrix offsetY = new DoubleMatrix(numberOfWindows, 1);
-        DoubleMatrix offsetX = new DoubleMatrix(numberOfWindows, 1);
+        DMatrixRMaj sourceY = new DMatrixRMaj(numberOfWindows, 1);
+        DMatrixRMaj sourceX = new DMatrixRMaj(numberOfWindows, 1);
+        DMatrixRMaj offsetY = new DMatrixRMaj(numberOfWindows, 1);
+        DMatrixRMaj offsetX = new DMatrixRMaj(numberOfWindows, 1);
 
         // normalize, and store into jblas matrices
         for (int i = 0; i < numberOfWindows; i++) {
             if (normalizeFlag) {
-                sourceY.put(i, PolyUtils.normalize2(sourceGrid[i][0], dataWindow.linelo, dataWindow.linehi));
-                sourceX.put(i, PolyUtils.normalize2(sourceGrid[i][1], dataWindow.pixlo, dataWindow.pixhi));
+                sourceY.set(i, PolyUtils.normalize2(sourceGrid[i][0], dataWindow.linelo, dataWindow.linehi));
+                sourceX.set(i, PolyUtils.normalize2(sourceGrid[i][1], dataWindow.pixlo, dataWindow.pixhi));
             } else {
-                sourceY.put(i, sourceGrid[i][0]);
-                sourceX.put(i, sourceGrid[i][1]);
+                sourceY.set(i, sourceGrid[i][0]);
+                sourceX.set(i, sourceGrid[i][1]);
             }
 
-            offsetY.put(i, offsetGrid[i][0]);
-            offsetX.put(i, offsetGrid[i][1]);
+            offsetY.set(i, offsetGrid[i][0]);
+            offsetX.set(i, offsetGrid[i][1]);
         }
 
         // compute coefficients using polyFit2D
@@ -242,22 +242,22 @@ public class CrossGeometry {
         // -----------------------------------------------
 
         // declare matrices
-        DoubleMatrix targetY = new DoubleMatrix(numberOfWindows, 1);
-        DoubleMatrix targetX = new DoubleMatrix(numberOfWindows, 1);
-        DoubleMatrix sourceY = new DoubleMatrix(numberOfWindows, 1);
-        DoubleMatrix sourceX = new DoubleMatrix(numberOfWindows, 1);
+        DMatrixRMaj targetY = new DMatrixRMaj(numberOfWindows, 1);
+        DMatrixRMaj targetX = new DMatrixRMaj(numberOfWindows, 1);
+        DMatrixRMaj sourceY = new DMatrixRMaj(numberOfWindows, 1);
+        DMatrixRMaj sourceX = new DMatrixRMaj(numberOfWindows, 1);
 
         for (int i = 0; i < numberOfWindows; i++) {
             if (normalizeFlag) {
-                sourceY.put(i, PolyUtils.normalize2(sourceGrid[i][0], dataWindow.linelo, dataWindow.linehi));
-                sourceX.put(i, PolyUtils.normalize2(sourceGrid[i][1], dataWindow.pixlo, dataWindow.pixhi));
+                sourceY.set(i, PolyUtils.normalize2(sourceGrid[i][0], dataWindow.linelo, dataWindow.linehi));
+                sourceX.set(i, PolyUtils.normalize2(sourceGrid[i][1], dataWindow.pixlo, dataWindow.pixhi));
             } else {
-                sourceY.put(i, sourceGrid[i][0]);
-                sourceX.put(i, sourceGrid[i][1]);
+                sourceY.set(i, sourceGrid[i][0]);
+                sourceX.set(i, sourceGrid[i][1]);
             }
 
-            targetY.put(i, targetGrid[i][0]);
-            targetX.put(i, targetGrid[i][1]);
+            targetY.set(i, targetGrid[i][0]);
+            targetX.set(i, targetGrid[i][1]);
         }
 
         // compute coefficients using polyFit2D

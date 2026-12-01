@@ -168,7 +168,7 @@ Expected: PASS (this is the reference behavior we must preserve).
 
 // EJML (after):
 DMatrixRMaj N = new DMatrixRMaj(nUnknowns, nUnknowns);
-CommonOps_DDRM.multTransA(A, A, N);            // N = A^T A
+CommonOps_DDRM.multInner(A, N);                // N = A^T A (symmetric; ~2x faster than multTransA, see Benchmarks)
 DMatrixRMaj rhs = new DMatrixRMaj(nUnknowns, 1);
 CommonOps_DDRM.multTransA(A, y, rhs);          // rhs = A^T y
 
@@ -512,17 +512,80 @@ Run: `mvn -q -pl microwavetbx-benchmark test -Dtest=TestMatrices`. Emit results 
 - Tile-sized complex conjugate-multiply: `DComplexMatrix` within **20%** of jblas wall-clock (memory-bandwidth-bound; parity expected).
 - Numerical: every micro-benchmark cross-checks EJML/shim output against jblas at `1e-9`.
 
-**Projected results (to be replaced by measured numbers when run — these set expectations, not acceptance):**
+#### Measured results (2026-11-30, branch `jblas-to-ejml`)
 
-| Operation | Size | jblas (native) | EJML / shim (Java) | Expected ratio |
-|---|---|---|---|---|
-| `solveSymmetric` | 6×6 | baseline | **~0.3–0.7×** time | EJML faster (JNI dominates jblas) |
-| `solveSymmetric` | 21×21 | baseline | **~0.6–0.9×** time | EJML faster/parity |
-| `cholesky` | 15×15 | baseline | **~0.5–0.9×** time | EJML faster/parity |
-| conj-multiply | 1024×1024 | baseline | **~0.9–1.2×** time | parity (bandwidth-bound) |
-| dense matmul | 1000×1000 | baseline | **~3–8×** time | **jblas faster** — but this shape does **not** occur in jlinda |
+**Harness (as built, supersedes the `TestMatrices` rework above):** `microwavetbx-benchmark/src/test/java/eu/esa/microwave/benchmark/linalg/` — `LinAlgKernels` (each kernel is a copy of a real jblas call site at its real shape, with its EJML / interleaved-`double[]` replacement) and `TestBenchmark_JblasVsEjml`. `parity()` always runs and asserts agreement; `benchmark()` and `crossCorrelateFFTCost()` run only with `-Dlinalg.bench=true` (`-Dlinalg.only=K1,K5` selects kernels). JMH is not in the offline `.m2`, so timing is hand-rolled: 1.5 s time-based warmup per kernel, then 15 interleaved trials (jblas/port alternating, order flipped each trial), median ns/op, checksum sink. Results also go to `target/jblas-vs-ejml.md`.
 
-The last row is the honest caveat: if a large dense matmul existed, native would win. The usage inventory above confirms none does, which is why the migration is expected to be perf-neutral-to-positive on the real workload.
+```
+mvn -o test -pl microwavetbx-benchmark -Dtest=TestBenchmark_JblasVsEjml -Dlinalg.bench=true
+```
+
+**jblas native is not the same library on every OS.** The 1.2.6-SNAP jar ships a Windows amd64 `jblas.dll` that performs like unoptimized reference BLAS (512² complex GEMM ≈ 2 GFLOP/s), while Linux amd64 loads a tuned `sse3/libjblas.so` (ATLAS-class, 5–7× faster GEMM). **Linux is the binding platform**; Windows flatters EJML. Both were measured on the same i7-9750H (Linux = WSL2 Ubuntu, Corretto 21.0.12; Windows = Java 21.0.5). Laptop run-to-run noise is about ±30% on absolute times; read the ratios as bands.
+
+Ratio = port time ÷ jblas time (< 1 means the port is faster).
+
+| Kernel (call site) | Shape | Runs | Linux | Windows | Port used |
+|---|---|---|---:|---:|---|
+| K1 `PolyUtils.polyFit2D` | 501 obs, 6×6 / 10×10 | init | 0.68–1.0 | 0.48–0.55 | EJML `multInner` + `symmPosDef` |
+| K1 `PolyUtils.polyFit2D` | 501 obs, 21×21 | init | **1.3–1.5** | 0.50–0.61 | same (rank-1 loop best on Linux) |
+| K2 `InterferogramOp` flat-earth fit | 501 obs, 6×6 | init, per burst | 0.9–1.1 | 0.53–0.67 | `multInner` + `lu` |
+| K2 `InterferogramOp` flat-earth fit | 501 obs, 21×21 | init, per burst | **2.0–2.1** | 0.58–0.70 | same |
+| K3 `Baseline` Cholesky + 4 solves | 12×12 | init | 0.51–0.55 | 0.41–0.43 | EJML `chol` |
+| K4 `SarUtils.coherence_LPR` per-pixel 2-unknown fit | win 3×10 / 10×10 | **per output pixel** | 0.79–0.94 | 0.64–0.89 | EJML `lu(2)`, scratch reused |
+| K5 `SarUtils.oversampledPeak` kr·chip·kcᵀ | chip 16 (realistic) | per coreg window | **2.4–2.6** | 0.69–0.89 | EJML `mult` / `multTransB` |
+| K5 same | chip 32 / 64 | per coreg window | **3.1–4.6** | 0.79–0.88 | same |
+| K6 `AzimuthFilter.applyFilter` | 256² / 512² tile | **per tile** | **0.02** | 0.002 | diagonal row-scale (not GEMM) |
+| K6 same, literal dense complex GEMM in Java | 256² / 512² tile | per tile | 4.0–6.2 | 0.78–0.92 | *rejected* |
+| K7 Ifg/Coherence tile: cos/sin → complex, `muli`, `conji`+`muli` | 512² / 1024² | **per tile** | 0.64–0.86 | 0.43–0.49 | interleaved `double[]` shim |
+
+**Numerical parity (both platforms):** real solves agree to ≤ 3e-13 relative (degree 5) and ≤ 2e-14 at lower degrees. Note `symmPosDef` (Cholesky) replacing LAPACK `dsysv` stays far inside 1e-9. K4, K6 (row-scale) and K7 are **bit-identical**; K5 agrees to ≤ 6e-16.
+
+**Scale of the K5 regression.** The whole `CoregistrationUtils.crossCorrelateFFT` call (jblas, Linux) costs 2.5 / 7.1 / 20.7 ms per window for 32² / 64² / 128² windows. K5 at the realistic chip 16 adds 40–70 µs, i.e. 1–3% of the per-window correlation cost, before counting the shim speed-up on that function's own complex element-wise work (K7-type ops). Pure-Java GEMM on JDK 21 cannot close this gap: a hand-written i-k-j loop is no better than EJML, consistent with C2 SuperWord not vectorizing loops that may alias across two `double[]` arrays.
+
+#### Verdict
+
+**Yes, the migration can be made without performance loss on the workload, but not as a literal 1:1 port.** Every per-tile and per-pixel hot path gets *faster* on both platforms: K4 by 0.79–0.94×, K7 by 0.43–0.86×, and K6 by 50–500×. The only slowdowns are on Linux, in small dense products that run at init time or once per coregistration window. Their absolute cost is tens to hundreds of µs per call, which is noise against tile processing. Layer B on **Linux** (CrossCorrelation / OffsetTracking / Ifg+Coherence graphs) remains the release gate.
+
+Part of the gain does not come from EJML being faster: K6 fixes an O(n³) algorithm, and jblas would speed up just as much with the same fix. The K7 gain does come from leaving jblas: its `ComplexDoubleMatrix.muli` goes through per-element `ComplexDouble` temporaries, while the shim is a flat loop.
+
+#### Design amendments driven by the measurements
+
+1. **`AzimuthFilter.applyFilter` → diagonal row scaling** (`data[r,:] *= filter[r]`) instead of `ComplexDoubleMatrix(diag(f)).mmul(data)`. This is bit-identical on finite data and 50–500× faster per tile. A literal Java GEMM port would be 4–6× *slower* than jblas on Linux, so this change is mandatory, not optional. One behaviour difference: a non-finite sample no longer poisons its whole column (GEMM computes 0·Inf = NaN). This resolves the Task 4 open item: `DComplexMatrix.mmul` is **not needed**; drop it.
+2. **Normal equations use `CommonOps_DDRM.multInner(A, N)`** (symmetric, half the flops), not `multTransA(A, A, N)`, in `PolyUtils`, `InterferogramOp`, `Slant2Height`, `Baseline` and `DInSAR`. This brings degree ≤ 3 fits to parity on Linux. Update Task 2's reference block accordingly.
+3. **Solver mapping confirmed:** `solveSymmetric` → `symmPosDef`, `Solve.solve` → `lu`, `solvePositive` / `Decompose.cholesky` → `chol` (`chol(n,false).getT` = jblas `cholesky(N).transpose()` convention). Parity is measured as above.
+4. **`coherence_LPR`:** hoist `A`, `b`, `AᵀA`, `Aᵀb` and an `LinearSolverFactory_DDRM.lu(2)` solver out of the per-pixel loop. This is allocation-free and bit-identical to jblas. *(Superseded in the implementation: the normal matrix is diagonal, so the solve is done in closed form, which is bit-identical to the LU solve; see Implementation notes.)*
+5. **`oversampledPeak`:** port with `CommonOps_DDRM.mult` + `multTransB` and accept the measured +40–70 µs per window on Linux. If Layer B shows a regression in CrossCorrelation/OffsetTracking wall-clock, the remedies are algorithmic: shrink the 49×49 search grid (coarse-to-fine), or pre-build `kcᵀ` directly in `interpolationKernel`. Re-measure on JDK 25+, whose SuperWord adds speculative alias checks.
+6. **Acceptance-threshold change (needs sign-off):** the Layer-A gate "EJML not > 10% slower on small solves" *fails on Linux* for degree-5 fits (K1/K2 21×21) and for K5. Proposed replacement: (a) per-tile / per-pixel kernels (K4, K6, K7) must be ≤ 1.0× on Linux; (b) init-time and per-window kernels have an absolute budget of ≤ 0.5 ms per call; (c) Layer B on Linux has the final say at ±5% end-to-end.
+7. **Not measured:** macOS aarch64 (the jar ships `Mac OS X/aarch64/libjblas.jnilib`). Its native BLAS quality is unknown; expect it to sit between the Windows and Linux numbers.
+
+#### Implementation notes (2026-12-01)
+
+Corrections to this spec found while porting:
+
+- **`Geometry.center` subtracts the mean of the whole matrix** (`m.subi(m.mean())`), not per-column means as Task 3 says. `ElementMath.center` does the former.
+- **`Decompose.cholesky(N)` returns the upper factor U** (LAPACK `dpotrf('U')`), so Baseline's `cholesky(N).transpose()` is the lower factor L. The port is `transpose(DMatrixUtils.choleskyUpper(N))`. `chol(n,false).getT` alone would be U, not what Task 7 states.
+- **Layout-dependent results.** jblas `sum()`, `mean()` and `argmax()` walk column-major storage. `ElementMath.sum/mean/center` and `DMatrixUtils.argmaxColumnMajor` keep that order, so sums round identically and ties resolve to the same element.
+- **Matrix product vs element product.** jblas `mmul(scalar)` and `mmuli(ComplexDouble)` are scalar products. The complex `mmul` in `AzimuthFilter.applyFilter` is the only real matrix product, and it is now a row scale.
+
+Pre-existing defects the port surfaced, and how each is handled:
+
+- `LUT`/`SimpleLUT.constructLUT`: `kernel.divColumnVector(kernel.rowSums())` returns a new matrix that was discarded, so kernel rows were never normalised. **Kept as is**, since the resampling outputs depend on it.
+- `LUT.getKernelAsArray` (`transpose().toArray()` = row by row) feeds JAI in `WarpOp` and `CrossResamplingOp`. It is now a plain row-major copy.
+- `AzimuthFilter`, variable-Doppler path: it multiplied a rows x cols filter **matrix** with the data, which is only defined for square tiles and is not a filter. It is now element-wise. Its rectangular per-column filter also divided the shared frequency axis in place, so every column after the first was left unfiltered; it now scales a copy. The path is hard-coded off in `AzimuthFilterOp`. The dead `filterBlock` method was removed.
+- `DInSAR.applyDInSAR`: the NaN-to-zero loop covered only the first half of the interleaved buffer. It now covers all of it.
+- **Singular systems.** EJML's LU `setA` always returns true, unlike LAPACK `dgesv`, on which jblas threw. `DMatrixUtils.solve` therefore checks the LU pivots for an exact zero, the `dgesv` criterion, and throws. The Gaofen-3 orbit refinement used jblas `solveLeastSquares` (`gelsd`), which never threw; its EJML QR solve likewise has no singularity check (its matrix JJᵀ + λI is positive definite by construction).
+- `SarUtils.coherence_LPR`: each phase difference constrains only one of the two ramps, so the 2x2 normal matrix is diagonal and the solve is the mean difference per axis. It is computed that way (bit-identical to the LU solve). A window one pixel wide along an axis, which `CoherenceOp` produces with square pixels when `cohWinRg × groundRangeSpacing / azimuthSpacing` is in [1, 1.5), used to make the matrix singular: jblas threw, and EJML's LU silently returned NaN. That ramp is now zero.
+
+Performance-relevant rewrites (bit-identical per element unless stated):
+- `PolyUtils.polyval` grid: row-wise loop with the x-dependent factors hoisted per row; the regrouping moves values by about one ulp.
+- `SarUtils.coherence3`: summed-area tables reindexed to row-major.
+- `SarUtils.coherence_LPR`: phase computed once per tile; closed-form diagonal solve instead of an LU per pixel.
+- `TileUtilsDoris` pull/push: sequential copies.
+- Interferogram/Coherence:
+  - `exp(i*phase)` is built by `DComplexMatrix.expi`.
+  - The per-pixel `ref*conj(sec)` / norms loop is now `prepareCoherenceInputs`, a single pass without allocation.
+
+**Equivalence tests:** `microwavetbx-benchmark/.../linalg/TestJblasParity` runs the pre-migration jblas sources, copied unchanged into `linalg/jblasref`, against the port on the same inputs. jblas stays a **test-scoped** dependency of `microwavetbx-benchmark` only, for these tests and the Layer-A harness.
 
 ### Layer B — real-data end-to-end (the acceptance gate)
 
@@ -548,6 +611,24 @@ mvn -q -pl microwavetbx-benchmark test -Dtest=TestBenchmark_InSAR,TestBenchmark_
 
 **Layer B is the release gate.** Layer A guides implementation; Layer B decides whether the migration ships.
 
+**As run (snap-validation, AWS m6id.2xlarge, Linux):** instead of `TestBenchmark_InSAR`, Layer B uses the snap-validation features `tops_insar`, `tops_insar_no_esd`, `tops_insar_etad` and `gslc`. They run on the pinned installer 15.0.0-20261129 with a `--modules` overlay of the eight modules that differ from it (sar-commons, sar-io, sar-io-gdal, sar-op-sar-processing, jlinda-core, jlinda-nest, sar-op-insar, sar-op-sentinel1). The baseline overlay is built from the branch base (f7e79531d, jblas) and the candidate overlay from this branch, so the two runs differ only in the migration.
+- Baseline label: `15.0.0-20261129-jblas-base`, batches 20261201T135024Z and 20261201T135144Z.
+- The candidate is launched with `--baseline 15.0.0-20261129-jblas-base`. The harness then grades every correctness metric and the per-step wall time against the jblas run.
+
+**Result (2026-12-01).** jblas runs: 20261201T151641Z and 20261201T164933Z. EJML runs (final code): 20261201T193020Z and 20261201T193608Z, label 15.0.0-20261129-ejml-final. Each figure is the mean of two runs per side.
+
+| Feature | jblas wall | EJML wall | EJML / jblas | Interferogram step EJML / jblas |
+|---|---:|---:|---:|---:|
+| tops_insar | 379 s | 371 s | 0.979 | 0.84 (19.5 → 16.4 s) |
+| tops_insar_no_esd | 307 s | 305 s | 0.993 | 0.88 (19.0 → 16.7 s) |
+| tops_insar_etad | 453 s | 449 s | 0.992 | 0.78 (27.2 → 21.2 s) |
+| gslc | 277 s | 277 s | 1.000 | 0.97 (21.3 → 20.7 s) |
+
+- **Timing:** every feature is equal or up to 2% faster end to end, inside the ±5% gate. Steps that do not use jLinda (split, orbit, back-geocoding, terrain correction) move by up to ±10% between runs on both sides, which is run-to-run noise.
+- **Memory:** no systematic change in minimum heap. Individual runs move by one 256 MB ladder step in both directions on both sides (for example tops_insar_etad 1792/1792 MB jblas against 1280/1792 MB EJML).
+- **Correctness:** 20 of the 21 correctness metric series are identical to jblas. The exception, gslc `coherence_not_worse_than_classic`, is 0.006038798423159 against 0.006038798423156, a difference of 3e-15.
+- **Code version:** these runs use the final code, including the row-wise `polyval` (0.75–0.92× jblas in the Linux micro-benchmark `TestBenchmark_ProductionVsJblas`). An earlier pair of EJML runs with the first, slower `polyval` (20261201T165155Z, 20261201T170747Z) gave 0.980–1.005 end to end.
+
 ---
 
 ## Self-Review
@@ -557,7 +638,7 @@ mvn -q -pl microwavetbx-benchmark test -Dtest=TestBenchmark_InSAR,TestBenchmark_
 - **OSGi/NBM:** Task 1 no longer adds a duplicate `org.ejml.*` export or a bundling dependency — EJML is inherited from `snap-core` (proven by `CPM.java`); only `provided`-scope compile deps are added where a module doesn't inherit it.
 - **Algorithm vs container:** the mapping table's "Not jblas" note and the corrected Baseline block ensure hand-rolled routines (`LinearAlgebraUtils.invertChol`, `solve22/33`) keep their algorithm and only swap the container.
 - **Type consistency:** `DComplexMatrix`/`DComplex`/`ElementMath`/`DMatrixRMaj` names are used identically across Tasks 3–9; the new `TileUtilsDoris` signatures are declared in Task 5's Interfaces block and consumed unchanged in Tasks 8–9. Note the deliberate asymmetry: the shim keeps jblas field names (`rows`/`columns`) while EJML real matrices use `numRows`/`numCols`.
-- **Open item to confirm during Task 4:** whether the few `mmul` complex uses (filters) need a genuine complex matrix product or are effectively diagonal/element-wise — if all are element-wise, `DComplexMatrix.mmul` can be dropped, shrinking the shim. Verify against `AzimuthFilter`/`RangeFilter` before finalizing the shim API.
+- **Resolved (benchmarks, 2026-11-30):** the only complex `mmul` in production (`AzimuthFilter.applyFilter:120`) multiplies by `diag(filter)`. It becomes a row scale (amendment 1), so `DComplexMatrix.mmul` is dropped. `filterBlock`'s `mmuli` calls are dead code (no caller).
 - **Parity is measured, not assumed:** solver/factorization swaps (`dsysv`→Cholesky, upper/lower conventions) can shift rounding; each task records the measured delta and investigates the reference test before widening any bound.
 
 ## Execution Handoff
