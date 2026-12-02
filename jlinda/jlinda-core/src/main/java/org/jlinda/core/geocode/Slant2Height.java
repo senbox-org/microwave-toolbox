@@ -3,7 +3,6 @@ package org.jlinda.core.geocode;
 import org.apache.commons.math3.util.FastMath;
 import org.esa.snap.core.util.SystemUtils;
 import org.ejml.data.DMatrixRMaj;
-import org.ejml.dense.row.factory.LinearSolverFactory_DDRM;
 import org.ejml.interfaces.linsol.LinearSolverDense;
 import org.jlinda.core.Orbit;
 import org.jlinda.core.Point;
@@ -247,11 +246,8 @@ public class Slant2Height {
         DMatrixRMaj N = DMatrixUtils.multInner(A);
         DMatrixRMaj rhsAll = matTxmat(A, alphas);
 
-        // Solve the normal equations for all alpha_i (one Cholesky factorisation, one solve per column)
-        final LinearSolverDense<DMatrixRMaj> solver = LinearSolverFactory_DDRM.symmPosDef(N.numRows);
-        if (!solver.setA(N.copy())) {
-            throw new IllegalArgumentException("slant2h: normal matrix is not positive definite");
-        }
+        // Solve the normal equations for all alpha_i (one factorisation, one solve per column)
+        final LinearSolverDense<DMatrixRMaj> solver = DMatrixUtils.symmetricSolver(N);
         rhs = new DMatrixRMaj(rhsAll.numRows, rhsAll.numCols);
         solver.solve(rhsAll, rhs);
 

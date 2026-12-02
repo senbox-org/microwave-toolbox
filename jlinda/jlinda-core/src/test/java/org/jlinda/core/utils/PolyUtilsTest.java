@@ -110,6 +110,82 @@ public class PolyUtilsTest {
 
     }
 
+    /**
+     * Raw (unnormalised) times around 1e5 make the degree-3 normal matrix numerically indefinite. jblas
+     * {@code Solve.solveSymmetric} solved it and the fit only logged "interpolation unstable"; Cholesky
+     * alone would throw and abort e.g. the Orbit constructor.
+     */
+    @Test
+    public void testPolyFitIllConditionedDoesNotThrow() {
+        final int n = 12;
+        final double[] t = new double[n];
+        final double[] y = new double[n];
+        for (int i = 0; i < n; i++) {
+            t[i] = 1e5 + i;
+            y[i] = 3.0 + 0.5 * i;
+        }
+        final DMatrixRMaj tCol = DMatrixUtils.column(t);
+        final int degree = 3;
+
+        final DMatrixRMaj A = new DMatrixRMaj(n, degree + 1);
+        for (int i = 0; i < n; i++) {
+            for (int j = 0; j <= degree; j++) {
+                A.set(i, j, Math.pow(t[i], j));
+            }
+        }
+        Assert.assertFalse("precondition: Cholesky must fail on this normal matrix",
+                org.ejml.dense.row.factory.LinearSolverFactory_DDRM.symmPosDef(degree + 1)
+                        .setA(DMatrixUtils.multInner(A)));
+
+        final double[] coeff = PolyUtils.polyFit(tCol, DMatrixUtils.column(y), degree);
+        Assert.assertEquals(degree + 1, coeff.length);
+        for (double c : coeff) {
+            Assert.assertTrue("finite coefficient " + c, Double.isFinite(c));
+        }
+    }
+
+    @Test(expected = IllegalArgumentException.class)
+    public void testPolyFitRejectsNaN() {
+        // jblas Solve.solveSymmetric (dsysv) threw on a NaN normal matrix
+        PolyUtils.polyFit(DMatrixUtils.column(0, 1, Double.NaN, 3), DMatrixUtils.column(0, 1, 2, 3), 1);
+    }
+
+    /**
+     * The DMatrixRMaj grid polyval has hand-unrolled branches for degrees 1-5 (5 is the flat-earth default)
+     * and a generic branch above that. Each is checked against a term-by-term sum on a non-square grid, so a
+     * swapped coefficient index or a transposed result fails.
+     */
+    @Test
+    public void testPolyvalGridMatrixMatchesTermSum() {
+        final DMatrixRMaj x = DMatrixUtils.column(-1.7, -0.4, 0.3, 1.1, 1.9);
+        final DMatrixRMaj y = DMatrixUtils.column(-1.3, -0.8, -0.1, 0.6, 1.2, 1.5, 2.0);
+        final java.util.Random rnd = new java.util.Random(7);
+
+        for (int degree = 1; degree <= 7; degree++) {
+            final double[] c = new double[PolyUtils.numberOfCoefficients(degree)];
+            for (int k = 0; k < c.length; k++) {
+                c[k] = rnd.nextDouble() * 2 - 1;
+            }
+            final DMatrixRMaj grid = PolyUtils.polyval(x, y, DMatrixUtils.column(c), degree);
+
+            Assert.assertEquals("degree " + degree + " rows", x.numRows, grid.numRows);
+            Assert.assertEquals("degree " + degree + " columns", y.numRows, grid.numCols);
+            for (int i = 0; i < x.numRows; i++) {
+                for (int j = 0; j < y.numRows; j++) {
+                    double expected = 0;
+                    int k = 0;
+                    for (int p = 0; p <= degree; p++) {
+                        for (int q = 0; q <= p; q++) {
+                            expected += c[k++] * Math.pow(x.get(i), p - q) * Math.pow(y.get(j), q);
+                        }
+                    }
+                    Assert.assertEquals("degree " + degree + " at (" + i + "," + j + ")",
+                            expected, grid.get(i, j), 1e-12 * Math.max(1, Math.abs(expected)));
+                }
+            }
+        }
+    }
+
     @Test
     public void testPolyFitNormalize() throws Exception {
 

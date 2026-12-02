@@ -19,8 +19,10 @@ import org.ejml.data.DMatrixRMaj;
 import org.ejml.dense.row.CommonOps_DDRM;
 import org.ejml.dense.row.decomposition.lu.LUDecompositionAlt_DDRM;
 import org.ejml.dense.row.factory.DecompositionFactory_DDRM;
+import org.ejml.dense.row.factory.LinearSolverFactory_DDRM;
 import org.ejml.dense.row.linsol.lu.LinearSolverLu_DDRM;
 import org.ejml.interfaces.decomposition.CholeskyDecomposition_F64;
+import org.ejml.interfaces.linsol.LinearSolverDense;
 
 /**
  * Allocating helpers over EJML {@link DMatrixRMaj} for the jblas {@code DoubleMatrix} idioms jLinda uses:
@@ -195,6 +197,14 @@ public final class DMatrixUtils {
      *                                  EJML's LU always reports success, so the pivots are checked here.
      */
     public static DMatrixRMaj solve(DMatrixRMaj a, DMatrixRMaj b) {
+        final LinearSolverDense<DMatrixRMaj> solver = luSolver(a);
+        final DMatrixRMaj x = new DMatrixRMaj(a.numCols, b.numCols);
+        solver.solve(b, x);
+        return x;
+    }
+
+    /** LU solver for A, throwing on an exactly zero pivot (see {@link #solve}). A is not modified. */
+    private static LinearSolverDense<DMatrixRMaj> luSolver(DMatrixRMaj a) {
         if (a.numRows != a.numCols) {
             throw new IllegalArgumentException("LU solve: matrix is " + a.numRows + "x" + a.numCols);
         }
@@ -207,16 +217,51 @@ public final class DMatrixUtils {
                 throw new IllegalArgumentException("LU solve: matrix is singular");
             }
         }
-        final DMatrixRMaj x = new DMatrixRMaj(a.numCols, b.numCols);
-        solver.solve(b, x);
-        return x;
+        return solver;
+    }
+
+    /**
+     * Solver for a symmetric A, standing in for jblas {@code Solve.solveSymmetric} (LAPACK {@code dsysv}).
+     * Cholesky is used when A is numerically positive definite, the normal-equation case; otherwise LU with
+     * partial pivoting, so an indefinite or ill-conditioned A is solved, not rejected, as {@code dsysv} did.
+     * A is not modified; the returned solver also provides {@code invert}.
+     *
+     * @throws IllegalArgumentException if A holds NaN or infinity, or is exactly singular, the cases on
+     *                                  which {@code dsysv} failed
+     */
+    public static LinearSolverDense<DMatrixRMaj> symmetricSolver(DMatrixRMaj a) {
+        requireFinite(a, "symmetric solve");
+        final LinearSolverDense<DMatrixRMaj> chol = LinearSolverFactory_DDRM.symmPosDef(a.numRows);
+        if (chol.setA(a.copy())) {
+            return chol;
+        }
+        return luSolver(a);
+    }
+
+    /**
+     * @throws IllegalArgumentException if any element of {@code a} is NaN or infinite. EJML decompositions
+     *                                  accept such input and return NaN; the LAPACK routines jblas called
+     *                                  ({@code dpotrf}, {@code dsysv}) rejected it.
+     */
+    public static void requireFinite(DMatrixRMaj a, String what) {
+        final double[] d = a.data;
+        final int n = a.getNumElements();
+        for (int k = 0; k < n; k++) {
+            if (!Double.isFinite(d[k])) {
+                throw new IllegalArgumentException(what + ": matrix element (" + (k / a.numCols) + ","
+                        + (k % a.numCols) + ") is " + d[k]);
+            }
+        }
     }
 
     /**
      * Upper-triangular Cholesky factor U with A = Uᵀ U, i.e. jblas {@code Decompose.cholesky(A)}.
      * A is not modified.
+     *
+     * @throws IllegalArgumentException if A is not positive definite or holds NaN or infinity
      */
     public static DMatrixRMaj choleskyUpper(DMatrixRMaj a) {
+        requireFinite(a, "Cholesky");
         final CholeskyDecomposition_F64<DMatrixRMaj> chol = DecompositionFactory_DDRM.chol(a.numRows, false);
         if (!chol.decompose(a.copy())) {
             throw new IllegalArgumentException("Cholesky: matrix is not positive definite");

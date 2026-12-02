@@ -16,11 +16,13 @@
 package org.jlinda.core.utils;
 
 import org.ejml.data.DMatrixRMaj;
+import org.ejml.interfaces.linsol.LinearSolverDense;
 import org.junit.Test;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.fail;
 
 public class DMatrixUtilsTest {
 
@@ -68,6 +70,75 @@ public class DMatrixUtilsTest {
     @Test(expected = IllegalArgumentException.class)
     public void choleskyUpperRejectsIndefiniteMatrix() {
         DMatrixUtils.choleskyUpper(new DMatrixRMaj(new double[][]{{1, 2}, {2, 1}}));
+    }
+
+    @Test(expected = IllegalArgumentException.class)
+    public void choleskyUpperRejectsNaN() {
+        // EJML's Cholesky accepts NaN (its pivot test is sum <= 0); jblas (LAPACK dpotrf) threw
+        DMatrixUtils.choleskyUpper(new DMatrixRMaj(new double[][]{{4, 1}, {1, Double.NaN}}));
+    }
+
+    @Test(expected = IllegalArgumentException.class)
+    public void choleskyUpperRejectsInfinity() {
+        DMatrixUtils.choleskyUpper(new DMatrixRMaj(new double[][]{{Double.POSITIVE_INFINITY, 1}, {1, 4}}));
+    }
+
+    @Test
+    public void symmetricSolverSolvesPositiveDefiniteSystem() {
+        final DMatrixRMaj a = new DMatrixRMaj(new double[][]{{4, -2, 1}, {-2, 4, -2}, {1, -2, 4}});
+        final DMatrixRMaj x = DMatrixUtils.column(1, -2, 3);
+        final DMatrixRMaj aBefore = a.copy();
+
+        final DMatrixRMaj solved = solveWith(DMatrixUtils.symmetricSolver(a), DMatrixUtils.mmul(a, x));
+
+        assertArrayEquals(x.data, solved.data, 1e-12);
+        assertArrayEquals("A is not modified", aBefore.data, a.data, 0.0);
+    }
+
+    @Test
+    public void symmetricSolverSolvesIndefiniteSystem() {
+        // Cholesky fails; jblas Solve.solveSymmetric (dsysv) returned [1/3; 1/3] for this system
+        final DMatrixRMaj a = new DMatrixRMaj(new double[][]{{1, 2}, {2, 1}});
+        final DMatrixRMaj solved = solveWith(DMatrixUtils.symmetricSolver(a), DMatrixUtils.column(1, 1));
+        assertArrayEquals(new double[]{1.0 / 3, 1.0 / 3}, solved.data, 1e-15);
+    }
+
+    @Test
+    public void symmetricSolverInvertsIndefiniteMatrix() {
+        final DMatrixRMaj a = new DMatrixRMaj(new double[][]{{1, 2}, {2, 1}});
+        final DMatrixRMaj inv = new DMatrixRMaj(2, 2);
+        DMatrixUtils.symmetricSolver(a).invert(inv);
+        final DMatrixRMaj identity = DMatrixUtils.mmul(a, inv);
+        assertArrayEquals(new double[]{1, 0, 0, 1}, identity.data, 1e-15);
+    }
+
+    @Test(expected = IllegalArgumentException.class)
+    public void symmetricSolverRejectsSingularMatrix() {
+        // dsysv threw on this exactly singular matrix
+        DMatrixUtils.symmetricSolver(new DMatrixRMaj(new double[][]{{1, 1}, {1, 1}}));
+    }
+
+    @Test(expected = IllegalArgumentException.class)
+    public void symmetricSolverRejectsNaN() {
+        // dsysv threw on NaN; without the check, LU would return NaN
+        DMatrixUtils.symmetricSolver(new DMatrixRMaj(new double[][]{{4, 1}, {1, Double.NaN}}));
+    }
+
+    @Test
+    public void requireFiniteNamesTheElement() {
+        try {
+            DMatrixUtils.requireFinite(new DMatrixRMaj(new double[][]{{1, 2, 3}, {4, Double.NaN, 6}}), "test");
+            fail("NaN accepted");
+        } catch (IllegalArgumentException e) {
+            assertEquals("test: matrix element (1,1) is NaN", e.getMessage());
+        }
+        DMatrixUtils.requireFinite(new DMatrixRMaj(new double[][]{{1, -Double.MAX_VALUE}}), "finite");
+    }
+
+    private static DMatrixRMaj solveWith(LinearSolverDense<DMatrixRMaj> solver, DMatrixRMaj b) {
+        final DMatrixRMaj x = new DMatrixRMaj(b.numRows, b.numCols);
+        solver.solve(b, x);
+        return x;
     }
 
     @Test

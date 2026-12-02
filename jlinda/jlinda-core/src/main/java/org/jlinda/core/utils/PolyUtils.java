@@ -3,7 +3,6 @@ package org.jlinda.core.utils;
 import org.apache.commons.math3.util.FastMath;
 import org.ejml.data.DMatrixRMaj;
 import org.ejml.dense.row.CommonOps_DDRM;
-import org.ejml.dense.row.factory.LinearSolverFactory_DDRM;
 import org.ejml.interfaces.linsol.LinearSolverDense;
 import org.esa.snap.core.util.SystemUtils;
 
@@ -117,8 +116,11 @@ public class PolyUtils {
     }
 
     /**
-     * Solves the normal equations AᵀA x = Aᵀb with Cholesky (AᵀA is symmetric positive definite) and logs a
-     * warning when max|N inv(N) - I| exceeds 1e-6, as the jblas version did.
+     * Solves the normal equations AᵀA x = Aᵀb (see {@link DMatrixUtils#symmetricSolver}: Cholesky, LU when
+     * AᵀA is numerically not positive definite) and logs a warning when max|N inv(N) - I| exceeds 1e-6, as
+     * the jblas version did.
+     *
+     * @throws IllegalArgumentException if AᵀA holds NaN or infinity or is exactly singular
      */
     static DMatrixRMaj solveNormalEquations(final DMatrixRMaj A, final DMatrixRMaj b) {
         final int n = A.numCols;
@@ -127,11 +129,7 @@ public class PolyUtils {
         final DMatrixRMaj rhs = new DMatrixRMaj(n, b.numCols);
         CommonOps_DDRM.multTransA(A, b, rhs);
 
-        final LinearSolverDense<DMatrixRMaj> solver = LinearSolverFactory_DDRM.symmPosDef(n);
-        if (!solver.setA(N.copy())) {
-            logger.severe("polyfit: normal matrix is not positive definite.");
-            throw new IllegalArgumentException("polyfit: normal matrix is not positive definite.");
-        }
+        final LinearSolverDense<DMatrixRMaj> solver = DMatrixUtils.symmetricSolver(N);
         final DMatrixRMaj x = new DMatrixRMaj(n, b.numCols);
         solver.solve(rhs, x);
 

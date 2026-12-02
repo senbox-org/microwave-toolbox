@@ -187,7 +187,7 @@ public class CoregistrationUtilsTest {
 
         final String window = h + "x" + w + " window";
         assertEquals(window + " azimuth offset", 0.0, offset[0], 0.1);
-        assertEquals(window + " range offset", 0.3, Math.abs(offset[1]), 0.1);
+        assertEquals(window + " range offset", 0.3, offset[1], 0.1);
         assertTrue(window + " coherence " + coherence, coherence > 0.8 && coherence <= 1.0 + 1e-9);
     }
 }

@@ -22,6 +22,7 @@ import org.jlinda.core.utils.complex.DComplex;
 import org.jlinda.core.utils.complex.DComplexMatrix;
 import org.junit.Test;
 
+import java.util.Arrays;
 import java.util.Random;
 
 import static org.junit.Assert.assertArrayEquals;
@@ -42,15 +43,38 @@ public class RangeFilterSnrFallbackTest {
     @Test
     public void testLowSnrLinesReuseLastGoodShift() throws Exception {
         final Random rnd = new Random(42);
+        // ifg = ref * conj(sec): a pure fringe in the first rows, unit-amplitude white phase noise after
+        final DMatrixRMaj filter = filterFor((r, c) -> r < SIGNAL_ROWS
+                ? 2 * Math.PI * FRINGE_BIN * c / COLS
+                : 2 * Math.PI * rnd.nextDouble());
+
+        final double[] goodRow = row(filter, 10);       // walking window rows 8..12: pure fringe
+        final double[] noiseRow = row(filter, 30);      // walking window rows 28..32: pure noise
+
+        // the good row is the filter for shift FRINGE_BIN: identical to an all-fringe interferogram's filter,
+        // and different from the filters for shift 0 (flat interferogram) and for another fringe frequency
+        final double[] fringeRow = row(filterFor((r, c) -> 2 * Math.PI * FRINGE_BIN * c / COLS), 10);
+        final double[] flatRow = row(filterFor((r, c) -> 0.0), 10);
+        final double[] otherRow = row(filterFor((r, c) -> 2 * Math.PI * (FRINGE_BIN + 3) * c / COLS), 10);
+
+        assertArrayEquals("signal line is filtered with shift " + FRINGE_BIN, fringeRow, goodRow, 1e-12);
+        assertFalse("shift " + FRINGE_BIN + " differs from shift 0", Arrays.equals(flatRow, goodRow));
+        assertFalse("shift " + FRINGE_BIN + " differs from shift " + (FRINGE_BIN + 3), Arrays.equals(otherRow, goodRow));
+        assertArrayEquals("low-SNR line must reuse the last good shift", goodRow, noiseRow, 1e-12);
+    }
+
+    private interface Phase {
+        double at(int row, int column);
+    }
+
+    /** Range filter (rows x columns) for the interferogram exp(i * phase) with the test's settings. */
+    private static DMatrixRMaj filterFor(final Phase phase) throws Exception {
         final DComplexMatrix ref = new DComplexMatrix(ROWS, COLS);
         final DComplexMatrix sec = new DComplexMatrix(ROWS, COLS);
         for (int r = 0; r < ROWS; r++) {
             for (int c = 0; c < COLS; c++) {
-                // ifg = ref * conj(sec): a pure fringe in the first rows, unit-amplitude white phase noise after
-                final double phase = r < SIGNAL_ROWS
-                        ? 2 * Math.PI * FRINGE_BIN * c / COLS
-                        : 2 * Math.PI * rnd.nextDouble();
-                ref.put(r, c, new DComplex(Math.cos(phase), Math.sin(phase)));
+                final double p = phase.at(r, c);
+                ref.put(r, c, new DComplex(Math.cos(p), Math.sin(p)));
                 sec.put(r, c, new DComplex(1, 0));
             }
         }
@@ -66,13 +90,10 @@ public class RangeFilterSnrFallbackTest {
         rf.setData1(sec);
         rf.defineParameters();
         rf.defineFilter();
+        return rf.getFilter();
+    }
 
-        final DMatrixRMaj filter = rf.getFilter();
-        final double[] goodRow = DMatrixUtils.toArray(DMatrixUtils.getRow(filter, 10));       // walking window rows 8..12: pure fringe
-        final double[] noiseRow = DMatrixUtils.toArray(DMatrixUtils.getRow(filter, 30));      // walking window rows 28..32: pure noise
-        final double[] unfiltered = DMatrixUtils.toArray(DMatrixUtils.ones(COLS, 1));
-
-        assertFalse("signal line must be filtered", java.util.Arrays.equals(unfiltered, goodRow));
-        assertArrayEquals("low-SNR line must reuse the last good shift", goodRow, noiseRow, 1e-12);
+    private static double[] row(final DMatrixRMaj m, final int r) {
+        return DMatrixUtils.toArray(DMatrixUtils.getRow(m, r));
     }
 }

@@ -319,6 +319,28 @@ public class Gaofen3ProductDirectory extends XMLProductDirectory  {
         return loc;
     }
 
+    /**
+     * One damped Gauss-Newton (Levenberg-Marquardt) step of the state-vector refinement:
+     * dbeta = (J Jᵀ + lambda I)⁻¹ J r, with J the n x m Jacobian stored parameter by row (n = 6) and r the
+     * m x 1 residual. The caller subtracts dbeta from the state vector. With lambda > 0 the system is
+     * positive definite; least squares (QR) is used as jblas {@code Solve.solveLeastSquares} was.
+     */
+    static DMatrixRMaj dampedGaussNewtonStep(final DMatrixRMaj jac, final DMatrixRMaj residual, final double lambda) {
+        final int n = jac.numRows;
+        final DMatrixRMaj A = new DMatrixRMaj(n, n);
+        CommonOps_DDRM.multTransB(jac, jac, A);
+        for (int d = 0; d < n; d++) {
+            A.add(d, d, lambda);
+        }
+        final DMatrixRMaj rhs = new DMatrixRMaj(n, 1);
+        CommonOps_DDRM.mult(jac, residual, rhs);
+        final LinearSolverDense<DMatrixRMaj> lsq = LinearSolverFactory_DDRM.leastSquares(n, n);
+        lsq.setA(A);
+        final DMatrixRMaj dbeta = new DMatrixRMaj(n, 1);
+        lsq.solve(rhs, dbeta);
+        return dbeta;
+    }
+
     protected void addStateVectorsFromMeta(final Product product) {
 
         // Metadata elements:
@@ -548,17 +570,7 @@ public class Gaofen3ProductDirectory extends XMLProductDirectory  {
                 }
 
                 // Solve:
-                DMatrixRMaj A = new DMatrixRMaj(6, 6);
-                CommonOps_DDRM.multTransB(jac, jac, A);
-                for (int d = 0; d < 6; d++) {
-                    A.add(d, d, lambda);
-                }
-                DMatrixRMaj rhs = new DMatrixRMaj(6, 1);
-                CommonOps_DDRM.mult(jac, residual, rhs);
-                final LinearSolverDense<DMatrixRMaj> lsq = LinearSolverFactory_DDRM.leastSquares(6, 6);
-                lsq.setA(A);   // A = J J^T + lambda I is positive definite
-                DMatrixRMaj dbeta = new DMatrixRMaj(6, 1);
-                lsq.solve(rhs, dbeta);
+                final DMatrixRMaj dbeta = dampedGaussNewtonStep(jac, residual, lambda);
 
                 // Update state vector:
                 svCurrent.xPos = svCurrent.xPos - dbeta.get(0,0);
