@@ -45,6 +45,33 @@ public interface K5Format {
                                           int destOffsetY, int destWidth, int destHeight, ProductData destBuffer,
                                           ProgressMonitor pm) throws IOException;
 
+    /**
+     * True for the Level 1D GTC (Geocoded Terrain Corrected) product, which is orthorectified with a
+     * DTM: its Ground Projection Reference Surface is "EGM96+EQPS+DTM", against "EGM96+EQPS" for the
+     * Level 1C GEC (ellipsoid corrected) product. SCS and GRD stay in radar geometry.
+     */
+    static boolean isTerrainCorrectedProductType(final String productType) {
+        return productType != null && productType.toUpperCase().contains("GTC");
+    }
+
+    /**
+     * The map projection of a GEC (Level 1C, ellipsoid corrected) or GTC (Level 1D, terrain corrected)
+     * product, which are on a map grid but get a tie-point geo-coding from this reader; {@code null}
+     * for a product in radar geometry (SCS, DGM/GRD), whatever its projection annotation says.
+     * Never empty for a map-grid product.
+     */
+    static String getMapProjectionName(final String productType, final String projectionId) {
+        if (productType == null) {
+            return null;
+        }
+        final String type = productType.trim().toUpperCase();
+        if (!(type.contains("GEC") || type.contains("GTC"))) {
+            return null;
+        }
+        final String id = projectionId == null ? "" : projectionId.trim();
+        return id.isEmpty() || id.equals(AbstractMetadata.NO_METADATA_STRING) ? productType.trim() + " map grid" : id;
+    }
+
     default void addAuxXML(final Product product) {
         try {
             final File folder = product.getFileLocation().getParentFile();

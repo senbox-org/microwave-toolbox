@@ -16,6 +16,7 @@
 package eu.esa.sar.sar.gpf.geometric;
 
 import com.bc.ceres.core.ProgressMonitor;
+import eu.esa.sar.commons.SARGeometryValidator;
 import eu.esa.sar.commons.CRSGeoCodingHandler;
 import eu.esa.sar.commons.S1BistaticCorrection;
 import eu.esa.sar.commons.SARGeocoding;
@@ -153,6 +154,7 @@ public final class GeolocationGridGeocodingOp extends Operator {
         try {
             final InputProductValidator validator = new InputProductValidator(sourceProduct);
             validator.checkIfMapProjected(false);
+            SARGeometryValidator.checkIfTerrainCorrected(sourceProduct, OperatorSpi.getOperatorAlias(getClass()));
             validator.checkIfTOPSARBurstProduct(false);
 
             getSourceImageDimension();

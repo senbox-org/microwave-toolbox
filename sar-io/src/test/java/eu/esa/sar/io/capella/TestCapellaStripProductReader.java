@@ -22,14 +22,19 @@ import eu.esa.sar.commons.test.ProductValidator;
 import eu.esa.sar.commons.test.ReaderTest;
 import eu.esa.sar.commons.test.TestData;
 import org.esa.snap.core.datamodel.Band;
+import org.esa.snap.core.datamodel.MetadataElement;
 import org.esa.snap.core.datamodel.Product;
+import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import org.junit.Before;
 import org.junit.Test;
+import org.junit.After;
 
 import java.awt.*;
 import java.awt.image.Raster;
 import java.io.File;
+import java.io.IOException;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assume.assumeTrue;
 
 /**
@@ -154,5 +159,47 @@ public class TestCapellaStripProductReader extends ReaderTest {
                 assumeTrue(Math.abs(v - expected[i++]) <= 1e-8);
             }
         }
+    }
+
+    @Test
+    @STTM("SNAP-4380")
+    public void testGEOIsFlaggedTerrainCorrected() throws Exception {
+        // GEO is Capella's Geocoded Terrain Corrected product
+        final Product prod = testReader(inputSMGEOMeta.toPath());
+        assertEquals(1, AbstractMetadata.getAbstractedMetadata(prod).getAttributeInt(AbstractMetadata.is_terrain_corrected));
+    }
+
+    @Test
+    @STTM("SNAP-4380")
+    public void testGEOProductTypeAndDescriptionComeFromTheMetadata() throws Exception {
+        final Product prod = testReader(inputSMGEOMeta.toPath());
+        final MetadataElement absRoot = AbstractMetadata.getAbstractedMetadata(prod);
+        assertEquals("GEO", absRoot.getAttributeString(AbstractMetadata.PRODUCT_TYPE));
+        assertEquals("GEO", absRoot.getAttributeString(AbstractMetadata.SPH_DESCRIPTOR));
+        assertEquals("GEO", prod.getProductType());
+    }
+
+    @Test
+    @STTM("SNAP-4380")
+    public void testSLCProductTypeAndDescriptionAreUnchanged() throws Exception {
+        final Product prod = testReader(inputSMSLCMeta.toPath());
+        final MetadataElement absRoot = AbstractMetadata.getAbstractedMetadata(prod);
+        assertEquals("SLC", absRoot.getAttributeString(AbstractMetadata.PRODUCT_TYPE));
+        assertEquals("Single Look Complex", absRoot.getAttributeString(AbstractMetadata.SPH_DESCRIPTOR));
+        assertEquals("COMPLEX", absRoot.getAttributeString(AbstractMetadata.SAMPLE_TYPE));
+        assertEquals("SLC", prod.getProductType());
+    }
+
+    @Test
+    @STTM("SNAP-4380")
+    public void testSLCIsNotFlaggedTerrainCorrected() throws Exception {
+        final Product prod = testReader(inputSMSLCMeta.toPath());
+        assertEquals(0, AbstractMetadata.getAbstractedMetadata(prod).getAttributeInt(AbstractMetadata.is_terrain_corrected));
+    }
+
+    /** Disposes every product read with testReader, also when a test fails. */
+    @After
+    public void tearDown() throws IOException {
+        close();
     }
 }

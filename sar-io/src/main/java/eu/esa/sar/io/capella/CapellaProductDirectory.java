@@ -52,6 +52,7 @@ public class CapellaProductDirectory extends JSONProductDirectory {
     private int width, height;
     private final String productName;
     private String pol;
+    private String productType;
     private double scaleFactor;
     private String calibration = null;
     private Product bandProduct;
@@ -79,6 +80,7 @@ public class CapellaProductDirectory extends JSONProductDirectory {
 
         final MetadataElement productMetadata = origProdRoot.getElement("ProductMetadata");
         final MetadataElement collect = productMetadata.getElement("collect");
+        productType = resolveProductType(productMetadata.getAttributeString("product_type", null), productName);
         setSLC(getProductType().equals("SLC"));
 
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.MISSION, "Capella");
@@ -86,6 +88,9 @@ public class CapellaProductDirectory extends JSONProductDirectory {
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.PRODUCT_TYPE, getProductType());
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.SPH_DESCRIPTOR, getProductDescription());
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.SAMPLE_TYPE, getProductType().equals("SLC") ? "COMPLEX" : "DETECTED");
+        if (isTerrainCorrectedProductType(getProductType())) {
+            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.is_terrain_corrected, 1);
+        }
 
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.PROC_TIME, ReaderUtils.getTime(productMetadata, "processing_time", standardDateFormat));
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.ACQUISITION_MODE, collect.getAttributeString("mode"));
@@ -182,12 +187,48 @@ public class CapellaProductDirectory extends JSONProductDirectory {
 
     @Override
     protected String getProductType() {
-        return productName.contains("SLC") ? "SLC" : "GEO";
+        return productType != null ? productType : productTypeFromName(productName);
+    }
+
+    /**
+     * The product type from the metadata's top-level {@code product_type} (SLC, GEO, GEC, ...) when
+     * present; otherwise derived from the file name.
+     */
+    static String resolveProductType(final String jsonProductType, final String productName) {
+        if (jsonProductType != null && !jsonProductType.trim().isEmpty()) {
+            return jsonProductType.trim().toUpperCase();
+        }
+        return productTypeFromName(productName);
+    }
+
+    static String productTypeFromName(final String productName) {
+        if (productName.contains("SLC")) {
+            return "SLC";
+        }
+        // GEC is projected onto the ellipsoid; do not report it as the DEM-corrected GEO product.
+        return productName.contains("_GEC_") ? "GEC" : "GEO";
+    }
+
+    /**
+     * True for the GEO (Geocoded Terrain Corrected) product, which Capella geocodes and terrain corrects
+     * with a DEM. GEC (Geocoded Ellipsoid Corrected) uses the WGS84 ellipsoid at the average scene
+     * height without a DEM; SLC and SICD stay in radar geometry.
+     */
+    static boolean isTerrainCorrectedProductType(final String productType) {
+        return productType != null && productType.trim().equalsIgnoreCase("GEO");
     }
 
     @Override
     protected String getProductDescription() {
-        return getProductType().equals("SLC") ? "Single Look Complex" : "GEO";
+        return productDescription(getProductType());
+    }
+
+    /**
+     * SLC keeps its long name; every other type, GEO and GEC included, is described by its product type
+     * (GEO has always been described as "GEO", so existing outputs are unchanged).
+     */
+    static String productDescription(final String productType) {
+        return "SLC".equals(productType) ? "Single Look Complex" : productType;
     }
 
     double getScaleFactor() {

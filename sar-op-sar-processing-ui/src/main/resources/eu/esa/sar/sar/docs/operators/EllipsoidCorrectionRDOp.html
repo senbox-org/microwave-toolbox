@@ -109,6 +109,8 @@
 <h3>Prerequisites</h3>
 <ul>
     <li>A SAR product that is not map projected; TOPS burst products must be debursted first</li>
+    <li>Map-projected products are refused: a map geo-coding, or a <code>map_projection</code> in the Abstracted Metadata. This covers RADARSAT-2 SSG/SPG and RCM GCD/GCC whatever their elevation correction (including ellipsoid-corrected products at a base elevation), COSMO-SkyMed, KOMPSAT-5 and SAOCOM GEC and GTC, TerraSAR-X/PAZ GEC and EEC, Capella GEO and GEC, NISAR L2, ALOS-2/4 L1.5 and L2.1 GeoTIFF, UAVSAR GRD, and the output of Terrain Correction or Reprojection</li>
+    <li>Products already terrain corrected with a DEM are refused as well: <code>is_terrain_corrected</code> = 1 in the Abstracted Metadata, which the readers set for RADARSAT-2 SSG/SPG and RCM GCD/GCC with &quot;Coarse DEM&quot; or &quot;Fine DEM&quot; elevation correction, COSMO-SkyMed, KOMPSAT-5 and SAOCOM GTC, TerraSAR-X/PAZ EEC, NISAR L2, ALOS-2/4 L2.1 and Capella GEO</li>
     <li>Valid orbit state vectors; recommended: <a href="nbdocs://eu.esa.microwavetbx.sar.io.ephemeris.ui/eu/esa/sar/orbits/docs/operators/ApplyOrbitFileOp.html">Apply Orbit File</a></li>
 </ul>
 <h3>Next step</h3>

@@ -15,17 +15,22 @@
  */
 package eu.esa.sar.iogdal.alos4;
 
+import com.bc.ceres.annotation.STTM;
 import eu.esa.sar.commons.test.ProductValidator;
 import eu.esa.sar.commons.test.ReaderTest;
 import eu.esa.sar.commons.test.TestData;
 import org.esa.snap.core.dataio.DecodeQualification;
 import org.esa.snap.core.datamodel.Product;
+import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import org.junit.Assert;
 import org.junit.Before;
 import org.junit.Test;
+import org.junit.After;
 
 import java.io.File;
+import java.io.IOException;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assume.assumeTrue;
 
 /**
@@ -61,5 +66,19 @@ public class TestAlos4GeotiffProductReader extends ReaderTest {
         validator.validateMetadata();
         validator.validateBands(new String[] {"Amplitude_HH","Intensity_HH","Amplitude_HV","Intensity_HV"});
         validator.validateBandData();
+    }
+
+    @Test
+    @STTM("SNAP-4380")
+    public void testLevel21IsFlaggedTerrainCorrected() throws Exception {
+        // Lbi_ProcessLevel="2.1", orthorectified with Pds_DEMName="AW3D30"
+        final Product prod = testReader(grd.toPath());
+        assertEquals(1, AbstractMetadata.getAbstractedMetadata(prod).getAttributeInt(AbstractMetadata.is_terrain_corrected));
+    }
+
+    /** Disposes every product read with testReader, also when a test fails. */
+    @After
+    public void tearDown() throws IOException {
+        close();
     }
 }

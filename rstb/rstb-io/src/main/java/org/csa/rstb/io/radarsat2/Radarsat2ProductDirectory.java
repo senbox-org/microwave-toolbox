@@ -361,7 +361,14 @@ public class Radarsat2ProductDirectory extends XMLProductDirectory {
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.bistatic_correction_applied, 1);
 
         final MetadataElement geographicInformation = imageAttributes.getElement("geographicInformation");
+        final String mapProjectionName = getMapProjectionName(productType, geographicInformation);
+        if (mapProjectionName != null) {
+            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.map_projection, mapProjectionName);
+        }
         if (geographicInformation != null) {
+            if (isTerrainCorrected(productType, geographicInformation.getElement("mapProjection"))) {
+                AbstractMetadata.setAttribute(absRoot, AbstractMetadata.is_terrain_corrected, 1);
+            }
             final MetadataElement referenceEllipsoidParameters = geographicInformation.getElement("referenceEllipsoidParameters");
             if (referenceEllipsoidParameters != null) {
                 final MetadataElement geodeticTerrainHeight = referenceEllipsoidParameters.getElement("geodeticTerrainHeight");
@@ -936,5 +943,52 @@ public class Radarsat2ProductDirectory extends XMLProductDirectory {
     @Override
     protected String getProductType() {
         return productType;
+    }
+
+    /**
+     * True when a geocoded RADARSAT-2 product (SSG or SPG) was orthorectified with a DEM. The product
+     * type alone does not say so: geographicInformation/mapProjection/elevationCorrection is "Base"
+     * when a single base elevation was used and "Coarse DEM" or "Fine DEM" when a DEM was used.
+     * SLC, SGF and SGX products are in radar geometry.
+     */
+    static boolean isTerrainCorrected(final String productType, final MetadataElement mapProjection) {
+        final String type = productType == null ? "" : productType.trim().toUpperCase();
+        if (!("SSG".equals(type) || "SPG".equals(type)) || mapProjection == null) {
+            return false;
+        }
+        final String elevationCorrection = mapProjection.getAttributeString("elevationCorrection", "");
+        return elevationCorrection.toUpperCase().contains("DEM");
+    }
+
+    /**
+     * The map projection of a geocoded RADARSAT-2 SSG and SPG product, or {@code null} for a product in radar
+     * geometry. Geocoded products are on a map grid whatever geographicInformation/mapProjection/
+     * elevationCorrection says ("Base", "Coarse DEM" or "Fine DEM"), but the reader gives them a
+     * tie-point geo-coding, so {@code map_projection} is what marks them as map-projected. The name is
+     * built from mapProjectionDescriptor (with the UTM zone and hemisphere) and the ellipsoid; it is
+     * never empty for a geocoded product.
+     */
+    static String getMapProjectionName(final String productType, final MetadataElement geographicInformation) {
+        final String type = productType == null ? "" : productType.trim().toUpperCase();
+        if (!("SSG".equals(type) || "SPG".equals(type))) {
+            return null;
+        }
+        final MetadataElement mapProjection = geographicInformation == null ? null :
+                geographicInformation.getElement("mapProjection");
+        String name = mapProjection == null ? "" : mapProjection.getAttributeString("mapProjectionDescriptor", "").trim();
+        if (name.isEmpty()) {
+            name = type + " map grid";
+        } else if (mapProjection.containsElement("utmProjectionParameters")) {
+            final MetadataElement utm = mapProjection.getElement("utmProjectionParameters");
+            final String zone = utm.getAttributeString("utmZone", "").trim();
+            final String hemisphere = utm.getAttributeString("hemisphere", "").trim();
+            if (!zone.isEmpty()) {
+                name += " Zone " + zone + (hemisphere.isEmpty() ? "" : " " + hemisphere);
+            }
+        }
+        final MetadataElement ellipsoid = geographicInformation == null ? null :
+                geographicInformation.getElement("referenceEllipsoidParameters");
+        final String ellipsoidName = ellipsoid == null ? "" : ellipsoid.getAttributeString("ellipsoidName", "").trim();
+        return ellipsoidName.isEmpty() ? name : name + " / " + ellipsoidName;
     }
 }

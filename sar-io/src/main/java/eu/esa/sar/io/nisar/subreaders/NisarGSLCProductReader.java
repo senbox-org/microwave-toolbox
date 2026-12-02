@@ -55,11 +55,9 @@ public class NisarGSLCProductReader extends NisarSubReader {
 
         final MetadataElement absRoot = AbstractMetadata.getAbstractedMetadata(product);
 
-        // A GSLC is geocoded by definition — its raster is on a map grid, not in slant range.
-        // This is the primary GSLC-detection flag for CreateStackOp.isGeocoded() and for
-        // InterferogramOp's GSLC-mode auto-detect; without it a NISAR GSLC is treated as
-        // slant-range data and silently routed through the wrong coregistration path.
-        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.is_terrain_corrected, 1);
+        // is_terrain_corrected = 1 is set by the shared header (NisarSubReader) for every Level 2
+        // product, GSLC included. It is the primary GSLC-detection flag for CreateStackOp.isGeocoded()
+        // and for InterferogramOp's GSLC-mode auto-detect.
 
         // Azimuth-carrier state. NISAR is not a TOPS mission, so there is no beam-steering
         // per-burst azimuth carrier to either keep or remove — the honest value is neither

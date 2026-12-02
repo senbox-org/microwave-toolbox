@@ -203,6 +203,16 @@ public class Alos2GeoTiffProductReader extends SARReader {
         return PREFIX + firstSegment + ORBIT + lastSegment;
     }
 
+    /**
+     * True for ALOS-2 PALSAR-2 Level 2.1 products: JAXA defines Level 2.1 as orthorectified from Level 1.1 with a DEM.
+     * Level 1.5 is map-projected without terrain correction and is not flagged.
+     *
+     * @param processLevel the summary.txt Lbi_ProcessLevel value, e.g. "1.5" or "2.1"
+     */
+    static boolean isTerrainCorrectedLevel(final String processLevel) {
+        return processLevel != null && processLevel.trim().equals("2.1");
+    }
+
     private String getProductType() {
         String product = this.imageFileName.substring(0, this.imageFileName.length() - 5);
         if (product.endsWith(".")) {
@@ -245,6 +255,9 @@ public class Alos2GeoTiffProductReader extends SARReader {
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.PRODUCT_TYPE, getProductType());
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.MISSION, "ALOS2");
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.SPH_DESCRIPTOR, "STANDARD GEOCODED IMAGE");
+        if (isTerrainCorrectedLevel(metadataSummary.get("Lbi_ProcessLevel"))) {
+            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.is_terrain_corrected, 1);
+        }
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.ProcessingSystemIdentifier,
                 metadataSummary.get("Lbi_ProcessFacility"));
 

@@ -196,6 +196,9 @@ public class SaocomProductDirectory extends XMLProductDirectory {
         // DI/GEC/GTC products are pre-calibrated to sigma0; SLC products are not
         final boolean isPreCalibrated = productType != null && !productType.equals("SLC");
         absRoot.getAttribute(AbstractMetadata.abs_calibration_flag).getData().setElemBoolean(isPreCalibrated);
+        if (isTerrainCorrectedProductType(productType)) {
+            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.is_terrain_corrected, 1);
+        }
 
         final MetadataElement imageAttributes = features.getElement("imageAttributes");
         final MetadataElement bands = imageAttributes.getElement("bands");
@@ -367,6 +370,11 @@ public class SaocomProductDirectory extends XMLProductDirectory {
             }
         } else {
             SystemUtils.LOG.warning("SAOCOM metadata: 'Channel' element missing from original product root; skipping channel-dependent metadata");
+        }
+        final String mapProjectionName = getMapProjectionName(productType,
+                channel == null ? null : channel.getElement("DataSetInfo"));
+        if (mapProjectionName != null) {
+            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.map_projection, mapProjectionName);
         }
 
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.range_looks, 1.0);
@@ -996,5 +1004,40 @@ public class SaocomProductDirectory extends XMLProductDirectory {
     @Override
     protected String getProductType() {
         return productType;
+    }
+
+    /**
+     * The map projection of a GEC (Level 1C) or GTC (Level 1D) product, from Channel/DataSetInfo:
+     * the PROJ string in ProjectionParameters, else the Projection keyword; {@code null} for DI and SLC
+     * products, which are in radar geometry. Never empty for GEC or GTC, so the product is recognised
+     * as map-projected even when its geo-coding cannot be taken from the GeoTIFF.
+     */
+    static String getMapProjectionName(final String productType, final MetadataElement dataSetInfo) {
+        final String type = productType == null ? "" : productType.trim().toUpperCase();
+        if (!(type.equals("GEC") || type.equals("GTC"))) {
+            return null;
+        }
+        if (dataSetInfo != null) {
+            for (final String name : new String[]{"ProjectionParameters", "Projection"}) {
+                // an XML element with attributes (ProjectionParameters Format="CUSTOM") is read as a
+                // sub-element holding its text in an attribute of the same name
+                final MetadataElement asElement = dataSetInfo.getElement(name);
+                final String value = (asElement != null ? asElement.getAttributeString(name, "") :
+                        dataSetInfo.getAttributeString(name, "")).trim();
+                if (!value.isEmpty()) {
+                    return value;
+                }
+            }
+        }
+        return type + " map grid";
+    }
+
+    /**
+     * True for the Level 1D GTC product ("Ground Terrain Corrected Image" in the product manifest),
+     * which is orthorectified with a DEM. GEC (Level 1C, "Ground Ellipsoid Corrected") is projected
+     * onto the ellipsoid only; SLC and DI stay in radar geometry.
+     */
+    static boolean isTerrainCorrectedProductType(final String productType) {
+        return productType != null && productType.trim().equalsIgnoreCase("GTC");
     }
 }

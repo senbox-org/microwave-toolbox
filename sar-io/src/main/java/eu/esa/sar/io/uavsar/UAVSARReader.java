@@ -301,6 +301,15 @@ public class UAVSARReader extends SARReader {
         super.close();
     }
 
+    /**
+     * GRD products are on a geographic lat/lon grid (equiangular posting) but get a tie-point
+     * geo-coding from the corner coordinates, so they are marked map-projected by name;
+     * {@code null} for SLC, MLC and DAT products in radar geometry.
+     */
+    static String getMapProjectionName(final String productType) {
+        return "GRD".equalsIgnoreCase(productType) ? "Geographic Lat/Lon (WGS84)" : null;
+    }
+
     private void addMetaData(final Product product, final MetadataElement annElem) throws IOException {
         final MetadataElement root = product.getMetadataRoot();
         final MetadataElement absRoot = AbstractMetadata.addAbstractedMetadataHeader(root);
@@ -310,6 +319,10 @@ public class UAVSARReader extends SARReader {
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.num_samples_per_line, product.getSceneRasterWidth());
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.num_output_lines, product.getSceneRasterHeight());
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.MISSION, mission);
+        final String mapProjectionName = getMapProjectionName(productType == null ? null : productType.name());
+        if (mapProjectionName != null) {
+            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.map_projection, mapProjectionName);
+        }
 
         setAttrib(absRoot, annElem, AbstractMetadata.SPH_DESCRIPTOR, "SiteDescription");
         setAttrib(absRoot, annElem, AbstractMetadata.ACQUISITION_MODE, "AcquisitionMode");

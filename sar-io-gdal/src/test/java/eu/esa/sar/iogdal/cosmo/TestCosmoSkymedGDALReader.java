@@ -20,13 +20,21 @@ import eu.esa.sar.commons.test.ProductValidator;
 import eu.esa.sar.commons.test.ReaderTest;
 import eu.esa.sar.commons.test.SARTests;
 import eu.esa.sar.commons.test.TestData;
+import org.esa.snap.core.datamodel.MetadataElement;
 import org.esa.snap.core.datamodel.Product;
+import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import org.esa.snap.engine_utilities.gpf.TestProcessor;
 import org.junit.Before;
 import org.junit.Test;
+import org.esa.snap.engine_utilities.gpf.InputProductValidator;
+import org.junit.After;
 
 import java.io.File;
+import java.io.IOException;
 
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 import static org.junit.Assume.assumeTrue;
 
 /**
@@ -136,6 +144,23 @@ public class TestCosmoSkymedGDALReader extends ReaderTest {
     }
 
     /**
+     * GEC (geocoded on the ellipsoid, no DEM) GeoTIFFs must not be flagged terrain-corrected:
+     * the stripmap and ScanSAR CSK samples and the CSG (NG) stripmap sample.
+     */
+    @Test
+    @STTM("SNAP-4380")
+    public void testGECGeoTiffsAreNotFlaggedTerrainCorrected() throws Exception {
+        assumeTrue(inputNG_tif + " not found", inputNG_tif.exists());
+        for (final File gec : new File[]{inputSM_GeoTiff_1C_tif, inputSC_GeoTiff_GEC_tif, inputNG_tif}) {
+            final Product prod = testReader(gec.toPath());
+            final MetadataElement absRoot = AbstractMetadata.getAbstractedMetadata(prod);
+            assertTrue(gec.getName() + " product type " + absRoot.getAttributeString(AbstractMetadata.PRODUCT_TYPE),
+                    absRoot.getAttributeString(AbstractMetadata.PRODUCT_TYPE).startsWith("GEC"));
+            assertEquals(gec.getName(), 0, absRoot.getAttributeInt(AbstractMetadata.is_terrain_corrected));
+        }
+    }
+
+    /**
      * Open all files in a folder recursively
      */
     @Test
@@ -143,5 +168,29 @@ public class TestCosmoSkymedGDALReader extends ReaderTest {
     public void testOpenAll() throws Exception {
         TestProcessor testProcessor = SARTests.createTestProcessor();
         testProcessor.recurseReadFolder(this, rootPathsCosmoSkymed, readerPlugIn, reader, null, exceptionExemptions);
+    }
+
+    @Test
+    @STTM("SNAP-4380")
+    public void testGECGeoTiffsAreMapProjected() throws Exception {
+        assumeTrue(inputNG_tif + " not found", inputNG_tif.exists());
+        for (final File gec : new File[]{inputSM_GeoTiff_1C_tif, inputSC_GeoTiff_GEC_tif, inputNG_tif}) {
+            final Product prod = testReader(gec.toPath());
+            assertTrue(gec.getName(), InputProductValidator.isMapProjected(prod));
+        }
+    }
+
+    /** The DGM GeoTIFF annotates "Projection ID" = "GROUND RANGE/AZIMUTH": it is in radar geometry. */
+    @Test
+    @STTM("SNAP-4380")
+    public void testDGMGeoTiffIsNotMapProjected() throws Exception {
+        final Product prod = testReader(inputSM_GeoTiff_1B_xml.toPath());
+        assertFalse(InputProductValidator.isMapProjected(prod));
+    }
+
+    /** Disposes every product read with testReader, also when a test fails. */
+    @After
+    public void tearDown() throws IOException {
+        close();
     }
 }
