@@ -33,4 +33,3 @@ BandMerge|sar-op-utilities-ui/src/main/resources/eu/esa/sar/utilities/docs/opera
 Azimuth-Shift|sar-op-sentinel1-ui/src/main/resources/eu/esa/sar/sentinel1/docs/operators/AzimuthShiftOp.html
 Range-Shift|sar-op-sentinel1-ui/src/main/resources/eu/esa/sar/sentinel1/docs/operators/RangeShiftOp.html
 RCM-Thermal-Noise-Removal|sar-op-calibration-ui/src/main/resources/eu/esa/sar/calibration/docs/operators/RCMThermalNoiseRemoval.html
-PhaseToHeight|jlinda/jlinda-nest-ui/src/main/resources/org/jlinda/nest/docs/operators/Slant2HeightOp.html

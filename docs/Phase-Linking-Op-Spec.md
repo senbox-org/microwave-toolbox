@@ -222,7 +222,7 @@ A coregistered SLC stack product (output of TOPS `BackGeocodingOp` +
 - `sar-op-insar/src/main/java/eu/esa/sar/insar/gpf/phaselinking/PhaseEstimator.java`
   (EVD, EMI; future PL_iterative).
 - `sar-op-insar/src/main/java/eu/esa/sar/insar/gpf/phaselinking/HermitianEigSolver.java`
-  (thin wrapper over jblas / commons-math3).
+  (as built: pure-Java complex Jacobi rotation; no jblas or commons-math3).
 - `sar-op-insar/src/test/java/eu/esa/sar/insar/gpf/TestPhaseLinkingOp.java`.
 - Register `eu.esa.sar.insar.gpf.PhaseLinkingOp$Spi` in the GPF SPI file.
 
@@ -269,10 +269,11 @@ neighbourhood. Strategy:
 
 ## 9. Dependencies
 
-- jblas: complex matrix ops (already used).
-- commons-math3: KS / AD test statistics, Hermitian eigensolver (fallback
-  to `EigenDecomposition` from commons-math3 if jblas Hermitian path is
-  unavailable).
+- Complex matrix ops and the Hermitian eigensolver are project code
+  (`HermitianEigSolver`). The jblas option originally listed here is gone:
+  jblas was removed from the toolbox in 2026-12 (see
+  `jblas-to-EJML-Migration-Spec.md`).
+- commons-math3: KS / AD test statistics.
 - No new third-party libs.
 
 ## 10. Out of scope

@@ -5,8 +5,8 @@ import org.esa.snap.core.datamodel.MetadataElement;
 import org.esa.snap.core.util.SystemUtils;
 import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import org.esa.snap.engine_utilities.datamodel.OrbitStateVector;
-import org.jblas.DoubleMatrix;
 import org.jlinda.core.io.ResFile;
+import org.jlinda.core.utils.DMatrixUtils;
 import org.jlinda.core.utils.DateUtils;
 import org.jlinda.core.utils.LinearAlgebraUtils;
 import org.jlinda.core.utils.PolyUtils;
@@ -116,9 +116,9 @@ public final class Orbit {
 
         // the single least-squares polynomial is kept for getCoeff_*(); positions, velocities and
         // accelerations come from the local interpolation built below
-        this.coeff_X = PolyUtils.polyFitNormalized(new DoubleMatrix(time), new DoubleMatrix(data_X), poly_degree);
-        this.coeff_Y = PolyUtils.polyFitNormalized(new DoubleMatrix(time), new DoubleMatrix(data_Y), poly_degree);
-        this.coeff_Z = PolyUtils.polyFitNormalized(new DoubleMatrix(time), new DoubleMatrix(data_Z), poly_degree);
+        this.coeff_X = PolyUtils.polyFitNormalized(DMatrixUtils.column(time), DMatrixUtils.column(data_X), poly_degree);
+        this.coeff_Y = PolyUtils.polyFitNormalized(DMatrixUtils.column(time), DMatrixUtils.column(data_Y), poly_degree);
+        this.coeff_Z = PolyUtils.polyFitNormalized(DMatrixUtils.column(time), DMatrixUtils.column(data_Z), poly_degree);
 
         buildLocalInterpolation();
 

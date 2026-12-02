@@ -1,11 +1,13 @@
 package org.jlinda.core.utils;
 
 import org.apache.commons.math3.util.FastMath;
-import org.jblas.DoubleMatrix;
+import org.ejml.data.DMatrixRMaj;
 import org.junit.Assert;
 import org.junit.Test;
 
 import java.util.ArrayList;
+
+import static org.jlinda.core.utils.MatrixAssert.assertMatrixEquals;
 
 public class PolyUtilsTest {
 
@@ -55,7 +57,7 @@ public class PolyUtilsTest {
         double[] array_EXPECTED = {1, 2};
         double[] normArray_EXPECTED = {-0.1, 0};
 
-        Assert.assertEquals(new DoubleMatrix(normArray_EXPECTED), PolyUtils.normalize(new DoubleMatrix(array_EXPECTED)));
+        assertMatrixEquals(DMatrixUtils.column(normArray_EXPECTED), PolyUtils.normalize(DMatrixUtils.column(array_EXPECTED)));
     }
 
     @Test
@@ -102,10 +104,86 @@ public class PolyUtilsTest {
 
         // loop over assert
         for (int degree = 0; degree < maxDegree; degree++) {
-            double[] coeff_ACTUAL = PolyUtils.polyFit(new DoubleMatrix(x), new DoubleMatrix(y), degree + 1);
+            double[] coeff_ACTUAL = PolyUtils.polyFit(DMatrixUtils.column(x), DMatrixUtils.column(y), degree + 1);
             Assert.assertArrayEquals(coeff_EXPECTED.get(degree), coeff_ACTUAL, DELTA_03);
         }
 
+    }
+
+    /**
+     * Raw (unnormalised) times around 1e5 make the degree-3 normal matrix numerically indefinite. jblas
+     * {@code Solve.solveSymmetric} solved it and the fit only logged "interpolation unstable"; Cholesky
+     * alone would throw and abort e.g. the Orbit constructor.
+     */
+    @Test
+    public void testPolyFitIllConditionedDoesNotThrow() {
+        final int n = 12;
+        final double[] t = new double[n];
+        final double[] y = new double[n];
+        for (int i = 0; i < n; i++) {
+            t[i] = 1e5 + i;
+            y[i] = 3.0 + 0.5 * i;
+        }
+        final DMatrixRMaj tCol = DMatrixUtils.column(t);
+        final int degree = 3;
+
+        final DMatrixRMaj A = new DMatrixRMaj(n, degree + 1);
+        for (int i = 0; i < n; i++) {
+            for (int j = 0; j <= degree; j++) {
+                A.set(i, j, Math.pow(t[i], j));
+            }
+        }
+        Assert.assertFalse("precondition: Cholesky must fail on this normal matrix",
+                org.ejml.dense.row.factory.LinearSolverFactory_DDRM.symmPosDef(degree + 1)
+                        .setA(DMatrixUtils.multInner(A)));
+
+        final double[] coeff = PolyUtils.polyFit(tCol, DMatrixUtils.column(y), degree);
+        Assert.assertEquals(degree + 1, coeff.length);
+        for (double c : coeff) {
+            Assert.assertTrue("finite coefficient " + c, Double.isFinite(c));
+        }
+    }
+
+    @Test(expected = IllegalArgumentException.class)
+    public void testPolyFitRejectsNaN() {
+        // jblas Solve.solveSymmetric (dsysv) threw on a NaN normal matrix
+        PolyUtils.polyFit(DMatrixUtils.column(0, 1, Double.NaN, 3), DMatrixUtils.column(0, 1, 2, 3), 1);
+    }
+
+    /**
+     * The DMatrixRMaj grid polyval has hand-unrolled branches for degrees 1-5 (5 is the flat-earth default)
+     * and a generic branch above that. Each is checked against a term-by-term sum on a non-square grid, so a
+     * swapped coefficient index or a transposed result fails.
+     */
+    @Test
+    public void testPolyvalGridMatrixMatchesTermSum() {
+        final DMatrixRMaj x = DMatrixUtils.column(-1.7, -0.4, 0.3, 1.1, 1.9);
+        final DMatrixRMaj y = DMatrixUtils.column(-1.3, -0.8, -0.1, 0.6, 1.2, 1.5, 2.0);
+        final java.util.Random rnd = new java.util.Random(7);
+
+        for (int degree = 1; degree <= 7; degree++) {
+            final double[] c = new double[PolyUtils.numberOfCoefficients(degree)];
+            for (int k = 0; k < c.length; k++) {
+                c[k] = rnd.nextDouble() * 2 - 1;
+            }
+            final DMatrixRMaj grid = PolyUtils.polyval(x, y, DMatrixUtils.column(c), degree);
+
+            Assert.assertEquals("degree " + degree + " rows", x.numRows, grid.numRows);
+            Assert.assertEquals("degree " + degree + " columns", y.numRows, grid.numCols);
+            for (int i = 0; i < x.numRows; i++) {
+                for (int j = 0; j < y.numRows; j++) {
+                    double expected = 0;
+                    int k = 0;
+                    for (int p = 0; p <= degree; p++) {
+                        for (int q = 0; q <= p; q++) {
+                            expected += c[k++] * Math.pow(x.get(i), p - q) * Math.pow(y.get(j), q);
+                        }
+                    }
+                    Assert.assertEquals("degree " + degree + " at (" + i + "," + j + ")",
+                            expected, grid.get(i, j), 1e-12 * Math.max(1, Math.abs(expected)));
+                }
+            }
+        }
     }
 
     @Test
@@ -120,7 +198,7 @@ public class PolyUtilsTest {
         }
 
         final double[] coeff_EXPECTED = {0.52048, 8.786103, -43.780634, -143.72893, 1652.73195};
-        final double[] coeff_ACTUAL = PolyUtils.polyFitNormalized(new DoubleMatrix(x), new DoubleMatrix(y), 4);
+        final double[] coeff_ACTUAL = PolyUtils.polyFitNormalized(DMatrixUtils.column(x), DMatrixUtils.column(y), 4);
         Assert.assertArrayEquals(coeff_EXPECTED, coeff_ACTUAL, DELTA_01);
     }
 
@@ -166,7 +244,7 @@ public class PolyUtilsTest {
 */
             double value_ACTUAL;
             for (int i = 0; i < x.length; i++) {
-                value_ACTUAL = PolyUtils.polyval(x[i], y[i], new DoubleMatrix(coeffs), degree);
+                value_ACTUAL = PolyUtils.polyval(x[i], y[i], DMatrixUtils.column(coeffs), degree);
                 Assert.assertEquals(values_EXPECTED[degree - 1][i], value_ACTUAL, DELTA_01);
             }
         }
@@ -176,11 +254,11 @@ public class PolyUtilsTest {
     @Test
     public void testPolyvalGrid() throws Exception {
 
-        final DoubleMatrix xMatrix = new DoubleMatrix(new double[]{0, 1, 2, 3});
-        final DoubleMatrix yMatrix = xMatrix.dup();
+        final DMatrixRMaj xMatrix = DMatrixUtils.column(0, 1, 2, 3);
+        final DMatrixRMaj yMatrix = xMatrix.copy();
         final double[] coeffsArrayTemplate = MathUtils.increment(60, 1, 1);
 
-        DoubleMatrix valueMatrix_EXPECTED = new DoubleMatrix(xMatrix.rows, xMatrix.rows);
+        DMatrixRMaj valueMatrix_EXPECTED = new DMatrixRMaj(xMatrix.numRows, xMatrix.numRows);
 
         for (int degree = 1; degree < 10; degree++) {
 
@@ -188,18 +266,18 @@ public class PolyUtilsTest {
             double[] coeffs = new double[numCoefs];
             System.arraycopy(coeffsArrayTemplate, 0, coeffs, 0, numCoefs);
 
-            DoubleMatrix coeff = new DoubleMatrix(coeffs);
-            double[][] polyval = PolyUtils.polyval(xMatrix.toArray(), yMatrix.toArray(), coeff.toArray(), degree);
-            DoubleMatrix valueMatrix_ACTUAL = new DoubleMatrix(polyval);
+            DMatrixRMaj coeff = DMatrixUtils.column(coeffs);
+            double[][] polyval = PolyUtils.polyval(DMatrixUtils.toArray(xMatrix), DMatrixUtils.toArray(yMatrix), DMatrixUtils.toArray(coeff), degree);
+            DMatrixRMaj valueMatrix_ACTUAL = new DMatrixRMaj(polyval);
 
             //// construct _EXPECTED_ MATRIX ////
-            for (int i = 0; i < xMatrix.rows; i++) {
-                for (int j = 0; j < yMatrix.rows; j++) {
-                    valueMatrix_EXPECTED.put(i, j, PolyUtils.polyval(xMatrix.get(i, 0), yMatrix.get(j, 0), coeff, degree));
+            for (int i = 0; i < xMatrix.numRows; i++) {
+                for (int j = 0; j < yMatrix.numRows; j++) {
+                    valueMatrix_EXPECTED.set(i, j, PolyUtils.polyval(xMatrix.get(i, 0), yMatrix.get(j, 0), coeff, degree));
                 }
             }
 
-            Assert.assertEquals(valueMatrix_EXPECTED, valueMatrix_ACTUAL);
+            assertMatrixEquals(valueMatrix_EXPECTED, valueMatrix_ACTUAL);
 
         }
     }

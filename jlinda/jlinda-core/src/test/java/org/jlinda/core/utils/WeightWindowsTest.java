@@ -1,9 +1,11 @@
 package org.jlinda.core.utils;
 
-import org.jblas.DoubleMatrix;
+import org.ejml.data.DMatrixRMaj;
 import org.junit.Assert;
 import org.junit.BeforeClass;
 import org.junit.Test;
+
+import static org.jlinda.core.utils.MatrixAssert.assertMatrixEquals;
 
 public class WeightWindowsTest {
 
@@ -42,8 +44,8 @@ public class WeightWindowsTest {
 
     @Test
     public void testRectDoubleMatrix() throws Exception {
-        DoubleMatrix rect_ACTUAL = WeightWindows.rect(new DoubleMatrix(inputAxisRect));
-        Assert.assertEquals(new DoubleMatrix(rect_EXPECTED), rect_ACTUAL);
+        DMatrixRMaj rect_ACTUAL = WeightWindows.rect(DMatrixUtils.column(inputAxisRect));
+        assertMatrixEquals(DMatrixUtils.column(rect_EXPECTED), rect_ACTUAL);
     }
 
     @Test
@@ -54,8 +56,8 @@ public class WeightWindowsTest {
 
     @Test
     public void testHammingDoubleMatrix() throws Exception {
-        DoubleMatrix hamming_ACTUAL_MATRIX = WeightWindows.hamming(new DoubleMatrix(inputAxisHamming), Br, Fs, ALPHA);
-        Assert.assertArrayEquals(hamming_EXPECTED, hamming_ACTUAL_MATRIX.toArray(), DELTA);
+        DMatrixRMaj hamming_ACTUAL_MATRIX = WeightWindows.hamming(DMatrixUtils.column(inputAxisHamming), Br, Fs, ALPHA);
+        Assert.assertArrayEquals(hamming_EXPECTED, DMatrixUtils.toArray(hamming_ACTUAL_MATRIX), DELTA);
     }
 
     @Test
@@ -73,8 +75,8 @@ public class WeightWindowsTest {
 
     @Test
     public void testInvertHammingDoubleMatrix() throws Exception {
-        DoubleMatrix inverseHamming_ACTUAL = WeightWindows.inverseHamming(new DoubleMatrix(inputAxisHamming), Br, Fs, ALPHA);
-        Assert.assertArrayEquals(inverseHamming_EXPECTED, inverseHamming_ACTUAL.toArray(), DELTA);
+        DMatrixRMaj inverseHamming_ACTUAL = WeightWindows.inverseHamming(DMatrixUtils.column(inputAxisHamming), Br, Fs, ALPHA);
+        Assert.assertArrayEquals(inverseHamming_EXPECTED, DMatrixUtils.toArray(inverseHamming_ACTUAL), DELTA);
     }
 
     @Test

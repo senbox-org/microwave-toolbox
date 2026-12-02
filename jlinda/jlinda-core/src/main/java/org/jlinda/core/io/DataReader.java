@@ -1,9 +1,8 @@
 package org.jlinda.core.io;
 
-import org.jblas.ComplexDoubleMatrix;
-import org.jblas.DoubleMatrix;
-import org.jblas.FloatMatrix;
+import org.ejml.data.DMatrixRMaj;
 import org.jlinda.core.Window;
+import org.jlinda.core.utils.complex.DComplexMatrix;
 
 import java.io.File;
 import java.io.FileNotFoundException;
@@ -11,7 +10,7 @@ import java.nio.ByteOrder;
 
 public class DataReader {
 
-    public static ComplexDoubleMatrix readCplxDoubleData(final String fileName, final int rows, final int columns, final ByteOrder byteOrder) throws FileNotFoundException {
+    public static DComplexMatrix readCplxDoubleData(final String fileName, final int rows, final int columns, final ByteOrder byteOrder) throws FileNotFoundException {
 
         final FlatBinaryDouble inRealFile = new FlatBinaryDouble();
         inRealFile.setFile(new File(fileName));
@@ -20,29 +19,25 @@ public class DataReader {
         inRealFile.setInStream();
         inRealFile.readFromStream();
 
-        // parse data from :: assume it is stored in "major-row order"
-        DoubleMatrix realData = new DoubleMatrix(rows, columns);
-        DoubleMatrix imgData = new DoubleMatrix(rows, columns);
+        // parse data from :: assume it is stored in "major-row order", [re,im] interleaved per line
+        final DComplexMatrix result = new DComplexMatrix(rows, columns);
         final double[][] data = inRealFile.getData();
-        int cnt;
         for (int i = 0; i < rows; i++) {
-            cnt = 0;
-            for (int j = 0; j < 2 * columns; j = j + 2) {
-                realData.put(i, cnt, data[i][j]);
-                imgData.put(i, cnt, data[i][j+1]);
-                cnt++;
+            for (int j = 0; j < 2 * columns; j++) {
+                result.data[2 * i * columns + j] = data[i][j];
             }
         }
 
-        return new ComplexDoubleMatrix(realData, imgData);
+        return result;
 
     }
 
-    public static ComplexDoubleMatrix readCplxDoubleData(String fileName, int rows, int columns) throws FileNotFoundException {
+    public static DComplexMatrix readCplxDoubleData(String fileName, int rows, int columns) throws FileNotFoundException {
         return readCplxDoubleData(fileName, rows, columns, ByteOrder.BIG_ENDIAN);
     }
 
-    public static FloatMatrix readFloatData(final String fileName, final int rows, final int columns, final ByteOrder byteOrder) throws FileNotFoundException {
+    /** Rows x columns of floats as stored, indexed [row][column]. */
+    public static float[][] readFloatData(final String fileName, final int rows, final int columns, final ByteOrder byteOrder) throws FileNotFoundException {
         final FlatBinaryFloat inRealFile = new FlatBinaryFloat();
         inRealFile.setFile(new File(fileName));
         inRealFile.setByteOrder(byteOrder);
@@ -50,14 +45,15 @@ public class DataReader {
         inRealFile.setInStream();
         inRealFile.readFromStream();
 
-        return new FloatMatrix(inRealFile.getData());
+        return inRealFile.getData();
     }
 
-    public static FloatMatrix readFloatData(final String fileName, final int rows, final int columns) throws FileNotFoundException {
+    /** Rows x columns of floats as stored, indexed [row][column]. */
+    public static float[][] readFloatData(final String fileName, final int rows, final int columns) throws FileNotFoundException {
         return readFloatData(fileName, rows, columns, ByteOrder.BIG_ENDIAN);
     }
 
-    public static DoubleMatrix readDoubleData(final String fileName, final int rows, final int columns, final ByteOrder byteOrder) throws FileNotFoundException {
+    public static DMatrixRMaj readDoubleData(final String fileName, final int rows, final int columns, final ByteOrder byteOrder) throws FileNotFoundException {
         final FlatBinaryDouble inRealFile = new FlatBinaryDouble();
         inRealFile.setFile(new File(fileName));
         inRealFile.setByteOrder(byteOrder);
@@ -65,14 +61,14 @@ public class DataReader {
         inRealFile.setInStream();
         inRealFile.readFromStream();
 
-        return new DoubleMatrix(inRealFile.getData());
+        return new DMatrixRMaj(inRealFile.getData());
     }
 
-    public static DoubleMatrix readDoubleData(final String fileName, final int rows, final int columns) throws FileNotFoundException {
+    public static DMatrixRMaj readDoubleData(final String fileName, final int rows, final int columns) throws FileNotFoundException {
         return readDoubleData(fileName, rows, columns, ByteOrder.BIG_ENDIAN);
     }
 
-    public static ComplexDoubleMatrix readCplxFloatData(final String fileName, final int rows, final int columns, final ByteOrder byteOrder) throws FileNotFoundException {
+    public static DComplexMatrix readCplxFloatData(final String fileName, final int rows, final int columns, final ByteOrder byteOrder) throws FileNotFoundException {
 
         final FlatBinaryFloat inRealFile = new FlatBinaryFloat();
         inRealFile.setFile(new File(fileName));
@@ -81,25 +77,20 @@ public class DataReader {
         inRealFile.setInStream();
         inRealFile.readFromStream();
 
-        // parse data from :: assume it is stored in "major-row order"
-        DoubleMatrix realData = new DoubleMatrix(rows, columns);
-        DoubleMatrix imgData = new DoubleMatrix(rows, columns);
+        // parse data from :: assume it is stored in "major-row order", [re,im] interleaved per line
+        final DComplexMatrix result = new DComplexMatrix(rows, columns);
         final float[][] data = inRealFile.getData();
-        int cnt;
         for (int i = 0; i < rows; i++) {
-            cnt = 0;
-            for (int j = 0; j < 2 * columns; j = j + 2) {
-                realData.put(i, cnt, data[i][j]);
-                imgData.put(i, cnt, data[i][j + 1]);
-                cnt++;
+            for (int j = 0; j < 2 * columns; j++) {
+                result.data[2 * i * columns + j] = data[i][j];
             }
         }
 
-        return new ComplexDoubleMatrix(realData, imgData);
+        return result;
 
     }
 
-    public static ComplexDoubleMatrix readCplxFloatData(final String fileName, final int rows, final int columns) throws FileNotFoundException {
+    public static DComplexMatrix readCplxFloatData(final String fileName, final int rows, final int columns) throws FileNotFoundException {
         return readCplxFloatData(fileName, rows, columns, ByteOrder.BIG_ENDIAN);
     }
 

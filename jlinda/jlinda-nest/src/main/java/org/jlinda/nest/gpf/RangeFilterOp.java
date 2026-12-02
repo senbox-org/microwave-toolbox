@@ -20,11 +20,12 @@ import org.esa.snap.engine_utilities.gpf.StackUtils;
 import org.esa.snap.engine_utilities.gpf.InputProductValidator;
 import org.esa.snap.engine_utilities.gpf.OperatorUtils;
 import org.esa.snap.engine_utilities.gpf.ReaderUtils;
-import org.jblas.ComplexDoubleMatrix;
+import org.ejml.dense.row.CommonOps_DDRM;
 import org.jlinda.core.Orbit;
 import org.jlinda.core.SLCImage;
 import org.jlinda.core.filtering.RangeFilter;
 import org.jlinda.core.utils.*;
+import org.jlinda.core.utils.complex.DComplexMatrix;
 
 import javax.media.jai.BorderExtender;
 import java.awt.*;
@@ -392,12 +393,12 @@ public class RangeFilterOp extends Operator {
                 // check out from source
                 Tile tileRealReference = getSourceTile(ifg.sourceRef.realBand, rect, border);
                 Tile tileImagReference = getSourceTile(ifg.sourceRef.imagBand, rect, border);
-                final ComplexDoubleMatrix referenceMatrix = TileUtilsDoris.pullComplexDoubleMatrix(tileRealReference, tileImagReference);
+                final DComplexMatrix referenceMatrix = TileUtilsDoris.pullComplexDoubleMatrix(tileRealReference, tileImagReference);
 
                 // check out from source
                 Tile tileRealSecondary = getSourceTile(ifg.sourceSec.realBand, rect, border);
                 Tile tileImagSecondary = getSourceTile(ifg.sourceSec.imagBand, rect, border);
-                final ComplexDoubleMatrix secondaryMatrix = TileUtilsDoris.pullComplexDoubleMatrix(tileRealSecondary, tileImagSecondary);
+                final DComplexMatrix secondaryMatrix = TileUtilsDoris.pullComplexDoubleMatrix(tileRealSecondary, tileImagSecondary);
 
                 rangeFilter.setMetadata(ifg.sourceRef.metaData);
                 rangeFilter.setData(referenceMatrix);
@@ -417,7 +418,7 @@ public class RangeFilterOp extends Operator {
                 }
 
                 /// REFERENCE
-                ComplexDoubleMatrix filteredReference;
+                DComplexMatrix filteredReference;
                 if (doFilterReference) {
                     filteredReference = rangeFilter.getData();
                 } else {
@@ -428,27 +429,27 @@ public class RangeFilterOp extends Operator {
                 final int lastRow = halfWindow + targetRectangle.height;
                 targetBand = targetProduct.getBand(ifg.masterSubProduct.targetBandName_I);
                 tileRealReference = targetTileMap.get(targetBand);
-                TileUtilsDoris.pushFloatMatrix(filteredReference.real().getRange(halfWindow, lastRow, 0, filteredReference.columns),
+                TileUtilsDoris.pushFloatMatrix(CommonOps_DDRM.extract(filteredReference.real(), halfWindow, lastRow, 0, filteredReference.columns),
                         tileRealReference, targetRectangle);
 
                 // commit imag() to target
                 targetBand = targetProduct.getBand(ifg.masterSubProduct.targetBandName_Q);
                 tileImagReference = targetTileMap.get(targetBand);
-                TileUtilsDoris.pushFloatMatrix(filteredReference.imag().getRange(halfWindow, lastRow, 0, filteredReference.columns),
+                TileUtilsDoris.pushFloatMatrix(CommonOps_DDRM.extract(filteredReference.imag(), halfWindow, lastRow, 0, filteredReference.columns),
                         tileImagReference, targetRectangle);
 
                 /// SECONDARY
-                final ComplexDoubleMatrix filteredSecondary = rangeFilter.getData1();
+                final DComplexMatrix filteredSecondary = rangeFilter.getData1();
                 // commit real() to target
                 targetBand = targetProduct.getBand(ifg.slaveSubProduct.targetBandName_I);
                 tileRealSecondary = targetTileMap.get(targetBand);
-                TileUtilsDoris.pushFloatMatrix(filteredSecondary.real().getRange(halfWindow, lastRow, 0, filteredSecondary.columns),
+                TileUtilsDoris.pushFloatMatrix(CommonOps_DDRM.extract(filteredSecondary.real(), halfWindow, lastRow, 0, filteredSecondary.columns),
                         tileRealSecondary, targetRectangle);
 
                 // commit imag() to target
                 targetBand = targetProduct.getBand(ifg.slaveSubProduct.targetBandName_Q);
                 tileImagSecondary = targetTileMap.get(targetBand);
-                TileUtilsDoris.pushFloatMatrix(filteredSecondary.imag().getRange(halfWindow, lastRow, 0, filteredSecondary.columns),
+                TileUtilsDoris.pushFloatMatrix(CommonOps_DDRM.extract(filteredSecondary.imag(), halfWindow, lastRow, 0, filteredSecondary.columns),
                         tileImagSecondary, targetRectangle);
 
 //                // save imag band of computation : this is somehow too slow?

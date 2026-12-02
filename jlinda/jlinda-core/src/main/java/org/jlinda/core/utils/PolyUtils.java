@@ -1,14 +1,13 @@
 package org.jlinda.core.utils;
 
 import org.apache.commons.math3.util.FastMath;
+import org.ejml.data.DMatrixRMaj;
+import org.ejml.dense.row.CommonOps_DDRM;
+import org.ejml.interfaces.linsol.LinearSolverDense;
 import org.esa.snap.core.util.SystemUtils;
-import org.jblas.DoubleMatrix;
-import org.jblas.Solve;
 
 import java.util.logging.Level;
 import java.util.logging.Logger;
-
-import static org.jblas.MatrixFunctions.pow;
 
 public class PolyUtils {
 
@@ -30,8 +29,14 @@ public class PolyUtils {
         return data;
     }
 
-    public static DoubleMatrix normalize(DoubleMatrix t) {
-        return t.sub(t.get(t.length / 2)).div(10.0);
+    public static DMatrixRMaj normalize(DMatrixRMaj t) {
+        final DMatrixRMaj out = t.copy();
+        final int n = t.getNumElements();
+        final double mid = t.get(n / 2);
+        for (int k = 0; k < n; k++) {
+            out.data[k] = (t.data[k] - mid) / 10.0;
+        }
+        return out;
     }
 
     public static int degreeFromCoefficients(int numOfCoefficients) {
@@ -58,60 +63,46 @@ public class PolyUtils {
      * - matrix with coeff.
      * (input for interp. routines)
      */
-    public static double[] polyFitNormalized(DoubleMatrix t, DoubleMatrix y, final int degree) throws IllegalArgumentException {
+    public static double[] polyFitNormalized(DMatrixRMaj t, DMatrixRMaj y, final int degree) throws IllegalArgumentException {
         return polyFit(normalize(t), y, degree);
     }
 
-    public static double[] polyFit2D(final DoubleMatrix x, final DoubleMatrix y, final DoubleMatrix z, final int degree) throws IllegalArgumentException {
+    public static double[] polyFit2D(final DMatrixRMaj x, final DMatrixRMaj y, final DMatrixRMaj z, final int degree) throws IllegalArgumentException {
 
-        if (x.length != y.length || !x.isVector() || !y.isVector()) {
+        if (x.getNumElements() != y.getNumElements() || !DMatrixUtils.isVector(x) || !DMatrixUtils.isVector(y)) {
             logger.severe("polyfit: require same size vectors.");
             throw new IllegalArgumentException("polyfit: require same size vectors.");
         }
 
-        final int numOfObs = x.length;
-        DoubleMatrix A = new DoubleMatrix(); // designmatrix
-        DoubleMatrix mul;
+        final int numOfObs = x.getNumElements();
+        final int numOfUnknowns = numberOfCoefficients(degree);
 
-        // Set up design-matrix
+        // Set up design-matrix: column (p,q) holds y^(p-q) * x^q
+        final DMatrixRMaj A = new DMatrixRMaj(numOfObs, numOfUnknowns);
+        int col = 0;
         for (int p = 0; p <= degree; p++) {
             for (int q = 0; q <= p; q++) {
-                mul = pow(y, (p - q)).mul(pow(x, q));
-                if (q == 0 && p == 0) {
-                    A = mul;
-                } else {
-                    A = DoubleMatrix.concatHorizontally(A, mul);
+                for (int i = 0; i < numOfObs; i++) {
+                    A.data[i * numOfUnknowns + col] = Math.pow(y.data[i], p - q) * Math.pow(x.data[i], q);
                 }
+                col++;
             }
         }
 
         // Fit polynomial
         logger.fine("Solving lin. system of equations with Cholesky.");
-        DoubleMatrix N = A.transpose().mmul(A);
-        DoubleMatrix rhs = A.transpose().mmul(z);
-
-        // solution seems to be OK up to 10^-09!
-        rhs = Solve.solveSymmetric(N, rhs);
-
-        DoubleMatrix Qx_hat = Solve.solveSymmetric(N, DoubleMatrix.eye(N.getRows()));
-
-        double maxDeviation = (N.mmul(Qx_hat).sub(DoubleMatrix.eye(Qx_hat.rows))).normmax();
-        logger.fine("polyfit orbit: max(abs(N*inv(N)-I)) = " + maxDeviation);
-
-        // ___ report max error... (seems sometimes this can be extremely large) ___
-        if (maxDeviation > 1e-6) {
-            logger.warning("polyfit orbit: max(abs(N*inv(N)-I)) = {"+maxDeviation+"}");
-            logger.warning("polyfit orbit interpolation unstable!");
-        }
+        final DMatrixRMaj zCol = DMatrixUtils.asColumn(z);
+        final DMatrixRMaj rhs = solveNormalEquations(A, zCol);
 
         // work out residuals
-        DoubleMatrix y_hat = A.mmul(rhs);
-        DoubleMatrix e_hat = z.sub(y_hat);
+        final DMatrixRMaj y_hat = DMatrixUtils.mmul(A, rhs);
+        final DMatrixRMaj e_hat = DMatrixUtils.sub(zCol, y_hat);
+        final double maxError = DMatrixUtils.normmax(e_hat);
 
-        if (e_hat.normmax() > 0.02) {
-            logger.warning("WARNING: Max. polyFit2D approximation error at datapoints (x,y,or z?): {"+e_hat.normmax()+"}");
+        if (maxError > 0.02) {
+            logger.warning("WARNING: Max. polyFit2D approximation error at datapoints (x,y,or z?): {"+maxError+"}");
         } else {
-            logger.info("Max. polyFit2D approximation error at datapoints (x,y,or z?): {"+e_hat.normmax()+"}");
+            logger.info("Max. polyFit2D approximation error at datapoints (x,y,or z?): {"+maxError+"}");
         }
 
         if (logger.isLoggable(Level.FINE)) {
@@ -121,18 +112,53 @@ public class PolyUtils {
                 logger.fine(" (" + x.get(i) + "," + y.get(i) + ") :" + "\t" + y.get(i) + "\t" + y_hat.get(i) + "\t" + e_hat.get(i));
             }
         }
-        return rhs.toArray();
+        return DMatrixUtils.toArray(rhs);
     }
 
-    public static double[] polyFit(DoubleMatrix t, DoubleMatrix y, final int degree) throws IllegalArgumentException {
+    /**
+     * Solves the normal equations AᵀA x = Aᵀb (see {@link DMatrixUtils#symmetricSolver}: Cholesky, LU when
+     * AᵀA is numerically not positive definite) and logs a warning when max|N inv(N) - I| exceeds 1e-6, as
+     * the jblas version did.
+     *
+     * @throws IllegalArgumentException if AᵀA holds NaN or infinity or is exactly singular
+     */
+    static DMatrixRMaj solveNormalEquations(final DMatrixRMaj A, final DMatrixRMaj b) {
+        final int n = A.numCols;
+        final DMatrixRMaj N = new DMatrixRMaj(n, n);
+        CommonOps_DDRM.multInner(A, N);
+        final DMatrixRMaj rhs = new DMatrixRMaj(n, b.numCols);
+        CommonOps_DDRM.multTransA(A, b, rhs);
 
-        if (t.length != y.length || !t.isVector() || !y.isVector()) {
+        final LinearSolverDense<DMatrixRMaj> solver = DMatrixUtils.symmetricSolver(N);
+        final DMatrixRMaj x = new DMatrixRMaj(n, b.numCols);
+        solver.solve(rhs, x);
+
+        final DMatrixRMaj Qx_hat = new DMatrixRMaj(n, n);
+        solver.invert(Qx_hat);
+        final DMatrixRMaj check = DMatrixUtils.mmul(N, Qx_hat);
+        for (int i = 0; i < n; i++) {
+            check.data[i * n + i] -= 1.0;
+        }
+        final double maxDeviation = DMatrixUtils.normmax(check);
+        logger.fine("polyfit orbit: max(abs(N*inv(N)-I)) = " + maxDeviation);
+
+        // ___ report max error... (seems sometimes this can be extremely large) ___
+        if (maxDeviation > 1e-6) {
+            logger.warning("polyfit orbit: max(abs(N*inv(N)-I)) = {"+maxDeviation+"}");
+            logger.warning("polyfit orbit interpolation unstable!");
+        }
+        return x;
+    }
+
+    public static double[] polyFit(DMatrixRMaj t, DMatrixRMaj y, final int degree) throws IllegalArgumentException {
+
+        if (t.getNumElements() != y.getNumElements() || !DMatrixUtils.isVector(t) || !DMatrixUtils.isVector(y)) {
             logger.severe("polyfit: require same size vectors.");
             throw new IllegalArgumentException("polyfit: require same size vectors.");
         }
 
         // Normalize _posting_ for numerical reasons
-        final int numOfPoints = t.length;
+        final int numOfPoints = t.getNumElements();
 
         // Check redundancy
         final int numOfUnknowns = degree + 1;
@@ -147,34 +173,21 @@ public class PolyUtils {
 
         // Set up system of equations to solve coeff :: Design matrix
         logger.fine("Setting up linear system of equations");
-        DoubleMatrix A = new DoubleMatrix(numOfPoints, numOfUnknowns);
-        // work with columns
-        for (int j = 0; j <= degree; j++) {
-            A.putColumn(j, pow(t, j));
+        final DMatrixRMaj A = new DMatrixRMaj(numOfPoints, numOfUnknowns);
+        for (int i = 0; i < numOfPoints; i++) {
+            for (int j = 0; j <= degree; j++) {
+                A.data[i * numOfUnknowns + j] = Math.pow(t.data[i], j);
+            }
         }
 
         // Fit polynomial through computed vector of phases
         logger.fine("Solving lin. system of equations with Cholesky.");
-
-        DoubleMatrix N = A.transpose().mmul(A);
-        DoubleMatrix rhs = A.transpose().mmul(y);
-
-        // solution seems to be OK up to 10^-09!
-        DoubleMatrix x = Solve.solveSymmetric(N, rhs);
-        DoubleMatrix Qx_hat = Solve.solveSymmetric(N, DoubleMatrix.eye(N.getRows()));
-
-        double maxDeviation = (N.mmul(Qx_hat).sub(DoubleMatrix.eye(Qx_hat.rows))).normmax();
-        logger.fine("polyfit orbit: max(abs(N*inv(N)-I)) = " + maxDeviation);
-
-        // ___ report max error... (seems sometimes this can be extremely large) ___
-        if (maxDeviation > 1e-6) {
-            logger.warning("polyfit orbit: max(abs(N*inv(N)-I)) = {"+maxDeviation+"}");
-            logger.warning("polyfit orbit interpolation unstable!");
-        }
+        final DMatrixRMaj yCol = DMatrixUtils.asColumn(y);
+        final DMatrixRMaj x = solveNormalEquations(A, yCol);
 
         // work out residuals
-        DoubleMatrix y_hat = A.mmul(x);
-        DoubleMatrix e_hat = y.sub(y_hat);
+        final DMatrixRMaj y_hat = DMatrixUtils.mmul(A, x);
+        final DMatrixRMaj e_hat = DMatrixUtils.sub(yCol, y_hat);
 
         // 0.05 is already 1 wavelength! (?)
 //        if (e_hat.normmax() > 0.02) {
@@ -200,7 +213,7 @@ public class PolyUtils {
                     logger.warning("WARNING: Orbit: data does not have equidistant time interval?");
             }
         }
-        return x.toArray();
+        return DMatrixUtils.toArray(x);
     }
 
     public static double polyVal1D(double x, double[] coeffs) {
@@ -438,19 +451,24 @@ public class PolyUtils {
         return result;
     }
 
-    public static DoubleMatrix polyval(final DoubleMatrix x, final DoubleMatrix y, final DoubleMatrix coeff, int degree) {
+    /**
+     * Evaluates the 2-D polynomial on the grid x (rows) by y (columns), row by row: the x-dependent factors
+     * are formed once per row and the inner loop runs along y, so the row-major result is written
+     * sequentially. Grouping the factors by x rather than by y moves the rounding by about one ulp.
+     */
+    public static DMatrixRMaj polyval(final DMatrixRMaj x, final DMatrixRMaj y, final DMatrixRMaj coeff, int degree) {
 
-        if (!x.isColumnVector()) {
+        if (!DMatrixUtils.isColumnVector(x)) {
             logger.warning("polyValGrid: require (x) standing data vectors!");
             throw new IllegalArgumentException("polyval functions require (x) standing data vectors!");
         }
 
-        if (!y.isColumnVector()) {
+        if (!DMatrixUtils.isColumnVector(y)) {
             logger.warning("polyValGrid: require (y) standing data vectors!");
             throw new IllegalArgumentException("polyval functions require (y) standing data vectors!");
         }
 
-        if (!coeff.isColumnVector()) {
+        if (!DMatrixUtils.isColumnVector(coeff)) {
             logger.warning("polyValGrid: require (coeff) standing data vectors!");
             throw new IllegalArgumentException("polyval functions require (coeff) standing data vectors!");
         }
@@ -459,226 +477,193 @@ public class PolyUtils {
             logger.warning("polyValGrid: degree < -1 ????");
         }
 
-        //if (x.length > y.length) {
-        //    logger.warning("polValGrid: x larger than y, while optimized for y larger x");
-        //}
-
         if (degree == -1) {
-            degree = degreeFromCoefficients(coeff.length);
+            degree = degreeFromCoefficients(coeff.getNumElements());
         }
 
         // evaluate polynomial //
-        DoubleMatrix result = new DoubleMatrix(x.length, y.length);
-        int i;
-        int j;
-        double c00, c10, c01, c20, c11, c02, c30, c21, c12, c03, c40, c31, c22, c13, c04, c50, c41, c32, c23, c14, c05;
+        final int rows = x.getNumElements();
+        final int columns = y.getNumElements();
+        final DMatrixRMaj result = new DMatrixRMaj(rows, columns);
+        final double[] r = result.data;
+        final double[] xd = x.data;
+        final double[] yd = y.data;
+        final double[] c = coeff.data;
 
         switch (degree) {
             case 0:
-                result.put(0, 0, coeff.get(0, 0));
+                result.set(0, 0, c[0]);
                 break;
-            case 1:
-                c00 = coeff.get(0, 0);
-                c10 = coeff.get(1, 0);
-                c01 = coeff.get(2, 0);
-                for (j = 0; j < result.columns; j++) {
-                    double c00pc01y1 = c00 + c01 * y.get(j, 0);
-                    for (i = 0; i < result.rows; i++) {
-                        result.put(i, j, c00pc01y1 + c10 * x.get(i, 0));
+            case 1: {
+                final double b2 = c[2];
+                for (int i = 0; i < rows; i++) {
+                    final double x1 = xd[i];
+                    // terms without y, summed once per row
+                    final double ax = c[0] + c[1] * x1;
+                    final int o = i * columns;
+                    for (int j = 0; j < columns; j++) {
+                        final double y1 = yd[j];
+                        r[o + j] = ax
+                                + b2 * y1;
                     }
                 }
                 break;
-            case 2:
-                c00 = coeff.get(0, 0);
-                c10 = coeff.get(1, 0);
-                c01 = coeff.get(2, 0);
-                c20 = coeff.get(3, 0);
-                c11 = coeff.get(4, 0);
-                c02 = coeff.get(5, 0);
-                for (j = 0; j < result.columns; j++) {
-                    double y1 = y.get(j, 0);
-                    double c00pc01y1 = c00 + c01 * y1;
-                    double c02y2 = c02 * y1*y1;
-                    double c11y1 = c11 * y1;
-                    for (i = 0; i < result.rows; i++) {
-                        double x1 = x.get(i, 0);
-                        result.put(i, j, c00pc01y1
-                                + c10 * x1
-                                + c20 * x1*x1
-                                + c11y1 * x1
-                                + c02y2);
+            }
+            case 2: {
+                final double b2 = c[2];
+                final double b5 = c[5];
+                for (int i = 0; i < rows; i++) {
+                    final double x1 = xd[i];
+                    final double x2 = x1 * x1;
+                    // terms without y, summed once per row
+                    final double ax = c[0] + c[1] * x1 + c[3] * x2;
+                    final double a11 = c[4] * x1;
+                    final int o = i * columns;
+                    for (int j = 0; j < columns; j++) {
+                        final double y1 = yd[j];
+                        final double y2 = y1 * y1;
+                        r[o + j] = ax
+                                + b2 * y1
+                                + a11 * y1
+                                + b5 * y2;
                     }
                 }
                 break;
-            case 3:
-                c00 = coeff.get(0, 0);
-                c10 = coeff.get(1, 0);
-                c01 = coeff.get(2, 0);
-                c20 = coeff.get(3, 0);
-                c11 = coeff.get(4, 0);
-                c02 = coeff.get(5, 0);
-                c30 = coeff.get(6, 0);
-                c21 = coeff.get(7, 0);
-                c12 = coeff.get(8, 0);
-                c03 = coeff.get(9, 0);
-                for (j = 0; j < result.columns; j++) {
-                    double y1 = y.get(j, 0);
-                    double y2 = y1*y1;
-                    double c00pc01y1 = c00 + c01 * y1;
-                    double c02y2 = c02 * y2;
-                    double c11y1 = c11 * y1;
-                    double c21y1 = c21 * y1;
-                    double c12y2 = c12 * y2;
-                    double c03y3 = c03 * y1 * y2;
-                    for (i = 0; i < result.rows; i++) {
-                        double x1 = x.get(i, 0);
-                        double x2 = x1*x1;
-                        result.put(i, j, c00pc01y1
-                                + c10 * x1
-                                + c20 * x2
-                                + c11y1 * x1
-                                + c02y2
-                                + c30 * x1 * x2
-                                + c21y1 * x2
-                                + c12y2 * x1
-                                + c03y3);
+            }
+            case 3: {
+                final double b2 = c[2];
+                final double b5 = c[5];
+                final double b9 = c[9];
+                for (int i = 0; i < rows; i++) {
+                    final double x1 = xd[i];
+                    final double x2 = x1 * x1;
+                    final double x3 = x2 * x1;
+                    // terms without y, summed once per row
+                    final double ax = c[0] + c[1] * x1 + c[3] * x2 + c[6] * x3;
+                    final double a11 = c[4] * x1;
+                    final double a21 = c[7] * x2;
+                    final double a12 = c[8] * x1;
+                    final int o = i * columns;
+                    for (int j = 0; j < columns; j++) {
+                        final double y1 = yd[j];
+                        final double y2 = y1 * y1;
+                        final double y3 = y2 * y1;
+                        r[o + j] = ax
+                                + b2 * y1
+                                + a11 * y1
+                                + b5 * y2
+                                + a21 * y1
+                                + a12 * y2
+                                + b9 * y3;
                     }
                 }
                 break;
-
-            case 4:
-                c00 = coeff.get(0, 0);
-                c10 = coeff.get(1, 0);
-                c01 = coeff.get(2, 0);
-                c20 = coeff.get(3, 0);
-                c11 = coeff.get(4, 0);
-                c02 = coeff.get(5, 0);
-                c30 = coeff.get(6, 0);
-                c21 = coeff.get(7, 0);
-                c12 = coeff.get(8, 0);
-                c03 = coeff.get(9, 0);
-                c40 = coeff.get(10, 0);
-                c31 = coeff.get(11, 0);
-                c22 = coeff.get(12, 0);
-                c13 = coeff.get(13, 0);
-                c04 = coeff.get(14, 0);
-                for (j = 0; j < result.columns; j++) {
-                    double y1 = y.get(j, 0);
-                    double y2 = y1*y1;
-                    double c00pc01y1 = c00 + c01 * y1;
-                    double c02y2 = c02 * y2;
-                    double c11y1 = c11 * y1;
-                    double c21y1 = c21 * y1;
-                    double c12y2 = c12 * y2;
-                    double c03y3 = c03 * y1 * y2;
-                    double c31y1 = c31 * y1;
-                    double c22y2 = c22 * y2;
-                    double c13y3 = c13 * y2 * y1;
-                    double c04y4 = c04 * y2 * y2;
-                    for (i = 0; i < result.rows; i++) {
-                        double x1 = x.get(i, 0);
-                        double x2 = x1*x1;
-                        result.put(i, j, c00pc01y1
-                                + c10 * x1
-                                + c20 * x2
-                                + c11y1 * x1
-                                + c02y2
-                                + c30 * x1 * x2
-                                + c21y1 * x2
-                                + c12y2 * x1
-                                + c03y3
-                                + c40 * x2 * x2
-                                + c31y1 * x2 * x1
-                                + c22y2 * x2
-                                + c13y3 * x1
-                                + c04y4);
+            }
+            case 4: {
+                final double b2 = c[2];
+                final double b5 = c[5];
+                final double b9 = c[9];
+                final double b14 = c[14];
+                for (int i = 0; i < rows; i++) {
+                    final double x1 = xd[i];
+                    final double x2 = x1 * x1;
+                    final double x3 = x2 * x1;
+                    // terms without y, summed once per row
+                    final double ax = c[0] + c[1] * x1 + c[3] * x2 + c[6] * x3 + c[10] * x2 * x2;
+                    final double a11 = c[4] * x1;
+                    final double a21 = c[7] * x2;
+                    final double a12 = c[8] * x1;
+                    final double a31 = c[11] * x3;
+                    final double a22 = c[12] * x2;
+                    final double a13 = c[13] * x1;
+                    final int o = i * columns;
+                    for (int j = 0; j < columns; j++) {
+                        final double y1 = yd[j];
+                        final double y2 = y1 * y1;
+                        final double y3 = y2 * y1;
+                        final double y4 = y2 * y2;
+                        r[o + j] = ax
+                                + b2 * y1
+                                + a11 * y1
+                                + b5 * y2
+                                + a21 * y1
+                                + a12 * y2
+                                + b9 * y3
+                                + a31 * y1
+                                + a22 * y2
+                                + a13 * y3
+                                + b14 * y4;
                     }
                 }
                 break;
-            case 5:
-                c00 = coeff.get(0, 0);
-                c10 = coeff.get(1, 0);
-                c01 = coeff.get(2, 0);
-                c20 = coeff.get(3, 0);
-                c11 = coeff.get(4, 0);
-                c02 = coeff.get(5, 0);
-                c30 = coeff.get(6, 0);
-                c21 = coeff.get(7, 0);
-                c12 = coeff.get(8, 0);
-                c03 = coeff.get(9, 0);
-                c40 = coeff.get(10, 0);
-                c31 = coeff.get(11, 0);
-                c22 = coeff.get(12, 0);
-                c13 = coeff.get(13, 0);
-                c04 = coeff.get(14, 0);
-                c50 = coeff.get(15, 0);
-                c41 = coeff.get(16, 0);
-                c32 = coeff.get(17, 0);
-                c23 = coeff.get(18, 0);
-                c14 = coeff.get(19, 0);
-                c05 = coeff.get(20, 0);
-                for (j = 0; j < result.columns; j++) {
-                    double y1 = y.get(j, 0);
-                    double y2 = y1*y1;
-                    double y3 = y2 * y1;
-                    double c00pc01y1 = c00 + c01 * y1;
-                    double c02y2 = c02 * y2;
-                    double c11y1 = c11 * y1;
-                    double c21y1 = c21 * y1;
-                    double c12y2 = c12 * y2;
-                    double c03y3 = c03 * y3;
-                    double c31y1 = c31 * y1;
-                    double c22y2 = c22 * y2;
-                    double c13y3 = c13 * y3;
-                    double c04y4 = c04 * y2 * y2;
-                    double c41y1 = c41 * y1;
-                    double c32y2 = c32 * y2;
-                    double c23y3 = c23 * y3;
-                    double c14y4 = c14 * y2 * y2;
-                    double c05y5 = c05 * y3 * y2;
-                    for (i = 0; i < result.rows; i++) {
-                        double x1 = x.get(i, 0);
-                        double x2 = x1*x1;
-                        double x3 = x1 * x2;
-                        result.put(i, j, c00pc01y1
-                                + c10 * x1
-                                + c20 * x2
-                                + c11y1 * x1
-                                + c02y2
-                                + c30 * x3
-                                + c21y1 * x2
-                                + c12y2 * x1
-                                + c03y3
-                                + c40 * x2 * x2
-                                + c31y1 * x3
-                                + c22y2 * x2
-                                + c13y3 * x1
-                                + c04y4
-                                + c50 * x3 * x2
-                                + c41y1 * x2 * x2
-                                + c32y2 * x3
-                                + c23y3 * x2
-                                + c14y4 * x1
-                                + c05y5);
+            }
+            case 5: {
+                final double b2 = c[2];
+                final double b5 = c[5];
+                final double b9 = c[9];
+                final double b14 = c[14];
+                final double b20 = c[20];
+                for (int i = 0; i < rows; i++) {
+                    final double x1 = xd[i];
+                    final double x2 = x1 * x1;
+                    final double x3 = x2 * x1;
+                    // terms without y, summed once per row
+                    final double ax = c[0] + c[1] * x1 + c[3] * x2 + c[6] * x3 + c[10] * x2 * x2 + c[15] * x3 * x2;
+                    final double a11 = c[4] * x1;
+                    final double a21 = c[7] * x2;
+                    final double a12 = c[8] * x1;
+                    final double a31 = c[11] * x3;
+                    final double a22 = c[12] * x2;
+                    final double a13 = c[13] * x1;
+                    final double a41 = c[16] * x2 * x2;
+                    final double a32 = c[17] * x3;
+                    final double a23 = c[18] * x2;
+                    final double a14 = c[19] * x1;
+                    final int o = i * columns;
+                    for (int j = 0; j < columns; j++) {
+                        final double y1 = yd[j];
+                        final double y2 = y1 * y1;
+                        final double y3 = y2 * y1;
+                        final double y4 = y2 * y2;
+                        final double y5 = y3 * y2;
+                        r[o + j] = ax
+                                + b2 * y1
+                                + a11 * y1
+                                + b5 * y2
+                                + a21 * y1
+                                + a12 * y2
+                                + b9 * y3
+                                + a31 * y1
+                                + a22 * y2
+                                + a13 * y3
+                                + b14 * y4
+                                + a41 * y1
+                                + a32 * y2
+                                + a23 * y3
+                                + a14 * y4
+                                + b20 * y5;
                     }
                 }
                 break;
+            }
 
             // TODO: solve up to 5 efficiently, do rest in loop
-            default:
-                for (j = 0; j < result.columns; j++) {
-                    double yy = y.get(j, 0);
-                    for (i = 0; i < result.rows; i++) {
-                        result.put(i, j, polyval(x.get(i, 0), yy, coeff, degree));
+            default: {
+                final double[] coeffArray = DMatrixUtils.toArray(coeff);
+                for (int i = 0; i < rows; i++) {
+                    final int o = i * columns;
+                    for (int j = 0; j < columns; j++) {
+                        r[o + j] = polyval(xd[i], yd[j], coeffArray, degree);
                     }
                 }
+            }
         } // switch degree
 
         return result;
     }
 
-    public static double polyval(final double x, final double y, final DoubleMatrix coeff, int degree) {
-        return polyval(x, y, coeff.toArray(), degree);
+    public static double polyval(final double x, final double y, final DMatrixRMaj coeff, int degree) {
+        return polyval(x, y, DMatrixUtils.toArray(coeff), degree);
     }
 
     public static double polyval(final double x, final double y, final double[] coeff) {

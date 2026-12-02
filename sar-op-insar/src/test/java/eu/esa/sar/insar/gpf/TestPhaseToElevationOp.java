@@ -66,7 +66,7 @@ public class TestPhaseToElevationOp {
     }
 
     /**
-     * The Schwabisch parameters must accept the same value sets as the deprecated
+     * The Schwabisch parameters must accept the same value sets as the removed
      * PhaseToHeight operator so migrated graphs bind without adjustment.
      */
     @Test

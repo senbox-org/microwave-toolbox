@@ -51,7 +51,6 @@
         <junit.version>4.13.2</junit.version>
         <mockito.version>5.22.0</mockito.version>
 
-        <jblas.version>1.2.6-SNAP</jblas.version>
         <json-simple.version>1.1.1</json-simple.version>
         <jackson.version>2.22.3</jackson.version>
 
@@ -475,11 +474,6 @@
                 <groupId>edu.emory.mathcs</groupId>
                 <artifactId>JTransforms</artifactId>
                 <version>${jtransforms.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>org.jblas</groupId>
-                <artifactId>jblas</artifactId>
-                <version>${jblas.version}</version>
             </dependency>
 
             <dependency>

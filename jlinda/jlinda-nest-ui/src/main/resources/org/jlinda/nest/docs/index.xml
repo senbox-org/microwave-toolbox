@@ -20,12 +20,9 @@
     <indexitem text="jLinda InSAR Library" target="InSAR"/>
     <indexitem text="Phase filter" target="PhaseFilterOp"/>
     <indexitem text="Phase Filtering" target="PhaseFilterOp"/>
-    <indexitem text="Phase to Height conversion" target="Slant2HeightOp"/>
     <indexitem text="PhaseFilter (GPT operator)" target="PhaseFilterOp"/>
-    <indexitem text="PhaseToHeight (GPT operator)" target="Slant2HeightOp"/>
     <indexitem text="Range Filtering" target="RangeFilterOp"/>
     <indexitem text="RangeFilter (GPT operator)" target="RangeFilterOp"/>
-    <indexitem text="Slant to Height (deprecated)" target="Slant2HeightOp"/>
     <indexitem text="Snaphu Data Export" target="SnaphuExportOp"/>
     <indexitem text="Snaphu Data Import" target="SnaphuImportOp"/>
     <indexitem text="Snaphu Unwrapping" target="SnaphuUnwrapping"/>

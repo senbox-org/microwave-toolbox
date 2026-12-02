@@ -19,12 +19,12 @@ import org.esa.snap.engine_utilities.gpf.StackUtils;
 import org.esa.snap.engine_utilities.gpf.InputProductValidator;
 import org.esa.snap.engine_utilities.gpf.OperatorUtils;
 import org.esa.snap.engine_utilities.gpf.ReaderUtils;
-import org.jblas.ComplexDoubleMatrix;
 import org.jlinda.core.Orbit;
 import org.jlinda.core.SLCImage;
 import org.jlinda.core.Window;
 import org.jlinda.core.filtering.AzimuthFilter;
 import org.jlinda.core.utils.*;
+import org.jlinda.core.utils.complex.DComplexMatrix;
 
 import javax.media.jai.BorderExtender;
 import java.awt.*;
@@ -389,7 +389,7 @@ public class AzimuthFilterOp extends Operator {
                 // check out from source
                 Tile tileRealReference = getSourceTile(product.sourceRef.realBand, rect, border);
                 Tile tileImagReference = getSourceTile(product.sourceRef.imagBand, rect, border);
-                final ComplexDoubleMatrix dataReference = TileUtilsDoris.pullComplexDoubleMatrix(tileRealReference, tileImagReference);
+                final DComplexMatrix dataReference = TileUtilsDoris.pullComplexDoubleMatrix(tileRealReference, tileImagReference);
 
                 // construct azimuthfilter
                 final AzimuthFilter azimuthReference = new AzimuthFilter();
@@ -410,13 +410,13 @@ public class AzimuthFilterOp extends Operator {
                 azimuthReference.defineFilter();
                 azimuthReference.applyFilter();
 
-                ComplexDoubleMatrix filteredData;
+                DComplexMatrix filteredData;
                 if (rectAdjusted) {
 
                     final int offsetX = rect.width - targetRectangle.width;
                     final int offsetY = rect.height - targetRectangle.height;
 
-                    filteredData = new ComplexDoubleMatrix(targetRectangle.height, targetRectangle.width);
+                    filteredData = new DComplexMatrix(targetRectangle.height, targetRectangle.width);
 
                     LinearAlgebraUtils.setdata(filteredData,
                             new Window(0, (long) (targetRectangle.height - 1),

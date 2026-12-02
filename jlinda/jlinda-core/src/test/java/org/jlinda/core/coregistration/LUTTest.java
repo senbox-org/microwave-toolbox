@@ -15,7 +15,7 @@
  */
 package org.jlinda.core.coregistration;
 
-import org.jblas.DoubleMatrix;
+import org.ejml.data.DMatrixRMaj;
 import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;
@@ -81,10 +81,33 @@ public class LUTTest {
         checkTable(simpleLut.getKernel());
     }
 
-    private static void checkTable(final DoubleMatrix kernel) {
-        final int rows = kernel.getRows();
+    /**
+     * WarpOp and CrossResamplingOp hand getKernelAsArray() to JAI InterpolationTable, which reads the weights of
+     * sub-sample position i at data[i * width + k]. That is row-major order of the (positions x taps) kernel.
+     */
+    @Test
+    public void testKernelAsArrayIsRowMajorForJai() {
+        final LUT lut = new LUT(LUT.CC6P, 6);
+        lut.constructLUT();
+        final SimpleLUT simpleLut = new SimpleLUT(SimpleLUT.CC4P);
+        simpleLut.constructLUT();
+
+        for (LUT l : new LUT[]{lut, simpleLut}) {
+            final DMatrixRMaj kernel = l.getKernel();
+            final double[] flat = l.getKernelAsArray();
+            assertEquals(kernel.numRows * kernel.numCols, flat.length);
+            for (int i = 0; i < kernel.numRows; i++) {
+                for (int k = 0; k < kernel.numCols; k++) {
+                    assertEquals("position " + i + ", tap " + k, kernel.get(i, k), flat[i * kernel.numCols + k], 0.0);
+                }
+            }
+        }
+    }
+
+    private static void checkTable(final DMatrixRMaj kernel) {
+        final int rows = kernel.numRows;
         assertEquals(LUT.getInterval() + 1, rows);
-        assertEquals(4, kernel.getColumns());
+        assertEquals(4, kernel.numCols);
         for (int i = 0; i < rows; i++) {
             final double f = i / (double) LUT.getInterval();
             double sum = 0, ramp = 0;
