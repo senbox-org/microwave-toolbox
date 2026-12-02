@@ -41,13 +41,14 @@ import org.esa.snap.engine_utilities.eo.Constants;
 import org.esa.snap.engine_utilities.eo.GeoUtils;
 import org.esa.snap.engine_utilities.gpf.*;
 import org.esa.snap.engine_utilities.util.Maths;
-import org.jblas.*;
+import org.ejml.data.DMatrixRMaj;
 import org.jlinda.core.*;
 import org.jlinda.core.Point;
 import org.jlinda.core.Window;
 import org.jlinda.core.geom.DemTile;
 import org.jlinda.core.geom.TopoPhase;
 import org.jlinda.core.utils.*;
+import org.jlinda.core.utils.complex.DComplexMatrix;
 
 import javax.media.jai.BorderExtender;
 import java.awt.*;
@@ -181,7 +182,7 @@ public class InterferogramOp extends Operator {
     private boolean outputLatLon = false;
 
     // flat_earth_polynomial container
-    private final Map<String, DoubleMatrix> flatEarthPolyMap = new HashMap<>();
+    private final Map<String, DMatrixRMaj> flatEarthPolyMap = new HashMap<>();
     private volatile boolean flatEarthEstimated = false;
 
     // source
@@ -2591,7 +2592,7 @@ public class InterferogramOp extends Operator {
         return (reference.polarisation == null || reference.polarisation.isEmpty()) ? "" : '_' + reference.polarisation.toUpperCase();
     }
 
-    public static DoubleMatrix estimateFlatEarthPolynomial(
+    public static DMatrixRMaj estimateFlatEarthPolynomial(
             final SLCImage referenceMetadata, final Orbit referenceOrbit, final SLCImage secondaryMetadata,
             final Orbit secondaryOrbit, final int sourceImageWidth, final int sourceImageHeight,
             final int srpPolynomialDegree, final int srpNumberPoints, final Product sourceProduct)
@@ -2607,8 +2608,8 @@ public class InterferogramOp extends Operator {
         int[][] position = MathUtils.distributePoints(srpNumberPoints, new Window(minLine, maxLine, minPixel, maxPixel));
 
         // setup observation and design matrix
-        DoubleMatrix y = new DoubleMatrix(srpNumberPoints);
-        DoubleMatrix A = new DoubleMatrix(srpNumberPoints, numberOfCoefficients);
+        DMatrixRMaj y = new DMatrixRMaj(srpNumberPoints, 1);
+        DMatrixRMaj A = new DMatrixRMaj(srpNumberPoints, numberOfCoefficients);
 
         double referenceMinPi4divLam = (-4 * Math.PI * org.jlinda.core.Constants.SOL) / referenceMetadata.getRadarWavelength();
         double secondaryMinPi4divLam = (-4 * Math.PI * org.jlinda.core.Constants.SOL) / secondaryMetadata.getRadarWavelength();
@@ -2635,7 +2636,7 @@ public class InterferogramOp extends Operator {
             }
 
             // observation vector
-            y.put(i, (referenceMinPi4divLam * referenceTimeRange) - (secondaryMinPi4divLam * secondaryTimeRange));
+            y.set(i, (referenceMinPi4divLam * referenceTimeRange) - (secondaryMinPi4divLam * secondaryTimeRange));
 
             // set up a system of equations
             // ______Order unknowns: A00 A10 A01 A20 A11 A02 A30 A21 A12 A03 for degree=3______
@@ -2646,24 +2647,21 @@ public class InterferogramOp extends Operator {
 
             for (int j = 0; j <= srpPolynomialDegree; j++) {
                 for (int k = 0; k <= j; k++) {
-                    A.put(i, index, (FastMath.pow(posL, (double) (j - k)) * FastMath.pow(posP, (double) k)));
+                    A.set(i, index, (FastMath.pow(posL, (double) (j - k)) * FastMath.pow(posP, (double) k)));
                     index++;
                 }
             }
         }
 
         // Fit polynomial through computed vector of phases
-        DoubleMatrix Atranspose = A.transpose();
-        DoubleMatrix N = Atranspose.mmul(A);
-        DoubleMatrix rhs = Atranspose.mmul(y);
-
-        return Solve.solve(N, rhs);
+        // Fit polynomial through computed vector of phases (normal equations, LU)
+        return DMatrixUtils.solve(DMatrixUtils.multInner(A), DMatrixUtils.multTransA(A, y));
     }
 
     /**
      * Create a flat earth phase polynomial for a given burst in TOPSAR product.
      */
-    public static DoubleMatrix estimateFlatEarthPolynomial(
+    public static DMatrixRMaj estimateFlatEarthPolynomial(
             final CplxContainer reference, final CplxContainer secondary, final int subSwathIndex, final int burstIndex,
             final Point[] refSceneCentreXYZ, final int orbitDegree, final int srpPolynomialDegree,
             final int srpNumberPoints, final Sentinel1Utils.SubSwathInfo[] subSwath, final Sentinel1Utils su)
@@ -2684,8 +2682,8 @@ public class InterferogramOp extends Operator {
         int[][] position = MathUtils.distributePoints(srpNumberPoints, new Window(minLine, maxLine, minPixel, maxPixel));
 
         // setup observation and design matrix
-        DoubleMatrix y = new DoubleMatrix(srpNumberPoints);
-        DoubleMatrix A = new DoubleMatrix(srpNumberPoints, numberOfCoefficients);
+        DMatrixRMaj y = new DMatrixRMaj(srpNumberPoints, 1);
+        DMatrixRMaj A = new DMatrixRMaj(srpNumberPoints, numberOfCoefficients);
 
         double referenceMinPi4divLam = (-4 * Constants.PI * Constants.lightSpeed) / reference.metaData.getRadarWavelength();
         double secondaryMinPi4divLam = (-4 * Constants.PI * Constants.lightSpeed) / secondary.metaData.getRadarWavelength();
@@ -2711,7 +2709,7 @@ public class InterferogramOp extends Operator {
             final double secondaryTimeRange = secondaryTimeVector.x;
 
             // observation vector
-            y.put(i, (referenceMinPi4divLam * refRgTime) - (secondaryMinPi4divLam * secondaryTimeRange));
+            y.set(i, (referenceMinPi4divLam * refRgTime) - (secondaryMinPi4divLam * secondaryTimeRange));
 
             // set up a system of equations
             // ______Order unknowns: A00 A10 A01 A20 A11 A02 A30 A21 A12 A03 for degree=3______
@@ -2722,18 +2720,15 @@ public class InterferogramOp extends Operator {
 
             for (int j = 0; j <= srpPolynomialDegree; j++) {
                 for (int k = 0; k <= j; k++) {
-                    A.put(i, index, (FastMath.pow(posL, (double) (j - k)) * FastMath.pow(posP, (double) k)));
+                    A.set(i, index, (FastMath.pow(posL, (double) (j - k)) * FastMath.pow(posP, (double) k)));
                     index++;
                 }
             }
         }
 
         // Fit polynomial through computed vector of phases
-        DoubleMatrix Atranspose = A.transpose();
-        DoubleMatrix N = Atranspose.mmul(A);
-        DoubleMatrix rhs = Atranspose.mmul(y);
-
-        return Solve.solve(N, rhs);
+        // Fit polynomial through computed vector of phases (normal equations, LU)
+        return DMatrixUtils.solve(DMatrixUtils.multInner(A), DMatrixUtils.multTransA(A, y));
     }
 
     private static double[][] getAdjacentOrbitStateVectors(
@@ -2930,19 +2925,18 @@ public class InterferogramOp extends Operator {
 
                 final Tile refTileReal = getSourceTile(product.sourceRef.realBand, targetRectangle, border);
                 final Tile refTileImag = getSourceTile(product.sourceRef.imagBand, targetRectangle, border);
-                final ComplexDoubleMatrix dataReference = TileUtilsDoris.pullComplexDoubleMatrix(refTileReal, refTileImag);
+                final DComplexMatrix dataReference = TileUtilsDoris.pullComplexDoubleMatrix(refTileReal, refTileImag);
 
                 final Tile secTileReal = getSourceTile(product.sourceSec.realBand, targetRectangle, border);
                 final Tile secTileImag = getSourceTile(product.sourceSec.imagBand, targetRectangle, border);
-                final ComplexDoubleMatrix dataSecondary = TileUtilsDoris.pullComplexDoubleMatrix(secTileReal, secTileImag);
+                final DComplexMatrix dataSecondary = TileUtilsDoris.pullComplexDoubleMatrix(secTileReal, secTileImag);
 
                 if (subtractFlatEarthPhase) {
-                    final DoubleMatrix flatEarthPhase = computeFlatEarthPhase(
+                    final DMatrixRMaj flatEarthPhase = computeFlatEarthPhase(
                             x0, xN, dataReference.columns, y0, yN, dataReference.rows,
                             0, sourceImageWidth - 1, 0, sourceImageHeight - 1, product.sourceSec.name);
 
-                    final ComplexDoubleMatrix complexReferencePhase = new ComplexDoubleMatrix(
-                            MatrixFunctions.cos(flatEarthPhase), MatrixFunctions.sin(flatEarthPhase));
+                    final DComplexMatrix complexReferencePhase = DComplexMatrix.expi(flatEarthPhase);
 
                     dataSecondary.muli(complexReferencePhase);
 
@@ -2955,9 +2949,7 @@ public class InterferogramOp extends Operator {
                     final TopoPhase topoPhase = TopoPhase.computeTopoPhase(
                             product, tileWindow, demTile, outputElevation, false);
 
-                    final ComplexDoubleMatrix ComplexTopoPhase = new ComplexDoubleMatrix(
-                            MatrixFunctions.cos(new DoubleMatrix(topoPhase.demPhase)),
-                            MatrixFunctions.sin(new DoubleMatrix(topoPhase.demPhase)));
+                    final DComplexMatrix ComplexTopoPhase = DComplexMatrix.expi(topoPhase.demPhase);
 
                     dataSecondary.muli(ComplexTopoPhase);
 
@@ -2981,9 +2973,7 @@ public class InterferogramOp extends Operator {
                     final double[][] etadPhase = computeETADPhase(targetRectangle);
 
                     if (etadPhase != null) {
-                        final ComplexDoubleMatrix ComplexETADPhase = new ComplexDoubleMatrix(
-                                MatrixFunctions.cos(new DoubleMatrix(etadPhase)),
-                                MatrixFunctions.sin(new DoubleMatrix(etadPhase)));
+                        final DComplexMatrix ComplexETADPhase = DComplexMatrix.expi(etadPhase);
 
                         dataSecondary.muli(ComplexETADPhase);
 
@@ -3003,19 +2993,18 @@ public class InterferogramOp extends Operator {
                     final Tile refTileImag2 = getSourceTile(product.sourceRef.imagBand, rect, border);
                     final Tile secTileReal2 = getSourceTile(product.sourceSec.realBand, rect, border);
                     final Tile secTileImag2 = getSourceTile(product.sourceSec.imagBand, rect, border);
-                    final ComplexDoubleMatrix dataReference2 =
+                    final DComplexMatrix dataReference2 =
                             TileUtilsDoris.pullComplexDoubleMatrix(refTileReal2, refTileImag2);
 
-                    final ComplexDoubleMatrix dataSecondary2 =
+                    final DComplexMatrix dataSecondary2 =
                             TileUtilsDoris.pullComplexDoubleMatrix(secTileReal2, secTileImag2);
 
                     if (subtractFlatEarthPhase) {
-                        final DoubleMatrix flatEarthPhase = computeFlatEarthPhase(
+                        final DMatrixRMaj flatEarthPhase = computeFlatEarthPhase(
                                 cohx0, cohx0 + cohw - 1, cohw, cohy0, cohy0 + cohh - 1, cohh,
                                 0, sourceImageWidth - 1, 0, sourceImageHeight - 1, product.sourceSec.name);
 
-                        final ComplexDoubleMatrix complexReferencePhase = new ComplexDoubleMatrix(
-                                MatrixFunctions.cos(flatEarthPhase), MatrixFunctions.sin(flatEarthPhase));
+                        final DComplexMatrix complexReferencePhase = DComplexMatrix.expi(flatEarthPhase);
 
                         dataSecondary2.muli(complexReferencePhase);
                     }
@@ -3024,20 +3013,14 @@ public class InterferogramOp extends Operator {
                         final TopoPhase topoPhase = TopoPhase.computeTopoPhase(
                                 product, cohTileWindow, cohDemTile, false);
 
-                        final ComplexDoubleMatrix ComplexTopoPhase = new ComplexDoubleMatrix(
-                                MatrixFunctions.cos(new DoubleMatrix(topoPhase.demPhase)),
-                                MatrixFunctions.sin(new DoubleMatrix(topoPhase.demPhase)));
+                        final DComplexMatrix ComplexTopoPhase = DComplexMatrix.expi(topoPhase.demPhase);
 
                         dataSecondary2.muli(ComplexTopoPhase);
                     }
 
-                    for (int i = 0; i < dataReference2.length; i++) {
-                        double tmp = norm(dataReference2.get(i));
-                        dataReference2.put(i, dataReference2.get(i).mul(dataSecondary2.get(i).conj()));
-                        dataSecondary2.put(i, new ComplexDouble(norm(dataSecondary2.get(i)), tmp));
-                    }
+                    prepareCoherenceInputs(dataReference2, dataSecondary2);
 
-                    DoubleMatrix cohMatrix = SarUtils.coherence3(dataReference2, dataSecondary2, cohWinAz, cohWinRg);
+                    DMatrixRMaj cohMatrix = SarUtils.coherence3(dataReference2, dataSecondary2, cohWinAz, cohWinRg);
 
                     saveCoherence(cohMatrix, product, targetTileMap, targetRectangle);
                 }
@@ -3049,19 +3032,19 @@ public class InterferogramOp extends Operator {
         }
     }
 
-    private DoubleMatrix computeFlatEarthPhase(final int xMin, final int xMax, final int xSize,
+    private DMatrixRMaj computeFlatEarthPhase(final int xMin, final int xMax, final int xSize,
                                                final int yMin, final int yMax, final int ySize,
                                                final int minPixel, final int maxPixel,
                                                final int minLine, final int maxLine,
                                                final String polynomialName) {
 
-        DoubleMatrix rangeAxisNormalized = normalizeDoubleMatrix(DoubleMatrix.linspace(xMin, xMax, xSize), minPixel, maxPixel);
-        DoubleMatrix azimuthAxisNormalized = normalizeDoubleMatrix(DoubleMatrix.linspace(yMin, yMax, ySize), minLine, maxLine);
+        DMatrixRMaj rangeAxisNormalized = normalizeDoubleMatrix(DMatrixUtils.linspace(xMin, xMax, xSize), minPixel, maxPixel);
+        DMatrixRMaj azimuthAxisNormalized = normalizeDoubleMatrix(DMatrixUtils.linspace(yMin, yMax, ySize), minLine, maxLine);
 
-        final DoubleMatrix polyCoeffs = flatEarthPolyMap.get(polynomialName);
+        final DMatrixRMaj polyCoeffs = flatEarthPolyMap.get(polynomialName);
 
         return PolyUtils.polyval(azimuthAxisNormalized, rangeAxisNormalized,
-                polyCoeffs, PolyUtils.degreeFromCoefficients(polyCoeffs.length));
+                polyCoeffs, PolyUtils.degreeFromCoefficients(polyCoeffs.getNumElements()));
     }
 
     private void saveElevation(final int x0, final int xN, final int y0, final int yN, final double[][] elevation,
@@ -3133,7 +3116,7 @@ public class InterferogramOp extends Operator {
         }
     }
 
-    private void saveFlatEarthPhase(final int x0, final int xN, final int y0, final int yN, final DoubleMatrix refPhase,
+    private void saveFlatEarthPhase(final int x0, final int xN, final int y0, final int yN, final DMatrixRMaj refPhase,
                                     final ProductContainer product, final Map<Band, Tile> targetTileMap) {
 
         final Band flatEarthPhaseBand = targetProduct.getBand(product.getBandName(FLAT_EARTH_PHASE));
@@ -3153,7 +3136,7 @@ public class InterferogramOp extends Operator {
     }
 
     // Save flat-earth phase in [-PI, PI]
-//    private void saveFlatEarthPhase(final int x0, final int xN, final int y0, final int yN, final ComplexDoubleMatrix complexReferencePhase,
+//    private void saveFlatEarthPhase(final int x0, final int xN, final int y0, final int yN, final DComplexMatrix complexReferencePhase,
 //                                    final ProductContainer product, final Map<Band, Tile> targetTileMap) {
 //
 //        final Band flatEarthPhaseBand = targetProduct.getBand(product.getBandName(FLAT_EARTH_PHASE));
@@ -3193,7 +3176,7 @@ public class InterferogramOp extends Operator {
         }
     }
 
-    private void saveInterferogram(final ComplexDoubleMatrix dataIfg, final ProductContainer product,
+    private void saveInterferogram(final DComplexMatrix dataIfg, final ProductContainer product,
                                    final Map<Band, Tile> targetTileMap, final Rectangle targetRectangle) {
 
         final int x0 = targetRectangle.x;
@@ -3208,8 +3191,8 @@ public class InterferogramOp extends Operator {
 
         final ProductData samplesReal = tileOutReal.getDataBuffer();
         final ProductData samplesImag = tileOutImag.getDataBuffer();
-        final DoubleMatrix dataReal = dataIfg.real();
-        final DoubleMatrix dataImag = dataIfg.imag();
+        final DMatrixRMaj dataReal = dataIfg.real();
+        final DMatrixRMaj dataImag = dataIfg.imag();
 
         final boolean refNoDataValueUsed = product.sourceRef.realBand.isNoDataValueUsed();
         final double refNoDataValue = product.sourceRef.realBand.getNoDataValue();
@@ -3252,7 +3235,7 @@ public class InterferogramOp extends Operator {
         }
     }
 
-    private void saveCoherence(final DoubleMatrix cohMatrix, final ProductContainer product,
+    private void saveCoherence(final DMatrixRMaj cohMatrix, final ProductContainer product,
                                final Map<Band, Tile> targetTileMap, final Rectangle targetRectangle) {
 
         final int x0 = targetRectangle.x;
@@ -3288,8 +3271,23 @@ public class InterferogramOp extends Operator {
         }
     }
 
-    private static double norm(final ComplexDouble number) {
-        return number.real() * number.real() + number.imag() * number.imag();
+    /**
+     * Turns (reference, secondary) into the inputs of {@link SarUtils#coherence3}: reference becomes
+     * reference * conj(secondary), secondary becomes (|secondary|^2, |reference|^2).
+     */
+    private static void prepareCoherenceInputs(final DComplexMatrix reference, final DComplexMatrix secondary) {
+        final double[] r = reference.data;
+        final double[] s = secondary.data;
+        for (int k = 0; k < r.length; k += 2) {
+            final double ar = r[k], ai = r[k + 1];
+            final double br = s[k], bi = s[k + 1];
+            final double nbi = -bi;
+            final double referenceNorm = ar * ar + ai * ai;
+            r[k] = ar * br - ai * nbi;
+            r[k + 1] = ar * nbi + ai * br;
+            s[k] = br * br + bi * bi;
+            s[k + 1] = referenceNorm;
+        }
     }
 
     private void computeTileStackForTOPSARProduct(
@@ -3393,21 +3391,20 @@ public class InterferogramOp extends Operator {
                 /// check out results from reference ///
                 final Tile refTileReal = getSourceTile(product.sourceRef.realBand, targetRectangle, border);
                 final Tile refTileImag = getSourceTile(product.sourceRef.imagBand, targetRectangle, border);
-                final ComplexDoubleMatrix dataReference = TileUtilsDoris.pullComplexDoubleMatrix(refTileReal, refTileImag);
+                final DComplexMatrix dataReference = TileUtilsDoris.pullComplexDoubleMatrix(refTileReal, refTileImag);
 
                 /// check out results from secondary ///
                 final Tile secTileReal = getSourceTile(product.sourceSec.realBand, targetRectangle, border);
                 final Tile secTileImag = getSourceTile(product.sourceSec.imagBand, targetRectangle, border);
-                final ComplexDoubleMatrix dataSecondary = TileUtilsDoris.pullComplexDoubleMatrix(secTileReal, secTileImag);
+                final DComplexMatrix dataSecondary = TileUtilsDoris.pullComplexDoubleMatrix(secTileReal, secTileImag);
 
                 final String polynomialName = product.sourceSec.name + '_' + (subSwathIndex - 1) + '_' + burstIndex;
                 if (subtractFlatEarthPhase) {
-                    final DoubleMatrix flatEarthPhase = computeFlatEarthPhase(
+                    final DMatrixRMaj flatEarthPhase = computeFlatEarthPhase(
                             x0, xN, dataReference.columns, y0 - firstLineIdx, yN - firstLineIdx, dataReference.rows,
                             minPixel, maxPixel, minLine, maxLine, polynomialName);
 
-                    final ComplexDoubleMatrix complexReferencePhase = new ComplexDoubleMatrix(
-                            MatrixFunctions.cos(flatEarthPhase), MatrixFunctions.sin(flatEarthPhase));
+                    final DComplexMatrix complexReferencePhase = DComplexMatrix.expi(flatEarthPhase);
 
                     dataSecondary.muli(complexReferencePhase);
 
@@ -3420,9 +3417,7 @@ public class InterferogramOp extends Operator {
                     TopoPhase topoPhase = TopoPhase.computeTopoPhase(
                             refMeta, refOrbit, secMeta, secOrbit, tileWindow, demTile, outputElevation, false);
 
-                    final ComplexDoubleMatrix ComplexTopoPhase = new ComplexDoubleMatrix(
-                            MatrixFunctions.cos(new DoubleMatrix(topoPhase.demPhase)),
-                            MatrixFunctions.sin(new DoubleMatrix(topoPhase.demPhase)));
+                    final DComplexMatrix ComplexTopoPhase = DComplexMatrix.expi(topoPhase.demPhase);
 
                     dataSecondary.muli(ComplexTopoPhase);
 
@@ -3452,9 +3447,7 @@ public class InterferogramOp extends Operator {
                             refDate, secDate);
 
                     if (etadPhase != null) {
-                        final ComplexDoubleMatrix ComplexETADPhase = new ComplexDoubleMatrix(
-                                MatrixFunctions.cos(new DoubleMatrix(etadPhase)),
-                                MatrixFunctions.sin(new DoubleMatrix(etadPhase)));
+                        final DComplexMatrix ComplexETADPhase = DComplexMatrix.expi(etadPhase);
 
                         dataSecondary.muli(ComplexETADPhase);
 
@@ -3474,19 +3467,18 @@ public class InterferogramOp extends Operator {
                     final Tile refTileImag2 = getSourceTile(product.sourceRef.imagBand, rect, border);
                     final Tile secTileReal2 = getSourceTile(product.sourceSec.realBand, rect, border);
                     final Tile secTileImag2 = getSourceTile(product.sourceSec.imagBand, rect, border);
-                    final ComplexDoubleMatrix dataReference2 =
+                    final DComplexMatrix dataReference2 =
                             TileUtilsDoris.pullComplexDoubleMatrix(refTileReal2, refTileImag2);
 
-                    final ComplexDoubleMatrix dataSecondary2 =
+                    final DComplexMatrix dataSecondary2 =
                             TileUtilsDoris.pullComplexDoubleMatrix(secTileReal2, secTileImag2);
 
                     if (subtractFlatEarthPhase) {
-                        final DoubleMatrix flatEarthPhase = computeFlatEarthPhase(
+                        final DMatrixRMaj flatEarthPhase = computeFlatEarthPhase(
                                 cohx0, cohx0 + cohw - 1, cohw, cohy0 - firstLineIdx, cohy0 + cohh - 1 - firstLineIdx, cohh,
                                 minPixel, maxPixel, minLine, maxLine, polynomialName);
 
-                        final ComplexDoubleMatrix complexReferencePhase = new ComplexDoubleMatrix(
-                                MatrixFunctions.cos(flatEarthPhase), MatrixFunctions.sin(flatEarthPhase));
+                        final DComplexMatrix complexReferencePhase = DComplexMatrix.expi(flatEarthPhase);
 
                         dataSecondary2.muli(complexReferencePhase);
                     }
@@ -3495,20 +3487,14 @@ public class InterferogramOp extends Operator {
                         TopoPhase topoPhase = TopoPhase.computeTopoPhase(
                                 refMeta, refOrbit, secMeta, secOrbit, cohTileWindow, cohDemTile, false);
 
-                        final ComplexDoubleMatrix ComplexTopoPhase = new ComplexDoubleMatrix(
-                                MatrixFunctions.cos(new DoubleMatrix(topoPhase.demPhase)),
-                                MatrixFunctions.sin(new DoubleMatrix(topoPhase.demPhase)));
+                        final DComplexMatrix ComplexTopoPhase = DComplexMatrix.expi(topoPhase.demPhase);
 
                         dataSecondary2.muli(ComplexTopoPhase);
                     }
 
-                    for (int i = 0; i < dataReference2.length; i++) {
-                        double tmp = norm(dataReference2.get(i));
-                        dataReference2.put(i, dataReference2.get(i).mul(dataSecondary2.get(i).conj()));
-                        dataSecondary2.put(i, new ComplexDouble(norm(dataSecondary2.get(i)), tmp));
-                    }
+                    prepareCoherenceInputs(dataReference2, dataSecondary2);
 
-                    DoubleMatrix cohMatrix = SarUtils.coherence3(dataReference2, dataSecondary2, cohWinAz, cohWinRg);
+                    DMatrixRMaj cohMatrix = SarUtils.coherence3(dataReference2, dataSecondary2, cohWinAz, cohWinRg);
 
                     saveCoherence(cohMatrix, product, targetTileMap, targetRectangle);
                 }
@@ -3574,9 +3560,12 @@ public class InterferogramOp extends Operator {
         return new GeoPoint(lat / (2*cols), lon / (2*cols));
     }
 
-    public static DoubleMatrix normalizeDoubleMatrix(DoubleMatrix matrix, final double min, final double max) {
-        matrix.subi(0.5 * (min + max));
-        matrix.divi(0.25 * (max - min));
+    public static DMatrixRMaj normalizeDoubleMatrix(DMatrixRMaj matrix, final double min, final double max) {
+        final double shift = 0.5 * (min + max);
+        final double scale = 0.25 * (max - min);
+        for (int i = 0; i < matrix.getNumElements(); i++) {
+            matrix.data[i] = (matrix.data[i] - shift) / scale;
+        }
         return matrix;
     }
 

@@ -44,6 +44,8 @@ import org.esa.snap.engine_utilities.gpf.InputProductValidator;
 import org.esa.snap.engine_utilities.gpf.OperatorUtils;
 import org.esa.snap.engine_utilities.gpf.TileIndex;
 import org.esa.snap.engine_utilities.util.Maths;
+import org.ejml.data.DMatrixRMaj;
+import org.ejml.dense.row.CommonOps_DDRM;
 import org.jlinda.core.Baseline;
 import org.jlinda.core.Orbit;
 import org.jlinda.core.SLCImage;
@@ -51,7 +53,6 @@ import org.jlinda.core.Window;
 import org.jlinda.core.geocode.Slant2Height;
 import org.jlinda.core.utils.PolyUtils;
 import org.jlinda.core.utils.TileUtilsDoris;
-import org.jblas.DoubleMatrix;
 
 import java.awt.*;
 import java.io.File;
@@ -410,7 +411,7 @@ public final class PhaseToElevationOp extends Operator {
 
     /**
      * Set up the Doris "Schwabisch" phase-to-height model (ported from the
-     * deprecated PhaseToHeight / Slant2HeightOp operator):
+     * removed PhaseToHeight / Slant2HeightOp operator):
      * <ol>
      *   <li>evaluate reference phase at {@code nHeights} altitudes in {@code nPoints}
      *       points distributed over the scene, using the precise orbits;</li>
@@ -436,7 +437,7 @@ public final class PhaseToElevationOp extends Operator {
         final Slant2Height s2h = new Slant2Height(nPoints, nHeights, degree1D, degree2D,
                 referenceMetaData, referenceOrbit, secondaryMetaData, secondaryOrbit);
         // Window bounds match those used by the original Slant2HeightOp so that
-        // results are reproducible against the deprecated operator. They only set
+        // results are reproducible against the removed operator. They only set
         // the polynomial normalisation range and the point distribution.
         s2h.setDataWindow(new Window(0, sourceImageHeight, 0, sourceImageWidth));
         s2h.schwabisch();
@@ -478,12 +479,12 @@ public final class PhaseToElevationOp extends Operator {
         final Tile sourceTile = getSourceTile(unwrappedPhaseBand, rect);
 
         // applySchwabisch converts in place: pull the phase, overwrite with height.
-        final DoubleMatrix data = TileUtilsDoris.pullDoubleMatrix(sourceTile);
+        final DMatrixRMaj data = TileUtilsDoris.pullDoubleMatrix(sourceTile);
         // Slant2Height models the repeat-pass phase 4*pi/lambda * dR; a bistatic phase is half of
         // that, so convert it to the repeat-pass equivalent before applying the polynomial.
         final double phaseScale = repeatPassPhaseScale(isBistatic);
         if (phaseScale != 1.0) {
-            data.muli(phaseScale);
+            CommonOps_DDRM.scale(phaseScale, data);
         }
         final Window tileWindow = new Window(rect.y, rect.y + rect.height - 1,
                 rect.x, rect.x + rect.width - 1);

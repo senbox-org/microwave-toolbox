@@ -44,10 +44,10 @@ import org.esa.snap.engine_utilities.gpf.StackUtils;
 import org.esa.snap.engine_utilities.gpf.TileIndex;
 import org.esa.snap.engine_utilities.util.VectorUtils;
 import org.geotools.feature.DefaultFeatureCollection;
-import org.jblas.ComplexDouble;
-import org.jblas.ComplexDoubleMatrix;
 import org.jlinda.core.coregistration.utils.CoregistrationUtils;
 import org.jlinda.core.utils.TileUtilsDoris;
+import org.jlinda.core.utils.complex.DComplex;
+import org.jlinda.core.utils.complex.DComplexMatrix;
 import org.opengis.feature.simple.SimpleFeature;
 import org.opengis.feature.simple.SimpleFeatureType;
 import org.opengis.feature.type.AttributeDescriptor;
@@ -898,8 +898,8 @@ public class OffsetTrackingOp extends Operator {
     private boolean getOffsets(final PixelPos mGCPPixelPos, final PixelPos sGCPPixelPos) {
 
         try {
-            final ComplexDoubleMatrix mI = getComplexDoubleMatrix(referenceBand, null, mGCPPixelPos, corrWin);
-            final ComplexDoubleMatrix sI = getComplexDoubleMatrix(secondaryBand, null, sGCPPixelPos, corrWin);
+            final DComplexMatrix mI = getComplexDoubleMatrix(referenceBand, null, mGCPPixelPos, corrWin);
+            final DComplexMatrix sI = getComplexDoubleMatrix(secondaryBand, null, sGCPPixelPos, corrWin);
 
             final double[] coarseOffset = {0, 0};
 
@@ -923,14 +923,14 @@ public class OffsetTrackingOp extends Operator {
         return false;
     }
 
-    private void dumpComplexMatrix(ComplexDoubleMatrix I, final String title) {
+    private void dumpComplexMatrix(DComplexMatrix I, final String title) {
 
         System.out.println(title);
         final int numRows = I.rows;
         final int numCols = I.columns;
         for (int r = 0; r < numRows; r++) {
             for (int c = 0; c < numCols; c++) {
-                ComplexDouble v = I.get(r, c);
+                DComplex v = I.get(r, c);
 //                System.out.print(v.real() + " + j*" + v.imag() + ", ");
                 System.out.print(v.real() + ", ");
             }
@@ -939,7 +939,7 @@ public class OffsetTrackingOp extends Operator {
         System.out.println();
     }
 
-    private ComplexDoubleMatrix getComplexDoubleMatrix(
+    private DComplexMatrix getComplexDoubleMatrix(
             final Band band1, final Band band2, final PixelPos pixelPos, final CrossCorrelationOp.CorrelationWindow corrWindow) {
 
         Rectangle rectangle = corrWindow.defineRectangleMask(pixelPos);

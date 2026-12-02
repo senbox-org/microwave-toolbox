@@ -2,14 +2,11 @@ package org.jlinda.core.utils;
 
 import org.apache.commons.math3.util.FastMath;
 import org.esa.snap.core.util.SystemUtils;
-import org.jblas.ComplexDoubleMatrix;
-import org.jblas.DoubleMatrix;
+import org.ejml.data.DMatrixRMaj;
 import org.jlinda.core.Window;
+import org.jlinda.core.utils.complex.DComplexMatrix;
 
 import java.util.logging.Logger;
-
-import static org.jblas.MatrixFunctions.abs;
-import static org.jblas.MatrixFunctions.pow;
 
 public class LinearAlgebraUtils {
 
@@ -90,8 +87,8 @@ public class LinearAlgebraUtils {
 
     }
 
-    public static DoubleMatrix absMatrix(DoubleMatrix inMatrix) {
-        return abs(inMatrix);
+    public static DMatrixRMaj absMatrix(DMatrixRMaj inMatrix) {
+        return ElementMath.abs(inMatrix);
     }
 
     /** Absolute values of {@code inMatrix}, computed IN PLACE: the input array is modified and returned. */
@@ -104,8 +101,8 @@ public class LinearAlgebraUtils {
         return inMatrix;
     }
 
-    public static DoubleMatrix matrixPower(DoubleMatrix data, double scalar) {
-        return pow(data, scalar);
+    public static DMatrixRMaj matrixPower(DMatrixRMaj data, double scalar) {
+        return ElementMath.pow(data, scalar);
     }
 
     public static double[][] matrixPower(double[][] inMatrix, double scalar) {
@@ -150,19 +147,19 @@ public class LinearAlgebraUtils {
         return outMatrix;
     }
 
-    public static void invertChol_inplace(DoubleMatrix inMatrix) {
-        final int numOfRows = inMatrix.rows;
+    public static void invertChol_inplace(DMatrixRMaj inMatrix) {
+        final int numOfRows = inMatrix.numRows;
         double sum;
         int i, j, k;
         // Compute inv(L) store in lower of inMatrix
         for (i = 0; i < numOfRows; ++i) {
-            inMatrix.put(i, i, 1. / inMatrix.get(i, i));
+            inMatrix.set(i, i, 1. / inMatrix.get(i, i));
             for (j = i + 1; j < numOfRows; ++j) {
                 sum = 0.;
                 for (k = i; k < j; ++k) {
                     sum -= inMatrix.get(j, k) * inMatrix.get(k, i);
                 }
-                inMatrix.put(j, i, sum / inMatrix.get(j, j));
+                inMatrix.set(j, i, sum / inMatrix.get(j, j));
             }
         }
         // Compute inv(inMatrix)=inv(LtL) store in lower of inMatrix
@@ -172,22 +169,22 @@ public class LinearAlgebraUtils {
                 for (k = j; k < numOfRows; ++k) {
                     sum += inMatrix.get(k, i) * inMatrix.get(k, j);
                 }
-                inMatrix.put(j, i, sum);
+                inMatrix.set(j, i, sum);
             }
         }
     }
 
-    public static DoubleMatrix invertChol(DoubleMatrix inMatrix) {
-        DoubleMatrix outMatrix = inMatrix.dup();
+    public static DMatrixRMaj invertChol(DMatrixRMaj inMatrix) {
+        DMatrixRMaj outMatrix = inMatrix.copy();
         invertChol_inplace(outMatrix);
         return outMatrix;
     }
 
-    public static ComplexDoubleMatrix dotmult(ComplexDoubleMatrix A, ComplexDoubleMatrix B) {
+    public static DComplexMatrix dotmult(DComplexMatrix A, DComplexMatrix B) {
         return A.mul(B);
     }
 
-    public static void dotmult_inplace(ComplexDoubleMatrix A, ComplexDoubleMatrix B) {
+    public static void dotmult_inplace(DComplexMatrix A, DComplexMatrix B) {
         A.muli(B);
     }
 
@@ -196,10 +193,10 @@ public class LinearAlgebraUtils {
      * B.fliplr()
      * Mirror in center vertical (flip left right).
      */
-    public static void fliplr_inplace(DoubleMatrix A) {
+    public static void fliplr_inplace(DMatrixRMaj A) {
 
-        final int nRows = A.rows;
-        final int nCols = A.columns;
+        final int nRows = A.numRows;
+        final int nCols = A.numCols;
 
         if (nRows == 1 || nCols == 1) {
             double tmp;
@@ -208,7 +205,7 @@ public class LinearAlgebraUtils {
 //                A.put(0, i, A.get(0, nRows - i));
 //                A.put(0, nRows - 1, tmp);
 //            }
-            final int length = A.length;
+            final int length = A.getNumElements();
             for (int i = 0; i < (length / 2); i++) {
                 tmp = A.data[i];
                 A.data[i] = A.data[length - i - 1];
@@ -217,20 +214,44 @@ public class LinearAlgebraUtils {
         } else {
             for (int i = 0; i < (nCols / 2); ++i)     // floor
             {
-                DoubleMatrix tmp1 = A.getColumn(i);
-                DoubleMatrix tmp2 = A.getColumn(nCols - i - 1);
-                A.putColumn(i, tmp2);
-                A.putColumn(nCols - i - 1, tmp1);
+                DMatrixRMaj tmp1 = DMatrixUtils.getColumn(A, i);
+                DMatrixRMaj tmp2 = DMatrixUtils.getColumn(A, nCols - i - 1);
+                DMatrixUtils.putColumn(A, i, tmp2);
+                DMatrixUtils.putColumn(A, nCols - i - 1, tmp1);
             }
         }
     }
 
-    public static DoubleMatrix matTxmat(DoubleMatrix matrix1, DoubleMatrix matrix2) {
-        return matrix1.transpose().mmul(matrix2);
+    public static DMatrixRMaj matTxmat(DMatrixRMaj matrix1, DMatrixRMaj matrix2) {
+        return DMatrixUtils.multTransA(matrix1, matrix2);
     }
 
-    public static ComplexDoubleMatrix matTxmat(ComplexDoubleMatrix matrix1, ComplexDoubleMatrix matrix2) {
-        return matrix1.transpose().mmul(matrix2);
+    /** matrix1ᵀ * matrix2 (plain transpose, no conjugate), as jblas {@code transpose().mmul()}. */
+    public static DComplexMatrix matTxmat(DComplexMatrix matrix1, DComplexMatrix matrix2) {
+        if (matrix1.rows != matrix2.rows) {
+            throw new IllegalArgumentException("matTxmat: " + matrix1.rows + " vs " + matrix2.rows + " rows");
+        }
+        final int n = matrix1.rows;
+        final int m1 = matrix1.columns;
+        final int m2 = matrix2.columns;
+        final double[] a = matrix1.data;
+        final double[] b = matrix2.data;
+        final DComplexMatrix out = new DComplexMatrix(m1, m2);
+        final double[] o = out.data;
+        for (int i = 0; i < m1; i++) {
+            for (int j = 0; j < m2; j++) {
+                double re = 0.0, im = 0.0;
+                for (int k = 0; k < n; k++) {
+                    final int ka = 2 * (k * m1 + i);
+                    final int kb = 2 * (k * m2 + j);
+                    re += a[ka] * b[kb] - a[ka + 1] * b[kb + 1];
+                    im += a[ka] * b[kb + 1] + a[ka + 1] * b[kb];
+                }
+                o[2 * (i * m2 + j)] = re;
+                o[2 * (i * m2 + j) + 1] = im;
+            }
+        }
+        return out;
     }
 
     /**
@@ -240,34 +261,35 @@ public class LinearAlgebraUtils {
      * implementation: WSHIFT(inVector,n) == WSHIFT(inVector,n-sizeA);
      * inVector is changed itself!
      */
-    public static void wshift_inplace(DoubleMatrix inVector, int n) throws IllegalArgumentException {
+    public static void wshift_inplace(DMatrixRMaj inVector, int n) throws IllegalArgumentException {
 
-        if (n >= inVector.length) {
+        final int length = inVector.getNumElements();
+        if (n >= length) {
             System.err.println("wshift: shift larger than matrix not implemented.");
             throw new IllegalArgumentException("wshift: shift larger than matrix not implemented.");
         }
 
-        if (!inVector.isVector()) {
+        if (!DMatrixUtils.isVector(inVector)) {
             System.err.println("wshift: only vectors supported!");
             throw new IllegalArgumentException("wshift: only vectors supported!");
         }
 
         // positive only, use rem!  n = n%inVector.nsize;
         if (n == 0) return;
-        if (n < 0) n += inVector.length;
+        if (n < 0) n += length;
 
-        DoubleMatrix Res = new DoubleMatrix(inVector.rows, inVector.columns);
+        final double[] res = new double[length];
 
         //  n always >0 here
-        System.arraycopy(inVector.data, n, Res.data, 0, inVector.length - n);
-        System.arraycopy(inVector.data, 0, Res.data, inVector.length - n, n);
+        System.arraycopy(inVector.data, n, res, 0, length - n);
+        System.arraycopy(inVector.data, 0, res, length - n, n);
 
-        inVector.copy(Res);
+        System.arraycopy(res, 0, inVector.data, 0, length);
 
     }
 
-    public static DoubleMatrix wshift(DoubleMatrix inMatrix, int n) {
-        DoubleMatrix outMatrix = inMatrix.dup();
+    public static DMatrixRMaj wshift(DMatrixRMaj inMatrix, int n) {
+        DMatrixRMaj outMatrix = inMatrix.copy();
         wshift_inplace(outMatrix, n);
         return outMatrix;
     }
@@ -278,15 +300,15 @@ public class LinearAlgebraUtils {
      * if outWin==0 defaults to totalB, inWin==0 defaults to totalA
      * first line matrix =0 (?)
      */
-    public static void setdata(DoubleMatrix outMatrix, Window outWin, DoubleMatrix inMatrix, Window inWin) {
+    public static void setdata(DMatrixRMaj outMatrix, Window outWin, DMatrixRMaj inMatrix, Window inWin) {
 
         if (outWin.linehi == 0 && outWin.pixhi == 0) {
-            outWin.linehi = outMatrix.rows - 1;
-            outWin.pixhi = outMatrix.columns - 1;
+            outWin.linehi = outMatrix.numRows - 1;
+            outWin.pixhi = outMatrix.numCols - 1;
         }
         if (inWin.linehi == 0 && inWin.pixhi == 0) {
-            inWin.linehi = inMatrix.rows - 1;
-            inWin.pixhi = inMatrix.columns - 1;
+            inWin.linehi = inMatrix.numRows - 1;
+            inWin.pixhi = inMatrix.numCols - 1;
         }
 
         if (((outWin.linehi - outWin.linelo) != (inWin.linehi - inWin.linelo)) ||
@@ -300,31 +322,31 @@ public class LinearAlgebraUtils {
             throw new IllegalArgumentException("setdata: wrong input.1");
         }
 
-        if ((outWin.linehi > outMatrix.rows - 1) ||
-                (outWin.pixhi > outMatrix.columns - 1)) {
+        if ((outWin.linehi > outMatrix.numRows - 1) ||
+                (outWin.pixhi > outMatrix.numCols - 1)) {
             logger.severe("setdata: wrong input.2");
             throw new IllegalArgumentException("setdata: wrong input.2");
         }
 
-        if ((inWin.linehi > inMatrix.rows - 1) ||
-                (inWin.pixhi > inMatrix.columns - 1)) {
+        if ((inWin.linehi > inMatrix.numRows - 1) ||
+                (inWin.pixhi > inMatrix.numCols - 1)) {
             logger.severe("setdata: wrong input.3");
             throw new IllegalArgumentException("setdata: wrong input.3");
         }
 
-        //// Fill data ////
-        int sizeLin = (int) inWin.lines();
-        for (int i = (int) outWin.pixlo, j = (int) inWin.pixlo; i <= outWin.pixhi; i++, j++) {
+        //// Fill data: one row-major line segment per window line ////
+        final int sizePix = (int) inWin.pixels();
+        for (long i = outWin.linelo, j = inWin.linelo; i <= outWin.linehi; i++, j++) {
 
-            int startOut = (int) (i * outMatrix.rows + outWin.linelo);
-            int startIn = (int) (j * inMatrix.rows + inWin.linelo);
+            int startOut = (int) (i * outMatrix.numCols + outWin.pixlo);
+            int startIn = (int) (j * inMatrix.numCols + inWin.pixlo);
 
-            System.arraycopy(inMatrix.data, startIn, outMatrix.data, startOut, sizeLin);
+            System.arraycopy(inMatrix.data, startIn, outMatrix.data, startOut, sizePix);
 
         }
     }
 
-    public static void setdata(ComplexDoubleMatrix outMatrix, Window outWin, ComplexDoubleMatrix inMatrix, Window inWin) {
+    public static void setdata(DComplexMatrix outMatrix, Window outWin, DComplexMatrix inMatrix, Window inWin) {
 
         // Check default request
         if (outWin.linehi == 0 && outWin.pixhi == 0) {
@@ -359,25 +381,23 @@ public class LinearAlgebraUtils {
             throw new IllegalArgumentException("setdata: wrong input.3");
         }
 
-        //// Fill data ////
-        int sizeLin = (int) inWin.lines() * 2;
-//        int sizeLin = (int) inWin.lines();
-        for (int i = (int) outWin.pixlo, j = (int) inWin.pixlo; i <= outWin.pixhi; i++, j++) {
+        //// Fill data: one row-major line segment per window line, [re,im] interleaved ////
+        final int sizePix = (int) inWin.pixels() * 2;
+        for (long i = outWin.linelo, j = inWin.linelo; i <= outWin.linehi; i++, j++) {
 
-            int startIn = (int) (j * (2 * inMatrix.rows) + (2 * inWin.linelo));
-            int startOut = (int) (i * (2 * outMatrix.rows) + (2 * outWin.linelo));
+            int startIn = (int) (2 * (j * inMatrix.columns + inWin.pixlo));
+            int startOut = (int) (2 * (i * outMatrix.columns + outWin.pixlo));
 
-            System.arraycopy(inMatrix.data, startIn, outMatrix.data, startOut, sizeLin);
+            System.arraycopy(inMatrix.data, startIn, outMatrix.data, startOut, sizePix);
         }
     }
 
-    public static void setdata(ComplexDoubleMatrix outMatrix, ComplexDoubleMatrix inMatrix, Window inWin) {
+    public static void setdata(DComplexMatrix outMatrix, DComplexMatrix inMatrix, Window inWin) {
         setdata(outMatrix, new Window(0, outMatrix.rows - 1, 0, outMatrix.columns - 1), inMatrix, inWin);
     }
 
-    public static void setdata(DoubleMatrix outMatrix, DoubleMatrix inMatrix, Window inWin) {
-        //setdata(outMatrix, new Window(0, outMatrix.rows, 0, outMatrix.columns), inMatrix, inWin);
-        setdata(outMatrix, new Window(0, outMatrix.rows - 1, 0, outMatrix.columns - 1), inMatrix, inWin);
+    public static void setdata(DMatrixRMaj outMatrix, DMatrixRMaj inMatrix, Window inWin) {
+        setdata(outMatrix, new Window(0, outMatrix.numRows - 1, 0, outMatrix.numCols - 1), inMatrix, inWin);
     }
 
 
@@ -409,8 +429,8 @@ public class LinearAlgebraUtils {
         }
     }
 
-    public static void chol_inplace(DoubleMatrix inMatrix) {
-        final int N = inMatrix.rows;
+    public static void chol_inplace(DMatrixRMaj inMatrix) {
+        final int N = inMatrix.numRows;
         double sum;
         for (int i = 0; i < N; ++i) {
             for (int j = i; j < N; ++j) {
@@ -422,9 +442,9 @@ public class LinearAlgebraUtils {
                     if (sum <= 0.) {
                         logger.severe("choles: internal: inMatrix not pos. def.");
                     }
-                    inMatrix.put(i, i, Math.sqrt(sum));
+                    inMatrix.set(i, i, Math.sqrt(sum));
                 } else {
-                    inMatrix.put(j, i, sum / inMatrix.get(i, i));
+                    inMatrix.set(j, i, sum / inMatrix.get(i, i));
                 }
             }
         }
@@ -443,24 +463,24 @@ public class LinearAlgebraUtils {
         return outMatrix;
     }
 
-    public static void invert_inplace(DoubleMatrix inMatrix) {
+    public static void invert_inplace(DMatrixRMaj inMatrix) {
         chol_inplace(inMatrix);
         invertChol_inplace(inMatrix);
         arrangeCholesky_inplace(inMatrix);
     }
 
-    public static DoubleMatrix invert(DoubleMatrix inMatrix) {
-        DoubleMatrix outMatrix = inMatrix.dup();
+    public static DMatrixRMaj invert(DMatrixRMaj inMatrix) {
+        DMatrixRMaj outMatrix = inMatrix.copy();
         invert_inplace(outMatrix);
         return outMatrix;
     }
 
 
-    public static void arrangeCholesky_inplace(DoubleMatrix inMatrix) {
+    public static void arrangeCholesky_inplace(DMatrixRMaj inMatrix) {
         // assume squared
-        for (int i = 0; i < inMatrix.rows; i++) {
+        for (int i = 0; i < inMatrix.numRows; i++) {
             for (int j = 0; j < i; j++) {
-                inMatrix.put(j, i, inMatrix.get(i, j));
+                inMatrix.set(j, i, inMatrix.get(i, j));
             }
         }
     }

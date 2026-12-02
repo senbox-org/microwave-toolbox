@@ -3,10 +3,8 @@ package org.jlinda.core.utils;
 import org.esa.snap.core.datamodel.ProductData;
 import org.esa.snap.core.gpf.Tile;
 import org.esa.snap.engine_utilities.gpf.TileIndex;
-import org.jblas.ComplexDouble;
-import org.jblas.ComplexDoubleMatrix;
-import org.jblas.DoubleMatrix;
-import org.jblas.FloatMatrix;
+import org.ejml.data.DMatrixRMaj;
+import org.jlinda.core.utils.complex.DComplexMatrix;
 
 import java.awt.*;
 
@@ -18,30 +16,26 @@ import java.awt.*;
 public class TileUtilsDoris {
 
     // see javadoc for Tile (interface)
-    public static ComplexDoubleMatrix pullComplexDoubleMatrix(final Tile tile1, final Tile tile2) {
+    public static DComplexMatrix pullComplexDoubleMatrix(final Tile tile1, final Tile tile2) {
 
         final int height = tile1.getHeight();
         final int width = tile1.getWidth();
-        final ComplexDoubleMatrix result = new ComplexDoubleMatrix(height, width);
+        final DComplexMatrix result = new DComplexMatrix(height, width);
+        final double[] data = result.data;
+        final int n = height * width;
 
         final ProductData samples1 = tile1.getRawSamples();
 
+        // raw samples and matrix are both row-major: element k is pixel (k / width, k % width)
         if (tile2 != null) {
             final ProductData samples2 = tile2.getRawSamples();
-
-            for (int y = 0; y < height; y++) {
-                final int stride = y * width;
-                for (int x = 0; x < width; x++) {
-                    result.put(y, x, new ComplexDouble(samples1.getElemDoubleAt(stride + x),
-                            samples2.getElemDoubleAt(stride + x)));
-                }
+            for (int k = 0; k < n; k++) {
+                data[2 * k] = samples1.getElemDoubleAt(k);
+                data[2 * k + 1] = samples2.getElemDoubleAt(k);
             }
         } else {
-            for (int y = 0; y < height; y++) {
-                final int stride = y * width;
-                for (int x = 0; x < width; x++) {
-                    result.put(y, x, new ComplexDouble(samples1.getElemDoubleAt(stride + x), 0.0));
-                }
+            for (int k = 0; k < n; k++) {
+                data[2 * k] = samples1.getElemDoubleAt(k);
             }
         }
 
@@ -51,19 +45,18 @@ public class TileUtilsDoris {
     }
 
     // see javadoc for Tile (interface)
-    public static DoubleMatrix pullDoubleMatrix(final Tile tile) {
+    public static DMatrixRMaj pullDoubleMatrix(final Tile tile) {
 
         final int height = tile.getHeight();
         final int width = tile.getWidth();
-        final DoubleMatrix result = new DoubleMatrix(height, width);
+        final DMatrixRMaj result = new DMatrixRMaj(height, width);
+        final double[] data = result.data;
+        final int n = height * width;
 
         final ProductData samples = tile.getRawSamples();
 
-        for (int y = 0; y < height; y++) {
-            final int stride = y * width;
-            for (int x = 0; x < width; x++) {
-                result.put(y, x, samples.getElemDoubleAt(stride + x));
-            }
+        for (int k = 0; k < n; k++) {
+            data[k] = samples.getElemDoubleAt(k);
         }
 
         samples.dispose();
@@ -71,20 +64,7 @@ public class TileUtilsDoris {
         return result;
     }
 
-    public static void pushFloatMatrix(FloatMatrix data, Tile tile, Rectangle rect) {
-        ProductData samples = tile.getRawSamples(); // checkout
-        final int width = tile.getWidth();
-        for (int y = 0, rowIdx = 0; y < rect.getHeight(); y++, rowIdx++) {
-            final int stride = y * width;
-            for (int x = 0, columnIdx = 0; x < rect.getWidth(); x++, columnIdx++) {
-                samples.setElemFloatAt(stride + x, data.get(rowIdx, columnIdx));
-            }
-        }
-        tile.setRawSamples(samples); // commit
-        samples.dispose();
-    }
-
-    public static void pushFloatMatrix(DoubleMatrix data, Tile tile, Rectangle rect) {
+    public static void pushFloatMatrix(DMatrixRMaj data, Tile tile, Rectangle rect) {
 
         final ProductData samples = tile.getRawSamples(); // checkout
         final int width = (int) rect.getWidth();
@@ -99,7 +79,7 @@ public class TileUtilsDoris {
         samples.dispose();
     }
 
-    public static void pushDoubleMatrix(final DoubleMatrix data, final Tile tile, final Rectangle rect) {
+    public static void pushDoubleMatrix(final DMatrixRMaj data, final Tile tile, final Rectangle rect) {
 
         final int maxX = rect.x + rect.width;
         final int maxY = rect.y + rect.height;
@@ -114,7 +94,7 @@ public class TileUtilsDoris {
         }
     }
 
-    public static void pushDoubleMatrix(DoubleMatrix data, Tile tile, Rectangle rect, int y0, int x0) {
+    public static void pushDoubleMatrix(DMatrixRMaj data, Tile tile, Rectangle rect, int y0, int x0) {
 
         final ProductData samples = tile.getRawSamples(); // checkout
         final int width = (int) rect.getWidth();
@@ -157,42 +137,22 @@ public class TileUtilsDoris {
         }
     }
 
-    public static void pushDoubleMatrix(FloatMatrix data, Tile tile, Rectangle rect) {
+    public static void pushComplexFloatMatrix(DComplexMatrix cplxData, Tile tileReal, Tile tileImag, Rectangle rect) {
 
-        final ProductData samples = tile.getRawSamples(); // checkout
-        final int width = (int) rect.getWidth();
-
-        for (int y = 0, rowIdx = 0; y < rect.getHeight(); y++, rowIdx++) {
-            final int stride = y * width;
-            for (int x = 0, columnIdx = 0; x < rect.getWidth(); x++, columnIdx++) {
-                samples.setElemDoubleAt(stride + x, (double) data.get(rowIdx, columnIdx));
-            }
-        }
-        tile.setRawSamples(samples); // commit
-        samples.dispose();
-    }
-
-    public static void pushComplexFloatMatrix(ComplexDoubleMatrix cplxData, Tile tileReal, Tile tileImag, Rectangle rect) {
-
-        // TOO SLOW?
         final int width = (int) rect.getWidth();
         final int height = (int) rect.getHeight();
         final ProductData samplesReal = tileReal.getRawSamples(); // checkout
         final ProductData samplesImag = tileImag.getRawSamples(); // checkout
-
-        int arrayIdx;
-        int row = 0;
-        int column;
+        final double[] data = cplxData.data;
+        final int columns = cplxData.columns;
 
         for (int y = 0; y < height; y++) {
-            column = 0;
             for (int x = 0; x < width; x++) {
-                arrayIdx = y * width + x;
-                samplesReal.setElemFloatAt(arrayIdx, (float) cplxData.real().get(row, column));
-                samplesImag.setElemFloatAt(arrayIdx, (float) cplxData.imag().get(row, column));
-                column++;
+                final int arrayIdx = y * width + x;
+                final int k = 2 * (y * columns + x);
+                samplesReal.setElemFloatAt(arrayIdx, (float) data[k]);
+                samplesImag.setElemFloatAt(arrayIdx, (float) data[k + 1]);
             }
-            row++;
         }
 
         tileReal.setRawSamples(samplesReal); // commit
@@ -204,24 +164,24 @@ public class TileUtilsDoris {
     }
 
     public static void pushComplexDoubleMatrix(
-            final ComplexDoubleMatrix data, final Tile tileI, final Tile tileQ, final Rectangle rect) {
+            final DComplexMatrix data, final Tile tileI, final Tile tileQ, final Rectangle rect) {
 
         final int maxX = rect.x + rect.width;
         final int maxY = rect.y + rect.height;
 
         final ProductData samplesReal = tileI.getDataBuffer();
         final ProductData samplesImag = tileQ.getDataBuffer();
-        final DoubleMatrix dataReal = data.real();
-        final DoubleMatrix dataImag = data.imag();
+        final double[] d = data.data;
+        final int columns = data.columns;
 
         final TileIndex tgtIndex = new TileIndex(tileI);
         for (int y = rect.y; y < maxY; y++) {
             tgtIndex.calculateStride(y);
             final int yy = y - rect.y;
             for (int x = rect.x; x < maxX; x++) {
-                final int xx = x - rect.x;
-                samplesReal.setElemFloatAt(tgtIndex.getIndex(x), (float)dataReal.get(yy, xx));
-                samplesImag.setElemFloatAt(tgtIndex.getIndex(x), (float)dataImag.get(yy, xx));
+                final int k = 2 * (yy * columns + x - rect.x);
+                samplesReal.setElemFloatAt(tgtIndex.getIndex(x), (float) d[k]);
+                samplesImag.setElemFloatAt(tgtIndex.getIndex(x), (float) d[k + 1]);
             }
         }
     }

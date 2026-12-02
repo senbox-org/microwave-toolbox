@@ -1,14 +1,14 @@
 package org.jlinda.core.geocode;
 
-import org.jblas.ComplexDoubleMatrix;
-import org.jblas.DoubleMatrix;
-import org.jblas.MatrixFunctions;
+import org.ejml.data.DMatrixRMaj;
 import org.jlinda.core.Baseline;
 import org.jlinda.core.Orbit;
 import org.jlinda.core.SLCImage;
 import org.jlinda.core.Window;
+import org.jlinda.core.utils.DMatrixUtils;
 import org.jlinda.core.utils.MathUtils;
 import org.jlinda.core.utils.PolyUtils;
+import org.jlinda.core.utils.complex.DComplexMatrix;
 
 /**
  * DInSAR core class
@@ -63,10 +63,10 @@ public class DInSAR {
     private volatile Window dataWindow;
     private Window tileWindow;
 
-    private DoubleMatrix topoData;
-    private ComplexDoubleMatrix defoData;
+    private DMatrixRMaj topoData;
+    private DComplexMatrix defoData;
 
-    private DoubleMatrix rhs;
+    private DMatrixRMaj rhs;
 
     public DInSAR(SLCImage masterMeta, Orbit masterOrbit,
                   SLCImage slaveDefoMeta, Orbit slaveDefoOrbit,
@@ -92,15 +92,15 @@ public class DInSAR {
         this.tileWindow = tileWindow;
     }
 
-    public void setTopoData(DoubleMatrix topoData) {
+    public void setTopoData(DMatrixRMaj topoData) {
         this.topoData = topoData;
     }
 
-    public void setDefoData(ComplexDoubleMatrix defoData) {
+    public void setDefoData(DComplexMatrix defoData) {
         this.defoData = defoData;
     }
 
-    public ComplexDoubleMatrix getDefoData() {
+    public DComplexMatrix getDefoData() {
         return defoData;
     }
 
@@ -118,10 +118,10 @@ public class DInSAR {
         // .....in window for topoData/defoData
         final int nPoints = 200;
         final int[][] positionArray = MathUtils.distributePoints(nPoints, masterMeta.getCurrentWindow());
-        DoubleMatrix position = new DoubleMatrix(nPoints, 2);
+        DMatrixRMaj position = new DMatrixRMaj(nPoints, 2);
         for (int i = 0; i < nPoints; i++) {
-            position.put(i, 0, positionArray[i][0]);
-            position.put(i, 1, positionArray[i][1]);
+            position.set(i, 0, positionArray[i][0]);
+            position.set(i, 1, positionArray[i][1]);
         }
 
         // model baselines
@@ -131,22 +131,25 @@ public class DInSAR {
         Baseline defoBaseline = new Baseline();
         defoBaseline.model(masterMeta, slaveDefoMeta, masterOrbit, slaveDefoOrbit);
 
-        DoubleMatrix bPerpTopo = new DoubleMatrix(nPoints);
-        DoubleMatrix bPerpDefo = new DoubleMatrix(nPoints);
+        DMatrixRMaj bPerpTopo = new DMatrixRMaj(nPoints, 1);
+        DMatrixRMaj bPerpDefo = new DMatrixRMaj(nPoints, 1);
 
         for (int i = 0; i < nPoints; ++i) {
-            bPerpTopo.put(i, topoBaseline.getBperp(position.get(i, 0), position.get(i, 1), 0));
-            bPerpDefo.put(i, defoBaseline.getBperp(position.get(i, 0), position.get(i, 1), 0));
+            bPerpTopo.set(i, topoBaseline.getBperp(position.get(i, 0), position.get(i, 1), 0));
+            bPerpDefo.set(i, defoBaseline.getBperp(position.get(i, 0), position.get(i, 1), 0));
         }
 
         // Now model ratio bPerpDefo/bPerpTopo as linear ______
         //   ...r(l,p) = a00 + a10*l + a01*p ______
         //   ...give stats on max. error ______
 
-        DoubleMatrix baselineRatio = bPerpDefo.div(bPerpTopo);
+        DMatrixRMaj baselineRatio = new DMatrixRMaj(nPoints, 1);
+        for (int i = 0; i < nPoints; ++i) {
+            baselineRatio.data[i] = bPerpDefo.data[i] / bPerpTopo.data[i];
+        }
 
-        rhs = new DoubleMatrix(PolyUtils.polyFit2D(normalize(position.getColumn(0), minL, maxL),
-                normalize(position.getColumn(1), minP, maxP), baselineRatio, 1));
+        rhs = DMatrixUtils.column(PolyUtils.polyFit2D(normalize(DMatrixUtils.getColumn(position, 0), minL, maxL),
+                normalize(DMatrixUtils.getColumn(position, 1), minP, maxP), baselineRatio, 1));
 
         // TODO: polyfit will trigger a warning on e_hat larger than expected, for DInSAR e_hat has to be scaled!
 /*
@@ -170,7 +173,7 @@ public class DInSAR {
 
     }
 
-    public void applyDInSAR(final Window tileWindow, final ComplexDoubleMatrix defoData, final DoubleMatrix topoData) {
+    public void applyDInSAR(final Window tileWindow, final DComplexMatrix defoData, final DMatrixRMaj topoData) {
 
         // Normalization factors for polynomial
         double minL = dataWindow.linelo;
@@ -178,21 +181,27 @@ public class DInSAR {
         double minP = dataWindow.pixlo;
         double maxP = dataWindow.pixhi;
 
-        DoubleMatrix azimuthAxisNormalize = DoubleMatrix.linspace((int) tileWindow.linelo, (int) tileWindow.linehi, defoData.rows);
+        DMatrixRMaj azimuthAxisNormalize = DMatrixUtils.linspace((int) tileWindow.linelo, (int) tileWindow.linehi, defoData.rows);
         normalize_inplace(azimuthAxisNormalize, minL, maxL);
 
-        DoubleMatrix rangeAxisNormalize = DoubleMatrix.linspace((int) tileWindow.pixlo, (int) tileWindow.pixhi, defoData.columns);
+        DMatrixRMaj rangeAxisNormalize = DMatrixUtils.linspace((int) tileWindow.pixlo, (int) tileWindow.pixhi, defoData.columns);
         normalize_inplace(rangeAxisNormalize, minP, maxP);
 
-        DoubleMatrix ratio = PolyUtils.polyval(azimuthAxisNormalize, rangeAxisNormalize, rhs, PolyUtils.degreeFromCoefficients(rhs.length));
+        DMatrixRMaj ratio = PolyUtils.polyval(azimuthAxisNormalize, rangeAxisNormalize, rhs, PolyUtils.degreeFromCoefficients(rhs.getNumElements()));
 
-        DoubleMatrix scaledTopo = topoData.mul(ratio);
-        ComplexDoubleMatrix ratioBaselinesCplx = new ComplexDoubleMatrix(MatrixFunctions.cos(scaledTopo), MatrixFunctions.sin(scaledTopo).neg());
+        // phase factor exp(-i * topo * ratio)
+        final int n = defoData.length;
+        final DComplexMatrix ratioBaselinesCplx = new DComplexMatrix(defoData.rows, defoData.columns);
+        for (int i = 0; i < n; i++) {
+            final double scaledTopo = topoData.data[i] * ratio.data[i];
+            ratioBaselinesCplx.data[2 * i] = Math.cos(scaledTopo);
+            ratioBaselinesCplx.data[2 * i + 1] = -Math.sin(scaledTopo);
+        }
 
-        // check whether any NaNs are coming from unwrapped data
-        for (int i = 0; i < defoData.length; i++) {
-            if (Double.isNaN(defoData.data[i])) {
-                defoData.data[i] = 0.0d;
+        // NaNs in the unwrapped data (real or imaginary part) become zero
+        for (int k = 0; k < 2 * n; k++) {
+            if (Double.isNaN(defoData.data[k])) {
+                defoData.data[k] = 0.0d;
             }
         }
         defoData.muli(ratioBaselinesCplx);
@@ -211,15 +220,18 @@ public class DInSAR {
         return linspace(lower, upper, 100);
     }
 
-    private void normalize_inplace(DoubleMatrix data, double min, double max) {
-        data.subi(.5 * (min + max));
-        data.divi(.25 * (max - min));
+    private void normalize_inplace(DMatrixRMaj data, double min, double max) {
+        final double shift = .5 * (min + max);
+        final double scale = .25 * (max - min);
+        final int n = data.getNumElements();
+        for (int i = 0; i < n; i++) {
+            data.data[i] = (data.data[i] - shift) / scale;
+        }
     }
 
-    private DoubleMatrix normalize(DoubleMatrix in, double min, double max) {
-        DoubleMatrix out = in.dup();
-        out.subi(.5 * (min + max));
-        out.divi(.25 * (max - min));
+    private DMatrixRMaj normalize(DMatrixRMaj in, double min, double max) {
+        DMatrixRMaj out = in.copy();
+        normalize_inplace(out, min, max);
         return out;
     }
 

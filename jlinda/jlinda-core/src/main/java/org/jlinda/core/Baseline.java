@@ -2,14 +2,14 @@ package org.jlinda.core;
 
 import org.apache.commons.math3.util.FastMath;
 import org.esa.snap.core.util.SystemUtils;
-import org.jblas.Decompose;
-import org.jblas.DoubleMatrix;
-import org.jblas.Solve;
+import org.ejml.data.DMatrixRMaj;
+import org.ejml.dense.row.factory.LinearSolverFactory_DDRM;
+import org.ejml.interfaces.linsol.LinearSolverDense;
+import org.jlinda.core.utils.DMatrixUtils;
 import org.jlinda.core.utils.LinearAlgebraUtils;
 
 import java.util.logging.Logger;
 
-import static org.jblas.MatrixFunctions.abs;
 import static org.jlinda.core.utils.LinearAlgebraUtils.matTxmat;
 import static org.jlinda.core.utils.MathUtils.rad2deg;
 import static org.jlinda.core.utils.PolyUtils.normalize2;
@@ -57,10 +57,10 @@ public class Baseline {
 
     // TODO: refactor to SmallDoubleMatrix class
     // --- Coefficients ---
-    private DoubleMatrix bperpCoeffs;          // perpendicular baseline
-    private DoubleMatrix bparCoeffs;           // parallel baseline
-    private DoubleMatrix thetaCoeffs;          // viewing angle
-    private DoubleMatrix thetaIncCoeffs;      // incidence angle to satellite
+    private DMatrixRMaj bperpCoeffs;          // perpendicular baseline
+    private DMatrixRMaj bparCoeffs;           // parallel baseline
+    private DMatrixRMaj thetaCoeffs;          // viewing angle
+    private DMatrixRMaj thetaIncCoeffs;      // incidence angle to satellite
     //double avg_height_ambiguity;  //center height ambiguity
 
     // constants for baseline modeling
@@ -89,12 +89,18 @@ public class Baseline {
      * a110*l*p + a101*l*h + a011*p*h +
      * a200*l^2 + a020*p^2 + a002*h^2
      */
-    private static double polyVal(final DoubleMatrix C,
+    private static DMatrixRMaj solveWith(final LinearSolverDense<DMatrixRMaj> solver, final DMatrixRMaj rhs) {
+        final DMatrixRMaj x = new DMatrixRMaj(rhs.numRows, rhs.numCols);
+        solver.solve(rhs, x);
+        return x;
+    }
+
+    private static double polyVal(final DMatrixRMaj C,
                            final double line,
                            final double pixel,
                            final double height) throws Exception {
 
-        if (C.length != 10) {
+        if (C.getNumElements() != 10) {
             throw new Exception();
         } else {
             double line2 = line*line;
@@ -182,19 +188,19 @@ public class Baseline {
         // Note: for stability of normalmatrix, fill aMatrix with normalized line, etc.
 
         // perpendicular baseline
-        DoubleMatrix bPerpMatrix = new DoubleMatrix(N_POINTS_AZI * N_POINTS_RNG * N_HEIGHTS, 1);
+        DMatrixRMaj bPerpMatrix = new DMatrixRMaj(N_POINTS_AZI * N_POINTS_RNG * N_HEIGHTS, 1);
 
         // parallel baseline
-        DoubleMatrix bParMatrix = new DoubleMatrix(N_POINTS_AZI * N_POINTS_RNG * N_HEIGHTS, 1);
+        DMatrixRMaj bParMatrix = new DMatrixRMaj(N_POINTS_AZI * N_POINTS_RNG * N_HEIGHTS, 1);
 
         // viewing angle
-        DoubleMatrix thetaMatrix = new DoubleMatrix(N_POINTS_AZI * N_POINTS_RNG * N_HEIGHTS, 1);
+        DMatrixRMaj thetaMatrix = new DMatrixRMaj(N_POINTS_AZI * N_POINTS_RNG * N_HEIGHTS, 1);
 
         // incidence angle
-        DoubleMatrix thetaIncMatrix = new DoubleMatrix(N_POINTS_AZI * N_POINTS_RNG * N_HEIGHTS, 1);
+        DMatrixRMaj thetaIncMatrix = new DMatrixRMaj(N_POINTS_AZI * N_POINTS_RNG * N_HEIGHTS, 1);
 
         // design matrix
-        DoubleMatrix aMatrix = new DoubleMatrix(N_POINTS_AZI * N_POINTS_RNG * N_HEIGHTS, numCoeffs);
+        DMatrixRMaj aMatrix = new DMatrixRMaj(N_POINTS_AZI * N_POINTS_RNG * N_HEIGHTS, numCoeffs);
 
 
         // Loop over heights(k), lines(i), pixels(j) to estimate baseline
@@ -261,29 +267,29 @@ public class Baseline {
                     final double thetaInc = computeIncAngle(pointOnMasterOrb, pointOnEllips); // [rad]!!!
 
                     // Modelling of bPerp(l,p) = a00 + a10*l + a01*p
-                    bPerpMatrix.put(cnt, 0, bPerp);
-                    bParMatrix.put(cnt, 0, bPar);
-                    thetaMatrix.put(cnt, 0, theta);
-                    thetaIncMatrix.put(cnt, 0, thetaInc);
+                    bPerpMatrix.set(cnt, 0, bPerp);
+                    bParMatrix.set(cnt, 0, bPar);
+                    thetaMatrix.set(cnt, 0, theta);
+                    thetaIncMatrix.set(cnt, 0, thetaInc);
 
                     // --- b(l,p,h) = a000 +
                     //                a100*l   + a010*p   + a001*h   +
                     //                a110*l*p + a101*l*h + a011*p*h +
                     //                a200*l^2 + a020*p^2 + a002*h^2
-                    aMatrix.put(cnt, 0, 1.0);
-                    aMatrix.put(cnt, 1, normalize2(line, linMin, linMax));
+                    aMatrix.set(cnt, 0, 1.0);
+                    aMatrix.set(cnt, 1, normalize2(line, linMin, linMax));
 
-                    aMatrix.put(cnt, 2, normalize2(pixel, pixMin, pixMax));
-                    aMatrix.put(cnt, 3, normalize2(height, hMin, hMax));
-                    aMatrix.put(cnt, 4, normalize2(line, linMin, linMax) * normalize2(pixel, pixMin, pixMax));
-                    aMatrix.put(cnt, 5, normalize2(line, linMin, linMax) * normalize2(height, hMin, hMax));
-                    aMatrix.put(cnt, 6, normalize2(pixel, pixMin, pixMax) * normalize2(height, hMin, hMax));
+                    aMatrix.set(cnt, 2, normalize2(pixel, pixMin, pixMax));
+                    aMatrix.set(cnt, 3, normalize2(height, hMin, hMax));
+                    aMatrix.set(cnt, 4, normalize2(line, linMin, linMax) * normalize2(pixel, pixMin, pixMax));
+                    aMatrix.set(cnt, 5, normalize2(line, linMin, linMax) * normalize2(height, hMin, hMax));
+                    aMatrix.set(cnt, 6, normalize2(pixel, pixMin, pixMax) * normalize2(height, hMin, hMax));
                     double line2 = normalize2(line, linMin, linMax);
-                    aMatrix.put(cnt, 7, line2*line2);
+                    aMatrix.set(cnt, 7, line2*line2);
                     double pixel2 = normalize2(pixel, pixMin, pixMax);
-                    aMatrix.put(cnt, 8, pixel2*pixel2);
+                    aMatrix.set(cnt, 8, pixel2*pixel2);
                     double height2 = normalize2(height, hMin, hMax);
-                    aMatrix.put(cnt, 9, height2*height2);
+                    aMatrix.set(cnt, 9, height2*height2);
                     cnt++;
 
                     // b/alpha representation of baseline
@@ -313,14 +319,14 @@ public class Baseline {
         } // loop heights
 
         // Model all Baselines as 2d polynomial of degree 1
-        DoubleMatrix nMatrix = matTxmat(aMatrix, aMatrix);
-        DoubleMatrix rhsBperp = matTxmat(aMatrix, bPerpMatrix);
-        DoubleMatrix rhsBpar = matTxmat(aMatrix, bParMatrix);
-        DoubleMatrix rhsTheta = matTxmat(aMatrix, thetaMatrix);
-        DoubleMatrix rhsThetaInc = matTxmat(aMatrix, thetaIncMatrix);
-//        DoubleMatrix Qx_hat   = nMatrix;
+        DMatrixRMaj nMatrix = DMatrixUtils.multInner(aMatrix);
+        DMatrixRMaj rhsBperp = matTxmat(aMatrix, bPerpMatrix);
+        DMatrixRMaj rhsBpar = matTxmat(aMatrix, bParMatrix);
+        DMatrixRMaj rhsTheta = matTxmat(aMatrix, thetaMatrix);
+        DMatrixRMaj rhsThetaInc = matTxmat(aMatrix, thetaIncMatrix);
 
-        final DoubleMatrix Qx_hat = LinearAlgebraUtils.invertChol(Decompose.cholesky(nMatrix).transpose());
+        // lower Cholesky factor L (N = L Lᵀ), inverted by the in-house routine
+        final DMatrixRMaj Qx_hat = LinearAlgebraUtils.invertChol(DMatrixUtils.transpose(DMatrixUtils.choleskyUpper(nMatrix)));
 
         // TODO: refactor to _internal_ cholesky decomposition
         // choles(Qx_hat);               // Cholesky factorisation normalmatrix
@@ -330,17 +336,21 @@ public class Baseline {
         // solvechol(Qx_hat,rhsThetaInc);   // Solution Theta_inc coefficients in rhsThetaInc
         // invertchol(Qx_hat);           // Covariance matrix of normalized unknowns
 
-        rhsBperp = Solve.solvePositive(nMatrix, rhsBperp);
-        rhsBpar = Solve.solvePositive(nMatrix, rhsBpar);
-        rhsTheta = Solve.solvePositive(nMatrix, rhsTheta);
-        rhsThetaInc = Solve.solvePositive(nMatrix, rhsThetaInc);
+        final LinearSolverDense<DMatrixRMaj> cholSolver = LinearSolverFactory_DDRM.chol(nMatrix.numRows);
+        if (!cholSolver.setA(nMatrix.copy())) {
+            throw new IllegalStateException("BASELINE: normal matrix is not positive definite");
+        }
+        rhsBperp = solveWith(cholSolver, rhsBperp);
+        rhsBpar = solveWith(cholSolver, rhsBpar);
+        rhsTheta = solveWith(cholSolver, rhsTheta);
+        rhsThetaInc = solveWith(cholSolver, rhsThetaInc);
 
         // Info on inversion, normalization is ok______
-        final DoubleMatrix yHatBperp = aMatrix.mmul(rhsBperp);
-        final DoubleMatrix eHatBperp = bPerpMatrix.sub(yHatBperp);
-        //DoubleMatrix Qe_hat  = Qy - Qy_hat;
-        //DoubleMatrix y_hatT  = aMatrix * rhsTheta;
-        //DoubleMatrix e_hatT  = thetaMatrix - y_hatT;
+        final DMatrixRMaj yHatBperp = DMatrixUtils.mmul(aMatrix, rhsBperp);
+        final DMatrixRMaj eHatBperp = DMatrixUtils.sub(bPerpMatrix, yHatBperp);
+        //DMatrixRMaj Qe_hat  = Qy - Qy_hat;
+        //DMatrixRMaj y_hatT  = aMatrix * rhsTheta;
+        //DMatrixRMaj e_hatT  = thetaMatrix - y_hatT;
 
         // Copy estimated coefficients to private fields
         bperpCoeffs = rhsBperp;
@@ -349,13 +359,17 @@ public class Baseline {
         thetaIncCoeffs = rhsThetaInc;
 
         // Test inverse -- repair matrix!!!
-        for (int i = 0; i < Qx_hat.rows; i++) {
+        for (int i = 0; i < Qx_hat.numRows; i++) {
             for (int j = 0; j < i; j++) {
-                Qx_hat.put(j, i, Qx_hat.get(i, j));
+                Qx_hat.set(j, i, Qx_hat.get(i, j));
             }
         }
 
-        final double maxDev = abs(nMatrix.mmul(Qx_hat).sub(DoubleMatrix.eye(Qx_hat.rows))).max();
+        final DMatrixRMaj check = DMatrixUtils.mmul(nMatrix, Qx_hat);
+        for (int i = 0; i < Qx_hat.numRows; i++) {
+            check.add(i, i, -1.0);
+        }
+        final double maxDev = DMatrixUtils.normmax(check);
 
         //logger.info("BASELINE: max(abs(nMatrix*inv(nMatrix)-I)) = " + maxDev);
 
@@ -385,7 +399,7 @@ public class Baseline {
 //        logger.info("Bperp_a200 = " + rhsBperp.get(7, 0));
 //        logger.info("Bperp_a020 = " + rhsBperp.get(8, 0));
 //        logger.info("Bperp_a002 = " + rhsBperp.get(9, 0));
-        double maxerr = (abs(eHatBperp)).max();
+        double maxerr = DMatrixUtils.normmax(eHatBperp);
 
         if (maxerr > 2.00) {
             logger.warning("Max. error bperp modeling at 3D datapoints: " + maxerr + "m");

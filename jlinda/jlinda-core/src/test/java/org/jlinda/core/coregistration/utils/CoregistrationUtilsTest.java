@@ -1,8 +1,8 @@
 package org.jlinda.core.coregistration.utils;
 
-import org.jblas.ComplexDouble;
-import org.jblas.ComplexDoubleMatrix;
-import org.jblas.DoubleMatrix;
+import org.ejml.data.DMatrixRMaj;
+import org.jlinda.core.utils.complex.DComplex;
+import org.jlinda.core.utils.complex.DComplexMatrix;
 import org.junit.FixMethodOrder;
 import org.junit.Test;
 import org.junit.runners.MethodSorters;
@@ -21,7 +21,7 @@ public class CoregistrationUtilsTest {
     @Test
     public void firstTest_localSum() throws Exception {
         final double[][] m = {{3, 1, 4}, {1, 5, 9}, {2, 6, 5}};
-        final DoubleMatrix localSumTable = CoregistrationUtils.computeLocalSum(new DoubleMatrix(m), 3, 3);
+        final DMatrixRMaj localSumTable = CoregistrationUtils.computeLocalSum(new DMatrixRMaj(m), 3, 3);
 
         final double[][] expected = {
                 {3, 4, 8, 5, 4},
@@ -29,8 +29,8 @@ public class CoregistrationUtilsTest {
                 {6, 18, 36, 30, 18},
                 {3, 14, 28, 25, 14},
                 {2, 8, 13, 11, 5}};
-        assertEquals(5, localSumTable.rows);
-        assertEquals(5, localSumTable.columns);
+        assertEquals(5, localSumTable.numRows);
+        assertEquals(5, localSumTable.numCols);
         for (int l = 0; l < 5; l++) {
             for (int p = 0; p < 5; p++) {
                 assertEquals("(" + l + "," + p + ")", expected[l][p], localSumTable.get(l, p), 1e-12);
@@ -40,9 +40,9 @@ public class CoregistrationUtilsTest {
         // non-square window: brute-force box sums of a 4 x 2 input
         final double[][] r = {{1, 2}, {3, 4}, {5, 6}, {7, 8}};
         final int L = 4, P = 2;
-        final DoubleMatrix rect = CoregistrationUtils.computeLocalSum(new DoubleMatrix(r), L, P);
-        assertEquals(2 * L - 1, rect.rows);
-        assertEquals(2 * P - 1, rect.columns);
+        final DMatrixRMaj rect = CoregistrationUtils.computeLocalSum(new DMatrixRMaj(r), L, P);
+        assertEquals(2 * L - 1, rect.numRows);
+        assertEquals(2 * P - 1, rect.numCols);
         for (int l = 0; l < 2 * L - 1; l++) {
             for (int p = 0; p < 2 * P - 1; p++) {
                 double sum = 0;
@@ -171,12 +171,12 @@ public class CoregistrationUtilsTest {
     /** sI is mI shifted by 0.3 pixel in range: expect azimuth offset 0 and range offset 0.3. */
     private static void assertShift(final double[][] mI, final double[][] sIr, final double[][] sIi,
                                     final int h, final int w) {
-        final ComplexDoubleMatrix master = new ComplexDoubleMatrix(h, w);
-        final ComplexDoubleMatrix slave = new ComplexDoubleMatrix(h, w);
+        final DComplexMatrix master = new DComplexMatrix(h, w);
+        final DComplexMatrix slave = new DComplexMatrix(h, w);
         for (int y = 0; y < h; y++) {
             for (int x = 0; x < w; x++) {
-                master.put(y, x, new ComplexDouble(mI[y][x], 0.0));
-                slave.put(y, x, new ComplexDouble(sIr[y][x], sIi[y][x]));
+                master.put(y, x, new DComplex(mI[y][x], 0.0));
+                slave.put(y, x, new DComplex(sIr[y][x], sIi[y][x]));
             }
         }
         final double[] offset = {0, 0};
@@ -187,7 +187,7 @@ public class CoregistrationUtilsTest {
 
         final String window = h + "x" + w + " window";
         assertEquals(window + " azimuth offset", 0.0, offset[0], 0.1);
-        assertEquals(window + " range offset", 0.3, Math.abs(offset[1]), 0.1);
+        assertEquals(window + " range offset", 0.3, offset[1], 0.1);
         assertTrue(window + " coherence " + coherence, coherence > 0.8 && coherence <= 1.0 + 1e-9);
     }
 }
