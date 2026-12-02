@@ -205,7 +205,7 @@ and `phi_obs` (per pixel) vary inside the tile loop.
 
 ## 8. Dependencies
 
-- jblas (already used by InterferogramOp / CoherenceOp) for `A^T W A`.
+- EJML (`ejml-ddense`, via snap-core) or plain Java for `A^T W A`. jblas, listed here originally, was removed from the toolbox in 2026-12 (see `jblas-to-EJML-Migration-Spec.md`).
 - Apache commons-math3 (already used by `ArcDataIntegration`) for SVD
   fallback and condition-number diagnostics.
 - No new third-party libs.

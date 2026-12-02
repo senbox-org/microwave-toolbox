@@ -146,7 +146,7 @@ public class LinearAlgebraUtilsTest {
 
     //// MATRIX ARITHMETIC ////
     @Test
-    public void testAbsMatrix_JBLAS() throws Exception {
+    public void testAbsMatrix() throws Exception {
         DMatrixRMaj SOL_33_ACTUAL_ABS = LinearAlgebraUtils.absMatrix(DMatrixUtils.column(SOL_33_EXPECTED));
         assertMatrixEquals(DMatrixUtils.column(SOL_33_EXPECTED_ABS), SOL_33_ACTUAL_ABS);
     }
@@ -162,7 +162,7 @@ public class LinearAlgebraUtilsTest {
     }
 
     @Test
-    public void testMatrixPower_JBLAS() throws Exception {
+    public void testMatrixPower() throws Exception {
         assertMatrixEquals(new DMatrixRMaj(A_PASCAL_33_SQUARED),
                 LinearAlgebraUtils.matrixPower(A_PASCAL_33, 3));
     }
@@ -175,13 +175,13 @@ public class LinearAlgebraUtilsTest {
 
 
     @Test
-    public void testDotmult_JBLAS() throws Exception {
+    public void testDotmult() throws Exception {
         DComplexMatrix A_PASCAL_22_CPLX_times2_ACTUAL = LinearAlgebraUtils.dotmult(A_PASCAL_22_CPLX, A_PASCAL_22_CPLX);
         assertMatrixEquals(A_PASCAL_22_CPLX_times2_EXPECTED, A_PASCAL_22_CPLX_times2_ACTUAL);
     }
 
     @Test
-    public void testDotmult_inplace_JBLAS() throws Exception {
+    public void testDotmult_inplace() throws Exception {
         DComplexMatrix A_PASCAL_22_CPLX_times2_ACTUAL = A_PASCAL_22_CPLX.dup();
 
         LinearAlgebraUtils.dotmult_inplace(A_PASCAL_22_CPLX_times2_ACTUAL, A_PASCAL_22_CPLX);
@@ -189,13 +189,13 @@ public class LinearAlgebraUtilsTest {
     }
 
     @Test
-    public void testMatTxmatDouble_JBLAS() throws Exception {
+    public void testMatTxmatDouble() throws Exception {
         DMatrixRMaj ATA_33_ACTUAL = LinearAlgebraUtils.matTxmat(A_33, A_33);
         assertMatrixEquals(ATA_33_EXPECTED, ATA_33_ACTUAL);
     }
 
     @Test
-    public void testMatTxmatComplex_JBLASS() throws Exception {
+    public void testMatTxmatComplex() throws Exception {
         DComplexMatrix ATA_33_CPLX_ACTUAL =
                 LinearAlgebraUtils.matTxmat(new DComplexMatrix(A_33, A_33), new DComplexMatrix(A_33, A_33));
         DMatrixRMaj ATA_33_times2 = ATA_33_EXPECTED.copy();
@@ -214,14 +214,14 @@ public class LinearAlgebraUtilsTest {
     }
 
     @Test
-    public void testWshift_inplace_JBLAS() throws Exception {
+    public void testWshift_inplace() throws Exception {
         DMatrixRMaj A_15_SHIFT_ACTUAL = A_15.copy();
         LinearAlgebraUtils.wshift_inplace(A_15_SHIFT_ACTUAL, 3);
         assertMatrixEquals(A_15_SHIFT_ACTUAL, A_15_SHIFT_EXPECTED);
     }
 
     @Test
-    public void testWshift_JBLAS() throws Exception {
+    public void testWshift() throws Exception {
         DMatrixRMaj A_15_SHIFT_ACTUAL = LinearAlgebraUtils.wshift(A_15, 3);
         assertMatrixEquals(A_15_SHIFT_ACTUAL, A_15_SHIFT_EXPECTED);
     }
@@ -264,9 +264,9 @@ public class LinearAlgebraUtilsTest {
         Assert.assertEquals(DMatrixUtils.toArray2(A_PASCAL_33_CHOL_INV_EXPECTED), A_PASCAL_33_CHOL_INV_ACTUAL);
     }
 
-    // JBLAS DMatrixRMaj()
+    // EJML DMatrixRMaj
     @Test
-    public void testCholesky_inplace_JBLAS() throws Exception {
+    public void testCholesky_inplace() throws Exception {
 
         DMatrixRMaj A_PASCAL_33_CHOL_MATRIX_ACTUAL = A_PASCAL_33.copy();
         LinearAlgebraUtils.chol_inplace(A_PASCAL_33_CHOL_MATRIX_ACTUAL);
@@ -275,7 +275,7 @@ public class LinearAlgebraUtilsTest {
     }
 
     @Test
-    public void testCholesky_DecInvArrng_Mathods_inplace_JBLAS() throws Exception {
+    public void testCholesky_DecInvArrng_Mathods_inplace() throws Exception {
 
         DMatrixRMaj A_PASCAL_33_CHOL_MATRIX_ACTUAL = A_PASCAL_33.copy();
         LinearAlgebraUtils.chol_inplace(A_PASCAL_33_CHOL_MATRIX_ACTUAL);
@@ -287,7 +287,7 @@ public class LinearAlgebraUtilsTest {
 
 
     @Test
-    public void testCholeskyInvert_inplace_JBLAS() throws Exception {
+    public void testCholeskyInvert_inplace() throws Exception {
 
         DMatrixRMaj A_PASCAL_33_CHOL_MATRIX_ACTUAL = A_PASCAL_33.copy();
         LinearAlgebraUtils.invert_inplace(A_PASCAL_33_CHOL_MATRIX_ACTUAL);
@@ -296,7 +296,7 @@ public class LinearAlgebraUtilsTest {
     }
 
     @Test
-    public void testCholeskyInvert_JBLAS() throws Exception {
+    public void testCholeskyInvert() throws Exception {
         DMatrixRMaj A_PASCAL_33_CHOL_INV_ACTUAL = LinearAlgebraUtils.invert(A_PASCAL_33);
         assertMatrixEquals(A_PASCAL_33_CHOL_INV_EXPECTED, A_PASCAL_33_CHOL_INV_ACTUAL);
     }
@@ -304,7 +304,7 @@ public class LinearAlgebraUtilsTest {
 
     //// DATA FILLING ////
     @Test
-    public void testSetdataDouble_JBLAS() throws Exception {
+    public void testSetdataDouble() throws Exception {
         DMatrixRMaj inMatrix = A_PASCAL_33;
         Window inWin = new Window(0, 1, 0, 1);
 
@@ -317,7 +317,7 @@ public class LinearAlgebraUtilsTest {
     }
 
     @Test
-    public void testSetdataCmplx_JBLAS() throws Exception {
+    public void testSetdataCmplx() throws Exception {
         DComplexMatrix inMatrix = new DComplexMatrix(A_PASCAL_33, A_PASCAL_33);
         Window inWin = new Window(0, 1, 0, 1);
 
@@ -330,7 +330,7 @@ public class LinearAlgebraUtilsTest {
     }
 
     @Test
-    public void testSetdataDouble_fill_JBLAS() throws Exception {
+    public void testSetdataDouble_fill() throws Exception {
         DMatrixRMaj inMatrix = A_PASCAL_33;
         Window inWin = new Window(0, 1, 0, 1);
 

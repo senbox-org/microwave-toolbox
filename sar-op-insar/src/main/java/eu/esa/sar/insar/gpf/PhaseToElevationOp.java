@@ -411,7 +411,7 @@ public final class PhaseToElevationOp extends Operator {
 
     /**
      * Set up the Doris "Schwabisch" phase-to-height model (ported from the
-     * deprecated PhaseToHeight / Slant2HeightOp operator):
+     * removed PhaseToHeight / Slant2HeightOp operator):
      * <ol>
      *   <li>evaluate reference phase at {@code nHeights} altitudes in {@code nPoints}
      *       points distributed over the scene, using the precise orbits;</li>
@@ -437,7 +437,7 @@ public final class PhaseToElevationOp extends Operator {
         final Slant2Height s2h = new Slant2Height(nPoints, nHeights, degree1D, degree2D,
                 referenceMetaData, referenceOrbit, secondaryMetaData, secondaryOrbit);
         // Window bounds match those used by the original Slant2HeightOp so that
-        // results are reproducible against the deprecated operator. They only set
+        // results are reproducible against the removed operator. They only set
         // the polynomial normalisation range and the point distribution.
         s2h.setDataWindow(new Window(0, sourceImageHeight, 0, sourceImageWidth));
         s2h.schwabisch();

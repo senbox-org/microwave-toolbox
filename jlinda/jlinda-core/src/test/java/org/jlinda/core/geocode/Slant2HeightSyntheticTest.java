@@ -56,7 +56,7 @@ public class Slant2HeightSyntheticTest {
         final Orbit masterOrbit = SyntheticGeometry.primaryOrbit();
         final Orbit slaveOrbit = SyntheticGeometry.orbit(SyntheticGeometry.offset(80.0, 150.0));
 
-        // Slant2HeightOp defaults
+        // PhaseToElevation Schwabisch defaults (formerly Slant2HeightOp)
         final Slant2Height s2h = new Slant2Height(200, 3, 2, 5, master, masterOrbit, slave, slaveOrbit);
         s2h.setDataWindow(SyntheticGeometry.DATA_WINDOW);
         s2h.schwabisch();

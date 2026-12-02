@@ -207,7 +207,7 @@ public class CrossGeometry {
         DMatrixRMaj offsetY = new DMatrixRMaj(numberOfWindows, 1);
         DMatrixRMaj offsetX = new DMatrixRMaj(numberOfWindows, 1);
 
-        // normalize, and store into jblas matrices
+        // normalize, and store into EJML matrices
         for (int i = 0; i < numberOfWindows; i++) {
             if (normalizeFlag) {
                 sourceY.set(i, PolyUtils.normalize2(sourceGrid[i][0], dataWindow.linelo, dataWindow.linehi));

@@ -15,7 +15,6 @@ sar-op-insar-ui/src/main/resources/eu/esa/sar/insar/docs/operators/PCAOp.html|ge
 sar-op-insar-ui/src/main/resources/eu/esa/sar/insar/docs/operators/StackAveragingOp.html|trivial averaging
 sar-op-insar-ui/src/main/resources/eu/esa/sar/insar/docs/operators/StackSplitOp.html|data handling
 sar-op-insar-ui/src/main/resources/eu/esa/sar/insar/docs/operators/WarpOp.html|polynomial warp; candidate Baarda 1968 unverified
-jlinda/jlinda-nest-ui/src/main/resources/org/jlinda/nest/docs/operators/Slant2HeightOp.html|deprecated (Schw&auml;bisch 1995 unverified)
 jlinda/jlinda-nest-ui/src/main/resources/org/jlinda/nest/docs/operators/SnaphuImportOp.html|import wrapper
 sar-op-sentinel1-ui/src/main/resources/eu/esa/sar/sentinel1/docs/operators/RangeShiftOp.html|legacy chain step (generic incoherent cross-correlation, superseded by ESD); no distinct published method
 sar-op-sentinel1-ui/src/main/resources/eu/esa/sar/sentinel1/docs/operators/Sentinel1SLCtoGRD.html|graph-only page; its component operators are cited on their own pages

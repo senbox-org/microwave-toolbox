@@ -111,12 +111,6 @@
             <version>${microwavetbx.version}</version>
             <scope>test</scope>
         </dependency>
-        <!-- jblas only for the parity tests and the jblas-vs-EJML benchmark; not shipped -->
-        <dependency>
-            <groupId>org.jblas</groupId>
-            <artifactId>jblas</artifactId>
-            <scope>test</scope>
-        </dependency>
     </dependencies>
 
     <build>

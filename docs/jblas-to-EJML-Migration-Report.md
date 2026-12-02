@@ -116,5 +116,5 @@ No operator parameter, product format or band layout changed.
 
 ## Remaining steps
 
-1. Remove jblas completely, including the test-only reference copies used for the equivalence test, once the comparison is accepted. The measured results are recorded in the migration specification.
+1. ~~Remove jblas completely~~ — done 2026-12-02. The comparison was accepted, and jblas is gone from the build: the root `pom.xml` no longer manages it, and `microwavetbx-benchmark` no longer depends on it. The equivalence test (`TestJblasParity`), its unchanged copies of the pre-migration sources (`linalg/jblasref`) and the jblas-vs-EJML benchmarks were deleted with it. They can be recovered from commit `0ae9afa1c` if ever needed. The measured results stay recorded in the migration specification.
 2. Optionally, measure on macOS ARM, where jblas's native library quality is unknown.

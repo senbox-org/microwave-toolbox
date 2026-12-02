@@ -514,7 +514,7 @@ Run: `mvn -q -pl microwavetbx-benchmark test -Dtest=TestMatrices`. Emit results 
 
 #### Measured results (2026-11-30, branch `jblas-to-ejml`)
 
-**Harness (as built, supersedes the `TestMatrices` rework above):** `microwavetbx-benchmark/src/test/java/eu/esa/microwave/benchmark/linalg/` — `LinAlgKernels` (each kernel is a copy of a real jblas call site at its real shape, with its EJML / interleaved-`double[]` replacement) and `TestBenchmark_JblasVsEjml`. `parity()` always runs and asserts agreement; `benchmark()` and `crossCorrelateFFTCost()` run only with `-Dlinalg.bench=true` (`-Dlinalg.only=K1,K5` selects kernels). JMH is not in the offline `.m2`, so timing is hand-rolled: 1.5 s time-based warmup per kernel, then 15 interleaved trials (jblas/port alternating, order flipped each trial), median ns/op, checksum sink. Results also go to `target/jblas-vs-ejml.md`.
+**Harness (as built, supersedes the `TestMatrices` rework above; deleted 2026-12-02 with jblas, see Equivalence tests below):** `microwavetbx-benchmark/src/test/java/eu/esa/microwave/benchmark/linalg/` — `LinAlgKernels` (each kernel is a copy of a real jblas call site at its real shape, with its EJML / interleaved-`double[]` replacement) and `TestBenchmark_JblasVsEjml`. `parity()` always runs and asserts agreement; `benchmark()` and `crossCorrelateFFTCost()` run only with `-Dlinalg.bench=true` (`-Dlinalg.only=K1,K5` selects kernels). JMH is not in the offline `.m2`, so timing is hand-rolled: 1.5 s time-based warmup per kernel, then 15 interleaved trials (jblas/port alternating, order flipped each trial), median ns/op, checksum sink. Results also go to `target/jblas-vs-ejml.md`.
 
 ```
 mvn -o test -pl microwavetbx-benchmark -Dtest=TestBenchmark_JblasVsEjml -Dlinalg.bench=true
@@ -585,7 +585,7 @@ Performance-relevant rewrites (bit-identical per element unless stated):
   - `exp(i*phase)` is built by `DComplexMatrix.expi`.
   - The per-pixel `ref*conj(sec)` / norms loop is now `prepareCoherenceInputs`, a single pass without allocation.
 
-**Equivalence tests:** `microwavetbx-benchmark/.../linalg/TestJblasParity` runs the pre-migration jblas sources, copied unchanged into `linalg/jblasref`, against the port on the same inputs. jblas stays a **test-scoped** dependency of `microwavetbx-benchmark` only, for these tests and the Layer-A harness.
+**Equivalence tests:** `microwavetbx-benchmark/.../linalg/TestJblasParity` runs the pre-migration jblas sources, copied unchanged into `linalg/jblasref`, against the port on the same inputs. jblas stayed a **test-scoped** dependency of `microwavetbx-benchmark` only, for these tests and the Layer-A harness. **Removed 2026-12-02** after the comparison was accepted: the equivalence tests, `jblasref` copies, `LinAlgKernels` and both jblas benchmarks were deleted together with the dependency (recoverable from commit `0ae9afa1c`).
 
 ### Layer B — real-data end-to-end (the acceptance gate)
 

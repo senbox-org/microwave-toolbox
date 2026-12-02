@@ -36,10 +36,6 @@
                 <attr name="icon" stringvalue="esaIcon"/>
                 <attr name="helpId" stringvalue="DInSAROp"/>
             </file>
-            <!-- Phase to Height (PhaseToHeight / Slant2HeightOp) is deprecated: its
-                 Schwabisch conversion now lives in Phase to Elevation. The action and
-                 its menu shadow were removed; the operator itself is retained so
-                 existing graphs keep running. -->
             <file name="org-jlinda-nest-gpf-RangeFilterOp-Action.instance">
                 <attr name="instanceCreate" methodvalue="org.openide.awt.Actions.alwaysEnabled"/>
                 <attr name="delegate" methodvalue="org.esa.snap.graphbuilder.rcp.actions.OperatorAction.create"/>
