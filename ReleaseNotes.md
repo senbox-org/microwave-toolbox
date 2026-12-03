@@ -1,5 +1,8 @@
 # Microwave Toolbox 14
 
+## 15.0.0
+* [SNAP-4262] Implement CIMR L1B reader
+
 ## 14.0.2
 * GeoCoded SLC 
 * Fix for large Cosmo-Skymed products
