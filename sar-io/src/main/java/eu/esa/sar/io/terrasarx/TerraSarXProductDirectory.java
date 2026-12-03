@@ -429,9 +429,14 @@ public class TerraSarXProductDirectory extends XMLProductDirectory {
         if (productVariantInfo.getAttributeString("projection", " ").equalsIgnoreCase("SLANTRANGE"))
             srgr = 0;
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.srgr_flag, srgr);
-        final String mapProjection = productVariantInfo.getAttributeString("mapProjection", " ").trim();
-        if (!mapProjection.isEmpty()) {
+        final String mapProjection = getMapProjectionName(productVariantInfo.getAttributeString("productVariant", ""),
+                productVariantInfo.getAttributeString("projection", ""),
+                productVariantInfo.getAttributeString("mapProjection", ""));
+        if (mapProjection != null) {
             AbstractMetadata.setAttribute(absRoot, AbstractMetadata.map_projection, mapProjection);
+        }
+        if (isTerrainCorrected(productVariantInfo.getAttributeString("productVariant", ""), productType)) {
+            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.is_terrain_corrected, 1);
         }
 
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.abs_calibration_flag, 0);
@@ -1393,6 +1398,40 @@ public class TerraSarXProductDirectory extends XMLProductDirectory {
     @Override
     protected String getProductType() {
         return productType;
+    }
+
+    /**
+     * True for the Enhanced Ellipsoid Corrected (EEC) variant, the only TerraSAR-X / TanDEM-X / PAZ
+     * Level 1b product that is orthorectified with a DEM. GEC is projected onto the ellipsoid only;
+     * SSC and MGD stay in radar geometry.
+     *
+     * @param productVariant productInfo/productVariantInfo/productVariant (SSC, MGD, GEC or EEC)
+     * @param productType    productInfo/productVariantInfo/productType, e.g. "EEC_SE_", used when the variant is absent
+     */
+    static boolean isTerrainCorrected(final String productVariant, final String productType) {
+        if (productVariant != null && !productVariant.trim().isEmpty()) {
+            return productVariant.trim().equalsIgnoreCase("EEC");
+        }
+        return productType != null && productType.trim().toUpperCase().startsWith("EEC");
+    }
+
+    /**
+     * The map projection of a GEC or EEC product (productVariantInfo/projection "MAP"): the
+     * productVariantInfo/mapProjection value (UTM or UPS), or a generic name when it is missing, so the
+     * product is never taken for radar geometry; {@code null} for SSC and MGD.
+     */
+    static String getMapProjectionName(final String productVariant, final String projection,
+                                       final String mapProjection) {
+        final String named = mapProjection == null ? "" : mapProjection.trim();
+        if (!named.isEmpty()) {
+            return named;
+        }
+        final String variant = productVariant == null ? "" : productVariant.trim().toUpperCase();
+        final String proj = projection == null ? "" : projection.trim().toUpperCase();
+        if (proj.equals("MAP") || variant.equals("GEC") || variant.equals("EEC")) {
+            return (variant.isEmpty() ? proj : variant) + " map grid";
+        }
+        return null;
     }
 
     private static class CornerCoord {

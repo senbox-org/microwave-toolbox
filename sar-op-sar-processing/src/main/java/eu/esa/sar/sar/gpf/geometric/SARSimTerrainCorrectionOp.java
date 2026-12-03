@@ -20,6 +20,7 @@ import eu.esa.sar.calibration.gpf.CalibrationOp;
 import eu.esa.sar.calibration.gpf.calibrators.Sentinel1Calibrator;
 import eu.esa.sar.calibration.gpf.support.CalibrationFactory;
 import eu.esa.sar.calibration.gpf.support.Calibrator;
+import eu.esa.sar.commons.SARGeometryValidator;
 import eu.esa.sar.commons.OrbitStateVectors;
 import eu.esa.sar.insar.gpf.coregistration.GCPManager;
 import eu.esa.sar.insar.gpf.coregistration.WarpData;
@@ -293,6 +294,7 @@ public class SARSimTerrainCorrectionOp extends Operator {
             final InputProductValidator validator = new InputProductValidator(sourceProduct);
             validator.checkIfSARProduct();
             validator.checkIfMapProjected(false);
+            SARGeometryValidator.checkIfTerrainCorrected(sourceProduct, OperatorSpi.getOperatorAlias(getClass()));
 
             maskBand = sourceProduct.getBand(SARSimulationOp.layoverShadowMaskBandName);
 

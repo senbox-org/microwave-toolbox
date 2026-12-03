@@ -246,4 +246,12 @@ public class TestNisarGCOVRealProducts {
         assertTrue(hh.isNoDataValueUsed());
         assertTrue(Float.isNaN(pixel(p, "HHHH", 8406, 8226)));
     }
+
+    @Test
+    @STTM("SNAP-4380")
+    public void gcovIsFlaggedTerrainCorrected() throws Exception {
+        // GCOV is geocoded on the NISAR DEM (inputs/demSource) with radiometric terrain correction
+        final Product p = open(DHDH);
+        assertEquals(1, AbstractMetadata.getAbstractedMetadata(p).getAttributeInt(AbstractMetadata.is_terrain_corrected));
+    }
 }

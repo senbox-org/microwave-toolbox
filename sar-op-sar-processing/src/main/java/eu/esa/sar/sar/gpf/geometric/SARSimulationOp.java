@@ -17,6 +17,7 @@ package eu.esa.sar.sar.gpf.geometric;
 
 import com.bc.ceres.core.ProgressMonitor;
 import org.apache.commons.math3.util.FastMath;
+import eu.esa.sar.commons.SARGeometryValidator;
 import eu.esa.sar.commons.OrbitStateVectors;
 import eu.esa.sar.commons.S1BistaticCorrection;
 import eu.esa.sar.commons.SARGeocoding;
@@ -217,6 +218,7 @@ public final class SARSimulationOp extends Operator {
             final InputProductValidator validator = new InputProductValidator(sourceProduct);
             validator.checkIfTOPSARBurstProduct(false);
             validator.checkIfMapProjected(false);
+            SARGeometryValidator.checkIfTerrainCorrected(sourceProduct, OperatorSpi.getOperatorAlias(getClass()));
 
             absRoot = AbstractMetadata.getAbstractedMetadata(sourceProduct);
 

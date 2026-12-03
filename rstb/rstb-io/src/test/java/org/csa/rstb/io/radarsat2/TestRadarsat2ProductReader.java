@@ -15,15 +15,23 @@
  */
 package org.csa.rstb.io.radarsat2;
 
+import com.bc.ceres.annotation.STTM;
 import eu.esa.sar.commons.test.ProductValidator;
 import eu.esa.sar.commons.test.ReaderTest;
 import eu.esa.sar.commons.test.TestData;
 import org.esa.snap.core.datamodel.Product;
+import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
+import org.esa.snap.engine_utilities.gpf.InputProductValidator;
 import org.junit.Before;
 import org.junit.Test;
+import org.junit.After;
 
 import java.io.File;
+import java.io.IOException;
 
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 import static org.junit.Assume.assumeTrue;
 
 /**
@@ -131,5 +139,42 @@ public class TestRadarsat2ProductReader extends ReaderTest {
         validator.validateBands(new String[] {
                 "Amplitude_HH","Intensity_HH",
                 "Amplitude_HV","Intensity_HV"});
+    }
+
+    @Test
+    @STTM("SNAP-4380")
+    public void testSSGWithFineDEMIsFlaggedTerrainCorrected() throws Exception {
+        // mapProjection/elevationCorrection is "Fine DEM" in this SSG
+        final Product prod = testReader(zipDP_SSG.toPath());
+        assertEquals(1, AbstractMetadata.getAbstractedMetadata(prod).getAttributeInt(AbstractMetadata.is_terrain_corrected));
+    }
+
+    @Test
+    @STTM("SNAP-4380")
+    public void testSLCIsNotFlaggedTerrainCorrected() throws Exception {
+        final Product prod = testReader(metadataSLC.toPath());
+        assertEquals(0, AbstractMetadata.getAbstractedMetadata(prod).getAttributeInt(AbstractMetadata.is_terrain_corrected));
+    }
+
+    @Test
+    @STTM("SNAP-4380")
+    public void testSSGIsMapProjected() throws Exception {
+        final Product prod = testReader(zipDP_SSG.toPath());
+        assertEquals("UTM Zone 10 N / WGS 1984",
+                AbstractMetadata.getAbstractedMetadata(prod).getAttributeString(AbstractMetadata.map_projection));
+        assertTrue(InputProductValidator.isMapProjected(prod));
+    }
+
+    @Test
+    @STTM("SNAP-4380")
+    public void testSLCIsNotMapProjected() throws Exception {
+        final Product prod = testReader(metadataSLC.toPath());
+        assertFalse(InputProductValidator.isMapProjected(prod));
+    }
+
+    /** Disposes every product read with testReader, also when a test fails. */
+    @After
+    public void tearDown() throws IOException {
+        close();
     }
 }

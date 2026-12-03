@@ -16,6 +16,7 @@
 package eu.esa.sar.sar.gpf.geometric;
 
 import com.bc.ceres.core.ProgressMonitor;
+import eu.esa.sar.commons.SARGeometryValidator;
 import eu.esa.sar.commons.CRSGeoCodingHandler;
 import eu.esa.sar.commons.OrbitStateVectors;
 import eu.esa.sar.commons.S1BistaticCorrection;
@@ -580,6 +581,7 @@ public class GSLCGeocodingOp extends Operator {
             final InputProductValidator validator = new InputProductValidator(sourceProduct);
             validator.checkIfSARProduct();
             validator.checkIfMapProjected(false);
+            SARGeometryValidator.checkIfTerrainCorrected(sourceProduct, OperatorSpi.getOperatorAlias(getClass()));
 
             if (validator.isTOPSARProduct()) {
                 if (validator.isDebursted()) {

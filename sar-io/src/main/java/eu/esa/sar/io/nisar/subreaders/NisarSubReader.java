@@ -365,6 +365,28 @@ public abstract class NisarSubReader implements CacheDataProvider {
         return sb == null ? s : sb.toString();
     }
 
+    /**
+     * True for the NISAR Level 2 products, which are geocoded on a DEM: GSLC, GCOV, GUNW and GOFF all
+     * carry metadata/processingInformation/inputs/demSource (the NISAR Copernicus-based DEM) and
+     * identification/isGeocoded = True, and GCOV additionally applies radiometric terrain correction.
+     * The Level 1 products (RSLC, RIFG, RUNW, ROFF) are in radar geometry. The Level 3 soil-moisture
+     * product is resampled onto an EASE-2 grid and is not flagged here.
+     */
+    static boolean isTerrainCorrectedProductType(final String productType) {
+        if (productType == null) {
+            return false;
+        }
+        switch (productType.trim().toUpperCase()) {
+            case "GSLC":
+            case "GCOV":
+            case "GUNW":
+            case "GOFF":
+                return true;
+            default:
+                return false;
+        }
+    }
+
     protected void addAbstractedMetadataHeader(final MetadataElement root) throws Exception {
 
         final MetadataElement absRoot = AbstractMetadata.addAbstractedMetadataHeader(root);
@@ -384,6 +406,9 @@ public abstract class NisarSubReader implements CacheDataProvider {
         product.setDescription(title);
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.SPH_DESCRIPTOR, title);
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.PRODUCT_TYPE, productType);
+        if (isTerrainCorrectedProductType(productType)) {
+            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.is_terrain_corrected, 1);
+        }
 
         MetadataElement lookDirection = identification.getElement("lookDirection");
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.antenna_pointing,
