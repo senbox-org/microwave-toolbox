@@ -2,12 +2,13 @@ package org.jlinda.core.filtering;
 
 import org.apache.commons.math3.util.FastMath;
 import org.esa.snap.core.util.SystemUtils;
-import org.jblas.ComplexDoubleMatrix;
-import org.jblas.DoubleMatrix;
+import org.ejml.data.DMatrixRMaj;
+import org.ejml.dense.row.CommonOps_DDRM;
 import org.jlinda.core.Constants;
 import org.jlinda.core.SLCImage;
 import org.jlinda.core.Window;
 import org.jlinda.core.utils.*;
+import org.jlinda.core.utils.complex.DComplexMatrix;
 
 import java.util.logging.Logger;
 
@@ -18,7 +19,7 @@ public class RangeFilter extends ProductDataFilter {
     static Logger logger = SystemUtils.LOG;
 
     // data
-    private DoubleMatrix power;
+    private DMatrixRMaj power;
     private int fftLength;
 
     // input tile
@@ -45,7 +46,7 @@ public class RangeFilter extends ProductDataFilter {
     public RangeFilter() {
     }
 
-    public RangeFilter(SLCImage master, SLCImage slave, ComplexDoubleMatrix data, ComplexDoubleMatrix data1) throws Exception {
+    public RangeFilter(SLCImage master, SLCImage slave, DComplexMatrix data, DComplexMatrix data1) throws Exception {
         this.setMetadata(master);
         this.setMetadata1(slave);
         this.setData(data);
@@ -84,8 +85,8 @@ public class RangeFilter extends ProductDataFilter {
         // declare filter matrix
         nRows = data.rows;
         nCols = data.columns;
-//        filter = new DoubleMatrix((int) nRows, (int) nCols); // filter
-        filter = DoubleMatrix.ones((int) nRows, (int) nCols); // filter
+//        filter = new DMatrixRMaj((int) nRows, (int) nCols); // filter
+        filter = DMatrixUtils.ones((int) nRows, (int) nCols); // filter
 
         // define filtering params
         RSR = 0.5 * metadata.getRsr2x();
@@ -95,7 +96,7 @@ public class RangeFilter extends ProductDataFilter {
         doHamming = (alphaHamming < 0.9999);
 
         computePowerMatrix(); // returns power
-        fftLength = power.columns;
+        fftLength = power.numCols;
 
         sanityChecks();
     }
@@ -114,8 +115,8 @@ public class RangeFilter extends ProductDataFilter {
         /// shift parameters ////
         final double deltaF = RSR / nCols;
 
-        DoubleMatrix freqAxis = defineFrequencyAxis(nCols, RSR);
-        DoubleMatrix inverseHamming = null;
+        DMatrixRMaj freqAxis = defineFrequencyAxis(nCols, RSR);
+        DMatrixRMaj inverseHamming = null;
         if (doHamming) {
             inverseHamming = WeightWindows.inverseHamming(freqAxis, RBW, RSR, alphaHamming);
         }
@@ -126,19 +127,24 @@ public class RangeFilter extends ProductDataFilter {
             doWeightCorrel(RSR, RBW, fftLength, power);
         }
 
-        DoubleMatrix nlMeanPower = computeNlMeanPower(nlMean, fftLength, power);
+        DMatrixRMaj nlMeanPower = computeNlMeanPower(nlMean, fftLength, power);
 
         long shift; // returned by max
         double meanSNR = 0.;
         double meanShift = 0.;
 
+        // shift (and its sign) of the last line whose peak SNR passed the threshold; a low-SNR line reuses it.
+        // Before the first good line there is no estimate, so no spectral shift is applied (shift 0).
+        long lastShift = 0;
+        boolean lastNegShift = false;
+
         // Start actual filtering
         for (long outLine = firstLine; outLine <= lastLine; ++outLine) {
 
-            double totalPower = nlMeanPower.sum();
-            double maxValue = nlMeanPower.max();
-            shift = nlMeanPower.argmax();
-            long lastShift = shift;
+            double totalPower = ElementMath.sum(nlMeanPower);
+            double maxValue = ElementMath.max(nlMeanPower);
+            final int[] peak = DMatrixUtils.argmaxColumnMajor(nlMeanPower); // row vector: column = index
+            shift = (peak == null) ? -1 : peak[1];
             double SNR = fftLength * (maxValue / (totalPower - maxValue));
             meanSNR += SNR;
 
@@ -146,7 +152,6 @@ public class RangeFilter extends ProductDataFilter {
             boolean negShift = false;
             if (shift > (fftLength / 2)) {
                 shift = fftLength - shift;
-                lastShift = shift; // use this if current shift not OK.
                 negShift = true;
             }
 
@@ -154,44 +159,52 @@ public class RangeFilter extends ProductDataFilter {
             if (SNR < SNRthreshold) {
                 notFiltered++; // update notFiltered counter
                 shift = lastShift;
+                negShift = lastNegShift;
                 //logger.warning("using last shift for filter");
+            } else {
+                lastShift = shift;
+                lastNegShift = negShift;
             }
 
             meanShift += shift;
-            DoubleMatrix filterVector = defineFilterVector(deltaF, freqAxis, inverseHamming, shift);
+            DMatrixRMaj filterVector = defineFilterVector(deltaF, freqAxis, inverseHamming, shift);
 
             //// Use freq. as returned by fft ////
             SpectralUtils.ifftshift_inplace(filterVector);
 
             if (!negShift) {
-                filter.putRow((int) outLine, filterVector);
+                DMatrixUtils.putRow(filter, (int) outLine, filterVector);
             } else {
                 fliplr_inplace(filterVector);
-                filter.putRow((int) outLine, filterVector);
+                DMatrixUtils.putRow(filter, (int) outLine, filterVector);
             }
 
             /// Update 'walking' mean
             if (outLine != lastLine) {
-                DoubleMatrix line1 = power.getRow((int) (outLine - firstLine));
-                DoubleMatrix lineN = power.getRow((int) (outLine - firstLine + nlMean));
-                nlMeanPower.addi(lineN.sub(line1));
+                final int row1 = (int) (outLine - firstLine) * power.numCols;
+                final int rowN = (int) (outLine - firstLine + nlMean) * power.numCols;
+                for (int k = 0; k < power.numCols; k++) {
+                    nlMeanPower.data[k] += power.data[rowN + k] - power.data[row1 + k];
+                }
             }
 
         } // loop over outLines
 
     }
 
-    private DoubleMatrix defineFilterVector(double deltaF, DoubleMatrix freqAxis, DoubleMatrix inverseHamming, long shift) {
+    private DMatrixRMaj defineFilterVector(double deltaF, DMatrixRMaj freqAxis, DMatrixRMaj inverseHamming, long shift) {
 
-        DoubleMatrix filterVector;
+        DMatrixRMaj filterVector;
         if (doHamming) {
             // newhamming is scaled and centered around new mean : filter is fftshifted
-            filterVector = WeightWindows.hamming(freqAxis.sub(0.5 * shift * deltaF), RBW - (shift * deltaF),
-                    RSR, alphaHamming);
-            filterVector.muli(inverseHamming);
+            filterVector = WeightWindows.hamming(CommonOps_DDRM.subtract(freqAxis, 0.5 * shift * deltaF, (DMatrixRMaj) null),
+                    RBW - (shift * deltaF), RSR, alphaHamming);
+            CommonOps_DDRM.elementMult(filterVector, inverseHamming);
         } else {
             // no weighting of spectra
-            filterVector = WeightWindows.rect((freqAxis.sub(.5 * shift * deltaF)).div((RBW - shift * deltaF)));
+            final DMatrixRMaj shifted = CommonOps_DDRM.subtract(freqAxis, .5 * shift * deltaF, (DMatrixRMaj) null);
+            CommonOps_DDRM.divide(shifted, (RBW - shift * deltaF));
+            filterVector = WeightWindows.rect(shifted);
         }
         return filterVector;
     }
@@ -204,9 +217,9 @@ public class RangeFilter extends ProductDataFilter {
         SpectralUtils.fft_inplace(data, 2);
         SpectralUtils.fft_inplace(data1, 2);
 
-        LinearAlgebraUtils.dotmult_inplace(data, new ComplexDoubleMatrix(this.filter));
+        data.muli(this.filter);
         LinearAlgebraUtils.fliplr_inplace(filter);
-        LinearAlgebraUtils.dotmult_inplace(data1, new ComplexDoubleMatrix(this.filter));
+        data1.muli(this.filter);
 
         // IFFT of spectrally filtered data, and return these
         SpectralUtils.invfft_inplace(data, 2);
@@ -218,7 +231,7 @@ public class RangeFilter extends ProductDataFilter {
         /// Average power to reduce noise : fft.ing in-place over data rows ///
         //logger.info("Took FFT over rows of master, slave.");
         SpectralUtils.fft_inplace(data, 2);
-        LinearAlgebraUtils.dotmult_inplace(data, new ComplexDoubleMatrix(this.filter));
+        data.muli(this.filter);
         // IFFT of spectrally filtered data, and return these
         SpectralUtils.invfft_inplace(data, 2);
     }
@@ -228,7 +241,7 @@ public class RangeFilter extends ProductDataFilter {
         //logger.info("Took FFT over rows of master, slave.");
         SpectralUtils.fft_inplace(data1, 2);
         LinearAlgebraUtils.fliplr_inplace(filter);
-        LinearAlgebraUtils.dotmult_inplace(data1, new ComplexDoubleMatrix(this.filter));
+        data1.muli(this.filter);
         // IFFT of spectrally filtered data, and return these
         SpectralUtils.invfft_inplace(data1, 2);
     }
@@ -265,7 +278,7 @@ public class RangeFilter extends ProductDataFilter {
 
     /* COMPUTE CPLX IFG ON THE FLY -> power */
     private void computePowerMatrix() throws Exception {
-        ComplexDoubleMatrix ifg;
+        DComplexMatrix ifg;
         if (doOversampleFlag) {
             ifg = SarUtils.computeIfg(data, data1, 1, ovsFactor);
         } else {
@@ -276,24 +289,24 @@ public class RangeFilter extends ProductDataFilter {
     }
 
     //// HELPER PRIVATE STATIC ////
-    private static DoubleMatrix computeNlMeanPower(final long nlMean, final long fftLength, DoubleMatrix power) {
-//        DoubleMatrix nlmeanpower = sum(power(0,nlMean-1, 0,fftlength-1),1);
+    private static DMatrixRMaj computeNlMeanPower(final long nlMean, final long fftLength, DMatrixRMaj power) {
+//        DMatrixRMaj nlmeanpower = sum(power(0,nlMean-1, 0,fftlength-1),1);
 //        final IntervalRange rangeRows = new IntervalRange(0, (int) (nlMean));
 //        final IntervalRange rangeColumns = new IntervalRange(0, (int) (fftLength));
         final Window window = new Window(0, nlMean-1, 0, fftLength-1);
-        DoubleMatrix temp = new DoubleMatrix((int)nlMean, (int)fftLength);
+        DMatrixRMaj temp = new DMatrixRMaj((int)nlMean, (int)fftLength);
         setdata(temp, window, power, window);
-        return temp.columnSums();
+        return CommonOps_DDRM.sumCols(temp, null);
     }
 
     // EXPERIMENTAL function: not recommended with oversampling, tho results are ok?!
-    private static void doWeightCorrel(final double RSR, final double RBW,  final long fftLength, DoubleMatrix data) {
+    private static void doWeightCorrel(final double RSR, final double RBW,  final long fftLength, DMatrixRMaj data) {
 
         int j;
         int i;
 
-        final long numLines = data.rows;
-        final long numPixels = data.columns;
+        final long numLines = data.numRows;
+        final long numPixels = data.numCols;
 
         // weigth = numpoints in spectral convolution for fft squared for power...
         int indexNoPeak = (int) ((1. - (RBW / RSR)) * numPixels);
@@ -303,17 +316,17 @@ public class RangeFilter extends ProductDataFilter {
             double weight = (nPnts < indexNoPeak) ? FastMath.pow(numPixels, 2) : FastMath.pow(nPnts, 2); // ==zero
 
             for (i = 0; i < numLines; ++i) {
-                data.put(i, j, data.get(i, j) / weight);
+                data.set(i, j, data.get(i, j) / weight);
             }
         }
     }
 
-    private static DoubleMatrix defineFrequencyAxis(final long numPixs, final double RSR) {
+    private static DMatrixRMaj defineFrequencyAxis(final long numPixs, final double RSR) {
         final double deltaF = RSR / numPixs;
         final double freq = -RSR / 2.;
-        DoubleMatrix freqAxis = new DoubleMatrix(1, (int) numPixs);
+        DMatrixRMaj freqAxis = new DMatrixRMaj(1, (int) numPixs);
         for (int i = 0; i < numPixs; ++i) {
-            freqAxis.put(0, i, freq + (i * deltaF));
+            freqAxis.set(0, i, freq + (i * deltaF));
         }
         return freqAxis;
     }

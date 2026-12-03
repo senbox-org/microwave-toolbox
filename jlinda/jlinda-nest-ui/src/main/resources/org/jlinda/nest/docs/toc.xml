@@ -10,12 +10,12 @@
                 <tocitem text="Cross Interferometry" target="CrossResamplingOp"/>
             </tocitem>
             <tocitem text="Interferometric">
+                <tocitem text="jLinda InSAR Library" target="InSAR"/>
                 <tocitem text="Products">
                     <tocitem text="Interferogram Formation" target="InterferogramOp"/>
                     <tocitem text="Coherence Estimation" target="CoherenceOp"/>
                     <tocitem text="Three-Pass DInSAR" target="DInSAROp"/>
                     <tocitem text="Topographic Phase Removal" target="SubtRefDemOp"/>
-                    <tocitem text="Slant to Height (deprecated)" target="Slant2HeightOp"/>
                 </tocitem>
                 <tocitem text="Filtering">
                     <tocitem text="Azimuth Filtering" target="AzimuthFilterOp"/>

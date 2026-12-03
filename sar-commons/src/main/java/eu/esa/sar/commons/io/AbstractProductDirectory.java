@@ -219,12 +219,33 @@ public abstract class AbstractProductDirectory {
     }
 
     public void close() throws IOException {
-        final Set<String> keys = bandImageFileMap.keySet();                           // The set of keys in the map.
-        for (String key : keys) {
-            final ImageIOFile img = bandImageFileMap.get(key);
-            img.close();
+        // close every band and the product dir even if one of them fails, then report the first failure
+        IOException failure = null;
+        for (ImageIOFile img : bandImageFileMap.values()) {
+            try {
+                img.close();
+            } catch (IOException | RuntimeException e) {
+                failure = addFailure(failure, e);
+            }
         }
-        productDir.close();
+        try {
+            if (productDir != null) {
+                productDir.close();
+            }
+        } catch (RuntimeException e) {
+            failure = addFailure(failure, e);
+        }
+        if (failure != null) {
+            throw failure;
+        }
+    }
+
+    private static IOException addFailure(final IOException failure, final Exception e) {
+        if (failure == null) {
+            return e instanceof IOException ? (IOException) e : new IOException(e);
+        }
+        failure.addSuppressed(e);
+        return failure;
     }
 
     protected abstract void addBands(final Product product) throws IOException;

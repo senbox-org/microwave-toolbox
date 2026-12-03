@@ -94,8 +94,7 @@ public class CreateStackOpUI extends BaseOperatorUI {
         if (referenceProduct != null) {
             referenceProductLabel.setText(referenceProduct.getName());
         }
-        if(referenceProduct != null && InputProductValidator.isMapProjected(referenceProduct)
-                && !isGSLCProduct(referenceProduct)) {
+        if (isGeocodedNonGslcReference(referenceProduct)) {
             initialOffsetMethod.setSelectedItem(CreateStackOp.INITIAL_OFFSET_GEOLOCATION);
             if(paramMap.get("resamplingType").equals("NONE")) {
                 resamplingType.setSelectedItem(ResamplingFactory.BISINC_5_POINT_INTERPOLATION_NAME);
@@ -105,6 +104,18 @@ public class CreateStackOpUI extends BaseOperatorUI {
         }
 
         extent.setSelectedItem(paramMap.get("extent"));
+    }
+
+    /**
+     * Whether the reference is a detected geocoded product, for which Product Geolocation offsets with
+     * resampling are the sensible defaults. Geocoded means what the operator takes it to mean
+     * ({@link CreateStackOp#isGeocoded}: map-projected or {@code is_terrain_corrected = 1}, e.g. a
+     * RADARSAT-2 SSG with a tie-point geo-coding), plus any product with map-projection metadata.
+     */
+    static boolean isGeocodedNonGslcReference(final Product reference) {
+        return reference != null
+                && (CreateStackOp.isGeocoded(reference) || InputProductValidator.isMapProjected(reference))
+                && !isGSLCProduct(reference);
     }
 
     /**

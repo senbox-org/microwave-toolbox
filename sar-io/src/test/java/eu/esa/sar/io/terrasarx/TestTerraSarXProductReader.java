@@ -15,17 +15,22 @@
  */
 package eu.esa.sar.io.terrasarx;
 
+import com.bc.ceres.annotation.STTM;
 import eu.esa.sar.commons.test.ProductValidator;
 import eu.esa.sar.commons.test.ReaderTest;
 import eu.esa.sar.commons.test.SARTests;
 import eu.esa.sar.commons.test.TestData;
 import org.esa.snap.core.datamodel.Product;
+import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import org.esa.snap.engine_utilities.gpf.TestProcessor;
 import org.junit.Before;
 import org.junit.Test;
+import org.junit.After;
 
 import java.io.File;
+import java.io.IOException;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assume.assumeTrue;
 
 /**
@@ -37,6 +42,8 @@ public class TestTerraSarXProductReader extends ReaderTest {
 
     private final static File mgdMetadataFile = new File(TestData.inputSAR + "TerraSAR-X/Oslo_StaringSpotlight/TSX1_SAR__MGD_SE___ST_S_SRA_20130410T165445_20130410T165446/TSX1_SAR__MGD_SE___ST_S_SRA_20130410T165445_20130410T165446.xml");
     private final static File sscMetadataFile = new File(TestData.inputSAR + "TerraSAR-X/Sendai_D_Orbit042_20101020/dims_op_oc_dfd2_338933326_1/TSX-1.SAR.L1B/TSX1_SAR__SSC______SM_S_SRA_20101020T204312_20101020T204320\\TSX1_SAR__SSC______SM_S_SRA_20101020T204312_20101020T204320.xml");
+
+    private final static File ssc2MetadataFile = new File(TestData.inputSAR + "TerraSAR-X/Uluru_SlidingSpotlight/TSX1_SAR__SSC______HS_S_SRA_20090212T204239_20090212T204240/TSX1_SAR__SSC______HS_S_SRA_20090212T204239_20090212T204240.xml");
 
     private final static String inputTerraSarX = TestData.inputSAR + "TerraSAR-X/";
     private final static File[] rootPathsTerraSarX = SARTests.loadFilePath(inputTerraSarX);
@@ -86,5 +93,23 @@ public class TestTerraSarXProductReader extends ReaderTest {
     public void testOpenAll() throws Exception {
         TestProcessor testProcessor = SARTests.createTestProcessor();
         testProcessor.recurseReadFolder(this, rootPathsTerraSarX, readerPlugIn, reader, null, null);
+    }
+
+    /** SSC (slant range) and MGD (ground range on the ellipsoid) products are not DEM terrain corrected. */
+    @Test
+    @STTM("SNAP-4380")
+    public void testSSCAndMGDAreNotFlaggedTerrainCorrected() throws Exception {
+        assumeTrue(ssc2MetadataFile + " not found", ssc2MetadataFile.exists());
+        for (File file : new File[]{sscMetadataFile, ssc2MetadataFile, mgdMetadataFile}) {
+            final Product prod = testReader(file.toPath());
+            assertEquals(file.getName(), 0,
+                    AbstractMetadata.getAbstractedMetadata(prod).getAttributeInt(AbstractMetadata.is_terrain_corrected));
+        }
+    }
+
+    /** Disposes every product read with testReader, also when a test fails. */
+    @After
+    public void tearDown() throws IOException {
+        close();
     }
 }

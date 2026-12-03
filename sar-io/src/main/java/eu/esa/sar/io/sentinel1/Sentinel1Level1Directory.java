@@ -15,6 +15,7 @@
  */
 package eu.esa.sar.io.sentinel1;
 
+import eu.esa.sar.commons.S1BistaticCorrection;
 import eu.esa.sar.io.geotiffxml.GeoTiffUtils;
 import eu.esa.sar.commons.io.ImageIOFile;
 import eu.esa.sar.commons.io.JSONProductDirectory;
@@ -46,12 +47,12 @@ import org.jdom2.Element;
 import org.json.simple.JSONObject;
 import org.json.simple.parser.JSONParser;
 
-import javax.imageio.stream.FileCacheImageInputStream;
 import javax.imageio.stream.FileImageInputStream;
 import javax.imageio.stream.ImageInputStream;
 import java.awt.Dimension;
 import java.io.*;
 import java.text.DateFormat;
+import java.util.logging.Level;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.StringTokenizer;
@@ -84,13 +85,14 @@ public class Sentinel1Level1Directory extends XMLProductDirectory implements Sen
     protected void addImageFile(final String imgPath, final MetadataElement newRoot) throws IOException {
         final String name = getBandFileNameFromImage(imgPath);
         if ((name.endsWith("tiff"))) {
+            ImageInputStream imgStream = null;
             try {
-                ImageInputStream imgStream = createRandomAccessImageStream(imgPath);
+                imgStream = createRandomAccessImageStream(imgPath);
                 if (imgStream == null) {
                     final Dimension bandDimensions = getBandDimensions(newRoot, imgBandMetadataMap.get(name));
                     final InputStream inStream = getInputStream(imgPath);
                     if (inStream.available() > 0) {
-                        imgStream = createImageInputStream(inStream, bandDimensions, isSLC());
+                        imgStream = createImageInputStream(inStream, bandDimensions, isSLC(), name);
                     } else {
                         inStream.close();
                         return;
@@ -100,7 +102,9 @@ public class Sentinel1Level1Directory extends XMLProductDirectory implements Sen
                             1, 1, ProductData.TYPE_INT32, productInputFile);
                 bandImageFileMap.put(img.getName(), img);
             } catch (Exception e) {
-                SystemUtils.LOG.severe(imgPath +" not found");
+                // release the stream (and any temporary cache file) of a band that could not be opened
+                closeQuietly(imgStream);
+                SystemUtils.LOG.log(Level.SEVERE, "Unable to open " + imgPath + ": " + e, e);
             }
         }
     }
@@ -130,12 +134,24 @@ public class Sentinel1Level1Directory extends XMLProductDirectory implements Sen
 
     public static ImageInputStream createImageInputStream(final InputStream inStream, final Dimension bandDimensions,
                                                           final boolean isSLC) throws IOException {
+        return createImageInputStream(inStream, bandDimensions, isSLC, null);
+    }
+
+    static ImageInputStream createImageInputStream(final InputStream inStream, final Dimension bandDimensions,
+                                                   final boolean isSLC, final String name) throws IOException {
         final long maxMemory = Runtime.getRuntime().maxMemory() / 1024 / 1024;
-        if(isSLC && maxMemory < 8192L) {
-            SystemUtils.LOG.info("Less than 8K RAM. Using FileCacheImageInputStream");
-            return new FileCacheImageInputStream(inStream, ImageIOFile.createCacheDir());
+        // SLC on a heap below 8 GB: always cache on disk
+        return ImageIOFile.createImageInputStream(inStream, bandDimensions, name, isSLC && maxMemory < 8192L);
+    }
+
+    private static void closeQuietly(final ImageInputStream stream) {
+        if (stream != null) {
+            try {
+                stream.close();
+            } catch (IOException | RuntimeException e) {
+                SystemUtils.LOG.fine("closing image stream: " + e);
+            }
         }
-        return ImageIOFile.createImageInputStream(inStream, bandDimensions);
     }
 
     private String createWVImageName(String swath, int imageNumber) {
@@ -517,6 +533,8 @@ public class Sentinel1Level1Directory extends XMLProductDirectory implements Sen
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.avg_scene_height, heightSum / filenames.length);
 
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.bistatic_correction_applied, 1);
+        // per-sub-swath rank/PRF and reference mid-swath for the geocoders' bistatic azimuth residual
+        S1BistaticCorrection.addToAbstractedMetadata(absRoot, origProdRoot);
     }
 
     private double getBandTerrainHeight(final MetadataElement prodElem) {

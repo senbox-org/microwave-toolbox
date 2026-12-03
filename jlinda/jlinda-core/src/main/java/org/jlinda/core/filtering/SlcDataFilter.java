@@ -1,16 +1,16 @@
 package org.jlinda.core.filtering;
 
-import org.jblas.ComplexDoubleMatrix;
-import org.jblas.DoubleMatrix;
+import org.ejml.data.DMatrixRMaj;
 import org.jlinda.core.SLCImage;
 import org.jlinda.core.Window;
+import org.jlinda.core.utils.complex.DComplexMatrix;
 
 public abstract class SlcDataFilter implements DataFilter {
 
     /// fields ///
-    ComplexDoubleMatrix data;
+    DComplexMatrix data;
 
-    DoubleMatrix filter;
+    DMatrixRMaj filter;
     SLCImage metadata;
     Window tile;
 
@@ -21,19 +21,19 @@ public abstract class SlcDataFilter implements DataFilter {
     }
 
     /// getters and setters ///
-    public ComplexDoubleMatrix getData() {
+    public DComplexMatrix getData() {
         return data;
     }
 
-    public void setData(ComplexDoubleMatrix data) {
+    public void setData(DComplexMatrix data) {
         this.data = data;
     }
 
-    public DoubleMatrix getFilter() {
+    public DMatrixRMaj getFilter() {
         return filter;
     }
 
-    public void setFilter(DoubleMatrix filter) {
+    public void setFilter(DMatrixRMaj filter) {
         this.filter = filter;
     }
 

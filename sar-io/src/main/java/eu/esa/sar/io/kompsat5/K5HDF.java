@@ -285,9 +285,12 @@ public class K5HDF implements K5Format {
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.azimuth_looks,
                 auxRoot.getAttributeDouble("AzimuthProcessingNumberofLooks", 1));
 
-        if (productType.contains("GEC")) {
-            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.map_projection,
-                    globalElem.getAttributeString("Projection_ID"));
+        final String mapProjectionName = K5Format.getMapProjectionName(productType, globalElem.getAttributeString("Projection_ID", ""));
+        if (mapProjectionName != null) {
+            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.map_projection, mapProjectionName);
+        }
+        if (K5Format.isTerrainCorrectedProductType(productType)) {
+            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.is_terrain_corrected, 1);
         }
 
         final String rngSpreadComp = globalElem.getAttributeString(

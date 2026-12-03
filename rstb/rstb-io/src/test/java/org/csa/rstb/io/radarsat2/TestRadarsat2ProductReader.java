@@ -15,15 +15,23 @@
  */
 package org.csa.rstb.io.radarsat2;
 
+import com.bc.ceres.annotation.STTM;
 import eu.esa.sar.commons.test.ProductValidator;
 import eu.esa.sar.commons.test.ReaderTest;
 import eu.esa.sar.commons.test.TestData;
 import org.esa.snap.core.datamodel.Product;
+import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
+import org.esa.snap.engine_utilities.gpf.InputProductValidator;
 import org.junit.Before;
 import org.junit.Test;
+import org.junit.After;
 
 import java.io.File;
+import java.io.IOException;
 
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 import static org.junit.Assume.assumeTrue;
 
 /**
@@ -38,9 +46,7 @@ public class TestRadarsat2ProductReader extends ReaderTest {
     private static final File slc2 = new File(TestData.inputSAR +"RS2/RS2_OK2084_PK24911_DK25857_FQ14_20080802_225909_HH_VV_HV_VH_SLC/product.xml");
     private static final File inputRS2_SQuadFile = TestData.inputRS2_SQuad;
 
-    private static final File zipQP_SGX = new File(TestData.inputSAR +"RS2/RS2_OK76385_PK678075_DK606764_FQ15_20080506_142542_HH_VV_HV_VH_SGX.zip");
-    private static final File zipDP_SGF = new File(TestData.inputSAR +"RS2/RS2_OK76385_PK678077_DK606766_S7_20081111_141314_HH_HV_SGF.zip");
-    private static final File zipDP_SGX = new File(TestData.inputSAR +"RS2/RS2_OK76385_PK678083_DK606772_S7_20081111_141314_HH_HV_SGX.zip");
+    // The slow SGX/SGF zip products are covered by TestRadarsat2ProductReaderLongTest
     private static final File zipDP_SSG = new File(TestData.inputSAR +"RS2/RS2_OK76397_PK678155_DK606835_S7_20081111_141314_HH_HV_SSG.zip");
 
     private final static ProductValidator.Expected expectedSLC = new ProductValidator.Expected();
@@ -51,9 +57,7 @@ public class TestRadarsat2ProductReader extends ReaderTest {
         assumeTrue(inputRS2_SQuadFile + " not found", inputRS2_SQuadFile.exists());
         assumeTrue(folderSLC + " not found", folderSLC.exists());
         assumeTrue(metadataSLC + " not found", metadataSLC.exists());
-        assumeTrue(zipQP_SGX + " not found", zipQP_SGX.exists());
-        assumeTrue(zipDP_SGF + " not found", zipDP_SGF.exists());
-        assumeTrue(zipDP_SGX + " not found", zipDP_SGX.exists());
+        assumeTrue(slc2 + " not found", slc2.exists());
         assumeTrue(zipDP_SSG + " not found", zipDP_SSG.exists());
 
         expectedSLC.isSAR = true;
@@ -126,41 +130,6 @@ public class TestRadarsat2ProductReader extends ReaderTest {
     }
 
     @Test
-    public void testOpeningQP_SGX_Zip() throws Exception {
-        Product prod = testReader(zipQP_SGX.toPath());
-
-        final ProductValidator validator = new ProductValidator(prod);
-        validator.validateProduct();
-        validator.validateMetadata();
-        validator.validateBands(new String[] {
-                "Amplitude_HH", "Intensity_HH", "Amplitude_HV", "Intensity_HV", "Amplitude_VH", "Intensity_VH", "Amplitude_VV", "Intensity_VV"});
-    }
-
-    @Test
-    public void testOpeningDP_SGFZip() throws Exception {
-        Product prod = testReader(zipDP_SGF.toPath());
-
-        final ProductValidator validator = new ProductValidator(prod);
-        validator.validateProduct();
-        validator.validateMetadata();
-        validator.validateBands(new String[] {
-                "Amplitude_HH","Intensity_HH",
-                "Amplitude_HV","Intensity_HV"});
-    }
-
-    @Test
-    public void testOpeningDP_SGXZip() throws Exception {
-        Product prod = testReader(zipDP_SGX.toPath());
-
-        final ProductValidator validator = new ProductValidator(prod);
-        validator.validateProduct();
-        validator.validateMetadata();
-        validator.validateBands(new String[] {
-                "Amplitude_HH","Intensity_HH",
-                "Amplitude_HV","Intensity_HV"});
-    }
-
-    @Test
     public void testOpeningDP_SSGZip() throws Exception {
         Product prod = testReader(zipDP_SSG.toPath());
 
@@ -170,5 +139,42 @@ public class TestRadarsat2ProductReader extends ReaderTest {
         validator.validateBands(new String[] {
                 "Amplitude_HH","Intensity_HH",
                 "Amplitude_HV","Intensity_HV"});
+    }
+
+    @Test
+    @STTM("SNAP-4380")
+    public void testSSGWithFineDEMIsFlaggedTerrainCorrected() throws Exception {
+        // mapProjection/elevationCorrection is "Fine DEM" in this SSG
+        final Product prod = testReader(zipDP_SSG.toPath());
+        assertEquals(1, AbstractMetadata.getAbstractedMetadata(prod).getAttributeInt(AbstractMetadata.is_terrain_corrected));
+    }
+
+    @Test
+    @STTM("SNAP-4380")
+    public void testSLCIsNotFlaggedTerrainCorrected() throws Exception {
+        final Product prod = testReader(metadataSLC.toPath());
+        assertEquals(0, AbstractMetadata.getAbstractedMetadata(prod).getAttributeInt(AbstractMetadata.is_terrain_corrected));
+    }
+
+    @Test
+    @STTM("SNAP-4380")
+    public void testSSGIsMapProjected() throws Exception {
+        final Product prod = testReader(zipDP_SSG.toPath());
+        assertEquals("UTM Zone 10 N / WGS 1984",
+                AbstractMetadata.getAbstractedMetadata(prod).getAttributeString(AbstractMetadata.map_projection));
+        assertTrue(InputProductValidator.isMapProjected(prod));
+    }
+
+    @Test
+    @STTM("SNAP-4380")
+    public void testSLCIsNotMapProjected() throws Exception {
+        final Product prod = testReader(metadataSLC.toPath());
+        assertFalse(InputProductValidator.isMapProjected(prod));
+    }
+
+    /** Disposes every product read with testReader, also when a test fails. */
+    @After
+    public void tearDown() throws IOException {
+        close();
     }
 }

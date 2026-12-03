@@ -2,12 +2,14 @@ package org.jlinda.core.geocode;
 
 import org.apache.commons.math3.util.FastMath;
 import org.esa.snap.core.util.SystemUtils;
-import org.jblas.DoubleMatrix;
-import org.jblas.Solve;
+import org.ejml.data.DMatrixRMaj;
+import org.ejml.interfaces.linsol.LinearSolverDense;
 import org.jlinda.core.Orbit;
 import org.jlinda.core.Point;
 import org.jlinda.core.SLCImage;
 import org.jlinda.core.Window;
+import org.jlinda.core.utils.DMatrixUtils;
+import org.jlinda.core.utils.ElementMath;
 import org.jlinda.core.utils.MathUtils;
 import org.jlinda.core.utils.PolyUtils;
 
@@ -37,11 +39,11 @@ public class Slant2Height {
     private static final int MAXHEIGHT = 5000; // max hei for ref.phase
     private static final int TEN = 10;
 
-    private DoubleMatrix tile;
+    private DMatrixRMaj tile;
     private Window tileWindow;
     private Window dataWindow;
 
-    private DoubleMatrix rhs;
+    private DMatrixRMaj rhs;
 
     private double minPhi;
     private double maxPhi;
@@ -79,7 +81,7 @@ public class Slant2Height {
 
     }
 
-    public void setTile(DoubleMatrix tile) {
+    public void setTile(DMatrixRMaj tile) {
         this.tile = tile;
     }
 
@@ -95,7 +97,7 @@ public class Slant2Height {
         return tileWindow;
     }
 
-    public DoubleMatrix getTile() {
+    public DMatrixRMaj getTile() {
         return tile;
     }
 
@@ -131,18 +133,18 @@ public class Slant2Height {
         //  refPhase(i,0)  refPhase for height 0
         //  refPhase(i,1)  refPhase for height Heigthsep * 1
         //  refPhase(i,Nh) refPhase for height 4000
-//        Map<Integer, DoubleMatrix> refPhaseMap = Maps.newLinkedHashMap();
+//        Map<Integer, DMatrixRMaj> refPhaseMap = Maps.newLinkedHashMap();
 
-        DoubleMatrix refPhaseMatrix = new DoubleMatrix(nPoints, nHeights);
+        DMatrixRMaj refPhaseMatrix = new DMatrixRMaj(nPoints, nHeights);
 
         // Distribute points in original master system (not multilooked)
         // (i,0): line, (i,1): pixel, (i,2) flagfromdisk (not used here)
         int[][] positionArray = MathUtils.distributePoints(nPoints, dataWindow);
 
-        DoubleMatrix Position = new DoubleMatrix(nPoints, 2);
+        DMatrixRMaj Position = new DMatrixRMaj(nPoints, 2);
         for (int i = 0; i < nPoints; i++) {
-            Position.put(i, 0, positionArray[i][0]);
-            Position.put(i, 1, positionArray[i][1]);
+            Position.set(i, 0, positionArray[i][0]);
+            Position.set(i, 1, positionArray[i][1]);
         }
 
         /** ----------------------------------------------------------------------------*/
@@ -151,17 +153,17 @@ public class Slant2Height {
 
         // Compute reference refPhase in N points for height (numheight)
         logger.fine("S2H: schwabisch: STEP1: compute reference refPhase for nHeights.");
-        DoubleMatrix refPhaseZero = new DoubleMatrix(nPoints);
+        DMatrixRMaj refPhaseZero = new DMatrixRMaj(nPoints, 1);
         for (int heightIdx = 0; heightIdx < nHeights; heightIdx++) {
 
             int height = heightIdx * heightStep;
 
-            DoubleMatrix refPhase = new DoubleMatrix(nPoints); // pseudo-observation
+            DMatrixRMaj refPhase = new DMatrixRMaj(nPoints, 1); // pseudo-observation
 
             // Compute delta r for all points
             for (int i = 0; i < nPoints; i++) {
                 double phase = computeReferencePhase((double) positionArray[i][0], (double) positionArray[i][1], height, master, slave, masterOrbit, slaveOrbit);
-                refPhase.put(i, phase);
+                refPhase.set(i, phase);
             }
 
             // store refPhase at h = 0
@@ -171,7 +173,7 @@ public class Slant2Height {
 
             //  Subtract ref. refPhase at h=0 for all point
             //  this is the same as adding reference refPhase for all in uint
-            refPhaseMatrix.putColumn(heightIdx, refPhase.sub(refPhaseZero));
+            DMatrixUtils.putColumn(refPhaseMatrix, heightIdx, DMatrixUtils.sub(refPhase, refPhaseZero));
         }
 
         /** ----------------------------------------------------------------------------*/
@@ -180,20 +182,20 @@ public class Slant2Height {
 
         logger.fine("S2H: schwabisch: STEP2: estimate coefficients 1d polynomial.");
 
-//        DoubleMatrix design = new DoubleMatrix(nHeights, degree1D + 1); // design matrix
-        DoubleMatrix alphas = new DoubleMatrix(nPoints, degree1D + 1); // pseudo-observation
-        DoubleMatrix hei = new DoubleMatrix(nHeights, 1);
+//        DMatrixRMaj design = new DMatrixRMaj(nHeights, degree1D + 1); // design matrix
+        DMatrixRMaj alphas = new DMatrixRMaj(nPoints, degree1D + 1); // pseudo-observation
+        DMatrixRMaj hei = new DMatrixRMaj(nHeights, 1);
         for (int i = 0; i < nHeights; i++) {
-            hei.put(i, 0, i * heightStep); // 0, .., 5000
+            hei.set(i, 0, i * heightStep); // 0, .., 5000
         }
 
         // normalize tile to [0,1]
-        minPhi = refPhaseMatrix.min();
-        maxPhi = refPhaseMatrix.max();
+        minPhi = ElementMath.min(refPhaseMatrix);
+        maxPhi = ElementMath.max(refPhaseMatrix);
         normalize(refPhaseMatrix, minPhi, maxPhi);
 
         for (int i = 0; i < nPoints; i++) {// solve system for all points
-            alphas.putRow(i, new DoubleMatrix(polyFit(refPhaseMatrix.getRow(i), hei, degree1D)));
+            DMatrixUtils.putRow(alphas, i, DMatrixUtils.column(polyFit(DMatrixUtils.getRow(refPhaseMatrix, i), hei, degree1D)));
         } // loop over all points
 
         /** -------------------------------------------------------------------------------*/
@@ -213,7 +215,7 @@ public class Slant2Height {
             throw new IllegalArgumentException();
         }
 
-        DoubleMatrix A = new DoubleMatrix(nPoints, Nunk); // designmatrix
+        DMatrixRMaj A = new DMatrixRMaj(nPoints, Nunk); // designmatrix
 
         // Set up system of equations
         // .... Order unknowns: B00 B10 B01 B20 B11 B02 B30 B21 B12 B03 for degree=3
@@ -234,27 +236,29 @@ public class Slant2Height {
             int index = 0;
             for (int j = 0; j <= degree2D; j++) {
                 for (int k = 0; k <= j; k++) {
-                    A.put(i, index, FastMath.pow(posL, j - k) * FastMath.pow(posP, k));
+                    A.set(i, index, FastMath.pow(posL, j - k) * FastMath.pow(posP, k));
                     index++;
                 }
             }
         }
 
         // Solve 2d polynomial system for alfas at these points
-        DoubleMatrix N = matTxmat(A, A);
-        rhs = matTxmat(A, alphas);
-        DoubleMatrix Qx_hat = N;
+        DMatrixRMaj N = DMatrixUtils.multInner(A);
+        DMatrixRMaj rhsAll = matTxmat(A, alphas);
 
-        // Solve the normal equations for all alpha_i
-        // Simultaneous solution doesn't work somehow
-        for (int i = 0; i < rhs.getColumns(); ++i) {
-            DoubleMatrix rhs_alphai = rhs.getColumn(i);
-            rhs.putColumn(i, Solve.solveSymmetric(Qx_hat, rhs_alphai));
-        }
+        // Solve the normal equations for all alpha_i (one factorisation, one solve per column)
+        final LinearSolverDense<DMatrixRMaj> solver = DMatrixUtils.symmetricSolver(N);
+        rhs = new DMatrixRMaj(rhsAll.numRows, rhsAll.numCols);
+        solver.solve(rhsAll, rhs);
 
         // Test solution by inverse
-        Qx_hat = Solve.solveSymmetric(Qx_hat, DoubleMatrix.eye(Qx_hat.getRows()));
-        double maxdev = (N.mmul(Qx_hat).sub(DoubleMatrix.eye(Qx_hat.getRows()))).normmax();
+        DMatrixRMaj Qx_hat = new DMatrixRMaj(N.numRows, N.numCols);
+        solver.invert(Qx_hat);
+        DMatrixRMaj check = DMatrixUtils.mmul(N, Qx_hat);
+        for (int i = 0; i < check.numRows; i++) {
+            check.add(i, i, -1.0);
+        }
+        double maxdev = DMatrixUtils.normmax(check);
         logger.fine("s2h schwaebisch: max(abs(N*inv(N)-I)) = {"+maxdev+"}");
         if (maxdev > 0.01) {
             logger.warning("slant2h: possibly wrong solution. deviation from unity AtA*inv(AtA) = {"+maxdev+"} > 0.01");
@@ -264,7 +268,7 @@ public class Slant2Height {
     }
 
 
-    public void applySchwabisch(final Window tileWindow, DoubleMatrix tile) {
+    public void applySchwabisch(final Window tileWindow, DMatrixRMaj tile) {
 
         /** ----------------------------------------------------------------------------*/
         /** -- STEP 4 : compute height for all pixels in N points for nHeights ---------*/
@@ -291,31 +295,31 @@ public class Slant2Height {
         double firstPixel = (double) (tileWindow.pixlo) + (mlFacP - 1.) / 2.;
 
         // ant axis of pixel coordinates ______
-        DoubleMatrix p_axis = new DoubleMatrix(mlPixels, 1);
+        DMatrixRMaj p_axis = new DMatrixRMaj(mlPixels, 1);
         for (int i = 0; i < tileWindow.pixels(); i++) {
-            p_axis.put(i, 0, firstPixel + i * mlFacP);
+            p_axis.set(i, 0, firstPixel + i * mlFacP);
         }
         normalize(p_axis, minP, maxP);
 
         // ant axis for azimuth coordinates ______
-        DoubleMatrix l_axis = new DoubleMatrix(mlLines, 1);
+        DMatrixRMaj l_axis = new DMatrixRMaj(mlLines, 1);
         for (int k = 0; k < tileWindow.lines(); k++) {
-            l_axis.put(k, 0, firstLine + k * mlFacL);
+            l_axis.set(k, 0, firstLine + k * mlFacL);
         }
         normalize(l_axis, minL, maxL);
 
         // ---> Lookup table because not known in advance what degree1D is
-        DoubleMatrix[] pntALPHA = new DoubleMatrix[TEN];
+        DMatrixRMaj[] pntALPHA = new DMatrixRMaj[TEN];
         for (int k = 0; k <= degree1D; k++) {
-            DoubleMatrix beta = new DoubleMatrix(PolyUtils.numberOfCoefficients(degree2D), 1);
+            DMatrixRMaj beta = new DMatrixRMaj(PolyUtils.numberOfCoefficients(degree2D), 1);
             for (int l = 0; l < PolyUtils.numberOfCoefficients(degree2D); l++) {
-                beta.put(l, 0, rhs.get(l, k)); // solution stored in rhs
+                beta.set(l, 0, rhs.get(l, k)); // solution stored in rhs
             }
             pntALPHA[k] = PolyUtils.polyval(l_axis, p_axis, beta, degree2D);
         }
 
         // Evaluate h=f(l,p,phi) for all points in grid in BUFFER
-        double[] coeffThisPoint = new double[degree1D + 1]; //DoubleMatrix(degree1D + 1, 1);
+        double[] coeffThisPoint = new double[degree1D + 1]; //DMatrixRMaj(degree1D + 1, 1);
 
         for (int line = 0; line < mlLines; line++) {
             for (int pixel = 0; pixel < mlPixels; pixel++) {
@@ -328,7 +332,7 @@ public class Slant2Height {
                     double data = tile.get(line, pixel);
                     double x = PolyUtils.normalize2(data, minPhi, maxPhi);
                     double value = PolyUtils.polyVal1D(x, coeffThisPoint);
-                    tile.put(line, pixel, value);
+                    tile.set(line, pixel, value);
                 }
             }
         }
@@ -350,9 +354,13 @@ public class Slant2Height {
         return mTimeRange * ((-4. * PI * SOL) / master.getRadarWavelength()) - timeSlave.x * ((-4. * PI * SOL) / slave.getRadarWavelength());
     }
 
-    private void normalize(final DoubleMatrix data, final double min, final double max) {
-        data.subi(.5 * (min + max));
-        data.divi(.25 * (max - min));
+    private void normalize(final DMatrixRMaj data, final double min, final double max) {
+        final double shift = .5 * (min + max);
+        final double scale = .25 * (max - min);
+        final int n = data.getNumElements();
+        for (int i = 0; i < n; i++) {
+            data.data[i] = (data.data[i] - shift) / scale;
+        }
     }
 
 }

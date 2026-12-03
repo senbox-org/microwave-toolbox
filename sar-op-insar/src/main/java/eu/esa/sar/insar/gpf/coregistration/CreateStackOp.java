@@ -19,6 +19,7 @@ import com.bc.ceres.core.ProgressMonitor;
 import eu.esa.sar.commons.CRSGeoCodingHandler;
 import eu.esa.sar.commons.Resolution;
 import eu.esa.sar.commons.SARGeocoding;
+import eu.esa.sar.commons.SARGeometryValidator;
 import eu.esa.sar.commons.polsar.PolBandUtils;
 import org.esa.snap.core.subset.PixelSubsetRegion;
 import org.locationtech.jts.geom.Coordinate;
@@ -193,6 +194,10 @@ public class CreateStackOp extends Operator {
     private static volatile Object savedGpfExecutor = null;
     private static volatile int executorSwapRefcount = 0;
     private boolean ownsExecutorSwap = false;
+    /** GPF's private executor field; package-private so a test can make the swap fail. */
+    static String gpfExecutorFieldName = "operatorExecutor";
+    /** Set when installing the passthrough executor failed, so it is not retried (and logged) per secondary. */
+    private boolean executorSwapFailed = false;
 
     /** One slave that needs bias-driven GSLC rebuild during {@code doExecute}. */
     private static final class PendingBiasJob {
@@ -215,12 +220,15 @@ public class CreateStackOp extends Operator {
      * share the same swap. Saved value is restored in {@link #dispose}.
      */
     private void installPassthroughGpfExecutor() {
+        if (executorSwapFailed) {
+            return;
+        }
         synchronized (GPF_EXECUTOR_LOCK) {
             if (executorSwapRefcount == 0) {
                 try {
                     final org.esa.snap.core.gpf.GPF gpf = org.esa.snap.core.gpf.GPF.getDefaultInstance();
                     final java.lang.reflect.Field field =
-                            org.esa.snap.core.gpf.GPF.class.getDeclaredField("operatorExecutor");
+                            org.esa.snap.core.gpf.GPF.class.getDeclaredField(gpfExecutorFieldName);
                     field.setAccessible(true);
                     savedGpfExecutor = field.get(gpf);
                     final Class<?> ifaceClass = Class.forName(
@@ -229,6 +237,16 @@ public class CreateStackOp extends Operator {
                             ifaceClass.getClassLoader(),
                             new Class<?>[]{ifaceClass},
                             (proxy, method, args) -> {
+                                if (method.getDeclaringClass() == Object.class) {
+                                    switch (method.getName()) {
+                                        case "equals":
+                                            return proxy == args[0];
+                                        case "hashCode":
+                                            return System.identityHashCode(proxy);
+                                        default:
+                                            return "CreateStack passthrough GPF executor";
+                                    }
+                                }
                                 if ("execute".equals(method.getName()) && args != null && args.length == 1) {
                                     ((org.esa.snap.core.gpf.Operator) args[0])
                                             .execute(com.bc.ceres.core.ProgressMonitor.NULL);
@@ -239,6 +257,7 @@ public class CreateStackOp extends Operator {
                     SystemUtils.LOG.fine("CreateStack: installed passthrough GPF executor " +
                             "(saved=" + (savedGpfExecutor == null ? "null" : savedGpfExecutor.getClass().getName()) + ")");
                 } catch (Throwable t) {
+                    executorSwapFailed = true;
                     SystemUtils.LOG.warning("CreateStack: failed to install passthrough GPF executor: " +
                             t.getMessage() + " — nested operator chains may crash on the EDT.");
                     return;
@@ -257,7 +276,7 @@ public class CreateStackOp extends Operator {
             if (executorSwapRefcount == 0 && savedGpfExecutor != null) {
                 try {
                     final java.lang.reflect.Field field =
-                            org.esa.snap.core.gpf.GPF.class.getDeclaredField("operatorExecutor");
+                            org.esa.snap.core.gpf.GPF.class.getDeclaredField(gpfExecutorFieldName);
                     field.setAccessible(true);
                     field.set(org.esa.snap.core.gpf.GPF.getDefaultInstance(), savedGpfExecutor);
                     SystemUtils.LOG.fine("CreateStack: restored GPF executor");
@@ -282,8 +301,42 @@ public class CreateStackOp extends Operator {
             }
         }
         deferredDisposeProducts.clear();
+        releaseReloadedMasterSlc();
         restoreGpfExecutor();
         super.dispose();
+    }
+
+    private void releaseReloadedMasterSlc() {
+        final Product reloaded = reloadedMasterSlcForBias;
+        reloadedMasterSlcForBias = null;
+        disposeQuietly(reloaded);
+    }
+
+    /**
+     * Frees what {@link #maybeAutoGeocodeAgainstReference} built when initialize() fails: the bias=0
+     * placeholder GSLCs, the secondary SLCs reloaded from disk and the reloaded reference SLC.
+     * OperatorContext never disposes an operator whose initialize() failed, so nothing else would.
+     */
+    private void releaseAutoCoregistrationProducts() {
+        for (final PendingBiasJob job : pendingBiasJobs) {
+            disposeQuietly(job.placeholderSlaveGslc);
+            if (job.disposeSlaveSlcAfter) {
+                disposeQuietly(job.slaveSlc);
+            }
+        }
+        pendingBiasJobs.clear();
+        releaseReloadedMasterSlc();
+    }
+
+    private static void disposeQuietly(final Product p) {
+        if (p == null) {
+            return;
+        }
+        try {
+            p.dispose();
+        } catch (Throwable t) {
+            SystemUtils.LOG.fine("CreateStack: dispose failed for '" + p.getName() + "': " + t.getMessage());
+        }
     }
 
     @Override
@@ -311,25 +364,18 @@ public class CreateStackOp extends Operator {
                 autoCoregisterGSLC = true;
             }
 
-            // We're about to chain GSLC-Terrain-Correction (and possibly Cross-Correlation)
-            // inside our pipeline. Swap GPF's executor to a non-EDT passthrough so JAI
-            // tile reads from those chained operators don't crash on the SnapApp executor's
-            // getMainFrame() call (which requires EDT and can't be reached from JAI workers).
-            if (autoCoregisterGSLC && anySourceIsGeocoded()) {
-                installPassthroughGpfExecutor();
-            }
-
             // If the user passed a geocoded reference (e.g. a master GSLC) alongside raw SLCs,
             // auto-promote those SLCs onto the reference's grid by invoking GSLC-Terrain-Correction
             // here. The user then only has to run GSLCGeocoding once (on the master) — the slave
-            // geocoding-and-alignment is folded into the stack creation.
+            // geocoding-and-alignment is folded into the stack creation. The passthrough GPF
+            // executor is installed there, and only when that chained pipeline is really built.
             maybeAutoGeocodeAgainstReference();
+
+            refuseMixedGeometries(!resamplingType.contains("NONE"));
 
             for (final Product prod : sourceProduct) {
                 final InputProductValidator validator = new InputProductValidator(prod);
-                final MetadataElement prodAbsRoot = AbstractMetadata.getAbstractedMetadata(prod);
-                final boolean isTerrainCorrected = prodAbsRoot != null &&
-                        prodAbsRoot.getAttributeInt(AbstractMetadata.is_terrain_corrected, 0) == 1;
+                final boolean isTerrainCorrected = SARGeometryValidator.isTerrainCorrected(prod);
                 if(validator.isTOPSARProduct() && !validator.isDebursted() && !isTerrainCorrected) {
                     throw new OperatorException("For S1 TOPS SLC products, TOPS Coregistration should be used");
                 }
@@ -549,13 +595,8 @@ public class CreateStackOp extends Operator {
                     // (azimuth-time, slant-range). For geocoded products (e.g. GSLC), line/pixel
                     // are map coordinates — feeding (W/2, H/2) into the SLC orbit math returns
                     // garbage XYZ and a garbage pixel offset. Route those to a geocoding-based
-                    // offset instead. Mixing geometries in one stack is rejected.
+                    // offset instead. Mixed geometries were refused by refuseMixedGeometries().
                     if (anySourceIsGeocoded()) {
-                        if (!allSourcesAreGeocoded()) {
-                            throw new OperatorException(
-                                "CreateStack cannot mix geocoded (is_terrain_corrected=1) and " +
-                                "slant-range SLC products in the same stack — they are in different geometries.");
-                        }
                         computeTargetSecondaryCoordinateOffsets_Geocoded();
                     } else {
                         computeTargetSecondaryCoordinateOffsets_Orbits();
@@ -573,6 +614,11 @@ public class CreateStackOp extends Operator {
             }
 
         } catch (Throwable e) {
+            // OperatorContext does not dispose an operator whose initialize() failed, so the
+            // global GPF executor swap must be undone here or it outlives this operator, and the
+            // products chained in for GSLC auto-coregistration must be freed here too.
+            releaseAutoCoregistrationProducts();
+            restoreGpfExecutor();
             OperatorUtils.catchOperatorException(getId(), e);
         }
     }
@@ -697,6 +743,7 @@ public class CreateStackOp extends Operator {
                             params.put("azimuthOffsetPixels", dAzimuthPixels);
                         }
                         applyMasterGridLockParams(params, referenceProduct);
+                        applyMasterModelParams(params, referenceProduct);
                         final Product corrected = createOperatorTargetProduct(
                                 "GSLC-Terrain-Correction", params, job.slaveSlc);
 
@@ -729,10 +776,7 @@ public class CreateStackOp extends Operator {
                 }
             }
 
-            if (reloadedMasterSlcForBias != null) {
-                reloadedMasterSlcForBias.dispose();
-                reloadedMasterSlcForBias = null;
-            }
+            releaseReloadedMasterSlc();
             pendingBiasJobs.clear();
             biasJobsRan = true;
         } finally {
@@ -1593,13 +1637,13 @@ public class CreateStackOp extends Operator {
             }
         }
         if (!masterIsComplex) {
-            // No complex bands → almost certainly amplitude-only Range-Doppler TC, not GSLC.
-            // Skip auto-coregister silently rather than throw — the user may legitimately be
-            // stacking amplitude products. Downstream geometry-mixing throw will guide them
-            // if the slaves don't match.
-            SystemUtils.LOG.warning("CreateStack: master '" + masterGslc.getName() + "' is map-projected " +
-                    "but has no complex i/q bands; skipping GSLC auto-coregister (this looks like " +
-                    "an amplitude-only TC product, not a GSLC).");
+            // A detected geocoded product (Range-Doppler TC output, or a product the reader flags
+            // terrain-corrected such as RS2 SSG/SPG, CSK/K5/SAOCOM GTC, TSX EEC) cannot be an InSAR
+            // reference. The user may legitimately be stacking detected products, so carry on: the
+            // geometry-mixing refusal guides them if the secondaries do not match.
+            SystemUtils.LOG.info("CreateStack: reference '" + masterGslc.getName() + "' is a detected " +
+                    "geocoded product (map-projected or flagged terrain-corrected, no complex i/q bands); " +
+                    "GSLC auto-coregistration does not apply, offsets come from the geo-coding.");
             return;
         }
 
@@ -1683,6 +1727,13 @@ public class CreateStackOp extends Operator {
             // are exactly correct. Without this, the slave geocodes to its own natural
             // pixel size which may be sub-pixel different from the master's, producing
             // a fractional drift across the scene that destroys interferogram coherence.
+            // We're about to chain GSLC-Terrain-Correction (and possibly Cross-Correlation)
+            // inside our pipeline. Swap GPF's executor to a non-EDT passthrough so JAI
+            // tile reads from those chained operators don't crash on the SnapApp executor's
+            // getMainFrame() call (which requires EDT and can't be reached from JAI workers).
+            if (!ownsExecutorSwap) {
+                installPassthroughGpfExecutor();
+            }
             final Product placeholder;
             try {
                 final java.util.Map<String, Object> params = new HashMap<>();
@@ -1704,8 +1755,12 @@ public class CreateStackOp extends Operator {
                 params.put("rangeOffsetPixels", 0.0);
                 params.put("azimuthOffsetPixels", 0.0);
                 applyMasterGridLockParams(params, masterGslc);
+                applyMasterModelParams(params, masterGslc);
                 placeholder = createOperatorTargetProduct("GSLC-Terrain-Correction", params, slaveSlc);
             } catch (Throwable t) {
+                if (slaveIsGslc) {
+                    disposeQuietly(slaveSlc); // reloaded from disk above, not yet owned by a job
+                }
                 throw new OperatorException(
                         "Auto-geocoding placeholder build failed for '" + p.getName() +
                                 "': " + t.getMessage(), t);
@@ -1888,6 +1943,121 @@ public class CreateStackOp extends Operator {
             }
         }
         return false;
+    }
+
+    private static final String GSLC_OPERATOR_ALIAS = "GSLC-Terrain-Correction";
+
+    /**
+     * Forward the reference GSLC's range-model settings (DEM, solid Earth tide, troposphere) to a
+     * secondary that CreateStack geocodes itself, as is done for flattening and the azimuth carrier.
+     * Without this the secondary used the GSLC defaults (Copernicus 30 m, no SET, no troposphere)
+     * whatever the reference used, so the two legs' modelled range — and with it the flattened
+     * output, the flatteningPhase band and the DEM-driven geolocation — differed.
+     * <p>
+     * Source of truth is the reference's {@code Processing_Graph} node of the GSLC operator (GPF writes
+     * every parameter value there). When that is absent only the DEM is recovered, from the
+     * abstracted-metadata {@code DEM} stamp (a DEM name, or an external DEM file path, which is
+     * forwarded as demName "External DEM" plus externalDEMFile).
+     *
+     * @throws OperatorException if the reference used an external DEM file that does not exist here
+     */
+    static void applyMasterModelParams(final java.util.Map<String, Object> params,   // package-visible for tests
+                                       final Product masterGslc) {
+        if (masterGslc == null) return;
+        final MetadataElement gslcParams = findLastGslcNodeParameters(masterGslc);
+        if (gslcParams != null) {
+            final String demName = nonBlank(gslcParams.getAttributeString("demName", null));
+            if (demName != null) params.put("demName", demName);
+            final String demResampling = nonBlank(gslcParams.getAttributeString("demResamplingMethod", null));
+            if (demResampling != null) params.put("demResamplingMethod", demResampling);
+            final String extDem = nonBlank(gslcParams.getAttributeString("externalDEMFile", null));
+            // GSLC reads the file only when demName selects "External DEM" (GSLCGeocodingOp
+            // getElevationModel); otherwise the reference ignored it and so must the secondary.
+            if (extDem != null && demName != null && demName.contains(EXTERNAL_DEM_NAME)) {
+                params.put("externalDEMFile", requireExternalDem(extDem));
+                final String noData = nonBlank(gslcParams.getAttributeString("externalDEMNoDataValue", null));
+                if (noData != null) {
+                    try {
+                        params.put("externalDEMNoDataValue", Double.parseDouble(noData));
+                    } catch (NumberFormatException ignored) {
+                        // keep the operator default
+                    }
+                }
+                final String applyEgm = nonBlank(gslcParams.getAttributeString("externalDEMApplyEGM", null));
+                if (applyEgm != null) params.put("externalDEMApplyEGM", Boolean.parseBoolean(applyEgm));
+            }
+            for (final String flag : new String[]{"applySolidEarthTide", "applyTroposphericCorrection"}) {
+                final String v = nonBlank(gslcParams.getAttributeString(flag, null));
+                if (v != null) params.put(flag, Boolean.parseBoolean(v));
+            }
+            return;
+        }
+        final MetadataElement abs = AbstractMetadata.getAbstractedMetadata(masterGslc);
+        final String dem = abs == null ? null : nonBlank(abs.getAttributeString(AbstractMetadata.DEM, null));
+        if (dem != null && !AbstractMetadata.NO_METADATA_STRING.equals(dem)) {
+            // GSLC stamps an external DEM by its file path, a built-in DEM by its name.
+            if (looksLikeDemFilePath(dem)) {
+                params.put("demName", EXTERNAL_DEM_NAME);
+                params.put("externalDEMFile", requireExternalDem(dem));
+            } else {
+                params.put("demName", dem);
+            }
+        }
+    }
+
+    /** {@code GSLCGeocodingOp} demName value that selects {@code externalDEMFile}. */
+    private static final String EXTERNAL_DEM_NAME = "External DEM";
+
+    /**
+     * The reference's external DEM, which the secondary must also use. A missing file is an error,
+     * not a silent switch to another DEM: the two legs would be geolocated (and, if flattened,
+     * phase-modelled) on different terrain.
+     */
+    private static java.io.File requireExternalDem(final String path) {
+        final java.io.File f = new java.io.File(path);
+        if (!f.isFile()) {
+            throw new OperatorException("The reference GSLC was geocoded with the external DEM '" + path
+                    + "', which is not found on this machine. CreateStack geocodes the secondary with the "
+                    + "reference's DEM; make that file available at the same path, or geocode the "
+                    + "secondary yourself with GSLC-Terrain-Correction.");
+        }
+        return f;
+    }
+
+    /** True if a DEM stamp is a file path rather than a built-in DEM name. */
+    private static boolean looksLikeDemFilePath(final String dem) {
+        if (dem.indexOf('/') >= 0 || dem.indexOf('\\') >= 0 || new java.io.File(dem).isFile()) {
+            return true;
+        }
+        return dem.toLowerCase().matches(".*\\.(tif|tiff|dem|hgt|img|bil|zip|asc|adf|dt[0-2])$");
+    }
+
+    /** The {@code parameters} element of the last GSLC operator node in the product's processing graph. */
+    private static MetadataElement findLastGslcNodeParameters(final Product product) {
+        final MetadataElement graph = product.getMetadataRoot().getElement("Processing_Graph");
+        if (graph == null) return null;
+        MetadataElement found = null;
+        int foundIdx = -1;
+        for (final MetadataElement node : graph.getElements()) {
+            if (!node.getName().startsWith("node")) continue;
+            if (!GSLC_OPERATOR_ALIAS.equals(node.getAttributeString("operator", null))) continue;
+            int idx;
+            try {
+                idx = Integer.parseInt(node.getName().substring(node.getName().indexOf('.') + 1));
+            } catch (RuntimeException e) {
+                idx = foundIdx + 1;
+            }
+            final MetadataElement p = node.getElement("parameters");
+            if (p != null && idx >= foundIdx) {
+                found = p;
+                foundIdx = idx;
+            }
+        }
+        return found;
+    }
+
+    private static String nonBlank(final String s) {
+        return (s == null || s.trim().isEmpty()) ? null : s.trim();
     }
 
     private static void applyMasterGridLockParams(final java.util.Map<String, Object> params,
@@ -3345,14 +3515,10 @@ public class CreateStackOp extends Operator {
      * The orbit-based offset method ({@link #computeTargetSecondaryCoordinateOffsets_Orbits()})
      * assumes slant-range geometry; for geocoded products we must use scene geocoding instead.
      */
-    static boolean isGeocoded(final Product p) {
-        final MetadataElement absRoot = AbstractMetadata.getAbstractedMetadata(p);
-        if (absRoot != null && absRoot.getAttributeInt(AbstractMetadata.is_terrain_corrected, 0) == 1) {
-            return true;
-        }
-        // Fallback: products with a CrsGeoCoding are map-projected even if the flag is unset
-        // (e.g. Reproject output that didn't go through a SAR-aware operator).
-        return p.getSceneGeoCoding() instanceof org.esa.snap.core.datamodel.CrsGeoCoding;
+    public static boolean isGeocoded(final Product p) {
+        // is_terrain_corrected = 1, a map geo-coding (e.g. Reproject output), or a map_projection set by
+        // the reader of a map-grid product with a tie-point geo-coding (e.g. RADARSAT-2 SSG, RCM GCD).
+        return SARGeometryValidator.isGeocoded(p);
     }
 
     private boolean anySourceIsGeocoded() {
@@ -3360,6 +3526,68 @@ public class CreateStackOp extends Operator {
             if (isGeocoded(p)) return true;
         }
         return false;
+    }
+
+    /**
+     * Refusal text for a stack that mixes geocoded products with radar-geometry products,
+     * naming the products on each side so the user can see which input is the odd one out.
+     */
+    private String mixedGeometryMessage() {
+        final List<String> geocoded = new ArrayList<>();
+        final List<String> radar = new ArrayList<>();
+        for (final Product p : sourceProduct) {
+            (isGeocoded(p) ? geocoded : radar).add("'" + p.getName() + "'");
+        }
+        return "CreateStack cannot mix geocoded products (map-projected or is_terrain_corrected=1: " +
+                String.join(", ", geocoded) + ") with radar-geometry products (slant or ground range: " +
+                String.join(", ", radar) + ") in the same stack, because they are in different geometries. " +
+                "Terrain-correct the radar-geometry products onto the same grid first, " +
+                "or stack only products in the same geometry.";
+    }
+
+    /**
+     * Refuses a stack that mixes geocoded and radar-geometry products wherever the mix cannot be
+     * stacked meaningfully. Without resampling (Orbit or Product Geolocation offsets) the secondary
+     * is shifted by a whole-pixel offset, which cannot relate two different geometries. With a
+     * resampling method the secondary is collocated pixel by pixel through its geo-coding, as the
+     * Collocate operator does: that is meaningful for detected data, but resampling complex i/q
+     * across geometries by geolocation alone leaves meaningless phase, so it is refused as well.
+     */
+    private void refuseMixedGeometries(final boolean resampling) {
+        if (!anySourceIsGeocoded() || allSourcesAreGeocoded()) {
+            return;
+        }
+        if (!resampling) {
+            throw new OperatorException(mixedGeometryMessage());
+        }
+        // Only the secondaries are resampled onto the reference grid; the reference is copied as is.
+        final Product reference = resolveReferenceProduct();
+        final List<String> complexSecondaries = new ArrayList<>();
+        for (final Product p : sourceProduct) {
+            final List<String> iqBands = p == reference ? new ArrayList<>() : getComplexBandNames(p);
+            if (!iqBands.isEmpty()) {
+                complexSecondaries.add("'" + p.getName() + "' (" + String.join(", ", iqBands) + ")");
+            }
+        }
+        if (!complexSecondaries.isEmpty()) {
+            throw new OperatorException(mixedGeometryMessage() + " The complex (i/q) secondary " +
+                    String.join(", ", complexSecondaries) + " cannot be resampled across geometries " +
+                    "by geolocation: the phase would be meaningless.");
+        }
+    }
+
+    /**
+     * The reference product as initialize() picks it later: the product named by the first
+     * reference band, otherwise the first source product.
+     */
+    private Product resolveReferenceProduct() {
+        if (masterBandNames != null && masterBandNames.length > 0 && masterBandNames[0] != null) {
+            final Product named = getReferenceProduct(masterBandNames[0]);
+            if (named != null) {
+                return named;
+            }
+        }
+        return sourceProduct[0];
     }
 
     private boolean allSourcesAreGeocoded() {
@@ -3555,10 +3783,32 @@ public class CreateStackOp extends Operator {
     }
 
     private static boolean hasComplexBands(final Product product) {
-        if (product == null) return false;
+        return !getComplexBandNames(product).isEmpty();
+    }
+
+    /**
+     * The complex i/q sample bands of a product: real or imaginary unit, excluding polarimetric
+     * matrix elements (C12_real, T23_imag, NISAR GCOV HHHV_real, ...). Those carry the same units but
+     * are second-order statistics, which can be resampled like detected data.
+     */
+    static List<String> getComplexBandNames(final Product product) {
+        final List<String> names = new ArrayList<>();
+        if (product == null) {
+            return names;
+        }
         for (final Band b : product.getBands()) {
             final String u = b.getUnit();
-            if (u != null && (u.contains(Unit.REAL) || u.contains(Unit.IMAGINARY))) {
+            if (u != null && (u.contains(Unit.REAL) || u.contains(Unit.IMAGINARY))
+                    && !isMatrixElementBand(b.getName())) {
+                names.add(b.getName());
+            }
+        }
+        return names;
+    }
+
+    private static boolean isMatrixElementBand(final String bandName) {
+        for (final String token : bandName.split("_")) {
+            if (token.equals("real") || token.equals("imag")) {
                 return true;
             }
         }
@@ -3596,9 +3846,13 @@ public class CreateStackOp extends Operator {
             }
             secGeoCoding.getPixelPos(anchorGP, secPP);
             if (!secPP.isValid()) {
-                throw new OperatorException(
-                        "Secondary '" + secProd.getName() + "' does not overlap the reference centre " +
-                                anchorGP + ". Cannot determine geocoded pixel offset.");
+                throw new OperatorException(String.format(
+                        "Secondary '%s' does not cover the centre of reference '%s' (lat %.5f, lon %.5f). "
+                                + "Without resampling, CreateStack derives the whole-pixel offset of a "
+                                + "geocoded secondary at the reference centre, so the secondary must cover it. "
+                                + "Choose a resampling method (the secondary is then collocated through its "
+                                + "geo-coding), or use as reference a product that every secondary covers.",
+                        secProd.getName(), referenceProduct.getName(), anchorGP.getLat(), anchorGP.getLon()));
             }
             final int offsetX = (int) Math.floor(secPP.x - refAnchorPP.x + 0.5);
             final int offsetY = (int) Math.floor(secPP.y - refAnchorPP.y + 0.5);
@@ -3610,7 +3864,7 @@ public class CreateStackOp extends Operator {
             verifyGeocodedLatticeAlignment(secProd, secGeoCoding, targGeoCoding, tw, th, offsetX, offsetY);
 
             addInitOffsets(orbitOffsets, secondaryBandNamesOf(secProd), offsetX, offsetY);
-            addOffset(secProd, offsetX, offsetY);
+            addOffset(secProd, offsetX, offsetY, "geocoded");
         }
     }
 
@@ -3668,6 +3922,13 @@ public class CreateStackOp extends Operator {
     }
 
     private void addOffset(final Product secProd, final int offsetX, final int offsetY) {
+        addOffset(secProd, offsetX, offsetY, initialOffsetMethod);
+    }
+
+    /** {@code method} names how the offset was derived, for the log only. */
+    private void addOffset(final Product secProd, final int offsetX, final int offsetY, final String method) {
+        SystemUtils.LOG.info(String.format("CreateStack: initial offset for '%s' (%s) = (%+d, %+d) px",
+                secProd.getName(), method, offsetX, offsetY));
         secondaryOffsetMap.put(secProd, new int[]{offsetX, offsetY});
     }
 

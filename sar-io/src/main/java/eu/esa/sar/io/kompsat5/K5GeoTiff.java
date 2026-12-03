@@ -242,9 +242,12 @@ public class K5GeoTiff implements K5Format {
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.azimuth_looks,
                 subswathElem.getAttributeDouble("AzimuthInstrumentGeometricResolution"));
 
-        if (productType.contains("GEC")) {
-            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.map_projection,
-                    globalElem.getAttributeString("ProjectionID"));
+        final String mapProjectionName = K5Format.getMapProjectionName(productType, globalElem.getAttributeString("ProjectionID", ""));
+        if (mapProjectionName != null) {
+            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.map_projection, mapProjectionName);
+        }
+        if (K5Format.isTerrainCorrectedProductType(productType)) {
+            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.is_terrain_corrected, 1);
         }
 
         final String rngSpreadComp = globalElem.getAttributeString(

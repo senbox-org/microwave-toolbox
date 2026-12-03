@@ -18,6 +18,7 @@ package eu.esa.sar.sar.gpf.geometric;
 import com.bc.ceres.core.ProgressMonitor;
 import org.apache.commons.math3.util.FastMath;
 import eu.esa.sar.commons.OrbitStateVectors;
+import eu.esa.sar.commons.S1BistaticCorrection;
 import eu.esa.sar.commons.SARGeocoding;
 import eu.esa.sar.commons.SARUtils;
 import org.esa.snap.core.datamodel.*;
@@ -60,6 +61,12 @@ import java.util.Map;
  * latitude and longitude coordinate, it computes its image position in SAR geometry using DEM, orbit
  * state vectors of the source image, and mathematical modeling of SAR imaging geometry. The latitude
  * longitude coordinate is finally assigned to the image point.
+ * <p>
+ * Bistatic azimuth term (same rule as Terrain-Correction, {@code S1BistaticCorrection.azimuthTimeOffsetDays}):
+ * the full R/c only when {@code bistatic_correction_applied == 0}; for Sentinel-1 with the flag set the
+ * residual rank*PRI - (tau + tau_mid)/2; for other missions with the flag set (TerraSAR-X, COSMO-SkyMed, RCM,
+ * RADARSAT-2, ...) nothing. Behaviour change (SNAP-4397): this operator used to add the full R/c for every
+ * product, double-correcting the missions whose processors already remove the bistatic delay.
  */
 
 @OperatorMetadata(alias = "Update-Geo-Reference",
@@ -111,6 +118,11 @@ public final class UpdateGeoRefOp extends Operator {
     private boolean srgrFlag = false;
     private volatile boolean isElevationModelAvailable = false;
     private boolean nearRangeOnLeft = true;
+    // Bistatic azimuth term, by the Terrain-Correction rule (S1BistaticCorrection.azimuthTimeOffsetDays):
+    // full R/c without an IPF bulk correction, the Sentinel-1 residual with it, nothing for other missions
+    // that report bistatic_correction_applied (formerly the full R/c was always added, double-correcting them).
+    private boolean bulkBistaticApplied = false;
+    private S1BistaticCorrection bistaticResidual = null;
 
     private double demNoDataValue = 0; // no data value for DEM
     private double rangeSpacing = 0.0;
@@ -206,6 +218,13 @@ public final class UpdateGeoRefOp extends Operator {
 
         final TiePointGrid incidenceAngle = OperatorUtils.getIncidenceAngle(sourceProduct);
         nearRangeOnLeft = SARGeocoding.isNearRangeOnLeft(incidenceAngle, sourceImageWidth);
+
+        final String mission = RangeDopplerGeocodingOp.getMissionType(absRoot);
+        bulkBistaticApplied = absRoot.getAttributeInt(AbstractMetadata.bistatic_correction_applied, 0) == 1;
+        if (bulkBistaticApplied) {
+            bistaticResidual = S1BistaticCorrection.createForGeocoding(absRoot,
+                    AbstractMetadata.getOriginalProductMetadata(sourceProduct), mission, "Update-Geo-Reference");
+        }
     }
 
     /**
@@ -345,9 +364,10 @@ public final class UpdateGeoRefOp extends Operator {
 
                 final double slantRange = SARGeocoding.computeSlantRange(zeroDopplerTime, orbit, earthPoint, sensorPos);
 
-                final double zeroDopplerTimeWithoutBias = zeroDopplerTime + slantRange / Constants.lightSpeedInMetersPerDay;
+                final double correctedTime = zeroDopplerTime
+                        + S1BistaticCorrection.azimuthTimeOffsetDays(bulkBistaticApplied, bistaticResidual, slantRange);
 
-                final int azimuthIndex = (int) ((zeroDopplerTimeWithoutBias - firstLineUTC) / lineTimeInterval + 0.5);
+                final int azimuthIndex = (int) ((correctedTime - firstLineUTC) / lineTimeInterval + 0.5);
 
                 double tileOverlapPercentage = (double) (azimuthIndex - y) / (double) tileSize;
 
@@ -652,24 +672,24 @@ public final class UpdateGeoRefOp extends Operator {
 
         data.slantRange = SARGeocoding.computeSlantRange(zeroDopplerTime, orbit, data.earthPoint, data.sensorPos);
 
-        final double zeroDopplerTimeWithoutBias =
-                zeroDopplerTime + data.slantRange / Constants.lightSpeedInMetersPerDay;
+        final double correctedTime = zeroDopplerTime
+                + S1BistaticCorrection.azimuthTimeOffsetDays(bulkBistaticApplied, bistaticResidual, data.slantRange);
 
-        data.azimuthIndex = (zeroDopplerTimeWithoutBias - firstLineUTC) / lineTimeInterval;
+        data.azimuthIndex = (correctedTime - firstLineUTC) / lineTimeInterval;
 
         if (!(data.azimuthIndex > y0 - 1 && data.azimuthIndex <= y0 + h)) {
             return false;
         }
 
         data.slantRange = SARGeocoding.computeSlantRange(
-                zeroDopplerTimeWithoutBias, orbit, data.earthPoint, data.sensorPos);
+                correctedTime, orbit, data.earthPoint, data.sensorPos);
 
         if (!srgrFlag) {
             data.rangeIndex = (data.slantRange - nearEdgeSlantRange) / rangeSpacing;
         } else {
             data.rangeIndex = SARGeocoding.computeRangeIndex(
                     srgrFlag, sourceImageWidth, firstLineUTC, lastLineUTC, rangeSpacing,
-                    zeroDopplerTimeWithoutBias, data.slantRange, nearEdgeSlantRange, srgrConvParams);
+                    correctedTime, data.slantRange, nearEdgeSlantRange, srgrConvParams);
         }
 
         if (data.rangeIndex <= 0.0) {

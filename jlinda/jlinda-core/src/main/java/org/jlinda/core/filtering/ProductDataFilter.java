@@ -1,7 +1,7 @@
 package org.jlinda.core.filtering;
 
-import org.jblas.ComplexDoubleMatrix;
 import org.jlinda.core.SLCImage;
+import org.jlinda.core.utils.complex.DComplexMatrix;
 
 /**
  * User: pmar@ppolabs.com
@@ -10,7 +10,7 @@ import org.jlinda.core.SLCImage;
  */
 public class ProductDataFilter extends SlcDataFilter {
 
-    ComplexDoubleMatrix data1;
+    DComplexMatrix data1;
     SLCImage metadata1;
 
     public SLCImage getMetadata1() {
@@ -21,11 +21,11 @@ public class ProductDataFilter extends SlcDataFilter {
         this.metadata1 = metadata1;
     }
 
-    public ComplexDoubleMatrix getData1() {
+    public DComplexMatrix getData1() {
         return data1;
     }
 
-    public void setData1(ComplexDoubleMatrix data1) {
+    public void setData1(DComplexMatrix data1) {
         this.data1 = data1;
     }
 

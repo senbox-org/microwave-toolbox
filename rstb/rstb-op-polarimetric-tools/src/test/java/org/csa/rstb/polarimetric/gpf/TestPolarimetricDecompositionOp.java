@@ -32,7 +32,11 @@ import java.util.Arrays;
 import java.util.Map;
 import java.util.Random;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
 
+import static org.csa.rstb.polarimetric.gpf.PolTestAssertions.STACK_DATES;
+import static org.csa.rstb.polarimetric.gpf.PolTestAssertions.assertSameBands;
+import static org.csa.rstb.polarimetric.gpf.PolTestAssertions.assertStackBandsPerDate;
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
@@ -157,8 +161,7 @@ public class TestPolarimetricDecompositionOp {
         final PolarimetricDecompositionOp op = (PolarimetricDecompositionOp) spi.createOperator();
         final Product targetProduct = runDecomposition(op,
                 PolarimetricDecompositionOp.SINCLAIR_DECOMPOSITION, inputPathQuad);
-        if (targetProduct != null)
-            TestUtils.compareProducts(targetProduct, expectedSinclair, null);
+        TestUtils.compareProducts(targetProduct, expectedSinclair, null);
     }
 
     /**
@@ -172,8 +175,7 @@ public class TestPolarimetricDecompositionOp {
         final PolarimetricDecompositionOp op = (PolarimetricDecompositionOp) spi.createOperator();
         final Product targetProduct = runDecomposition(op,
                 PolarimetricDecompositionOp.PAULI_DECOMPOSITION, inputPathQuad);
-        if (targetProduct != null)
-            TestUtils.compareProducts(targetProduct, expectedPauli, null);
+        TestUtils.compareProducts(targetProduct, expectedPauli, null);
     }
 
     /**
@@ -187,8 +189,7 @@ public class TestPolarimetricDecompositionOp {
         final PolarimetricDecompositionOp op = (PolarimetricDecompositionOp) spi.createOperator();
         final Product targetProduct = runDecomposition(op,
                 PolarimetricDecompositionOp.FREEMAN_DURDEN_DECOMPOSITION, inputPathQuad);
-        if (targetProduct != null)
-            TestUtils.compareProducts(targetProduct, expectedFreeman, null);
+        TestUtils.compareProducts(targetProduct, expectedFreeman, null);
     }
 
     @Test
@@ -197,8 +198,7 @@ public class TestPolarimetricDecompositionOp {
         final PolarimetricDecompositionOp op = (PolarimetricDecompositionOp) spi.createOperator();
         final Product targetProduct = runDecomposition(op,
                 PolarimetricDecompositionOp.CLOUDE_DECOMPOSITION, inputPathQuad);
-        if (targetProduct != null)
-            TestUtils.compareProducts(targetProduct, expectedCloude, null);
+        TestUtils.compareProducts(targetProduct, expectedCloude, null);
     }
 
     /**
@@ -213,18 +213,17 @@ public class TestPolarimetricDecompositionOp {
         op.setHAAlphaParameters(true, true, true, true);
         final Product targetProduct = runDecomposition(op,
                 PolarimetricDecompositionOp.H_A_ALPHA_DECOMPOSITION, inputPathQuad);
-        if (targetProduct != null)
-            TestUtils.compareProducts(targetProduct, expectedHaAlpha, null);
+        TestUtils.compareProducts(targetProduct, expectedHaAlpha, null);
     }
 
+    @Test
     public void testTouziDecomposition() throws Exception {
 
         final PolarimetricDecompositionOp op = (PolarimetricDecompositionOp) spi.createOperator();
         op.setTouziParameters(true, true, true, true);
         final Product targetProduct = runDecomposition(op,
                 PolarimetricDecompositionOp.TOUZI_DECOMPOSITION, inputPathQuad);
-        if (targetProduct != null)
-            TestUtils.compareProducts(targetProduct, expectedTouzi, null);
+        TestUtils.compareProducts(targetProduct, expectedTouzi, null);
     }
 
     @Test
@@ -242,20 +241,25 @@ public class TestPolarimetricDecompositionOp {
         final float[] floatValues = new float[100];
         band.readPixels(0, 0, 10, 10, floatValues, ProgressMonitor.NULL);
 
-        // compare with expected outputs:
-        final float[] expectedValues = {0.3352742f, 0.46784493f, 0.44862446f, 0.40875262f, 0.3036448f, 0.38027877f,
-                0.25553876f, 0.27621624f, 0.3889112f, 0.39162698f, 0.49740696f, 0.5315601f, 0.50541216f, 0.4528281f,
-                0.37095192f, 0.4760012f, 0.3552928f, 0.4424209f, 0.51719195f, 0.55584365f, 0.5812638f, 0.6154853f,
-                0.57704693f, 0.53179526f, 0.41812962f, 0.5363548f, 0.41915277f, 0.4925977f, 0.5248552f, 0.5053506f,
-                0.62536377f, 0.7389454f, 0.6492092f, 0.5890301f, 0.4909914f, 0.5707106f, 0.44424757f, 0.50344014f,
-                0.52650046f, 0.5568196f, 0.6524977f, 0.7001816f, 0.64607877f, 0.5434106f, 0.5132085f, 0.61678004f,
-                0.57415015f, 0.61086273f, 0.5711422f, 0.58777225f, 0.5232767f, 0.6036279f, 0.58228236f, 0.5193582f,
-                0.5382116f, 0.64840996f, 0.57401884f, 0.58385557f, 0.5057045f, 0.49801853f, 0.4830593f, 0.5798051f,
-                0.57090926f, 0.53432566f, 0.5362130f, 0.6116159f, 0.53054947f, 0.55362135f, 0.5388208f, 0.47885248f,
-                0.41896993f, 0.48561466f, 0.49204364f, 0.48023382f, 0.4964855f, 0.5486218f, 0.5057795f, 0.5838198f,
-                0.58138514f, 0.47988653f, 0.35988957f, 0.4122757f, 0.43132278f, 0.43501678f, 0.46842563f, 0.52232397f,
-                0.4944064f, 0.6037089f, 0.57674855f, 0.44855425f, 0.22622389f, 0.37596372f, 0.35784683f, 0.4225033f,
-                0.43441418f, 0.4428584f, 0.34741288f, 0.4936852f, 0.4295814f, 0.28043285f};
+        // compare with expected outputs. Pixels whose windowed Re(C13) < 0 are double-bounce dominated:
+        // the larger co-pol eigenvalue goes to VanZyl_dbl_r there (Phase 8 fix of the surface/double assignment).
+        final float[] expectedValues = {0.3352742f, 0.46784493f, 0.44862446f, 1.8797586f, 2.0523696f, 1.9618585f,
+                1.8952637f, 2.012029f, 1.8125277f, 1.6801618f, 0.49740696f, 0.5315601f,
+                0.50541216f, 1.750782f, 1.882242f, 1.7481928f, 1.6830088f, 1.8180666f,
+                1.6689452f, 1.551639f, 0.5812638f, 0.6154853f, 0.57704693f, 1.5910583f,
+                1.7832367f, 1.6704513f, 1.658481f, 1.8705754f, 1.8566637f, 0.5053506f,
+                2.1665678f, 1.9491425f, 1.8479842f, 1.6762727f, 1.667684f, 0.5707106f,
+                1.7248362f, 1.8723432f, 0.52650046f, 0.5568196f, 2.0709965f, 1.894194f,
+                1.8943801f, 1.7663236f, 1.8422289f, 0.61678004f, 1.9813709f, 0.61086273f,
+                0.5711422f, 0.58777225f, 2.0496798f, 2.0325975f, 1.9745373f, 1.8982384f,
+                1.9100286f, 0.64840996f, 0.57401884f, 0.58385557f, 0.5057045f, 0.49801853f,
+                2.045479f, 2.248908f, 2.1853502f, 2.0920095f, 2.092788f, 1.959654f,
+                1.9413339f, 1.8742491f, 1.8487113f, 1.8858297f, 1.9967551f, 2.2065165f,
+                2.1372297f, 2.308347f, 2.373253f, 2.1216695f, 2.1952348f, 2.075229f,
+                1.877449f, 1.8810016f, 1.9210458f, 2.2627745f, 2.1290746f, 2.3591058f,
+                2.520218f, 2.131389f, 2.0682943f, 1.9947968f, 1.7783233f, 1.745349f,
+                1.9053699f, 2.3205738f, 2.056333f, 2.3210106f, 2.4694893f, 2.1678257f,
+                2.0172732f, 2.071455f, 1.9232721f, 1.8198577f};
         assertArrayEquals(Arrays.toString(floatValues), expectedValues, floatValues, 0.0001f);
     }
 
@@ -265,111 +269,76 @@ public class TestPolarimetricDecompositionOp {
         final PolarimetricDecompositionOp op = (PolarimetricDecompositionOp) spi.createOperator();
         final Product targetProduct = runDecomposition(op,
                 PolarimetricDecompositionOp.YAMAGUCHI_DECOMPOSITION, inputPathQuad);
-        if (targetProduct != null)
-            TestUtils.compareProducts(targetProduct, expectedYamaguchi, null);
+        TestUtils.compareProducts(targetProduct, expectedYamaguchi, null);
     }
 
     // Quad Pol Stack
+    // Every acquisition date must get the same set of decomposition bands as a single-date decomposition, and
+    // since RS2-C3-Stack / RS2-T3-Stack are the C3 / T3 of RS2-Quad_Pol_Stack, all three inputs must give the
+    // same values.
+
+    private void assertStackDecomposition(final String decomposition,
+                                          final Consumer<PolarimetricDecompositionOp> configure) throws Exception {
+        final PolarimetricDecompositionOp singleOp = (PolarimetricDecompositionOp) spi.createOperator();
+        configure.accept(singleOp);
+        final Product single = runDecomposition(singleOp, decomposition, inputPathQuad);
+
+        Product fromQuad = null;
+        for (String stackPath : new String[]{inputQuadFullStack, inputC3Stack, inputT3Stack}) {
+            final PolarimetricDecompositionOp op = (PolarimetricDecompositionOp) spi.createOperator();
+            configure.accept(op);
+            final Product stack = runDecomposition(op, decomposition, stackPath);
+            assertStackBandsPerDate(single, stack, STACK_DATES);
+            if (fromQuad == null) {
+                fromQuad = stack;
+            } else {
+                // C3/T3 stacks are stored as float32: allow 0.1% relative, or 1% of the band's mean magnitude
+                // for values near zero (e.g. Touzi phases)
+                assertSameBands(decomposition + " from " + new File(stackPath).getName(), fromQuad, stack, 1e-3, 1e-2);
+            }
+        }
+    }
 
     @Test
     public void testSinclairStack() throws Exception {
-
-        runDecomposition((PolarimetricDecompositionOp) spi.createOperator(),
-                PolarimetricDecompositionOp.SINCLAIR_DECOMPOSITION, inputQuadFullStack);
-        runDecomposition((PolarimetricDecompositionOp) spi.createOperator(),
-                PolarimetricDecompositionOp.SINCLAIR_DECOMPOSITION, inputC3Stack);
-        runDecomposition((PolarimetricDecompositionOp) spi.createOperator(),
-                PolarimetricDecompositionOp.SINCLAIR_DECOMPOSITION, inputT3Stack);
+        assertStackDecomposition(PolarimetricDecompositionOp.SINCLAIR_DECOMPOSITION, op -> {});
     }
 
     @Test
     public void testPauliStack() throws Exception {
-
-        runDecomposition((PolarimetricDecompositionOp) spi.createOperator(),
-                PolarimetricDecompositionOp.PAULI_DECOMPOSITION, inputQuadFullStack);
-        runDecomposition((PolarimetricDecompositionOp) spi.createOperator(),
-                PolarimetricDecompositionOp.PAULI_DECOMPOSITION, inputC3Stack);
-        runDecomposition((PolarimetricDecompositionOp) spi.createOperator(),
-                PolarimetricDecompositionOp.PAULI_DECOMPOSITION, inputT3Stack);
+        assertStackDecomposition(PolarimetricDecompositionOp.PAULI_DECOMPOSITION, op -> {});
     }
 
     @Test
     public void testFreemanStack() throws Exception {
-
-        runDecomposition((PolarimetricDecompositionOp) spi.createOperator(),
-                PolarimetricDecompositionOp.FREEMAN_DURDEN_DECOMPOSITION, inputQuadFullStack);
-        runDecomposition((PolarimetricDecompositionOp) spi.createOperator(),
-                PolarimetricDecompositionOp.FREEMAN_DURDEN_DECOMPOSITION, inputC3Stack);
-        runDecomposition((PolarimetricDecompositionOp) spi.createOperator(),
-                PolarimetricDecompositionOp.FREEMAN_DURDEN_DECOMPOSITION, inputT3Stack);
+        assertStackDecomposition(PolarimetricDecompositionOp.FREEMAN_DURDEN_DECOMPOSITION, op -> {});
     }
 
     @Test
     public void testCloudeStack() throws Exception {
-
-        runDecomposition((PolarimetricDecompositionOp) spi.createOperator(),
-                PolarimetricDecompositionOp.CLOUDE_DECOMPOSITION, inputQuadFullStack);
-        runDecomposition((PolarimetricDecompositionOp) spi.createOperator(),
-                PolarimetricDecompositionOp.CLOUDE_DECOMPOSITION, inputC3Stack);
-        runDecomposition((PolarimetricDecompositionOp) spi.createOperator(),
-                PolarimetricDecompositionOp.CLOUDE_DECOMPOSITION, inputT3Stack);
+        assertStackDecomposition(PolarimetricDecompositionOp.CLOUDE_DECOMPOSITION, op -> {});
     }
 
     @Test
     public void testHAAlphaStack() throws Exception {
-
-        PolarimetricDecompositionOp op;
-
-        op = (PolarimetricDecompositionOp) spi.createOperator();
-        op.setHAAlphaParameters(true, true, true, true);
-        runDecomposition(op, PolarimetricDecompositionOp.H_A_ALPHA_DECOMPOSITION, inputQuadFullStack);
-
-        op = (PolarimetricDecompositionOp) spi.createOperator();
-        op.setHAAlphaParameters(true, true, true, true);
-        runDecomposition(op, PolarimetricDecompositionOp.H_A_ALPHA_DECOMPOSITION, inputC3Stack);
-
-        op = (PolarimetricDecompositionOp) spi.createOperator();
-        op.setHAAlphaParameters(true, true, true, true);
-        runDecomposition(op, PolarimetricDecompositionOp.H_A_ALPHA_DECOMPOSITION, inputT3Stack);
+        assertStackDecomposition(PolarimetricDecompositionOp.H_A_ALPHA_DECOMPOSITION,
+                op -> op.setHAAlphaParameters(true, true, true, true));
     }
 
     @Test
     public void testTouziStack() throws Exception {
-
-        PolarimetricDecompositionOp op;
-
-        op = (PolarimetricDecompositionOp) spi.createOperator();
-        op.setTouziParameters(true, true, true, true);
-        runDecomposition(op, PolarimetricDecompositionOp.TOUZI_DECOMPOSITION, inputQuadFullStack);
-
-        op = (PolarimetricDecompositionOp) spi.createOperator();
-        op.setTouziParameters(true, true, true, true);
-        runDecomposition(op, PolarimetricDecompositionOp.TOUZI_DECOMPOSITION, inputC3Stack);
-
-        op = (PolarimetricDecompositionOp) spi.createOperator();
-        op.setTouziParameters(true, true, true, true);
-        runDecomposition(op, PolarimetricDecompositionOp.TOUZI_DECOMPOSITION, inputT3Stack);
+        assertStackDecomposition(PolarimetricDecompositionOp.TOUZI_DECOMPOSITION,
+                op -> op.setTouziParameters(true, true, true, true));
     }
 
     @Test
     public void testVanZylStack() throws Exception {
-
-        runDecomposition((PolarimetricDecompositionOp) spi.createOperator(),
-                PolarimetricDecompositionOp.VANZYL_DECOMPOSITION, inputQuadFullStack);
-        runDecomposition((PolarimetricDecompositionOp) spi.createOperator(),
-                PolarimetricDecompositionOp.VANZYL_DECOMPOSITION, inputC3Stack);
-        runDecomposition((PolarimetricDecompositionOp) spi.createOperator(),
-                PolarimetricDecompositionOp.VANZYL_DECOMPOSITION, inputT3Stack);
+        assertStackDecomposition(PolarimetricDecompositionOp.VANZYL_DECOMPOSITION, op -> {});
     }
 
+    @Test
     public void testYamaguchiStack() throws Exception {
-
-        runDecomposition((PolarimetricDecompositionOp) spi.createOperator(),
-                PolarimetricDecompositionOp.YAMAGUCHI_DECOMPOSITION, inputQuadFullStack);
-        runDecomposition((PolarimetricDecompositionOp) spi.createOperator(),
-                PolarimetricDecompositionOp.YAMAGUCHI_DECOMPOSITION, inputC3Stack);
-        runDecomposition((PolarimetricDecompositionOp) spi.createOperator(),
-                PolarimetricDecompositionOp.YAMAGUCHI_DECOMPOSITION, inputT3Stack);
+        assertStackDecomposition(PolarimetricDecompositionOp.YAMAGUCHI_DECOMPOSITION, op -> {});
     }
 
     private Product createTestC3Product(final int w, final int h) {

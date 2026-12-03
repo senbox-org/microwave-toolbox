@@ -263,9 +263,12 @@ public class CosmoSkymedNetCDFReader implements CosmoSkymedReader.CosmoReader {
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.azimuth_looks,
                 globalElem.getAttributeDouble("Azimuth_Processing_Number_of_Looks", 1));
 
-        if (productType.contains("GEC")) {
-            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.map_projection,
-                    globalElem.getAttributeString("Projection_ID", defStr));
+        final String mapProjectionName = getMapProjectionName(productType, globalElem.getAttributeString("Projection_ID", ""));
+        if (mapProjectionName != null) {
+            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.map_projection, mapProjectionName);
+        }
+        if (isTerrainCorrectedProductType(productType)) {
+            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.is_terrain_corrected, 1);
         }
 
         final String rngSpreadComp = globalElem.getAttributeString(
@@ -613,6 +616,33 @@ public class CosmoSkymedNetCDFReader implements CosmoSkymedReader.CosmoReader {
 
             AbstractMetadata.setAttribute(coefElem, AbstractMetadata.srgr_coef, srgrCoeff);
         }
+    }
+
+    /**
+     * True for the Level 1D GTC (Geocoded Terrain Corrected) product, which COSMO-SkyMed and
+     * COSMO-SkyMed Second Generation orthorectify with a DEM. GEC (Level 1C) is projected onto
+     * the ellipsoid only; SCS and DGM stay in radar geometry.
+     */
+    static boolean isTerrainCorrectedProductType(final String productType) {
+        return productType != null && productType.toUpperCase().contains("GTC");
+    }
+
+    /**
+     * The map projection of a GEC (Level 1C, ellipsoid corrected) or GTC (Level 1D, terrain corrected)
+     * product, which are on a map grid but get a tie-point geo-coding from this reader; {@code null}
+     * for a product in radar geometry (SCS, DGM/GRD), whatever its projection annotation says.
+     * Never empty for a map-grid product.
+     */
+    static String getMapProjectionName(final String productType, final String projectionId) {
+        if (productType == null) {
+            return null;
+        }
+        final String type = productType.trim().toUpperCase();
+        if (!(type.contains("GEC") || type.contains("GTC"))) {
+            return null;
+        }
+        final String id = projectionId == null ? "" : projectionId.trim();
+        return id.isEmpty() || id.equals(AbstractMetadata.NO_METADATA_STRING) ? productType.trim() + " map grid" : id;
     }
 
     private String getSampleType(final String productType) {

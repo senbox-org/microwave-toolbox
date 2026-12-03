@@ -32,6 +32,7 @@ import java.util.Arrays;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertTrue;
 import static org.junit.Assume.assumeTrue;
 
 /**
@@ -78,7 +79,11 @@ public class TestSARSimulationOp extends ProcessorTest {
             band.readPixels(0, 0, 2, 2, floatValues, ProgressMonitor.NULL);
 
             // compare with expected outputs:
-            final float[] expected = new float[]{0.01345945f, 0.0022644033f, 4.9961345E-5f, 5.912213E-5f};
+            // Copernicus DEM heights converted with EGM2008 (was EGM96).
+            // SNAP-4397: ASAR has bistatic_correction_applied == 0, so the simulation now places targets with
+            // the full bistatic term R/c (about a quarter of a line later), as Terrain-Correction and SARSim-Terrain-Correction
+            // do; it used to simulate with no bistatic term (was {0.014030282, 0.0016933962, 5.3816795E-5, 5.554929E-5}).
+            final float[] expected = new float[]{0.010339561f, 0.0012997264f, 0.0036401993f, 4.5704466E-4f};
             assertArrayEquals(Arrays.toString(floatValues), expected, floatValues, 0.0001f);
         }
     }
@@ -134,16 +139,23 @@ public class TestSARSimulationOp extends ProcessorTest {
             final Product targetProduct = op.getTargetProduct();
             TestUtils.verifyProduct(targetProduct, true, true, true);
 
-            final Band band = targetProduct.getBandAt(3);
+            final Band band = targetProduct.getBand(SARSimulationOp.layoverShadowMaskBandName);
             assertNotNull(band);
 
-            // readPixels gets computeTiles to be executed
-            final float[] floatValues = new float[4];
-            band.readPixels(500, 500, 2, 2, floatValues, ProgressMonitor.NULL);
-
-            // compare with expected outputs:
-            final float[] expected = new float[]{0.0f, 0.0f, 0.0f, 0.0f};
-            assertArrayEquals(Arrays.toString(floatValues), expected, floatValues, 0.0001f);
+            // The mask is 0 (none), 1 (layover), 2 (shadow) or 3 (both). The ASAR WSM scene covers the Alps,
+            // so a 1000x1000 block must contain both layover and shadow; reading only a 2x2 block of zeros
+            // would pass even if the mask were never computed.
+            final int w = Math.min(1000, band.getRasterWidth()), h = Math.min(1000, band.getRasterHeight());
+            final int[] mask = new int[w * h];
+            band.readPixels(0, 0, w, h, mask, ProgressMonitor.NULL);
+            int layover = 0, shadow = 0;
+            for (int v : mask) {
+                assertTrue("mask value " + v, v >= 0 && v <= 3);
+                if ((v & 1) != 0) layover++;
+                if ((v & 2) != 0) shadow++;
+            }
+            assertTrue("no layover pixels", layover > 0);
+            assertTrue("no shadow pixels", shadow > 0);
         }
     }
 

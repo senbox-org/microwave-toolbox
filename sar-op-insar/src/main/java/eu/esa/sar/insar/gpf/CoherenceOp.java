@@ -41,10 +41,7 @@ import org.esa.snap.engine_utilities.gpf.InputProductValidator;
 import org.esa.snap.engine_utilities.gpf.OperatorUtils;
 import org.esa.snap.engine_utilities.gpf.StackUtils;
 import org.esa.snap.engine_utilities.gpf.TileIndex;
-import org.jblas.ComplexDouble;
-import org.jblas.ComplexDoubleMatrix;
-import org.jblas.DoubleMatrix;
-import org.jblas.MatrixFunctions;
+import org.ejml.data.DMatrixRMaj;
 import org.jlinda.core.GeoPoint;
 import org.jlinda.core.Orbit;
 import org.jlinda.core.Point;
@@ -52,6 +49,7 @@ import org.jlinda.core.SLCImage;
 import org.jlinda.core.geom.DemTile;
 import org.jlinda.core.geom.TopoPhase;
 import org.jlinda.core.utils.*;
+import org.jlinda.core.utils.complex.DComplexMatrix;
 
 import javax.media.jai.BorderExtender;
 import java.awt.*;
@@ -102,7 +100,7 @@ public class CoherenceOp extends Operator {
     private int srpNumberPoints = 501;
 
     @Parameter(valueSet = {"1", "2", "3", "4", "5"},
-            description = "Degree of orbit (polynomial) interpolator",
+            description = "Has no effect. The orbit is interpolated between state vectors with a local 8-point Lagrange polynomial; the parameter is kept so that existing graphs still load.",
             defaultValue = "3",
             label = "Orbit interpolation degree")
     private int orbitDegree = 3;
@@ -171,7 +169,7 @@ public class CoherenceOp extends Operator {
     private MetadataElement refRoot = null;
     private MetadataElement secRoot = null;
     private org.jlinda.core.Point[] refSceneCentreXYZ = null;
-    private HashMap<String, DoubleMatrix> flatEarthPolyMap = new HashMap<>();
+    private HashMap<String, DMatrixRMaj> flatEarthPolyMap = new HashMap<>();
     private int sourceImageWidth;
     private int sourceImageHeight;
 
@@ -823,19 +821,18 @@ public class CoherenceOp extends Operator {
 
                 final Tile refTileReal = getSourceTile(product.sourceRef.realBand, extRect, border);
                 final Tile refTileImag = getSourceTile(product.sourceRef.imagBand, extRect, border);
-                final ComplexDoubleMatrix dataReference = TileUtilsDoris.pullComplexDoubleMatrix(refTileReal, refTileImag);
+                final DComplexMatrix dataReference = TileUtilsDoris.pullComplexDoubleMatrix(refTileReal, refTileImag);
 
                 final Tile secTileReal = getSourceTile(product.sourceSec.realBand, extRect, border);
                 final Tile secTileImag = getSourceTile(product.sourceSec.imagBand, extRect, border);
-                final ComplexDoubleMatrix dataSecondary = TileUtilsDoris.pullComplexDoubleMatrix(secTileReal, secTileImag);
+                final DComplexMatrix dataSecondary = TileUtilsDoris.pullComplexDoubleMatrix(secTileReal, secTileImag);
 
                 if (subtractFlatEarthPhase) {
-                    final DoubleMatrix flatEarthPhase = computeFlatEarthPhase(
+                    final DMatrixRMaj flatEarthPhase = computeFlatEarthPhase(
                             cohx0, cohx0 + cohw - 1, cohw, cohy0, cohy0 + cohh - 1, cohh,
                             0, sourceImageWidth - 1, 0, sourceImageHeight - 1, product.sourceSec.name);
 
-                    final ComplexDoubleMatrix complexReferencePhase = new ComplexDoubleMatrix(
-                            MatrixFunctions.cos(flatEarthPhase), MatrixFunctions.sin(flatEarthPhase));
+                    final DComplexMatrix complexReferencePhase = DComplexMatrix.expi(flatEarthPhase);
 
                     dataSecondary.muli(complexReferencePhase);
 
@@ -848,9 +845,7 @@ public class CoherenceOp extends Operator {
                     final TopoPhase topoPhase = TopoPhase.computeTopoPhase(
                             product, tileWindow, demTile, false);
 
-                    final ComplexDoubleMatrix ComplexTopoPhase = new ComplexDoubleMatrix(
-                            MatrixFunctions.cos(new DoubleMatrix(topoPhase.demPhase)),
-                            MatrixFunctions.sin(new DoubleMatrix(topoPhase.demPhase)));
+                    final DComplexMatrix ComplexTopoPhase = DComplexMatrix.expi(topoPhase.demPhase);
 
                     dataSecondary.muli(ComplexTopoPhase);
 
@@ -859,13 +854,9 @@ public class CoherenceOp extends Operator {
                     }
                 }
 
-                for (int i = 0; i < dataReference.length; i++) {
-                    double tmp = norm(dataReference.get(i));
-                    dataReference.put(i, dataReference.get(i).mul(dataSecondary.get(i).conj()));
-                    dataSecondary.put(i, new ComplexDouble(norm(dataSecondary.get(i)), tmp));
-                }
+                prepareCoherenceInputs(dataReference, dataSecondary);
 
-                DoubleMatrix cohMatrix;
+                DMatrixRMaj cohMatrix;
                 if (removeLocalPhaseRamp) {
                     cohMatrix = SarUtils.coherence_LPR(dataReference, dataSecondary, cohWinAz, cohWinRg);
                 } else {
@@ -882,25 +873,25 @@ public class CoherenceOp extends Operator {
         }
     }
 
-    private DoubleMatrix computeFlatEarthPhase(final int xMin, final int xMax, final int xSize,
+    private DMatrixRMaj computeFlatEarthPhase(final int xMin, final int xMax, final int xSize,
                                                final int yMin, final int yMax, final int ySize,
                                                final int minPixel, final int maxPixel,
                                                final int minLine, final int maxLine,
                                                final String polynomialName) {
 
-        DoubleMatrix rangeAxisNormalized = DoubleMatrix.linspace(xMin, xMax, xSize);
+        DMatrixRMaj rangeAxisNormalized = DMatrixUtils.linspace(xMin, xMax, xSize);
         rangeAxisNormalized = InterferogramOp.normalizeDoubleMatrix(rangeAxisNormalized, minPixel, maxPixel);
 
-        DoubleMatrix azimuthAxisNormalized = DoubleMatrix.linspace(yMin, yMax, ySize);
+        DMatrixRMaj azimuthAxisNormalized = DMatrixUtils.linspace(yMin, yMax, ySize);
         azimuthAxisNormalized = InterferogramOp.normalizeDoubleMatrix(azimuthAxisNormalized, minLine, maxLine);
 
-        final DoubleMatrix polyCoeffs = flatEarthPolyMap.get(polynomialName);
+        final DMatrixRMaj polyCoeffs = flatEarthPolyMap.get(polynomialName);
         if (polyCoeffs == null) {
             throw new OperatorException("Flat earth polynomial not found for: " + polynomialName);
         }
 
         return PolyUtils.polyval(azimuthAxisNormalized, rangeAxisNormalized,
-                polyCoeffs, PolyUtils.degreeFromCoefficients(polyCoeffs.length));
+                polyCoeffs, PolyUtils.degreeFromCoefficients(polyCoeffs.getNumElements()));
     }
 
     private void saveTopoPhase(final int x0, final int xN, final int y0, final int yN, final double[][] topoPhase,
@@ -922,7 +913,7 @@ public class CoherenceOp extends Operator {
         }
     }
 
-    private void saveFlatEarthPhase(final int x0, final int xN, final int y0, final int yN, final DoubleMatrix refPhase,
+    private void saveFlatEarthPhase(final int x0, final int xN, final int y0, final int yN, final DMatrixRMaj refPhase,
                                     final ProductContainer product, final Map<Band, Tile> targetTileMap) {
 
         final Band flatEarthPhaseBand = targetProduct.getBand(product.getBandName(FLAT_EARTH_PHASE));
@@ -941,7 +932,7 @@ public class CoherenceOp extends Operator {
         }
     }
 
-    private void saveCoherence(final DoubleMatrix cohMatrix, final ProductContainer product,
+    private void saveCoherence(final DMatrixRMaj cohMatrix, final ProductContainer product,
                                final Map<Band, Tile> targetTileMap, final Rectangle targetRectangle) {
 
         final int x0 = targetRectangle.x;
@@ -1073,20 +1064,19 @@ public class CoherenceOp extends Operator {
 
                 final Tile refTileReal = getSourceTile(product.sourceRef.realBand, extRect, border);
                 final Tile refTileImag = getSourceTile(product.sourceRef.imagBand, extRect, border);
-                final ComplexDoubleMatrix dataReference = TileUtilsDoris.pullComplexDoubleMatrix(refTileReal, refTileImag);
+                final DComplexMatrix dataReference = TileUtilsDoris.pullComplexDoubleMatrix(refTileReal, refTileImag);
 
                 final Tile secTileReal = getSourceTile(product.sourceSec.realBand, extRect, border);
                 final Tile secTileImag = getSourceTile(product.sourceSec.imagBand, extRect, border);
-                final ComplexDoubleMatrix dataSecondary = TileUtilsDoris.pullComplexDoubleMatrix(secTileReal, secTileImag);
+                final DComplexMatrix dataSecondary = TileUtilsDoris.pullComplexDoubleMatrix(secTileReal, secTileImag);
 
                 final String polynomialName = product.sourceSec.name + '_' + (subSwathIndex - 1) + '_' + burstIndex;
                 if (subtractFlatEarthPhase) {
-                    final DoubleMatrix flatEarthPhase = computeFlatEarthPhase(
+                    final DMatrixRMaj flatEarthPhase = computeFlatEarthPhase(
                             cohx0, cohx0 + cohw - 1, cohw, cohy0 - firstLineIdx, cohy0 + cohh - 1 - firstLineIdx, cohh,
                             minPixel, maxPixel, minLine, maxLine, polynomialName);
 
-                    final ComplexDoubleMatrix complexReferencePhase = new ComplexDoubleMatrix(
-                            MatrixFunctions.cos(flatEarthPhase), MatrixFunctions.sin(flatEarthPhase));
+                    final DComplexMatrix complexReferencePhase = DComplexMatrix.expi(flatEarthPhase);
 
                     dataSecondary.muli(complexReferencePhase);
 
@@ -1099,9 +1089,7 @@ public class CoherenceOp extends Operator {
                     TopoPhase topoPhase = TopoPhase.computeTopoPhase(
                             refMeta, refOrbit, secMeta, secOrbit, tileWindow, demTile, false);
 
-                    final ComplexDoubleMatrix ComplexTopoPhase = new ComplexDoubleMatrix(
-                            MatrixFunctions.cos(new DoubleMatrix(topoPhase.demPhase)),
-                            MatrixFunctions.sin(new DoubleMatrix(topoPhase.demPhase)));
+                    final DComplexMatrix ComplexTopoPhase = DComplexMatrix.expi(topoPhase.demPhase);
 
                     dataSecondary.muli(ComplexTopoPhase);
 
@@ -1110,13 +1098,9 @@ public class CoherenceOp extends Operator {
                     }
                 }
 
-                for (int i = 0; i < dataReference.length; i++) {
-                    double tmp = norm(dataReference.get(i));
-                    dataReference.put(i, dataReference.get(i).mul(dataSecondary.get(i).conj()));
-                    dataSecondary.put(i, new ComplexDouble(norm(dataSecondary.get(i)), tmp));
-                }
+                prepareCoherenceInputs(dataReference, dataSecondary);
 
-                DoubleMatrix cohMatrix;
+                DMatrixRMaj cohMatrix;
                 if (removeLocalPhaseRamp) {
                     cohMatrix = SarUtils.coherence_LPR(dataReference, dataSecondary, cohWinAz, cohWinRg);
                 } else {
@@ -1182,8 +1166,23 @@ public class CoherenceOp extends Operator {
         return new GeoPoint(lat / (2*cols), lon / (2*cols));
     }
 
-    private static double norm(final ComplexDouble number) {
-        return number.real() * number.real() + number.imag() * number.imag();
+    /**
+     * Turns (reference, secondary) into the inputs of {@link SarUtils#coherence3}: reference becomes
+     * reference * conj(secondary), secondary becomes (|secondary|^2, |reference|^2).
+     */
+    private static void prepareCoherenceInputs(final DComplexMatrix reference, final DComplexMatrix secondary) {
+        final double[] r = reference.data;
+        final double[] s = secondary.data;
+        for (int k = 0; k < r.length; k += 2) {
+            final double ar = r[k], ai = r[k + 1];
+            final double br = s[k], bi = s[k + 1];
+            final double nbi = -bi;
+            final double referenceNorm = ar * ar + ai * ai;
+            r[k] = ar * br - ai * nbi;
+            r[k + 1] = ar * nbi + ai * br;
+            s[k] = br * br + bi * bi;
+            s[k + 1] = referenceNorm;
+        }
     }
 
     private static double norm(final double real, final double imag) {

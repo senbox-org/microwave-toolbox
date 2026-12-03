@@ -17,7 +17,9 @@ package eu.esa.sar.sar.gpf.geometric;
 
 import com.bc.ceres.core.ProgressMonitor;
 import org.apache.commons.math3.util.FastMath;
+import eu.esa.sar.commons.SARGeometryValidator;
 import eu.esa.sar.commons.OrbitStateVectors;
+import eu.esa.sar.commons.S1BistaticCorrection;
 import eu.esa.sar.commons.SARGeocoding;
 import eu.esa.sar.insar.gpf.support.SARPosition;
 import eu.esa.sar.commons.SARUtils;
@@ -84,12 +86,19 @@ import java.util.Map;
  * (3.3) Compute zero Doppler time t for point P(x, y, z) using Doppler frequency function;
  * (3.3) Compute SAR sensor position S(X, Y, Z) at time t;
  * (3.4) Compute slant range r = |S - P|;
- * (3.5) Compute bias-corrected zero Doppler time tc = t + r*2/c, where c is the light speed;
+ * (3.5) Compute bias-corrected zero Doppler time tc = t + dt(r) (bistatic term, see below);
  * (3.6) Update satellite position S(tc) and slant range r(tc) = |S(tc) - P| for the bias-corrected zero Doppler time tc;
  * (3.7) Compute azimuth index Ia in the source image using zero Doppler time tc;
  * (3.8) Compute range index Ir in the source image using slant range r(tc);
  * (3.9) Compute local incidence angle;
  * (3.10)Compute backscattered power and save it as value for pixel ((int)Ia, (int)Ir);
+ * <p>
+ * Bistatic azimuth term (same rule as Terrain-Correction, {@code S1BistaticCorrection.azimuthTimeOffsetDays}):
+ * the full R/c only when {@code bistatic_correction_applied == 0}; for Sentinel-1 with the flag set the
+ * residual rank*PRI - (tau + tau_mid)/2; for other missions with the flag set (TerraSAR-X, COSMO-SkyMed, RCM,
+ * RADARSAT-2, ...) nothing. Behaviour change (SNAP-4397): this operator used to simulate with no bistatic term
+ * at all (while its tile-overlap estimate added the full R/c), so the simulation and SARSim-Terrain-Correction
+ * disagreed; the full R/c also double-corrected the missions whose processors already remove the bistatic delay.
  */
 
 @OperatorMetadata(alias = "SAR-Simulation",
@@ -177,6 +186,11 @@ public final class SARSimulationOp extends Operator {
     public static final String externalDEMStr = "External DEM";
 
     private boolean nearRangeOnLeft = true;
+    // Bistatic azimuth term, by the Terrain-Correction rule (S1BistaticCorrection.azimuthTimeOffsetDays):
+    // full R/c without an IPF bulk correction, the Sentinel-1 residual with it, nothing for other missions
+    // that report bistatic_correction_applied (formerly: per-pixel simulation none at all, tile-overlap estimate always the full R/c).
+    private boolean bulkBistaticApplied = false;
+    private S1BistaticCorrection bistaticResidual = null;
     private boolean isPolsar = false;
 
     private double delLat = 0.0;
@@ -204,6 +218,7 @@ public final class SARSimulationOp extends Operator {
             final InputProductValidator validator = new InputProductValidator(sourceProduct);
             validator.checkIfTOPSARBurstProduct(false);
             validator.checkIfMapProjected(false);
+            SARGeometryValidator.checkIfTerrainCorrected(sourceProduct, OperatorSpi.getOperatorAlias(getClass()));
 
             absRoot = AbstractMetadata.getAbstractedMetadata(sourceProduct);
 
@@ -327,6 +342,13 @@ public final class SARSimulationOp extends Operator {
         nearRangeOnLeft = SARGeocoding.isNearRangeOnLeft(incidenceAngle, sourceImageWidth);
 
         isPolsar = absRoot.getAttributeInt(AbstractMetadata.polsarData, 0) == 1;
+
+        final String mission = RangeDopplerGeocodingOp.getMissionType(absRoot);
+        bulkBistaticApplied = absRoot.getAttributeInt(AbstractMetadata.bistatic_correction_applied, 0) == 1;
+        if (bulkBistaticApplied) {
+            bistaticResidual = S1BistaticCorrection.createForGeocoding(absRoot,
+                    AbstractMetadata.getOriginalProductMetadata(sourceProduct), mission, "SAR-Simulation");
+        }
     }
 
     /**
@@ -501,11 +523,12 @@ public final class SARSimulationOp extends Operator {
 
                 double slantRange = SARGeocoding.computeSlantRange(zeroDopplerTime, orbit, earthPoint, sensorPos);
 
-                final double zeroDopplerTimeWithoutBias = zeroDopplerTime + slantRange / Constants.lightSpeedInMetersPerDay;
+                final double correctedTime = zeroDopplerTime
+                        + S1BistaticCorrection.azimuthTimeOffsetDays(bulkBistaticApplied, bistaticResidual, slantRange);
 
-                final int azimuthIndex = (int) ((zeroDopplerTimeWithoutBias - firstLineUTC) / lineTimeInterval + 0.5);
+                final int azimuthIndex = (int) ((correctedTime - firstLineUTC) / lineTimeInterval + 0.5);
 
-                slantRange = SARGeocoding.computeSlantRange(zeroDopplerTimeWithoutBias, orbit, earthPoint, sensorPos);
+                slantRange = SARGeocoding.computeSlantRange(correctedTime, orbit, earthPoint, sensorPos);
 
                 double rangeIndex;
                 if (!srgrFlag) {
@@ -513,7 +536,7 @@ public final class SARSimulationOp extends Operator {
                 } else {
                     rangeIndex = SARGeocoding.computeRangeIndex(
                             srgrFlag, sourceImageWidth, firstLineUTC, lastLineUTC, rangeSpacing,
-                            zeroDopplerTimeWithoutBias, slantRange, nearEdgeSlantRange, srgrConvParams);
+                            correctedTime, slantRange, nearEdgeSlantRange, srgrConvParams);
                 }
 
                 final double azTileOverlapPercentage = (azimuthIndex - y) / (double) h;
@@ -610,6 +633,8 @@ public final class SARSimulationOp extends Operator {
                 srgrConvParams
         );
         sarPosition.setTileConstraints(x0, y0, w, h);
+        // simulate targets where the product has them (must match SARSimTerrainCorrectionOp's geometry)
+        sarPosition.setBistaticCorrection(bulkBistaticApplied, bistaticResidual);
         final SARPosition.PositionData posData = new SARPosition.PositionData();
         final GeoPos geoPos = new GeoPos();
 

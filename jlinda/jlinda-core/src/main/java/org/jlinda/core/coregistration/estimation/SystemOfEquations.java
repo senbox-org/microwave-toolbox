@@ -8,7 +8,7 @@ public class SystemOfEquations {
 
     /**
      * Construct design matrix for fitting of 2d polynomial to input data - Java array implementation.
-     * Approximately 10% slower then Jblas implementation
+     * Approximately 10% slower than the matrix (jblas, now EJML) implementation
      *
      * @param line   vector of coordinates of points in azimuth direction
      * @param pixel  vactor of coordinates of points in range direction

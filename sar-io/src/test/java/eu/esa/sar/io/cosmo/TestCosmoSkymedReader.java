@@ -15,6 +15,7 @@
  */
 package eu.esa.sar.io.cosmo;
 
+import com.bc.ceres.annotation.STTM;
 import eu.esa.sar.commons.test.ProductValidator;
 import eu.esa.sar.commons.test.ReaderTest;
 import eu.esa.sar.commons.test.SARTests;
@@ -22,13 +23,17 @@ import eu.esa.sar.commons.test.TestData;
 import org.esa.snap.core.datamodel.Band;
 import org.esa.snap.core.datamodel.Product;
 import org.esa.snap.core.datamodel.Stx;
+import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import org.esa.snap.engine_utilities.gpf.TestProcessor;
 import org.junit.Before;
 import org.junit.Ignore;
 import org.junit.Test;
+import org.junit.After;
 
 import java.io.File;
+import java.io.IOException;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assume.assumeTrue;
@@ -177,6 +182,17 @@ public class TestCosmoSkymedReader extends ReaderTest {
         validateBandStats(prod, "i_HH", "q_HH");
     }
 
+    /** SCS (slant range) and DGM (ground range on the ellipsoid), CSK and CSG, are not DEM terrain corrected. */
+    @Test
+    @STTM("SNAP-4380")
+    public void testSCSAndDGMAreNotFlaggedTerrainCorrected() throws Exception {
+        for (File file : new File[]{inputSCS_H5, inputDGM_H5, inputSM_SCS_H5, inputSM_DGM_H5}) {
+            final Product prod = testReader(file.toPath());
+            assertEquals(file.getName(), 0,
+                    AbstractMetadata.getAbstractedMetadata(prod).getAttributeInt(AbstractMetadata.is_terrain_corrected));
+        }
+    }
+
     /**
      * Asserts that each named band has its default Stx populated from the NetCDF
      * "Image Min" / "Image Max" attributes (or their indexed / underscore variants).
@@ -207,5 +223,11 @@ public class TestCosmoSkymedReader extends ReaderTest {
     public void testOpenAll() throws Exception {
         TestProcessor testProcessor = SARTests.createTestProcessor();
         testProcessor.recurseReadFolder(this, rootPathsCosmoSkymed, readerPlugIn, reader, null, exceptionExemptions);
+    }
+
+    /** Disposes every product read with testReader, also when a test fails. */
+    @After
+    public void tearDown() throws IOException {
+        close();
     }
 }

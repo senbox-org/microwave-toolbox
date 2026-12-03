@@ -20,9 +20,11 @@ import eu.esa.sar.calibration.gpf.CalibrationOp;
 import eu.esa.sar.calibration.gpf.calibrators.Sentinel1Calibrator;
 import eu.esa.sar.calibration.gpf.support.CalibrationFactory;
 import eu.esa.sar.calibration.gpf.support.Calibrator;
+import eu.esa.sar.commons.SARGeometryValidator;
 import eu.esa.sar.commons.OrbitStateVectors;
 import eu.esa.sar.insar.gpf.coregistration.GCPManager;
 import eu.esa.sar.insar.gpf.coregistration.WarpData;
+import eu.esa.sar.commons.S1BistaticCorrection;
 import eu.esa.sar.commons.CRSGeoCodingHandler;
 import eu.esa.sar.commons.SARGeocoding;
 import eu.esa.sar.commons.SARUtils;
@@ -169,7 +171,8 @@ public class SARSimTerrainCorrectionOp extends Operator {
             SARGeocoding.USE_PROJECTED_INCIDENCE_ANGLE_FROM_DEM,
             SARGeocoding.USE_LOCAL_INCIDENCE_ANGLE_FROM_DEM
     },
-            defaultValue = SARGeocoding.USE_PROJECTED_INCIDENCE_ANGLE_FROM_DEM, label = "")
+            defaultValue = SARGeocoding.USE_PROJECTED_INCIDENCE_ANGLE_FROM_DEM,
+            description = "Incidence angle used when computing sigma0: ellipsoid, local (DEM) or projected local (DEM)", label = "")
     private String incidenceAngleForSigma0 = SARGeocoding.USE_PROJECTED_INCIDENCE_ANGLE_FROM_DEM;
 
     @Parameter(valueSet = {
@@ -177,7 +180,8 @@ public class SARSimTerrainCorrectionOp extends Operator {
             SARGeocoding.USE_PROJECTED_INCIDENCE_ANGLE_FROM_DEM,
             SARGeocoding.USE_LOCAL_INCIDENCE_ANGLE_FROM_DEM
     },
-            defaultValue = SARGeocoding.USE_PROJECTED_INCIDENCE_ANGLE_FROM_DEM, label = "")
+            defaultValue = SARGeocoding.USE_PROJECTED_INCIDENCE_ANGLE_FROM_DEM,
+            description = "Incidence angle used when computing gamma0: ellipsoid, local (DEM) or projected local (DEM)", label = "")
     private String incidenceAngleForGamma0 = SARGeocoding.USE_PROJECTED_INCIDENCE_ANGLE_FROM_DEM;
 
     @Parameter(valueSet = {CalibrationOp.LATEST_AUX, CalibrationOp.PRODUCT_AUX, CalibrationOp.EXTERNAL_AUX},
@@ -249,7 +253,16 @@ public class SARSimTerrainCorrectionOp extends Operator {
     private Calibrator calibrator = null;
     private Band maskBand = null;
     private boolean skipBistaticCorrection = false;
-    private double bistaticCorrectionRefRange = 0.0;
+    private S1BistaticCorrection bistaticResidual = null; // Sentinel-1 bistatic azimuth residual; null = none
+
+    /**
+     * Azimuth time offset [days] added to a target's geometric zero-Doppler time, by the rule of
+     * {@link S1BistaticCorrection#azimuthTimeOffsetDays}: full R/c without an IPF bulk correction, the
+     * Sentinel-1 residual with one, nothing for other missions.
+     */
+    double bistaticAzimuthOffsetDays(final double slantRange) {
+        return S1BistaticCorrection.azimuthTimeOffsetDays(skipBistaticCorrection, bistaticResidual, slantRange);
+    }
 
     private boolean orthoDataProduced = false;  // check if any ortho data is actually produced
     private boolean processingStarted = false;
@@ -281,6 +294,7 @@ public class SARSimTerrainCorrectionOp extends Operator {
             final InputProductValidator validator = new InputProductValidator(sourceProduct);
             validator.checkIfSARProduct();
             validator.checkIfMapProjected(false);
+            SARGeometryValidator.checkIfTerrainCorrected(sourceProduct, OperatorSpi.getOperatorAlias(getClass()));
 
             maskBand = sourceProduct.getBand(SARSimulationOp.layoverShadowMaskBandName);
 
@@ -413,8 +427,9 @@ public class SARSimTerrainCorrectionOp extends Operator {
         mission = RangeDopplerGeocodingOp.getMissionType(absRoot);
 
         skipBistaticCorrection = absRoot.getAttributeInt(AbstractMetadata.bistatic_correction_applied, 0) == 1;
-        if (skipBistaticCorrection && mission != null && mission.startsWith("SENTINEL-1")) {
-            bistaticCorrectionRefRange = AbstractMetadata.getAttributeDouble(absRoot, AbstractMetadata.slant_range_to_first_pixel);
+        if (skipBistaticCorrection) {   // Sentinel-1 residual, see RangeDopplerGeocodingOp.getMetadata
+            bistaticResidual = S1BistaticCorrection.createForGeocoding(absRoot,
+                    AbstractMetadata.getOriginalProductMetadata(sourceProduct), mission, "SARSim-Terrain-Correction");
         }
 
         srgrFlag = AbstractMetadata.getAttributeBoolean(absRoot, AbstractMetadata.srgr_flag);
@@ -977,6 +992,10 @@ public class SARSimTerrainCorrectionOp extends Operator {
                 }
             }
 
+            // per-tile scratch, reset before each use (was allocated per pixel / per band)
+            final double[] localIncidenceAngles = new double[2];
+            final int[] subSwathIndex = new int[1];
+
             for (int y = y0; y < ymax; y++) {
                 final int yy = y - y0 + 1;
 
@@ -1017,15 +1036,11 @@ public class SARSimTerrainCorrectionOp extends Operator {
                     double slantRange = SARGeocoding.computeSlantRangeFast(orbit, firstLineUTC, lineTimeInterval,
                             zeroDopplerTime, earthPoint, sensorPos);
 
+                    // Bistatic correction: full R/c, or the Sentinel-1 residual rank*PRI - (tau + tau_mid)/2
                     double zeroDoppler = zeroDopplerTime;
-                    if (!skipBistaticCorrection) {
-                        // Full bistatic correction: product has no bulk correction applied
-                        zeroDoppler = zeroDopplerTime + slantRange / Constants.lightSpeedInMetersPerDay;
-                        slantRange = SARGeocoding.computeSlantRangeFast(orbit, firstLineUTC, lineTimeInterval,
-                                zeroDoppler, earthPoint, sensorPos);
-                    } else if (bistaticCorrectionRefRange > 0.0) {
-                        // Bistatic residual correction (Section 4.7.3 of UZH-S1-GC-AD v1.12)
-                        zeroDoppler = zeroDopplerTime + (slantRange - bistaticCorrectionRefRange) / Constants.lightSpeedInMetersPerDay;
+                    final double bistaticOffset = bistaticAzimuthOffsetDays(slantRange);
+                    if (bistaticOffset != 0.0) {
+                        zeroDoppler = zeroDopplerTime + bistaticOffset;
                         slantRange = SARGeocoding.computeSlantRangeFast(orbit, firstLineUTC, lineTimeInterval,
                                 zeroDoppler, earthPoint, sensorPos);
                     }
@@ -1046,8 +1061,8 @@ public class SARSimTerrainCorrectionOp extends Operator {
                             demBuffer.setElemDoubleAt(index, demNoDataValue);
                         }
                     } else {
-                        final double[] localIncidenceAngles =
-                                {SARGeocoding.NonValidIncidenceAngle, SARGeocoding.NonValidIncidenceAngle};
+                        localIncidenceAngles[0] = SARGeocoding.NonValidIncidenceAngle;
+                        localIncidenceAngles[1] = SARGeocoding.NonValidIncidenceAngle;
 
                         if (saveLocalIncidenceAngle || saveProjectedLocalIncidenceAngle || saveSigmaNought) {
 
@@ -1104,7 +1119,7 @@ public class SARSimTerrainCorrectionOp extends Operator {
                                 continue;
                             }
 
-                            final int[] subSwathIndex = {INVALID_SUB_SWATH_INDEX};
+                            subSwathIndex[0] = INVALID_SUB_SWATH_INDEX;
                             double v = getPixelValue(pixelPos.y, pixelPos.x, tileData, subSwathIndex);
 
                             if (v != tileData.noDataValue && tileData.applyRadiometricNormalization) {

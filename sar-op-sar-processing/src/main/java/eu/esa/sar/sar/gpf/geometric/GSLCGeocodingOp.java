@@ -16,8 +16,10 @@
 package eu.esa.sar.sar.gpf.geometric;
 
 import com.bc.ceres.core.ProgressMonitor;
+import eu.esa.sar.commons.SARGeometryValidator;
 import eu.esa.sar.commons.CRSGeoCodingHandler;
 import eu.esa.sar.commons.OrbitStateVectors;
+import eu.esa.sar.commons.S1BistaticCorrection;
 import eu.esa.sar.commons.SARGeocoding;
 import eu.esa.sar.commons.SARUtils;
 import eu.esa.sar.commons.Sentinel1Utils;
@@ -104,7 +106,8 @@ public class GSLCGeocodingOp extends Operator {
                     + "for Sentinel-1 IW that is the azimuth spacing (~14 m) while native ground-range "
                     + "sampling is ~3.5 m, so about 4x of range detail is discarded. "
                     + "NATIVE_ANISOTROPIC (default): rectangular cells at native sampling on both axes — "
-                    + "nothing discarded, ~4x the pixels of SQUARE_COARSEST. "
+                    + "nothing discarded, ~6x the pixels of SQUARE_COARSEST (the range step is the "
+                    + "slant-range spacing, ~2.3 m for Sentinel-1 IW, so range is slightly oversampled). "
                     + "SQUARE_FINEST: square cells at the finer axis — nothing discarded and pixels stay "
                     + "square, but ~16x the pixels. "
                     + "Each choice yields a different grid step and therefore a different standard-grid "
@@ -204,21 +207,25 @@ public class GSLCGeocodingOp extends Operator {
     private boolean saveLayoverShadowMask = false;
 
     /**
-     * When {@code true}, the geometric carrier {@code exp(-j·4π·R(P_terrain)/λ)} is removed
-     * from each output complex pixel, leaving only the local scattering coefficient σ(P).
-     * That looks tidy, but it also <em>destroys</em> the InSAR signal: for a master/slave
-     * pair, both legs collapse to σ(P) and their conjugate product is identically real —
-     * no fringes. The default is therefore {@code false}, which keeps the natural SLC
-     * carrier so that downstream {@code master · conj(slave)} carries the differential
-     * phase {@code -j·4π·(R_M − R_S)/λ} (the flat-Earth + topographic + deformation +
-     * atmospheric signal). Set {@code true} only for non-InSAR use cases (e.g. amplitude
-     * analysis where you want a phase-clean complex band).
+     * When {@code true}, each resampled pixel is multiplied by {@code exp(+j·4π·R_mod/λ)}
+     * AFTER the interpolation kernel, where {@code R_mod} is the orbit+DEM slant-range model.
+     * This removes the modelled range phase only: the output keeps the scattering phase plus
+     * the unmodelled range (deformation, atmosphere, DEM and orbit errors), so a flattened
+     * Reference/Secondary pair is already a topography-removed interferogram. SNAP's
+     * Interferogram reads the {@code gslc_output_flattened} stamp: when every leg of the stack
+     * is flattened it does not subtract the flat-Earth/reference phase again, and it refuses a
+     * stack that mixes flattened and natural-phase legs. The default is {@code false}: the output
+     * keeps the natural SLC phase {@code -4π·R/λ + ψ_scat} and {@code ref · conj(sec)} carries
+     * {@code exp(-j·4π·(R_ref − R_sec)/λ)}. Either way the modelled phase is written to the
+     * {@code flatteningPhase} band when {@link #outputPhaseTerms} is on.
      */
-    @Parameter(defaultValue = "false", label = "Output phase-flattened complex data (not for InSAR)",
-            description = "If true, removes the SLC geometric carrier (4π·R/λ) so each " +
-                    "complex pixel holds only the local scattering coefficient. This makes " +
-                    "the GSLC unusable for InSAR — the (R_master − R_slave) phase difference " +
-                    "is zeroed out. Leave false (default) for InSAR pipelines.")
+    @Parameter(defaultValue = "false", label = "Output phase-flattened complex data",
+            description = "If true, multiplies each resampled pixel by exp(+j·4π·R_mod/λ), removing " +
+                    "the orbit+DEM range phase; deformation, atmosphere, DEM and orbit errors remain, so " +
+                    "a flattened pair is already a topography-removed interferogram. Interferogram " +
+                    "supports this when every product in the stack is flattened (it then does not " +
+                    "subtract the flat-Earth phase again); it refuses a stack that mixes flattened " +
+                    "and un-flattened products.")
     private boolean outputFlattened = false;
 
     @Parameter(description = "Restore the native TOPS azimuth (deramp) carrier in the output. " +
@@ -291,8 +298,8 @@ public class GSLCGeocodingOp extends Operator {
     @Parameter(defaultValue = "0.0",
             label = "Slant-range offset (pixels)",
             description = "Constant offset (in slant-range pixels) added to the geometric " +
-                    "sampling position. Used to apply a cross-correlation-derived (master − " +
-                    "slave) bias when geocoding a slave for InSAR.")
+                    "sampling position. Used to apply a cross-correlation-derived (Secondary − " +
+                    "Reference) bias when geocoding a Secondary for InSAR.")
     private double rangeOffsetPixels = 0.0;
 
     /**
@@ -305,7 +312,7 @@ public class GSLCGeocodingOp extends Operator {
             label = "Azimuth offset (pixels)",
             description = "Constant offset (in azimuth pixels) added to the geometric " +
                     "sampling position. Pairs with rangeOffsetPixels for scalar-bias " +
-                    "coregistration of an InSAR slave.")
+                    "coregistration of an InSAR Secondary.")
     private double azimuthOffsetPixels = 0.0;
 
     /**
@@ -340,14 +347,21 @@ public class GSLCGeocodingOp extends Operator {
 
     @Parameter(defaultValue = "false",
             label = "Apply Solid Earth Tide correction",
-            description = "Apply solid Earth tide displacement to the target geometry " +
-                    "before slant-range computation (~10 cm peak; required for displacement-grade InSAR).")
+            description = "Displace each ground point by the modelled solid Earth body tide " +
+                    "(IERS 2010, up to ~30 cm vertical) before the range solve. This shifts the sampling " +
+                    "position by a sub-pixel amount and changes the modelled range. In the default " +
+                    "(unflattened) mode only the flatteningPhase band (written when Output separable phase terms is on) carries the tide phase. With " +
+                    "phase-flattened output the modelled tide is also removed from the pixels, so the " +
+                    "differential tide is removed from an Interferogram of a fully flattened stack.")
     private boolean applySolidEarthTide = false;
 
     @Parameter(defaultValue = "false",
             label = "Apply tropospheric correction",
-            description = "Apply the Saastamoinen dry tropospheric path delay to the slant range " +
-                    "before phase computation. Uses a standard atmosphere model (no real-time meteo).")
+            description = "Add the Saastamoinen dry tropospheric path delay (standard atmosphere, " +
+                    "no meteorological data) to the modelled slant range; the sampling position is not " +
+                    "changed. In the default (unflattened) mode only the flatteningPhase band (written when Output separable phase terms is on) changes. " +
+                    "With phase-flattened output the modelled delay is also removed from the pixels, so " +
+                    "the differential delay is removed from an Interferogram of a fully flattened stack.")
     private boolean applyTroposphericCorrection = false;
 
     private MetadataElement absRoot = null;
@@ -405,7 +419,6 @@ public class GSLCGeocodingOp extends Operator {
 
     private boolean nearRangeOnLeft = true;
     private boolean skipBistaticCorrection = false;
-    private double bistaticCorrectionRefRange = 0.0;
     private String mission = null;
 
     // TOPS burst-level processing fields
@@ -429,6 +442,18 @@ public class GSLCGeocodingOp extends Operator {
     private int subSwathIndex = 0;
 
     public static final String externalDEMStr = "External DEM";
+
+    /**
+     * Value for the abstracted-metadata DEM stamp, which CreateStack reads back to geocode
+     * Secondaries on the same DEM. The external file is stamped only when demName selects it
+     * (as in getElevationModel); otherwise the file was never read.
+     */
+    static String getDemStamp(final String demName, final File externalDEMFile) {
+        if (demName != null && demName.contains(externalDEMStr) && externalDEMFile != null) {
+            return externalDEMFile.getPath();
+        }
+        return demName;
+    }
     private static final String PRODUCT_SUFFIX = "_GSLC";
     private static final double lightSpeedInMetersPerSecond = 299792458.0;
 
@@ -556,6 +581,7 @@ public class GSLCGeocodingOp extends Operator {
             final InputProductValidator validator = new InputProductValidator(sourceProduct);
             validator.checkIfSARProduct();
             validator.checkIfMapProjected(false);
+            SARGeometryValidator.checkIfTerrainCorrected(sourceProduct, OperatorSpi.getOperatorAlias(getClass()));
 
             if ("PFA".equals(AbstractMetadata.getAbstractedMetadata(sourceProduct)
                     .getAttributeString(AbstractMetadata.algorithm, ""))) {
@@ -627,50 +653,34 @@ public class GSLCGeocodingOp extends Operator {
         }
     }
 
-    /**
-     * Written by {@code S1ETADCorrectionOp}; a literal here because {@code sar-op-sentinel1} is a
-     * test-scope dependency of this module and so is not on the main compile classpath.
-     */
-    static final String ETAD_AZIMUTH_APPLIED = "etad_azimuth_applied";
+    /** Written by {@code S1ETADCorrectionOp} when an ETAD azimuth correction was resampled into the pixels. */
+    static final String ETAD_AZIMUTH_APPLIED = S1BistaticCorrection.ETAD_AZIMUTH_APPLIED;
 
     /**
-     * Reference range for the bistatic azimuth residual, or 0 to suppress the residual entirely.
+     * Sentinel-1 bistatic azimuth residual, or null to apply none.
      * <p>
-     * The IPF applies a bulk bistatic correction using a reference range and records that in
-     * {@code bistatic_correction_applied}; this operator then applies the range-dependent residual
-     * (Section 4.7.3 of UZH-S1-GC-AD v1.12). But ETAD's azimuth layers contain the same term, so once
-     * ETAD has resampled the pixels with an azimuth correction the residual must not be applied
-     * again.
-     * <p>
-     * These are demonstrably the same quantity, not merely similar. Measured on a real S1B IW
-     * product, ETAD's {@code bistaticCorrectionAz} varies by -0.1700 ms across the sub-swath while
-     * this operator's residual, {@code (rFar - rNear)/c}, spans 0.1687 ms — a 0.8% match. The signs
-     * differ because ETAD states the correction to remove from the measurement whereas this adds it
-     * to the predicted time. At ~0.083 azimuth lines the term is ~1.15 m, or ~0.08 output pixels at
-     * the default posting: small, but range-dependent-only and therefore common-mode, so it degrades
-     * precisely the absolute geolocation ETAD is applied to improve.
-     * <p>
-     * ETAD's is a measured correction and this one a geometric model, so ETAD's takes precedence.
-     *
-     * @param skipBistatic       {@code bistatic_correction_applied == 1}, i.e. the IPF applied the bulk term
-     * @param mission            mission name; the residual is a Sentinel-1 IPF behaviour only
-     * @param slantRangeToFirstPixel near-range, the residual's reference
-     * @param etadAzimuthApplied whether ETAD already resampled an azimuth correction into the pixels
-     * @return the reference range to use, or 0.0 for "apply no residual"
+     * The IPF tags azimuth with a bulk bistatic correction for one reference range and records that in
+     * {@code bistatic_correction_applied}. A target at geometric zero-Doppler time {@code t_g} then lies in
+     * the product at {@code t_g + rank_s*PRI_s - (tau + tau_mid)/2}, with {@code tau} the two-way range
+     * time, {@code tau_mid} that of the IW2 (EW3; SM: own) mid-swath and rank/PRI per sub-swath (Gisinger
+     * et al. 2021, IEEE TGRS 59(2), eq. 21; S1 ETAD ATBD; isce s1-reader {@code bistatic_delay}). This
+     * operator formerly added {@code (R - R_near)/c} instead - the opposite range slope, the wrong reference
+     * and no per-sub-swath constant - and argued that ETAD's opposite sign was a convention difference. It
+     * is not: ETAD's {@code bistaticCorrectionAz} equals the expression above sample for sample, and SNAP's
+     * ETAD resampler adds it to the geometric time ({@code dataTime = geometricTime + azCorr}); corner
+     * reflectors (Rosamond, Surat) confirm the sign and magnitude (-5.0 m / -3.7 m predicted shift against
+     * -4.7 m / -3.6 m measured). Once ETAD has resampled an azimuth correction into the pixels the term is
+     * already removed and must not be applied again; ETAD's measured correction takes precedence.
      */
-    static double resolveBistaticCorrectionRefRange(final boolean skipBistatic, final String mission,
-                                                    final double slantRangeToFirstPixel,
-                                                    final boolean etadAzimuthApplied) {
-        if (!skipBistatic || mission == null || !mission.startsWith("SENTINEL-1")) {
-            return 0.0;
-        }
-        if (etadAzimuthApplied) {
-            SystemUtils.LOG.info("GSLC: suppressing the bistatic azimuth residual - the ETAD azimuth "
-                    + "correction already applied to this product's pixels contains the same "
-                    + "range-dependent bistatic term.");
-            return 0.0;
-        }
-        return slantRangeToFirstPixel;
+    private S1BistaticCorrection bistaticResidual = null;
+
+    /**
+     * Azimuth time offset [days] added to a target's geometric zero-Doppler time, by the rule of
+     * {@link S1BistaticCorrection#azimuthTimeOffsetDays}: full R/c without an IPF bulk correction, the
+     * Sentinel-1 residual with one, nothing for other missions.
+     */
+    double bistaticAzimuthOffsetDays(final double slantRange) {
+        return S1BistaticCorrection.azimuthTimeOffsetDays(skipBistaticCorrection, bistaticResidual, slantRange);
     }
 
     private void getMetadata() throws Exception {
@@ -678,10 +688,10 @@ public class GSLCGeocodingOp extends Operator {
 
         mission = RangeDopplerGeocodingOp.getMissionType(absRoot);
         skipBistaticCorrection = absRoot.getAttributeInt(AbstractMetadata.bistatic_correction_applied, 0) == 1;
-        bistaticCorrectionRefRange = resolveBistaticCorrectionRefRange(
-                skipBistaticCorrection, mission,
-                AbstractMetadata.getAttributeDouble(absRoot, AbstractMetadata.slant_range_to_first_pixel),
-                absRoot.getAttributeInt(ETAD_AZIMUTH_APPLIED, 0) == 1);
+        if (skipBistaticCorrection) {
+            bistaticResidual = S1BistaticCorrection.createForGeocoding(absRoot,
+                    AbstractMetadata.getOriginalProductMetadata(sourceProduct), mission, "GSLC");
+        }
         srgrFlag = AbstractMetadata.getAttributeBoolean(absRoot, AbstractMetadata.srgr_flag);
 
         // SLC products are always in slant range geometry regardless of what the metadata says.
@@ -1800,11 +1810,7 @@ public class GSLCGeocodingOp extends Operator {
         AbstractMetadata.setAttribute(absTgt, AbstractMetadata.map_projection, targetCRS.getName().getCode());
         
         AbstractMetadata.setAttribute(absTgt, AbstractMetadata.is_terrain_corrected, 1);
-        if (externalDEMFile != null) {
-            AbstractMetadata.setAttribute(absTgt, AbstractMetadata.DEM, externalDEMFile.getPath());
-        } else {
-            AbstractMetadata.setAttribute(absTgt, AbstractMetadata.DEM, demName);
-        }
+        AbstractMetadata.setAttribute(absTgt, AbstractMetadata.DEM, getDemStamp(demName, externalDEMFile));
 
         AbstractMetadata.setAttribute(absTgt, AbstractMetadata.geo_ref_system, "WGS84");
         AbstractMetadata.setAttribute(absTgt, AbstractMetadata.lat_pixel_res, delLat);
@@ -2282,14 +2288,11 @@ public class GSLCGeocodingOp extends Operator {
                 double slantRange = SARGeocoding.computeSlantRange(
                         zeroDopplerTime, orbit, earthPoint, sensorPos);
 
-                // Bistatic correction
+                // Bistatic correction: full R/c, or the Sentinel-1 residual rank*PRI - (tau + tau_mid)/2
                 double correctedTime = zeroDopplerTime;
-                if (!skipBistaticCorrection) {
-                    correctedTime += slantRange / Constants.lightSpeedInMetersPerDay;
-                    slantRange = SARGeocoding.computeSlantRange(
-                            correctedTime, orbit, earthPoint, sensorPos);
-                } else if (bistaticCorrectionRefRange > 0.0) {
-                    correctedTime += (slantRange - bistaticCorrectionRefRange) / Constants.lightSpeedInMetersPerDay;
+                final double bistaticOffset = bistaticAzimuthOffsetDays(slantRange);
+                if (bistaticOffset != 0.0) {
+                    correctedTime += bistaticOffset;
                     slantRange = SARGeocoding.computeSlantRange(
                             correctedTime, orbit, earthPoint, sensorPos);
                 }
@@ -3200,15 +3203,10 @@ public class GSLCGeocodingOp extends Operator {
         data.slantRange = SARGeocoding.computeSlantRangeFast(orbit, firstLineUTC, lineTimeInterval,
                 zeroDopplerTime, data.earthPoint, data.sensorPos);
 
-        if (!skipBistaticCorrection) {
-            // Full bistatic correction: product has no bulk correction applied
-            zeroDopplerTime += data.slantRange / Constants.lightSpeedInMetersPerDay;
-            data.slantRange = SARGeocoding.computeSlantRangeFast(orbit, firstLineUTC, lineTimeInterval,
-                    zeroDopplerTime, data.earthPoint, data.sensorPos);
-        } else if (bistaticCorrectionRefRange > 0.0) {
-            // Bistatic residual correction (Section 4.7.3 of UZH-S1-GC-AD v1.12):
-            // IPF applied bulk correction using a reference range; apply the range-dependent residual.
-            zeroDopplerTime += (data.slantRange - bistaticCorrectionRefRange) / Constants.lightSpeedInMetersPerDay;
+        // Bistatic correction: full R/c, or the Sentinel-1 residual rank*PRI - (tau + tau_mid)/2
+        final double bistaticOffset = bistaticAzimuthOffsetDays(data.slantRange);
+        if (bistaticOffset != 0.0) {
+            zeroDopplerTime += bistaticOffset;
             data.slantRange = SARGeocoding.computeSlantRangeFast(orbit, firstLineUTC, lineTimeInterval,
                     zeroDopplerTime, data.earthPoint, data.sensorPos);
         }

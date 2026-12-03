@@ -4,6 +4,7 @@ import org.esa.snap.core.datamodel.ProductData;
 import org.esa.snap.engine_utilities.datamodel.OrbitStateVector;
 import org.esa.snap.engine_utilities.datamodel.PosVector;
 import org.esa.snap.engine_utilities.eo.Constants;
+import org.esa.snap.engine_utilities.util.Maths;
 import org.junit.Test;
 
 import static org.junit.Assert.*;
@@ -22,12 +23,15 @@ public class SARGeocodingTest {
                 -1.200473077501047E-36, 1.8014886333677E-42, -1.0241528233671593E-48, -2.2068205749647573E-55,
                 6.021394462107571E-61, -2.373033835294464E-67};
         final double ground_range_origin = 0.0;
-        final double groundRangeExp = 545516.6183853149;
+        // exact root of the polynomial; the former binary search returned the midpoint 545516.6183853149,
+        // which is only within 0.1 m of the slant range
+        final double groundRangeExp = 545516.6122435319;
 
         final double groundRange = SARGeocoding.computeGroundRange(sourceImageWidth, groundRangeSpacing, slantRange,
                 srgrCoeff, ground_range_origin);
 
         assertEquals(groundRangeExp, groundRange, 1e-3);
+        assertEquals(slantRange, Maths.computePolynomialValue(groundRange, srgrCoeff), 1e-6);
     }
 
     @Test
