@@ -37,7 +37,7 @@ import org.jlinda.core.utils.ProductContainer;
 import org.jlinda.core.utils.TileUtilsDoris;
 
 import java.awt.*;
-import java.io.File;
+import java.nio.file.Path;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -70,7 +70,7 @@ public final class SubtRefDemOp extends Operator {
     private String demName = "Copernicus 30m Global DEM";
 
     @Parameter(label = "External DEM")
-    private File externalDEMFile = null;
+    private Path externalDEMFile = null;
 
     @Parameter(label = "DEM No Data Value", defaultValue = "0")
     private double externalDEMNoDataValue = 0;
@@ -218,7 +218,7 @@ public final class SubtRefDemOp extends Operator {
         if (externalDEMFile != null) { // if external DEM file is specified by user
             dem = new FileElevationModel(externalDEMFile, resampling.getName(), externalDEMNoDataValue);
             //((FileElevationModel)dem).applyEarthGravitionalModel(true);
-            demName = externalDEMFile.getPath();
+            demName = externalDEMFile.toString();
             demNoDataValue = externalDEMNoDataValue;
 
             // assume the same sampling in X and Y direction?

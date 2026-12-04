@@ -1,16 +1,25 @@
 package org.jlinda.nest.dataio;
 
 import com.bc.ceres.core.ProgressMonitor;
-import org.esa.snap.dataio.FileImageOutputStreamExtImpl;
+import com.bc.ceres.core.runtime.internal.IOHelper;
+import org.esa.snap.dataio.NIOFileImageOutputStream;
 import org.esa.snap.core.dataio.AbstractProductWriter;
 import org.esa.snap.core.dataio.ProductReader;
 import org.esa.snap.core.dataio.ProductWriterPlugIn;
 import org.esa.snap.core.dataio.dimap.DimapProductConstants;
 import org.esa.snap.core.dataio.dimap.DimapProductReader;
 import org.esa.snap.core.dataio.dimap.EnviHeader;
-import org.esa.snap.core.datamodel.*;
+import org.esa.snap.core.datamodel.Band;
+import org.esa.snap.core.datamodel.FilterBand;
+import org.esa.snap.core.datamodel.MetadataElement;
+import org.esa.snap.core.datamodel.Product;
+import org.esa.snap.core.datamodel.ProductData;
+import org.esa.snap.core.datamodel.ProductNode;
+import org.esa.snap.core.datamodel.RasterDataNode;
+import org.esa.snap.core.datamodel.VirtualBand;
 import org.esa.snap.core.util.Debug;
 import org.esa.snap.core.util.Guardian;
+import org.esa.snap.core.util.ProductUtils;
 import org.esa.snap.core.util.SystemUtils;
 import org.esa.snap.core.util.io.FileUtils;
 import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
@@ -23,9 +32,13 @@ import org.jlinda.core.unwrapping.snaphu.SnaphuConfigFile;
 import org.jlinda.core.unwrapping.snaphu.SnaphuParameters;
 
 import javax.imageio.stream.ImageOutputStream;
-import java.io.*;
+import java.io.IOException;
+import java.io.Writer;
 import java.nio.ByteOrder;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -34,8 +47,8 @@ import java.util.Map;
  */
 public class SnaphuWriter extends AbstractProductWriter {
     // TODO: inherit EnviProductWriter of BEAM, and implement/override only new code for SNAPHU export
-    private File _outputDir;
-    private File _outputFile;
+    private Path _outputDir;
+    private Path _outputFile;
     private Map _bandOutputStreams;
     private boolean _incremental = true;
     public static final String SNAPHU_HEADER_EXTENSION = ".snaphu"+EnviHeader.FILE_EXTENSION;
@@ -62,12 +75,7 @@ public class SnaphuWriter extends AbstractProductWriter {
     @Override
     protected void writeProductNodesImpl() throws IOException {
         final Object output = getOutput();
-        File outputFile = null;
-        if (output instanceof String) {
-            outputFile = new File((String) output);
-        } else if (output instanceof File) {
-            outputFile = (File) output;
-        }
+        final Path outputFile = ProductUtils.getProductPath(output);
         Debug.assertNotNull(outputFile); // super.writeProductNodes should have checked this already
         initDirs(outputFile);
         ensureNamingConvention();
@@ -81,7 +89,7 @@ public class SnaphuWriter extends AbstractProductWriter {
         createSnaphuConfFile(getSourceProduct());
 
     }
-    public void setOutputDir(File newOutputDir){
+    public void setOutputDir(Path newOutputDir){
         this._outputDir = newOutputDir;
     }
 
@@ -91,11 +99,11 @@ public class SnaphuWriter extends AbstractProductWriter {
             if (band.getUnit()!= null && band.getUnit().contains(Unit.PHASE)) {
                 phaseBand = band;
                 String bandName = UNWRAPPED_PREFIX + phaseBand.getName() + SNAPHU_HEADER_EXTENSION;
-                File unwrappedHeaderFile = new File(_outputDir, bandName);
+                final Path unwrappedHeaderFilePath = _outputDir.resolve(bandName);
                 Band newBand = new Band(UNWRAPPED_PREFIX+phaseBand.getName(), phaseBand.getDataType(),
                         phaseBand.getRasterWidth(), phaseBand.getRasterHeight());
                 newBand.setDescription("Unwrapped "+phaseBand.getDescription());
-                EnviHeader.createPhysicalFile(unwrappedHeaderFile,
+                EnviHeader.createPhysicalFile(unwrappedHeaderFilePath,
                         newBand,
                         newBand.getRasterWidth(),
                         newBand.getRasterHeight(),
@@ -114,17 +122,17 @@ public class SnaphuWriter extends AbstractProductWriter {
      *
      * @param outputFile the dimap header file location.
      */
-    void initDirs(final File outputFile) {
+    void initDirs(final Path outputFile) {
         final String name = FileUtils.getFilenameWithoutExtension(outputFile);
-        _outputDir = outputFile.getParentFile();
+        _outputDir = outputFile.getParent();
         if (_outputDir == null) {
-            _outputDir = new File(".");
+            _outputDir = Path.of(".");
         }
-        _outputDir = new File(_outputDir, name);
-        if(!_outputDir.exists() && !_outputDir.mkdirs()) {
+        _outputDir = _outputDir.resolve(name);
+        if(!Files.exists(_outputDir) && !IOHelper.createDirectories(_outputDir)) {
             SystemUtils.LOG.severe("Unable to create folders in "+_outputDir);
         }
-        _outputFile = new File(_outputDir, outputFile.getName());
+        _outputFile = _outputDir.resolve(outputFile.getFileName().toString());
     }
     private void ensureNamingConvention() {
         if (_outputFile != null) {
@@ -166,8 +174,8 @@ public class SnaphuWriter extends AbstractProductWriter {
     public void deleteOutput() throws IOException {
         flush();
         close();
-        if (_outputFile != null && _outputFile.exists() && _outputFile.isFile()) {
-            _outputFile.delete();
+        if (_outputFile != null && Files.exists(_outputFile) && Files.isRegularFile(_outputFile)) {
+            Files.delete(_outputFile);
         }
     }
     private static void checkSourceRegionInsideBandRegion(int sourceWidth, final int sourceBandWidth, int sourceHeight,
@@ -245,11 +253,11 @@ public class SnaphuWriter extends AbstractProductWriter {
      * right size. Also ensures a recreate if the file not exists or the file have a different file size. A new envi
      * header file was written every call.
      */
-    private File getValidImageFile(Band band) throws IOException {
+    private Path getValidImageFile(Band band) throws IOException {
         writeEnviHeader(band); // always (re-)write ENVI header
-        final File file = getImageFile(band);
-        if (file.exists()) {
-            if (file.length() != getImageFileSize(band)) {
+        final Path file = getImageFile(band);
+        if (Files.exists(file)) {
+            if (Files.size(file) != getImageFileSize(band)) {
                 createPhysicalImageFile(band, file);
             }
         } else {
@@ -257,7 +265,7 @@ public class SnaphuWriter extends AbstractProductWriter {
         }
         return file;
     }
-    private static void createPhysicalImageFile(Band band, File file) throws IOException {
+    private static void createPhysicalImageFile(Band band, Path file) throws IOException {
         createPhysicalFile(file, getImageFileSize(band));
     }
     private void writeEnviHeader(Band band) throws IOException {
@@ -267,35 +275,33 @@ public class SnaphuWriter extends AbstractProductWriter {
                 band.getRasterHeight());
     }
     private ImageOutputStream createImageOutputStream(Band band) throws IOException {
-        return new FileImageOutputStreamExtImpl(getValidImageFile(band));
+        return new NIOFileImageOutputStream(getValidImageFile(band));
     }
     private static long getImageFileSize(RasterDataNode band) {
         return (long) ProductData.getElemSize(band.getDataType()) *
                 (long) band.getRasterWidth() *
                 (long) band.getRasterHeight();
     }
-    private File getEnviHeaderFile(Band band) {
-        return new File(_outputDir, createEnviHeaderFilename(band));
+    private Path getEnviHeaderFile(Band band) {
+        return _outputDir.resolve(createEnviHeaderFilename(band));
     }
     private static String createEnviHeaderFilename(Band band) {
         return band.getName() + SNAPHU_HEADER_EXTENSION;
     }
-    private File getImageFile(Band band) {
-        return new File(_outputDir, createImageFilename(band));
+    private Path getImageFile(Band band) {
+        return _outputDir.resolve(createImageFilename(band));
     }
     protected String createImageFilename(Band band) {
         return band.getName() + SNAPHU_IMAGE_EXTENSION;
     }
-    private static void createPhysicalFile(File file, long fileSize) throws IOException {
-        final File parentDir = file.getParentFile();
+    private static void createPhysicalFile(Path file, long fileSize) throws IOException {
+        final Path parentDir = file.getParent();
         if (parentDir != null) {
-            if(!parentDir.exists() && !parentDir.mkdirs()) {
+            if (!Files.exists(parentDir) && !IOHelper.createDirectories(parentDir)) {
                 SystemUtils.LOG.severe("Unable to create folders in "+parentDir);
             }
         }
-        final RandomAccessFile randomAccessFile = new RandomAccessFile(file, "rw");
-        randomAccessFile.setLength(fileSize);
-        randomAccessFile.close();
+        IOHelper.createFile(file, fileSize);
     }
     @Override
     public boolean shouldWrite(ProductNode node) {
@@ -314,8 +320,8 @@ public class SnaphuWriter extends AbstractProductWriter {
         if (!(node instanceof Band)) {
             return true;
         }
-        final File imageFile = getImageFile((Band) node);
-        return !(imageFile != null && imageFile.exists());
+        final Path imageFile = getImageFile((Band) node);
+        return !Files.exists(imageFile);
     }
     /**
      * Enables resp. disables incremental writing of this product writer. By default, a reader should enable progress
@@ -354,23 +360,23 @@ public class SnaphuWriter extends AbstractProductWriter {
         if (band != null) {
             final String headerFilename = createEnviHeaderFilename(band);
             final String imageFilename = createImageFilename(band);
-            File[] files = null;
-            if (_outputDir != null && _outputDir.exists()) {
-                files = _outputDir.listFiles();
+            Collection<Path> files = null;
+            if (_outputDir != null && Files.exists(_outputDir)) {
+                files = IOHelper.listFiles(_outputDir);
             }
             if (files == null) {
                 return;
             }
             String name;
-            for (File file : files) {
-                name = file.getName();
-                if (file.isFile() && (name.equals(headerFilename) || name.equals(imageFilename))) {
-                    file.delete();
+            for (Path file : files) {
+                name = file.getFileName().toString();
+                if (Files.isRegularFile(file) && (name.equals(headerFilename) || name.equals(imageFilename))) {
+                    IOHelper.delete(file);
                 }
             }
         }
     }
-    protected File getOutputDir() {
+    protected Path getOutputDir() {
         return _outputDir;
     }
 
@@ -536,21 +542,21 @@ public class SnaphuWriter extends AbstractProductWriter {
             // write snaphu.conf file to the target directory
             try {
                 if(secondaryS.length > 1){
-                    BufferedWriter out = new BufferedWriter(new FileWriter(_outputDir + "/" + mapping.datePair +  SNAPHU_CONFIG_FILE));
+                    final Writer out = Files.newBufferedWriter(Path.of(_outputDir + "/" + mapping.datePair +  SNAPHU_CONFIG_FILE));
                     out.write(snaphuConfigFile.getConfigFileBuffer().toString());
                     out.close();
                     //Write out snaphu.conf file without phase name appended to avoid breaking legacy workflows
                     snaphuConfigFile = null; // Clear reference
                     snaphuConfigFile = new SnaphuConfigFile(primaryMetadata, secondaryMetadata, primaryOrbit, secondaryOrbit, dataWindow, parameters, size);
                     snaphuConfigFile.buildConfFile("");
-                    BufferedWriter out2 = new BufferedWriter(new FileWriter(_outputDir + "/" + SNAPHU_CONFIG_FILE));
+                    final Writer out2 = Files.newBufferedWriter(Path.of(_outputDir + "/" + SNAPHU_CONFIG_FILE));
                     out2.write(snaphuConfigFile.getConfigFileBuffer().toString());
                     out2.close();
 
 
 
                 }else{
-                    BufferedWriter out = new BufferedWriter(new FileWriter(_outputDir + "/" +  SNAPHU_CONFIG_FILE));
+                    final Writer out = Files.newBufferedWriter(Path.of(_outputDir + "/" +  SNAPHU_CONFIG_FILE));
                     out.write(snaphuConfigFile.getConfigFileBuffer().toString());
                     out.close();
                 }

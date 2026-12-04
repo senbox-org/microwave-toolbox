@@ -7,14 +7,12 @@ import org.esa.snap.engine_utilities.datamodel.metadata.AbstractMetadataIO;
 import org.esa.snap.engine_utilities.gpf.OperatorUtils;
 import org.junit.Test;
 import org.esa.snap.core.gpf.OperatorSpi;
-import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import org.esa.snap.engine_utilities.util.TestUtils;
 
-import java.io.File;
+import java.nio.file.Path;
 import java.io.IOException;
 
 import static org.junit.Assert.assertNotNull;
-import static org.junit.Assert.assertTrue;
 
 public class SubtRefDemOpTest {
 
@@ -131,7 +129,7 @@ public class SubtRefDemOpTest {
         TestUtils.createBand(testProduct, "coh_IW1_VH_10Jul2018_20Sep2018", ProductData.TYPE_FLOAT32,
                 Unit.COHERENCE, size, size, true);
 
-        AbstractMetadataIO.Load(testProduct, testProduct.getMetadataRoot(), new File("src/test/resources/dualPolMetadata.xml"));
+        AbstractMetadataIO.Load(testProduct, testProduct.getMetadataRoot(), Path.of("src/test/resources/dualPolMetadata.xml"));
 
         setGeocoding(testProduct);
 
@@ -189,7 +187,7 @@ public class SubtRefDemOpTest {
         TestUtils.createBand(testProduct, "coh_IW1_VH_12Nov2016_06Dec2016", ProductData.TYPE_FLOAT32,
                 Unit.COHERENCE, size, size, true);
 
-        AbstractMetadataIO.Load(testProduct, testProduct.getMetadataRoot(), new File("src/test/resources/multiRefMetadata.xml"));
+        AbstractMetadataIO.Load(testProduct, testProduct.getMetadataRoot(), Path.of("src/test/resources/multiRefMetadata.xml"));
 
         return testProduct;
     }

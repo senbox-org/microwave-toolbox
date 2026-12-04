@@ -7,11 +7,10 @@ import org.esa.snap.engine_utilities.datamodel.metadata.AbstractMetadataIO;
 import org.esa.snap.engine_utilities.gpf.ReaderUtils;
 import org.junit.Test;
 import org.esa.snap.core.gpf.OperatorSpi;
-import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import org.esa.snap.engine_utilities.gpf.StackUtils;
 import org.esa.snap.engine_utilities.util.TestUtils;
 
-import java.io.File;
+import java.nio.file.Path;
 import java.io.IOException;
 
 import static org.junit.Assert.assertNotNull;
@@ -79,7 +78,7 @@ public class RangeFilterOpTest {
                 Unit.IMAGINARY, size, size, true);
         ReaderUtils.createVirtualIntensityBand(testProduct, targetBandI, targetBandQ, "");
 
-        AbstractMetadataIO.Load(testProduct, testProduct.getMetadataRoot(), new File("src/test/resources/dualPolMetadata.xml"));
+        AbstractMetadataIO.Load(testProduct, testProduct.getMetadataRoot(), Path.of("src/test/resources/dualPolMetadata.xml"));
 
         final MetadataElement secRoot = StackUtils.findSecondaryMetadataRoot(testProduct);
         final MetadataElement[] secondaryElem = secRoot.getElements();
