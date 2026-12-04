@@ -9,7 +9,7 @@ import org.junit.BeforeClass;
 import org.junit.Ignore;
 import org.junit.Test;
 
-import java.io.File;
+import java.nio.file.Path;
 import java.util.logging.Logger;
 
 import static org.jlinda.core.io.DataReader.readDoubleData;
@@ -20,8 +20,8 @@ public class TopoPhaseTest {
 
     static Logger logger = SystemUtils.LOG;
     private static String testDataDir = "/d2/etna_test/demTest/";
-    private static final File masterResFile = new File("/d2/etna_test/demTest/master.res");
-    private static final File slaveResFile = new File("/d2/etna_test/demTest/slave.res");
+    private static final Path masterResFile = Path.of("/d2/etna_test/demTest/master.res");
+    private static final Path slaveResFile = Path.of("/d2/etna_test/demTest/slave.res");
 
     private static final double DELTA_08 = 1e-08;
     private static final double DELTA_06 = 1e-06;

@@ -7,7 +7,7 @@ import org.esa.snap.engine_utilities.gpf.OperatorUtils;
 import org.jlinda.core.io.ResFile;
 import org.jlinda.core.utils.DateUtils;
 
-import java.io.File;
+import java.nio.file.Path;
 import java.io.IOException;
 
 import static org.jlinda.core.Constants.*;
@@ -251,7 +251,7 @@ public final class SLCImage {
         return absRoot != null && absRoot.getAttributeInt(AbstractMetadata.bistatic_stack, 0) == 1;
     }
 
-    public void parseResFile(File resFileName) throws Exception {
+    public void parseResFile(Path resFileName) throws Exception {
 
         final ResFile resFile = new ResFile(resFileName);
 

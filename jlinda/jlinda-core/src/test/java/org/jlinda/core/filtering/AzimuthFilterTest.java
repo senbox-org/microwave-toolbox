@@ -10,7 +10,7 @@ import org.junit.BeforeClass;
 import org.junit.Ignore;
 import org.junit.Test;
 
-import java.io.File;
+import java.nio.file.Path;
 
 import static org.jlinda.core.io.DataReader.readCplxFloatData;
 import static org.jlinda.core.io.DataReader.readFloatData;
@@ -27,7 +27,7 @@ public class AzimuthFilterTest {
     private static FloatMatrix filterVector_RECT_EXPECTED;
     private static FloatMatrix filterFull;
 
-    private static File masterResFile = new File(testDirectory + "master.res");
+    private static Path masterResFile = Path.of(testDirectory + "master.res");
     private static SLCImage masterMetadata = new SLCImage();
     private static ComplexDoubleMatrix masterCplxData;
     private static ComplexDoubleMatrix filteredData_HAMM_EXPECTED;
@@ -35,7 +35,7 @@ public class AzimuthFilterTest {
     private static ComplexDoubleMatrix filteredData_RECT_EXPECTED;
 
 
-    private static File slaveResFile =  new File(testDirectory + "slave.res");
+    private static Path slaveResFile =  Path.of(testDirectory + "slave.res");
     private static SLCImage slaveMetadata = new SLCImage();
 
     private static ComplexDoubleMatrix slaveCplxData;

@@ -4,7 +4,11 @@ import org.esa.snap.core.datamodel.ProductData;
 import org.esa.snap.core.util.SystemUtils;
 import org.jlinda.core.utils.DateUtils;
 
-import java.io.*;
+import java.io.BufferedReader;
+import java.io.BufferedWriter;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.text.ParseException;
 import java.util.ArrayList;
 import java.util.InputMismatchException;
@@ -27,7 +31,7 @@ public final class ResFile {
     */
 
     // fields
-    private File resFile;
+    private Path resFile;
 
     // start/end index for subBuffers
     private int startIdx = 0;
@@ -42,23 +46,23 @@ public final class ResFile {
         START, END
     }
 
-    public ResFile(File file) {
+    public ResFile(Path file) {
         resFile = file;
         streamBuffer(file);
     }
 
     public ResFile(String fileName) {
-        resFile = new File(fileName);
+        resFile = Path.of(fileName);
         streamBuffer(resFile);
     }
 
     // method to buffer doris res file
-    public void streamBuffer(File file) {
+    public void streamBuffer(Path file) {
 
         BufferedReader input;
 
         try {
-            input = new BufferedReader(new FileReader(file), 1);
+            input = new BufferedReader(Files.newBufferedReader(file), 1);
             String line;
             while ((line = input.readLine()) != null) {
                 buffer.append(line);
@@ -74,22 +78,18 @@ public final class ResFile {
 
     public void dumpBuffer() {
 
-        try {
-            BufferedWriter out = new BufferedWriter(new FileWriter(resFile));
+        try (BufferedWriter out = new BufferedWriter(Files.newBufferedWriter(resFile))){
             out.write(buffer.toString());
-            out.close();
         } catch (IOException ex) {
             logger.severe(" dumpBuffer() exception " + ex.getMessage());
             ex.printStackTrace();
         }
     }
 
-    public void dumpBuffer(File newFile) {
+    public void dumpBuffer(Path newFile) {
 
-        try {
-            BufferedWriter out = new BufferedWriter(new FileWriter(newFile));
+        try (BufferedWriter out = new BufferedWriter(Files.newBufferedWriter(newFile))){
             out.write(buffer.toString());
-            out.close();
         } catch (IOException ex) {
             logger.severe(" dumpBuffer() exception " + ex.getMessage());
             ex.printStackTrace();
@@ -246,11 +246,11 @@ public final class ResFile {
 
     // Getters & Setters
     // --------------------------------------------------------------------------
-    public File getResFile() {
+    public Path getResFile() {
         return resFile;
     }
 
-    public void setResFile(File resFile) {
+    public void setResFile(Path resFile) {
         this.resFile = resFile;
     }
 
@@ -287,7 +287,7 @@ public final class ResFile {
     public String toString() {
         final StringBuilder sb = new StringBuilder();
         sb.append("ResFile");
-        sb.append("{file=").append(resFile.getAbsoluteFile());
+        sb.append("{file=").append(resFile.toAbsolutePath());
         sb.append(" ,start substring index ").append(startIdx);
         sb.append(" ,end substring index").append(endIdx);
         sb.append(" ,stringbuffer length").append(buffer.length());

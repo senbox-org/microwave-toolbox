@@ -8,9 +8,9 @@ import org.junit.Ignore;
 import org.junit.Test;
 
 import java.io.BufferedWriter;
-import java.io.File;
-import java.io.FileWriter;
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 @Ignore
 public class SnaphuConfigFileTest {
@@ -25,7 +25,7 @@ public class SnaphuConfigFileTest {
         String slaveRes = "6687.res";
 
         /// master
-        File masterResFile = new File(unitTestDir + masterRes);
+        final Path masterResFile = Path.of(unitTestDir + masterRes);
 
         SLCImage masterMetadata = new SLCImage();
         masterMetadata.parseResFile(masterResFile);
@@ -35,7 +35,7 @@ public class SnaphuConfigFileTest {
         masterOrbit.computeCoefficients(3);
 
         /// slave
-        File slaveResFile = new File(unitTestDir + slaveRes);
+        final Path slaveResFile = Path.of(unitTestDir + slaveRes);
 
         SLCImage slaveMetadata = new SLCImage();
         slaveMetadata.parseResFile(slaveResFile);
@@ -67,10 +67,8 @@ public class SnaphuConfigFileTest {
         snaphuConfigFile.buildConfFile("");
 
         // write buffer for testing
-        try {
-            BufferedWriter out = new BufferedWriter(new FileWriter("/d2/snaphu_test.conf"));
+        try (BufferedWriter out = Files.newBufferedWriter(Path.of("/d2/snaphu_test.conf"))){
             out.write(snaphuConfigFile.getConfigFileBuffer().toString());
-            out.close();
         } catch (IOException e) {
             e.printStackTrace();
         }

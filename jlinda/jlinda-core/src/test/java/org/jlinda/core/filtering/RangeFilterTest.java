@@ -9,8 +9,9 @@ import org.junit.BeforeClass;
 import org.junit.Ignore;
 import org.junit.Test;
 
-import java.io.File;
-import java.io.FileNotFoundException;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 import static org.jlinda.core.io.DataReader.readCplxFloatData;
 import static org.jlinda.core.io.DataReader.readFloatData;
@@ -34,7 +35,7 @@ public class RangeFilterTest {
     @BeforeClass
     public static void setUpTestData() {
         // Tolerate missing fixtures so the class can load and runnable tests still execute.
-        if (!new File(testDirectory).isDirectory()) {
+        if (!Files.isDirectory(Path.of(testDirectory))) {
             return;
         }
         try {
@@ -74,12 +75,12 @@ public class RangeFilterTest {
 
         // master metadata & data
         SLCImage masterMetadata = new SLCImage();
-        masterMetadata.parseResFile(new File(testDirectory + "master.res"));
+        masterMetadata.parseResFile(Path.of(testDirectory + "master.res"));
         masterCplx_ACTUAL = masterCplx.dup();
 
         // slave metadata & data
         SLCImage slaveMetadata = new SLCImage();
-        slaveMetadata.parseResFile(new File(testDirectory + "slave.res"));
+        slaveMetadata.parseResFile(Path.of(testDirectory + "slave.res"));
         slaveCplx_ACTUAL = slaveCplx.dup();
 
         RangeFilter rangeFilter = new RangeFilter();
@@ -107,12 +108,12 @@ public class RangeFilterTest {
 
         // master metadata & data
         SLCImage masterMetadata = new SLCImage();
-        masterMetadata.parseResFile(new File(testDirectory + "master.res"));
+        masterMetadata.parseResFile(Path.of(testDirectory + "master.res"));
         masterCplx_ACTUAL = masterCplx.dup();
 
         // slave metadata & data
         SLCImage slaveMetadata = new SLCImage();
-        slaveMetadata.parseResFile(new File(testDirectory + "slave.res"));
+        slaveMetadata.parseResFile(Path.of(testDirectory + "slave.res"));
         slaveCplx_ACTUAL = slaveCplx.dup();
 
         RangeFilter rangeFilter = new RangeFilter();
@@ -146,12 +147,12 @@ public class RangeFilterTest {
 
         // master metadata & data
         SLCImage masterMetadata = new SLCImage();
-        masterMetadata.parseResFile(new File(testDirectory + "master.res"));
+        masterMetadata.parseResFile(Path.of(testDirectory + "master.res"));
         masterCplx_ACTUAL = masterCplx.dup();
 
         // slave metadata & data
         SLCImage slaveMetadata = new SLCImage();
-        slaveMetadata.parseResFile(new File(testDirectory + "slave.res"));
+        slaveMetadata.parseResFile(Path.of(testDirectory + "slave.res"));
         slaveCplx_ACTUAL = slaveCplx.dup();
 
         RangeFilter rangeFilter = new RangeFilter();
@@ -186,12 +187,12 @@ public class RangeFilterTest {
 
         // master metadata & data
         SLCImage masterMetadata = new SLCImage();
-        masterMetadata.parseResFile(new File(testDirectory + "master.res"));
+        masterMetadata.parseResFile(Path.of(testDirectory + "master.res"));
         masterCplx_ACTUAL = masterCplx.dup();
 
         // slave metadata & data
         SLCImage slaveMetadata = new SLCImage();
-        slaveMetadata.parseResFile(new File(testDirectory + "slave.res"));
+        slaveMetadata.parseResFile(Path.of(testDirectory + "slave.res"));
         slaveCplx_ACTUAL = slaveCplx.dup();
 
         RangeFilter rangeFilter = new RangeFilter();
@@ -226,12 +227,12 @@ public class RangeFilterTest {
 
         // master metadata & data
         SLCImage masterMetadata = new SLCImage();
-        masterMetadata.parseResFile(new File(testDirectory + "master.res"));
+        masterMetadata.parseResFile(Path.of(testDirectory + "master.res"));
         masterCplx_ACTUAL = masterCplx.dup();
 
         // slave metadata & data
         SLCImage slaveMetadata = new SLCImage();
-        slaveMetadata.parseResFile(new File(testDirectory + "slave.res"));
+        slaveMetadata.parseResFile(Path.of(testDirectory + "slave.res"));
         slaveCplx_ACTUAL = slaveCplx.dup();
 
         RangeFilter rangeFilter = new RangeFilter();
@@ -264,7 +265,7 @@ public class RangeFilterTest {
 
     /// HELPER FUNCTIONS ///
 
-    private ComplexDoubleMatrix loadExpectedData(String fileMasterDataNameFiltered) throws FileNotFoundException {
+    private ComplexDoubleMatrix loadExpectedData(String fileMasterDataNameFiltered) throws IOException {
         return readCplxFloatData(testDirectory + fileMasterDataNameFiltered, nRows, nCols);
     }
 

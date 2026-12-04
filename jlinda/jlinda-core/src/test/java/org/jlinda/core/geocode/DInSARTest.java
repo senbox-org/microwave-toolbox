@@ -1,5 +1,6 @@
 package org.jlinda.core.geocode;
 
+import com.bc.ceres.core.io.EnhancedNIORandomAccessFile;
 import org.esa.snap.core.util.SystemUtils;
 import org.jblas.ComplexDouble;
 import org.jblas.ComplexDoubleMatrix;
@@ -8,14 +9,18 @@ import org.jlinda.core.Orbit;
 import org.jlinda.core.SLCImage;
 import org.jlinda.core.Window;
 import org.jlinda.core.utils.SarUtils;
-import org.junit.*;
+import org.junit.Assert;
+import org.junit.Before;
+import org.junit.BeforeClass;
+import org.junit.Ignore;
+import org.junit.Test;
 
-import java.io.File;
 import java.io.IOException;
-import java.io.RandomAccessFile;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.logging.Logger;
 
 @Ignore
@@ -66,9 +71,9 @@ public class DInSARTest {
         defoCplxIfg = toComplexDoubleMatrix(512, 512, readComplexFloatFile(512, 512, defoDataDir + dInSARFileName));
         cplxIfg = toComplexDoubleMatrix(512, 512, readComplexFloatFile(512, 512, defoDataDir + inSARFileName));
 
-        File masterResFile = new File(topoResDir + "9192.res");
-        File topoResFile = new File(topoResDir + "6687.res");
-        File defoResFile = new File(defoResDir + "9693.res");
+        final Path masterResFile = Path.of(topoResDir + "9192.res");
+        final Path topoResFile = Path.of(topoResDir + "6687.res");
+        final Path defoResFile = Path.of(defoResDir + "9693.res");
 
         /** Construct metadata classes */
         masterMeta = new SLCImage();
@@ -157,18 +162,19 @@ public class DInSARTest {
 
     private static float[] readFloatFile(final int lines, final int cols, final String fileName) throws IOException {
 
-        RandomAccessFile file = new RandomAccessFile(fileName, "r");
-        byte[] recordBuffer = new byte[4 * lines * cols];
-        ByteBuffer record = ByteBuffer.wrap(recordBuffer);
-        record.order(ByteOrder.LITTLE_ENDIAN);
-        FloatBuffer floatRecordBuffer = record.asFloatBuffer();
+        try (final EnhancedNIORandomAccessFile file = new EnhancedNIORandomAccessFile(Path.of(fileName), StandardOpenOption.READ)) {
+            byte[] recordBuffer = new byte[4 * lines * cols];
+            ByteBuffer record = ByteBuffer.wrap(recordBuffer);
+            record.order(ByteOrder.LITTLE_ENDIAN);
+            FloatBuffer floatRecordBuffer = record.asFloatBuffer();
 
-        file.read(recordBuffer);
+            file.read(recordBuffer);
 
-        float[] out = new float[lines * cols];
-        floatRecordBuffer.rewind();
-        floatRecordBuffer.get(out, 0, out.length);
-        return out;
+            float[] out = new float[lines * cols];
+            floatRecordBuffer.rewind();
+            floatRecordBuffer.get(out, 0, out.length);
+            return out;
+        }
     }
 
     private static float[] readComplexFloatFile(final int lines, final int cols, final String fileName) throws IOException {

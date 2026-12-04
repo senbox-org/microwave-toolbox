@@ -326,7 +326,7 @@ public class TriangulationBourke {
     public static void main (String[] args)
     {
         int nv = 100000;
-        if (args.length > 0 && args[0] != null) nv = new Integer(args[0]);
+        if (args.length > 0 && args[0] != null) nv = Integer.parseInt(args[0]);
 //		if (nv <= 0 || nv > 1000) nv = 20;
 
         //System.out.println("Creating " + nv + " random points.");

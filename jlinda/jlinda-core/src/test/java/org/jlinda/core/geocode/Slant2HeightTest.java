@@ -1,5 +1,6 @@
 package org.jlinda.core.geocode;
 
+import com.bc.ceres.core.io.EnhancedNIORandomAccessFile;
 import org.esa.snap.core.util.SystemUtils;
 import org.jblas.DoubleMatrix;
 import org.jlinda.core.Orbit;
@@ -7,12 +8,13 @@ import org.jlinda.core.SLCImage;
 import org.jlinda.core.Window;
 import org.junit.*;
 
-import java.io.File;
+import java.nio.channels.FileChannel;
+import java.nio.file.Path;
 import java.io.IOException;
-import java.io.RandomAccessFile;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
+import java.nio.file.StandardOpenOption;
 import java.util.logging.Logger;
 
 @Ignore
@@ -54,8 +56,8 @@ public class Slant2HeightTest {
         unwrappedPhase = castToDouble(512, 512, readFloatFile(512, 512, testDataDir + unwFileName));
         heights = castToDouble(512, 512, readFloatFile(512, 512, testDataDir + hghtFileName));
 
-        File masterResFile = new File(testResDir + "9192.res");
-        File slaveResFile = new File(testResDir + "6687.res");
+        final Path masterResFile = Path.of(testResDir + "9192.res");
+        final Path slaveResFile = Path.of(testResDir + "6687.res");
 
         /** Construct metadata classes */
         master = new SLCImage();
@@ -84,18 +86,19 @@ public class Slant2HeightTest {
 
     private static float[] readFloatFile(int lines, int cols, String fileName) throws IOException {
 
-        RandomAccessFile file = new RandomAccessFile(fileName, "r");
-        byte[] recordBuffer = new byte[4 * lines * cols];
-        ByteBuffer record = ByteBuffer.wrap(recordBuffer);
-        record.order(ByteOrder.LITTLE_ENDIAN);
-        FloatBuffer floatRecordBuffer = record.asFloatBuffer();
+        try (final EnhancedNIORandomAccessFile file = new EnhancedNIORandomAccessFile(Path.of(fileName),StandardOpenOption.READ)) {
+            byte[] recordBuffer = new byte[4 * lines * cols];
+            ByteBuffer record = ByteBuffer.wrap(recordBuffer);
+            record.order(ByteOrder.LITTLE_ENDIAN);
+            FloatBuffer floatRecordBuffer = record.asFloatBuffer();
 
-        file.read(recordBuffer);
+            file.read(recordBuffer);
 
-        float[] out = new float[lines * cols];
-        floatRecordBuffer.rewind();
-        floatRecordBuffer.get(out, 0, out.length);
-        return out;
+            float[] out = new float[lines * cols];
+            floatRecordBuffer.rewind();
+            floatRecordBuffer.get(out, 0, out.length);
+            return out;
+        }
     }
 
     private static DoubleMatrix castToDouble(int rows, int cols, float[] in) {

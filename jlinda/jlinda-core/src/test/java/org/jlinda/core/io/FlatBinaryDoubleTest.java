@@ -1,10 +1,15 @@
 package org.jlinda.core.io;
 
+import com.bc.ceres.core.runtime.internal.IOHelper;
 import org.jlinda.core.Window;
-import org.junit.*;
+import org.junit.AfterClass;
+import org.junit.Assert;
+import org.junit.BeforeClass;
+import org.junit.Ignore;
+import org.junit.Test;
 
-import java.io.File;
 import java.nio.ByteOrder;
+import java.nio.file.Path;
 
 @Ignore
 public class FlatBinaryDoubleTest {
@@ -35,8 +40,10 @@ public class FlatBinaryDoubleTest {
         flatBinaryDoubleRead = new FlatBinaryDouble();
         flatBinaryDoubleWrite = new FlatBinaryDouble();
 
-        flatBinaryDoubleRead.setFile(new File("test/test.in"));
-        flatBinaryDoubleWrite.setFile(new File("test/test.out"));
+        final Path tempDir = IOHelper.createATempDir();
+
+        flatBinaryDoubleRead.setFile(tempDir.resolve("test/test.in"));
+        flatBinaryDoubleWrite.setFile(tempDir.resolve("test/test.out"));
 
         flatBinaryDoubleLittleRead = new FlatBinaryDouble();
         flatBinaryDoubleLittleRead.setByteOrder(ByteOrder.LITTLE_ENDIAN);
@@ -44,21 +51,21 @@ public class FlatBinaryDoubleTest {
         flatBinaryDoubleLittleWrite = new FlatBinaryDouble();
         flatBinaryDoubleLittleWrite.setByteOrder(ByteOrder.LITTLE_ENDIAN);
 
-        flatBinaryDoubleLittleRead.setFile(new File("test/test.in.swapped"));
-        flatBinaryDoubleLittleWrite.setFile(new File("test/test.out.swapped"));
+        flatBinaryDoubleLittleRead.setFile(tempDir.resolve("test/test.in.swapped"));
+        flatBinaryDoubleLittleWrite.setFile(tempDir.resolve("test/test.out.swapped"));
 
     }
 
     @AfterClass
     public static void cleanTestData() {
 
-//        if (!testFile.exists())
-//            throw new IllegalArgumentException("Delete: no such file or directory: " + testFile.getName());
+//        if (!Files.exists(testFile))
+//            throw new IllegalArgumentException("Delete: no such file or directory: " + testFile.getFileName());
 //
-//        boolean success = testFile.delete();
+//        boolean success = Files.delete(testFile);
 //
 //        if (!success)
-//            throw new IllegalArgumentException("Delete: deletion of file" + testFile.getName() + " failed");
+//            throw new IllegalArgumentException("Delete: deletion of file" + testFile.getFileName() + " failed");
 //
 //        System.gc();
 

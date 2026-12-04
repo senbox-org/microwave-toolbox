@@ -3,7 +3,7 @@ package org.jlinda.core;
 import org.esa.snap.core.util.SystemUtils;
 import org.junit.*;
 
-import java.io.File;
+import java.nio.file.Path;
 import java.util.logging.Logger;
 
 @Ignore
@@ -11,8 +11,8 @@ public class OrbitTest {
 
     private static final Logger logger = SystemUtils.LOG;
 
-    private static final File resFile = new File("/d2/unit_test_data/test_cr.res");
-//    private static final File resFile = new File("test/test_cr.res");
+    private static final Path resFile = Path.of("/d2/unit_test_data/test_cr.res");
+//    private static final Path resFile = Path.of("test/test_cr.res");
 
     private static Orbit orbit_ACTUAL;
 

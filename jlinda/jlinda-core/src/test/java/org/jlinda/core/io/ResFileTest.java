@@ -1,13 +1,14 @@
 package org.jlinda.core.io;
 
+import com.bc.ceres.core.runtime.internal.IOHelper;
 import org.apache.commons.math3.util.FastMath;
 import org.esa.snap.core.datamodel.ProductData;
 import org.esa.snap.core.util.SystemUtils;
 import org.junit.*;
 
 import java.io.BufferedWriter;
-import java.io.File;
-import java.io.FileWriter;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.io.IOException;
 import java.util.logging.Logger;
 
@@ -16,7 +17,7 @@ public class ResFileTest {
 
     static Logger logger = SystemUtils.LOG;
 
-    private static File testFile;
+    private static Path testFile;
     private static String resFileString;
     private static ResFile resFile;
 
@@ -28,7 +29,7 @@ public class ResFileTest {
     @BeforeClass
     public static void setupTestData() throws Exception {
 
-        testFile = new File("test.res");
+        testFile = Path.of("test.res");
 
         processControlBlock = "Start_process_control\n" +
                 "readfiles:	        1\n" +
@@ -77,10 +78,8 @@ public class ResFileTest {
         resFileString = processControlBlock + "\n\n" + readFilesBlock + "\n\n" + preciseOrbitsBlock;
         // org.apache.commons.io.FileUtils dependency
         // FileUtils.writeStringToFile(resFileContent, processControlBlock);
-        try {
-            BufferedWriter resFileOut = new BufferedWriter(new FileWriter(testFile));
+        try (BufferedWriter resFileOut = new BufferedWriter(Files.newBufferedWriter(testFile))){
             resFileOut.write(resFileString);
-            resFileOut.close();
         } catch (IOException e) {
             logger.severe("IO Exception: test file cannot be created.");
             logger.severe(e.getMessage());
@@ -91,13 +90,13 @@ public class ResFileTest {
     @AfterClass
     public static void cleanTestData() {
 
-        if (!testFile.exists())
-            throw new IllegalArgumentException("Delete: no such file or directory: " + testFile.getName());
+        if (!Files.exists(testFile))
+            throw new IllegalArgumentException("Delete: no such file or directory: " + testFile.getFileName());
 
-        boolean success = testFile.delete();
+        boolean success = IOHelper.delete(testFile);
 
         if (!success)
-            throw new IllegalArgumentException("Delete: deletion of file" + testFile.getName() + " failed");
+            throw new IllegalArgumentException("Delete: deletion of file" + testFile.getFileName() + " failed");
 
         System.gc();
     }

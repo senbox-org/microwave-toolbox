@@ -5,16 +5,16 @@ import org.jblas.DoubleMatrix;
 import org.jblas.FloatMatrix;
 import org.jlinda.core.Window;
 
-import java.io.File;
-import java.io.FileNotFoundException;
+import java.io.IOException;
 import java.nio.ByteOrder;
+import java.nio.file.Path;
 
 public class DataReader {
 
-    public static ComplexDoubleMatrix readCplxDoubleData(final String fileName, final int rows, final int columns, final ByteOrder byteOrder) throws FileNotFoundException {
+    public static ComplexDoubleMatrix readCplxDoubleData(final String fileName, final int rows, final int columns, final ByteOrder byteOrder) throws IOException {
 
         final FlatBinaryDouble inRealFile = new FlatBinaryDouble();
-        inRealFile.setFile(new File(fileName));
+        inRealFile.setFile(Path.of(fileName));
         inRealFile.setByteOrder(byteOrder);
         inRealFile.setDataWindow(new Window(0, (rows - 1), 0, (2 * columns - 1)));
         inRealFile.setInStream();
@@ -38,13 +38,13 @@ public class DataReader {
 
     }
 
-    public static ComplexDoubleMatrix readCplxDoubleData(String fileName, int rows, int columns) throws FileNotFoundException {
+    public static ComplexDoubleMatrix readCplxDoubleData(String fileName, int rows, int columns) throws IOException {
         return readCplxDoubleData(fileName, rows, columns, ByteOrder.BIG_ENDIAN);
     }
 
-    public static FloatMatrix readFloatData(final String fileName, final int rows, final int columns, final ByteOrder byteOrder) throws FileNotFoundException {
+    public static FloatMatrix readFloatData(final String fileName, final int rows, final int columns, final ByteOrder byteOrder) throws IOException {
         final FlatBinaryFloat inRealFile = new FlatBinaryFloat();
-        inRealFile.setFile(new File(fileName));
+        inRealFile.setFile(Path.of(fileName));
         inRealFile.setByteOrder(byteOrder);
         inRealFile.setDataWindow(new Window(0, rows - 1, 0, columns - 1));
         inRealFile.setInStream();
@@ -53,13 +53,13 @@ public class DataReader {
         return new FloatMatrix(inRealFile.getData());
     }
 
-    public static FloatMatrix readFloatData(final String fileName, final int rows, final int columns) throws FileNotFoundException {
+    public static FloatMatrix readFloatData(final String fileName, final int rows, final int columns) throws IOException {
         return readFloatData(fileName, rows, columns, ByteOrder.BIG_ENDIAN);
     }
 
-    public static DoubleMatrix readDoubleData(final String fileName, final int rows, final int columns, final ByteOrder byteOrder) throws FileNotFoundException {
+    public static DoubleMatrix readDoubleData(final String fileName, final int rows, final int columns, final ByteOrder byteOrder) throws IOException {
         final FlatBinaryDouble inRealFile = new FlatBinaryDouble();
-        inRealFile.setFile(new File(fileName));
+        inRealFile.setFile(Path.of(fileName));
         inRealFile.setByteOrder(byteOrder);
         inRealFile.setDataWindow(new Window(0, rows - 1, 0, columns - 1));
         inRealFile.setInStream();
@@ -68,14 +68,14 @@ public class DataReader {
         return new DoubleMatrix(inRealFile.getData());
     }
 
-    public static DoubleMatrix readDoubleData(final String fileName, final int rows, final int columns) throws FileNotFoundException {
+    public static DoubleMatrix readDoubleData(final String fileName, final int rows, final int columns) throws IOException {
         return readDoubleData(fileName, rows, columns, ByteOrder.BIG_ENDIAN);
     }
 
-    public static ComplexDoubleMatrix readCplxFloatData(final String fileName, final int rows, final int columns, final ByteOrder byteOrder) throws FileNotFoundException {
+    public static ComplexDoubleMatrix readCplxFloatData(final String fileName, final int rows, final int columns, final ByteOrder byteOrder) throws IOException {
 
         final FlatBinaryFloat inRealFile = new FlatBinaryFloat();
-        inRealFile.setFile(new File(fileName));
+        inRealFile.setFile(Path.of(fileName));
         inRealFile.setByteOrder(byteOrder);
         inRealFile.setDataWindow(new Window(0, (rows - 1), 0, (2 * columns - 1)));
         inRealFile.setInStream();
@@ -99,7 +99,7 @@ public class DataReader {
 
     }
 
-    public static ComplexDoubleMatrix readCplxFloatData(final String fileName, final int rows, final int columns) throws FileNotFoundException {
+    public static ComplexDoubleMatrix readCplxFloatData(final String fileName, final int rows, final int columns) throws IOException {
         return readCplxFloatData(fileName, rows, columns, ByteOrder.BIG_ENDIAN);
     }
 

@@ -1,17 +1,18 @@
 package org.jlinda.core;
 
+import com.bc.ceres.core.runtime.internal.IOHelper;
 import org.junit.Assert;
 import org.junit.BeforeClass;
 import org.junit.Ignore;
 import org.junit.Test;
 
-import java.io.File;
+import java.nio.file.Path;
 
 @Ignore
 public class BaselineTest {
 
-    private static final File masterResFile = new File("test/testOrbit/test_cr.res");
-    private static final File slaveResFile = new File("test/testOrbit/test_cr_slave.res");
+    private static final Path masterResFile = IOHelper.createATempDir().resolve("test/testOrbit/test_cr.res");
+    private static final Path slaveResFile = IOHelper.createATempDir().resolve("test/testOrbit/test_cr_slave.res");
 
     private static final SLCImage master = new SLCImage();
     private static final SLCImage slave = new SLCImage();

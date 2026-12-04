@@ -1,14 +1,22 @@
 package org.jlinda.core.io;
 
 
+import com.bc.ceres.core.runtime.internal.IOHelper;
 import org.jlinda.core.Window;
 
-import java.io.*;
+import java.io.BufferedInputStream;
+import java.io.BufferedOutputStream;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
+import java.io.FileNotFoundException;
+import java.io.IOException;
 import java.nio.ByteOrder;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 abstract class FlatBinary implements DataReadersWriters {
 
-    File file;
+    Path file;
     String format;
     long size;
     public Window dataWindow;
@@ -21,57 +29,57 @@ abstract class FlatBinary implements DataReadersWriters {
     public abstract void writeToStream() throws FileNotFoundException;
 
     //// Setters for Streams ///
-    public void setInStream() throws FileNotFoundException {
-        inStream = new DataInputStream(new BufferedInputStream(new FileInputStream(file.getAbsoluteFile())));
+    public void setInStream() throws IOException {
+        inStream = new DataInputStream(new BufferedInputStream(Files.newInputStream(file.toAbsolutePath())));
     }
 
-    public void setOutStream() throws FileNotFoundException {
-        outStream = new DataOutputStream(new BufferedOutputStream(new FileOutputStream(file.getAbsoluteFile())));
+    public void setOutStream() throws IOException {
+        outStream = new DataOutputStream(new BufferedOutputStream(Files.newOutputStream(file.toAbsolutePath())));
     }
 
     //// Creating Files ////
     public void create() {
         try {
-            file.createNewFile();
-        } catch (IOException e) {
+            IOHelper.createFile(file);
+        } catch (Exception e) {
             e.printStackTrace();
         }
     }
 
-    public void create(File genericFile) {
+    public void create(Path genericFile) {
         try {
-            genericFile.createNewFile();
+            IOHelper.createFile(genericFile);
         } catch (IOException e) {
             e.printStackTrace();
         }
     }
 
     public void create(String genericFileName) {
-        this.create(new File(genericFileName));
+        this.create(Path.of(genericFileName));
     }
 
     //// Checkers ////
     public boolean checkExists() {
-        return file.exists();
+        return Files.exists(file);
     }
 
     public boolean checkCanRead() throws FileNotFoundException {
-        return file.canRead();
+        return Files.isReadable(file);
     }
 
     public boolean checkCanWrite() throws FileNotFoundException {
-        return file.canWrite();
+        return Files.isWritable(file);
     }
 
 
     //// Geters and Setters ////
 
-    public void setFile(File file) {
+    public void setFile(Path file) {
         this.file = file;
     }
 
     public void setFileName(String genericFileName) {
-        this.file = new File(genericFileName);
+        this.file = Path.of(genericFileName);
     }
 
     public void setFormat(String format) {
@@ -86,7 +94,7 @@ abstract class FlatBinary implements DataReadersWriters {
         this.dataWindow = dataWindow;
     }
 
-    public File getFile() {
+    public Path getFile() {
         return file;
     }
 
@@ -140,7 +148,7 @@ abstract class FlatBinary implements DataReadersWriters {
     public String toString() {
         final StringBuilder sb = new StringBuilder();
         sb.append("FlatBinary");
-        sb.append("{file=").append(file.getAbsoluteFile());
+        sb.append("{file=").append(file.toAbsolutePath());
         sb.append(", format='").append(format).append('\'');
         sb.append(", size=").append(size);
         sb.append(", dataWindow=").append(dataWindow);

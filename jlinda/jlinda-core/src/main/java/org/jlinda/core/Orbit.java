@@ -11,7 +11,7 @@ import org.jlinda.core.utils.DateUtils;
 import org.jlinda.core.utils.LinearAlgebraUtils;
 import org.jlinda.core.utils.PolyUtils;
 
-import java.io.File;
+import java.nio.file.Path;
 import java.util.logging.Logger;
 
 public final class Orbit {
@@ -66,7 +66,7 @@ public final class Orbit {
         computeCoefficients();
     }
 
-    public void parseOrbit(File file) throws Exception {
+    public void parseOrbit(Path file) throws Exception {
         ResFile resFile = new ResFile(file);
         setOrbit(resFile.parseOrbit());
     }

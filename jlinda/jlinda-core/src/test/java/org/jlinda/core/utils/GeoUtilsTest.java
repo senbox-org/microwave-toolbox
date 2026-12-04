@@ -6,7 +6,7 @@ import org.jlinda.core.SLCImage;
 import org.jlinda.core.Window;
 import org.junit.*;
 
-import java.io.File;
+import java.nio.file.Path;
 
 /**
  * User: pmar@ppolabs.com
@@ -15,8 +15,8 @@ import java.io.File;
  */
 public class GeoUtilsTest {
 
-    //    private static final File resFile = new File("/d2/delft_cr_asar.res");
-    private static final File resFile = new File("/d2/test.processing/delft.cr/test_cr.res");
+    //    private static final Path resFile = Path.of("/d2/delft_cr_asar.res");
+    private static final Path resFile = Path.of("/d2/test.processing/delft.cr/test_cr.res");
     private static Orbit orbit_ACTUAL;
     private static int poly_degree_EXPECTED = 3;
 

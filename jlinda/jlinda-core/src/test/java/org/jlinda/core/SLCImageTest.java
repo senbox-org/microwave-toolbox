@@ -5,12 +5,12 @@ import org.junit.BeforeClass;
 import org.junit.Ignore;
 import org.junit.Test;
 
-import java.io.File;
+import java.nio.file.Path;
 
 @Ignore
 public class SLCImageTest {
 
-    private static File resFile;
+    private static Path resFile;
     private static SLCImage master = new SLCImage();
     private static final double eps05 = 1E-05;
     private static final double eps02 = 1E-02;
@@ -27,8 +27,8 @@ public class SLCImageTest {
 
     @BeforeClass
     public static void setUp() throws Exception {
-        resFile = new File("/d2/unit_test_data/test_cr.res");
-//        resFile = new File("test/test_cr.res");
+        resFile = Path.of("/d2/unit_test_data/test_cr.res");
+//        resFile = Path.of("test/test_cr.res");
         master.parseResFile(resFile);
     }
 

@@ -8,7 +8,7 @@ import org.junit.Before;
 import org.junit.Ignore;
 import org.junit.Test;
 
-import java.io.File;
+import java.nio.file.Path;
 
 import static org.jlinda.core.io.DataReader.readFloatData;
 
@@ -21,7 +21,7 @@ import static org.jlinda.core.io.DataReader.readFloatData;
 public class
         DemTileTest {
 
-    private static final File masterResFile = new File("/d2/etna_test/demTest/master.res");
+    private static final Path masterResFile = Path.of("/d2/etna_test/demTest/master.res");
 
     private static final double DELTA_08 = 1e-08;
 
