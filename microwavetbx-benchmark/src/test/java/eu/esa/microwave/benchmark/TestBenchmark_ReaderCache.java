@@ -22,7 +22,7 @@ import eu.esa.sar.io.nisar.subreaders.NisarSubReader;
 import org.esa.snap.core.datamodel.Product;
 import org.junit.Test;
 
-import java.io.File;
+import java.nio.file.Path;
 
 /**
  * Benchmarks each microwave-toolbox reader that uses ProductCache,
@@ -40,19 +40,19 @@ public class TestBenchmark_ReaderCache extends BaseBenchmarks {
 
     // Sentinel1 files come from BaseBenchmarks (slcFile, grdFile, grdZipFile).
 
-    private static final File capellaSLC = new File(TestData.inputSAR +
+    private static final Path capellaSLC = Path.of(TestData.inputSAR +
             "Capella/Spot/SLC/CAPELLA_C02_SP_SLC_HH_20201209213329_20201209213332.json");
 
-    private static final File nisarRSLC = new File(TestData.inputSAR +
+    private static final Path nisarRSLC = Path.of(TestData.inputSAR +
             "NISAR/NISAR_L1_PR_RSLC_001_005_A_219_2005_DHDH_A_20081012T060910_20081012T060926_P01101_F_N_J_001.h5");
 
-    private static final File iceyeSLC = new File(TestData.inputSAR +
+    private static final Path iceyeSLC = Path.of(TestData.inputSAR +
             "Iceye/SLC/ICEYE_SLC_GRD_Example_Spotlight_SAR_Imagery/ICEYE_SLC_Data_Jurong_Island_Singapore_SL_092019/ICEYE_SLC_SL_10402_20190920T075151.h5");
 
-    private static final File cosmoSCS = new File(TestData.inputSAR +
+    private static final Path cosmoSCS = Path.of(TestData.inputSAR +
             "Cosmo/level1B/hdf5/EL20100624_102783_1129476.6.2/CSKS2_SCS_B_S2_01_VV_RA_SF_20100623045532_20100623045540.h5");
 
-    private static final File k5SCS = new File(TestData.inputSAR +
+    private static final Path k5SCS = Path.of(TestData.inputSAR +
             "K5/HDF/K5_20170125111222_000000_18823_A_UH28_HH_SCS_B_L1A/K5_20170125111222_000000_18823_A_UH28_HH_SCS_B_L1A_Aux.xml");
 
     public TestBenchmark_ReaderCache() {
@@ -157,7 +157,7 @@ public class TestBenchmark_ReaderCache extends BaseBenchmarks {
         readWriteWithCache(k5SCS, false);
     }
 
-    private void readWriteWithCache(final File srcFile, final boolean cacheEnabled) throws Exception {
+    private void readWriteWithCache(final Path srcFile, final boolean cacheEnabled) throws Exception {
         setCacheFlags(cacheEnabled);
         Benchmark b = new Benchmark(groupName, testName) {
             @Override

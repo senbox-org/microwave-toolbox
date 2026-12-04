@@ -35,11 +35,10 @@ import org.esa.snap.engine_utilities.util.TestUtils;
 
 import javax.media.jai.JAI;
 import java.awt.*;
-import java.io.File;
+import java.nio.file.Path;
 import java.io.IOException;
 import java.lang.management.ManagementFactory;
 import java.net.URI;
-import java.net.URISyntaxException;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -49,15 +48,15 @@ public class BaseBenchmarks {
         TestUtils.initTestEnvironment();
     }
 
-    protected final static File grdFile = new File(TestData.inputSAR +"S1/AWS/S1A_IW_GRDH_1SDV_20180719T002854_20180719T002919_022856_027A78_042A/manifest.safe");
-    protected final static File grdZipFile = new File(TestData.inputSAR +"S1/GRD/S1A_IW_GRDH_1SDV_20240508T062559_20240508T062624_053776_0688DB_1A13.SAFE.zip");
-    protected final static File slcFile = new File(TestData.inputSAR +"S1/SLC/S1A_IW_SLC__1SDV_20240504T180410_20240504T180437_053725_0686E4_637E.SAFE.zip");
-    protected final static File qpFile = new File(TestData.inputSAR +"RS2/RS2_OK2084_PK24911_DK25857_FQ14_20080802_225909_HH_VV_HV_VH_SLC/product.xml");
+    protected final static Path grdFile = Path.of(TestData.inputSAR +"S1/AWS/S1A_IW_GRDH_1SDV_20180719T002854_20180719T002919_022856_027A78_042A/manifest.safe");
+    protected final static Path grdZipFile = Path.of(TestData.inputSAR +"S1/GRD/S1A_IW_GRDH_1SDV_20240508T062559_20240508T062624_053776_0688DB_1A13.SAFE.zip");
+    protected final static Path slcFile = Path.of(TestData.inputSAR +"S1/SLC/S1A_IW_SLC__1SDV_20240504T180410_20240504T180437_053725_0686E4_637E.SAFE.zip");
+    protected final static Path qpFile = Path.of(TestData.inputSAR +"RS2/RS2_OK2084_PK24911_DK25857_FQ14_20080802_225909_HH_VV_HV_VH_SLC/product.xml");
 
-    protected final static File slcInSAR1 = new File(TestData.inputSAR +"S1/ETAD/IW/InSAR/S1B_IW_SLC__1SDV_20200815T173048_20200815T173116_022937_02B897_F7CF.SAFE.zip");
-    protected final static File slcInSAR2 = new File(TestData.inputSAR +"S1/ETAD/IW/InSAR/S1B_IW_SLC__1SDV_20200908T173050_20200908T173118_023287_02C398_F0FB.SAFE.zip");
-    protected final static File etadInSAR1 = new File(TestData.inputSAR +"S1/ETAD/IW/InSAR/S1B_IW_ETA__AXDV_20200815T173048_20200815T173116_022937_02B897_E56D.SAFE.zip");
-    protected final static File etadInSAR2 = new File(TestData.inputSAR +"S1/ETAD/IW/InSAR/S1B_IW_ETA__AXDV_20200908T173050_20200908T173118_023287_02C398_E9CB.SAFE.zip");
+    protected final static Path slcInSAR1 = Path.of(TestData.inputSAR +"S1/ETAD/IW/InSAR/S1B_IW_SLC__1SDV_20200815T173048_20200815T173116_022937_02B897_F7CF.SAFE.zip");
+    protected final static Path slcInSAR2 = Path.of(TestData.inputSAR +"S1/ETAD/IW/InSAR/S1B_IW_SLC__1SDV_20200908T173050_20200908T173118_023287_02C398_F0FB.SAFE.zip");
+    protected final static Path etadInSAR1 = Path.of(TestData.inputSAR +"S1/ETAD/IW/InSAR/S1B_IW_ETA__AXDV_20200815T173048_20200815T173116_022937_02B897_E56D.SAFE.zip");
+    protected final static Path etadInSAR2 = Path.of(TestData.inputSAR +"S1/ETAD/IW/InSAR/S1B_IW_ETA__AXDV_20200908T173050_20200908T173118_023287_02C398_E9CB.SAFE.zip");
 
     protected final static Rectangle rect = new Rectangle(0, 0, 5000, 5000);
 
@@ -75,11 +74,11 @@ public class BaseBenchmarks {
         this.testName = name;
     }
 
-    protected Product read(final File file) throws IOException {
+    protected Product read(final Path file) throws IOException {
         return ProductIO.readProduct(file);
     }
 
-    protected Product subset(final File file, final Rectangle rect) throws IOException {
+    protected Product subset(final Path file, final Rectangle rect) throws IOException {
         final Product srcProduct = ProductIO.readProduct(file);
         SubsetOp op = new SubsetOp();
         op.setSourceProduct(srcProduct);
@@ -88,7 +87,7 @@ public class BaseBenchmarks {
         return op.getTargetProduct();
     }
 
-    protected void write(final Product trgProduct, File outputFolder, final WriteMode mode) throws IOException {
+    protected void write(final Product trgProduct, Path outputFolder, final WriteMode mode) throws IOException {
         if(mode == WriteMode.GPF) {
             writeGPF(trgProduct, outputFolder, DIMAP);
         } else {
@@ -96,13 +95,13 @@ public class BaseBenchmarks {
         }
     }
 
-    protected void write(final Product trgProduct, final File outputFolder, final String format) throws IOException {
-        ProductIO.writeProduct(trgProduct, new File(outputFolder, trgProduct.getName()), format, false,
+    protected void write(final Product trgProduct, final Path outputFolder, final String format) throws IOException {
+        ProductIO.writeProduct(trgProduct, outputFolder.resolve(trgProduct.getName()), format, false,
                 new PrintWriterConciseProgressMonitor(System.out));
     }
 
-    protected void writeGPF(final Product trgProduct, final File outputFolder, final String format) {
-        GPF.writeProduct(trgProduct, new File(outputFolder, trgProduct.getName()), format, false,
+    protected void writeGPF(final Product trgProduct, final Path outputFolder, final String format) {
+        GPF.writeProduct(trgProduct, outputFolder.resolve(trgProduct.getName()), format, false,
                 new PrintWriterConciseProgressMonitor(System.out));
     }
 
@@ -114,19 +113,19 @@ public class BaseBenchmarks {
     protected String getTestFilePath(String name) {
         try {
             URI uri = new URI(Benchmark.class.getResource(name).toString());
-            return uri.getPath();
+            return uri.toString();
         } catch (Exception e) {
             throw new RuntimeException(e);
         }
     }
 
-    protected void setIO(final Graph graph, final File[] srcFiles, final File tgtFile, final String format) {
+    protected void setIO(final Graph graph, final Path[] srcFiles, final Path tgtFile, final String format) {
         final String readOperatorAlias = OperatorSpi.getOperatorAlias(ReadOp.class);
         final Node[] readerNodes = findNodes(graph, readOperatorAlias);
         int i = 0;
         for(Node readerNode : readerNodes) {
             final DomElement param = new DefaultDomElement("parameters");
-            param.createChild("file").setValue(srcFiles[i++].getAbsolutePath());
+            param.createChild("file").setValue(srcFiles[i++].toAbsolutePath().toString());
             readerNode.setConfiguration(param);
         }
 
@@ -134,7 +133,7 @@ public class BaseBenchmarks {
         final Node[] writerNodes = findNodes(graph, writeOperatorAlias);
         if (writerNodes.length > 0 && tgtFile != null) {
             final DomElement origParam = writerNodes[0].getConfiguration();
-            origParam.getChild("file").setValue(tgtFile.getAbsolutePath());
+            origParam.getChild("file").setValue(tgtFile.toAbsolutePath().toString());
             if (format != null)
                 origParam.getChild("formatName").setValue(format);
         }

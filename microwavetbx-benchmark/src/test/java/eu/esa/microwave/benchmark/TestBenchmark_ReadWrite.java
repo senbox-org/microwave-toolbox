@@ -24,7 +24,7 @@ import org.esa.snap.core.gpf.graph.NodeSource;
 import org.junit.Ignore;
 import org.junit.Test;
 
-import java.io.File;
+import java.nio.file.Path;
 
 
 public class TestBenchmark_ReadWrite extends BaseBenchmarks {
@@ -110,7 +110,7 @@ public class TestBenchmark_ReadWrite extends BaseBenchmarks {
         readWrite(qpFile, WriteMode.GRAPH);
     }
 
-    private void readWrite(File srcFile, WriteMode mode) throws Exception {
+    private void readWrite(Path srcFile, WriteMode mode) throws Exception {
         Benchmark b = new Benchmark(groupName, testName) {
             @Override
             protected void execute() throws Exception {
@@ -134,20 +134,20 @@ public class TestBenchmark_ReadWrite extends BaseBenchmarks {
         b.run();
     }
 
-    private void processReadWriteGraph(final File file, final File outputFolder) throws Exception {
+    private void processReadWriteGraph(final Path file, final Path outputFolder) throws Exception {
 
         final Graph graph = new Graph("graph");
 
         final Node readNode = new Node("read", "read");
         final DomElement readParameters = new DefaultDomElement("parameters");
-        readParameters.createChild("file").setValue(file.getAbsolutePath());
+        readParameters.createChild("file").setValue(file.toAbsolutePath().toString());
         readNode.setConfiguration(readParameters);
         graph.addNode(readNode);
 
         final Node writeNode = new Node("write", "write");
         final DomElement writeParameters = new DefaultDomElement("parameters");
-        final File outFile = new File(outputFolder, file.getName());
-        writeParameters.createChild("file").setValue(outFile.getAbsolutePath());
+        final Path outFile = outputFolder.resolve(file.getFileName());
+        writeParameters.createChild("file").setValue(outFile.toAbsolutePath().toString());
         writeNode.setConfiguration(writeParameters);
         writeNode.addSource(new NodeSource("source", "read"));
         graph.addNode(writeNode);

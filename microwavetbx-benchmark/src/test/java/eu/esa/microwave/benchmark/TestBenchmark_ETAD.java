@@ -29,8 +29,8 @@ import org.esa.snap.core.gpf.graph.Node;
 import org.esa.snap.core.gpf.graph.NodeSource;
 import org.junit.Test;
 
-import java.io.File;
-import java.io.FileReader;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.io.Reader;
 
 public class TestBenchmark_ETAD extends BaseBenchmarks {
@@ -126,7 +126,7 @@ public class TestBenchmark_ETAD extends BaseBenchmarks {
 
 
 
-    private void etad(final File srcFile1, final File etadFile, final ProcessMode processMode, final WriteMode writeMode) throws Exception {
+    private void etad(final Path srcFile1, final Path etadFile, final ProcessMode processMode, final WriteMode writeMode) throws Exception {
         Benchmark b = new Benchmark(groupName, testName) {
             @Override
             protected void execute() throws Exception {
@@ -144,8 +144,8 @@ public class TestBenchmark_ETAD extends BaseBenchmarks {
         b.run();
     }
 
-    private void processETAD(final File file1, final File etadFile,
-                             final File outputFolder,
+    private void processETAD(final Path file1, final Path etadFile,
+                             final Path outputFolder,
                              final ProcessMode processMode, final WriteMode mode) throws Exception {
         try(final Product srcProduct = read(file1)) {
             Product trgProduct;
@@ -177,14 +177,14 @@ public class TestBenchmark_ETAD extends BaseBenchmarks {
         }
     }
 
-    private void processETADGraph(final File file1, final File etadFile,
-                                  final ProcessMode processMode, final File outputFolder) throws Exception {
+    private void processETADGraph(final Path file1, final Path etadFile,
+                                  final ProcessMode processMode, final Path outputFolder) throws Exception {
 
         final Graph graph = new Graph("graph");
 
         final Node readNode = new Node("read", "read");
         final DomElement readParameters = new DefaultDomElement("parameters");
-        readParameters.createChild("file").setValue(file1.getAbsolutePath());
+        readParameters.createChild("file").setValue(file1.toAbsolutePath().toString());
         readNode.setConfiguration(readParameters);
         graph.addNode(readNode);
 
@@ -205,7 +205,7 @@ public class TestBenchmark_ETAD extends BaseBenchmarks {
             final Node etadNode = new Node("S1-ETAD-Correction", "S1-ETAD-Correction");
             etadNode.addSource(new NodeSource("source", "Apply-Orbit-File"));
             final DomElement etadParameters = new DefaultDomElement("parameters");
-            etadParameters.createChild("etadFile").setValue(etadFile.getAbsolutePath());
+            etadParameters.createChild("etadFile").setValue(etadFile.toAbsolutePath().toString());
             etadParameters.createChild("resamplingImage").setValue("false");
             etadParameters.createChild("outputPhaseCorrections").setValue("true");
             etadNode.setConfiguration(etadParameters);
@@ -214,8 +214,8 @@ public class TestBenchmark_ETAD extends BaseBenchmarks {
 
         final Node writeNode = new Node("write", "write");
         final DomElement writeParameters = new DefaultDomElement("parameters");
-        final File outFile = new File(outputFolder, file1.getName());
-        writeParameters.createChild("file").setValue(outFile.getAbsolutePath());
+        final Path outFile = outputFolder.resolve(file1.getFileName());
+        writeParameters.createChild("file").setValue(outFile.toAbsolutePath().toString());
         writeNode.setConfiguration(writeParameters);
 
         if(processMode.equals(ProcessMode.SPLIT_ORBIT_ETAD)) {
@@ -228,8 +228,8 @@ public class TestBenchmark_ETAD extends BaseBenchmarks {
         processGraph(graph);
     }
 
-    private void coregister(final File srcFile1, final File etadFile1,
-                            final File srcFile2, final File etadFile2,
+    private void coregister(final Path srcFile1, final Path etadFile1,
+                            final Path srcFile2, final Path etadFile2,
                             final boolean ifg,
                             final WriteMode mode) throws Exception {
         Benchmark b = new Benchmark(groupName, testName) {
@@ -242,9 +242,9 @@ public class TestBenchmark_ETAD extends BaseBenchmarks {
                         break;
                     case GRAPH:
                         if(ifg) {
-                            processStackGraph(ifgGraphPath, new File[] {srcFile1, srcFile2}, outputFolder);
+                            processStackGraph(ifgGraphPath, new Path[] {srcFile1, srcFile2}, outputFolder);
                         } else {
-                            processStackGraph(stackGraphPath, new File[] {srcFile1, srcFile2}, outputFolder);
+                            processStackGraph(stackGraphPath, new Path[] {srcFile1, srcFile2}, outputFolder);
                         }
                         break;
                 }
@@ -253,9 +253,9 @@ public class TestBenchmark_ETAD extends BaseBenchmarks {
         b.run();
     }
 
-    private void processStack(final File srcFile1, final File etadFile1,
-                              final File srcFile2, final File etadFile2, boolean ifg,
-                              final File outputFolder, final WriteMode mode) throws Exception {
+    private void processStack(final Path srcFile1, final Path etadFile1,
+                              final Path srcFile2, final Path etadFile2, boolean ifg,
+                              final Path outputFolder, final WriteMode mode) throws Exception {
         try(final Product srcProduct1 = read(srcFile1)) {
             try(final Product srcProduct2 = read(srcFile2)) {
 
@@ -311,9 +311,9 @@ public class TestBenchmark_ETAD extends BaseBenchmarks {
         }
     }
 
-    private void processStackGraph(final String graphPath, final File[] srcFiles, final File outputFile) throws Exception {
+    private void processStackGraph(final String graphPath, final Path[] srcFiles, final Path outputFile) throws Exception {
 
-        try (Reader fileReader = new FileReader(graphPath)) {
+        try (Reader fileReader = Files.newBufferedReader(Path.of(graphPath))) {
             Graph graph = GraphIO.read(fileReader);
 
             setIO(graph, srcFiles, outputFile, "BEAM-DIMAP");

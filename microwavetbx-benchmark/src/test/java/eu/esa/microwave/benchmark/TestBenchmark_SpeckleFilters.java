@@ -24,7 +24,7 @@ import org.esa.snap.core.gpf.graph.Node;
 import org.esa.snap.core.gpf.graph.NodeSource;
 import org.junit.Test;
 
-import java.io.File;
+import java.nio.file.Path;
 import java.io.IOException;
 
 public class TestBenchmark_SpeckleFilters extends BaseBenchmarks {
@@ -93,7 +93,7 @@ public class TestBenchmark_SpeckleFilters extends BaseBenchmarks {
         specklefilter(grdFile, "IDAN", WriteMode.PRODUCT_IO);
     }
 
-    private void specklefilter(final File srcFile, final String filterName, final WriteMode mode) throws Exception {
+    private void specklefilter(final Path srcFile, final String filterName, final WriteMode mode) throws Exception {
         Benchmark b = new Benchmark(groupName, testName) {
             @Override
             protected void execute() throws Exception {
@@ -111,7 +111,7 @@ public class TestBenchmark_SpeckleFilters extends BaseBenchmarks {
         b.run();
     }
 
-    private void process(final File srcFile, final String filterName, final File outputFolder,
+    private void process(final Path srcFile, final String filterName, final Path outputFolder,
                          final WriteMode mode) throws IOException {
         final Product srcProduct = read(srcFile);
 
@@ -126,13 +126,13 @@ public class TestBenchmark_SpeckleFilters extends BaseBenchmarks {
         srcProduct.dispose();
     }
 
-    private void processGraph(final File file, final File outputFolder, final String filterName) throws Exception {
+    private void processGraph(final Path file, final Path outputFolder, final String filterName) throws Exception {
 
         final Graph graph = new Graph("graph");
 
         final Node readNode = new Node("read", "read");
         final DomElement readParameters = new DefaultDomElement("parameters");
-        readParameters.createChild("file").setValue(file.getAbsolutePath());
+        readParameters.createChild("file").setValue(file.toAbsolutePath().toString());
         readNode.setConfiguration(readParameters);
         graph.addNode(readNode);
 
@@ -146,8 +146,8 @@ public class TestBenchmark_SpeckleFilters extends BaseBenchmarks {
 
         final Node writeNode = new Node("write", "write");
         final DomElement writeParameters = new DefaultDomElement("parameters");
-        final File outFile = new File(outputFolder, file.getName());
-        writeParameters.createChild("file").setValue(outFile.getAbsolutePath());
+        final Path outFile = outputFolder.resolve(file.getFileName());
+        writeParameters.createChild("file").setValue(outFile.toAbsolutePath().toString());
         writeNode.setConfiguration(writeParameters);
         writeNode.addSource(new NodeSource("source", "Speckle-Filter"));
         graph.addNode(writeNode);

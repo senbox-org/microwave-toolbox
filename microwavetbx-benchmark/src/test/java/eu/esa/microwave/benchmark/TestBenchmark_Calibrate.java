@@ -24,7 +24,7 @@ import org.esa.snap.core.gpf.graph.Node;
 import org.esa.snap.core.gpf.graph.NodeSource;
 import org.junit.Test;
 
-import java.io.File;
+import java.nio.file.Path;
 
 public class TestBenchmark_Calibrate extends BaseBenchmarks {
 
@@ -68,7 +68,7 @@ public class TestBenchmark_Calibrate extends BaseBenchmarks {
         calibrate(slcFile, WriteMode.GRAPH);
     }
 
-    private void calibrate(final File srcFile, final WriteMode mode) throws Exception {
+    private void calibrate(final Path srcFile, final WriteMode mode) throws Exception {
         Benchmark b = new Benchmark(groupName, testName) {
             @Override
             protected void execute() throws Exception {
@@ -86,7 +86,7 @@ public class TestBenchmark_Calibrate extends BaseBenchmarks {
         b.run();
     }
 
-    private void process(final File file, final File outputFolder, final WriteMode mode) throws Exception {
+    private void process(final Path file, final Path outputFolder, final WriteMode mode) throws Exception {
         final Product srcProduct = read(file);
 
         CalibrationOp op = new CalibrationOp();
@@ -99,13 +99,13 @@ public class TestBenchmark_Calibrate extends BaseBenchmarks {
         srcProduct.dispose();
     }
 
-    private void processGraph(final File file, final File outputFolder) throws Exception {
+    private void processGraph(final Path file, final Path outputFolder) throws Exception {
 
         final Graph graph = new Graph("graph");
 
         final Node readNode = new Node("read", "read");
         final DomElement readParameters = new DefaultDomElement("parameters");
-        readParameters.createChild("file").setValue(file.getAbsolutePath());
+        readParameters.createChild("file").setValue(file.toAbsolutePath().toString());
         readNode.setConfiguration(readParameters);
         graph.addNode(readNode);
 
@@ -115,8 +115,8 @@ public class TestBenchmark_Calibrate extends BaseBenchmarks {
 
         final Node writeNode = new Node("write", "write");
         final DomElement writeParameters = new DefaultDomElement("parameters");
-        final File outFile = new File(outputFolder, file.getName());
-        writeParameters.createChild("file").setValue(outFile.getAbsolutePath());
+        final Path outFile = outputFolder.resolve(file.getFileName());
+        writeParameters.createChild("file").setValue(outFile.toAbsolutePath().toString());
         writeNode.setConfiguration(writeParameters);
         writeNode.addSource(new NodeSource("source", "Calibration"));
         graph.addNode(writeNode);

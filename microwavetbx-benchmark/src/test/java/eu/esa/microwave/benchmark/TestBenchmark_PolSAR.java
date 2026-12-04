@@ -24,7 +24,7 @@ import org.esa.snap.core.gpf.graph.Node;
 import org.esa.snap.core.gpf.graph.NodeSource;
 import org.junit.Test;
 
-import java.io.File;
+import java.nio.file.Path;
 
 public class TestBenchmark_PolSAR extends BaseBenchmarks {
 
@@ -98,7 +98,7 @@ public class TestBenchmark_PolSAR extends BaseBenchmarks {
         decomposition(qpFile, "H-A-Alpha Quad Pol Decomposition", "outputHAAlpha", WriteMode.PRODUCT_IO);
     }
 
-    private void decomposition(final File srcFile, final String decompName, final String param, final WriteMode mode) throws Exception {
+    private void decomposition(final Path srcFile, final String decompName, final String param, final WriteMode mode) throws Exception {
         Benchmark b = new Benchmark(groupName,testName) {
             @Override
             protected void execute() throws Exception {
@@ -116,8 +116,8 @@ public class TestBenchmark_PolSAR extends BaseBenchmarks {
         b.run();
     }
 
-    private void process(final File srcFile, final String decompName, final String param,
-                         final File outputFolder, final WriteMode mode) throws Exception {
+    private void process(final Path srcFile, final String decompName, final String param,
+                         final Path outputFolder, final WriteMode mode) throws Exception {
         final Product srcProduct = read(srcFile);
 
         final PolarimetricDecompositionOp op = new PolarimetricDecompositionOp();
@@ -134,13 +134,13 @@ public class TestBenchmark_PolSAR extends BaseBenchmarks {
         srcProduct.dispose();
     }
 
-    private void processGraph(final File file, final File outputFolder, final String decompName, final String param) throws Exception {
+    private void processGraph(final Path file, final Path outputFolder, final String decompName, final String param) throws Exception {
 
         final Graph graph = new Graph("graph");
 
         final Node readNode = new Node("read", "read");
         final DomElement readParameters = new DefaultDomElement("parameters");
-        readParameters.createChild("file").setValue(file.getAbsolutePath());
+        readParameters.createChild("file").setValue(file.toAbsolutePath().toString());
         readNode.setConfiguration(readParameters);
         graph.addNode(readNode);
 
@@ -156,8 +156,8 @@ public class TestBenchmark_PolSAR extends BaseBenchmarks {
 
         final Node writeNode = new Node("write", "write");
         final DomElement writeParameters = new DefaultDomElement("parameters");
-        final File outFile = new File(outputFolder, file.getName());
-        writeParameters.createChild("file").setValue(outFile.getAbsolutePath());
+        final Path outFile = outputFolder.resolve(file.getFileName());
+        writeParameters.createChild("file").setValue(outFile.toAbsolutePath().toString());
         writeNode.setConfiguration(writeParameters);
         writeNode.addSource(new NodeSource("source", "Polarimetric-Decomposition"));
         graph.addNode(writeNode);

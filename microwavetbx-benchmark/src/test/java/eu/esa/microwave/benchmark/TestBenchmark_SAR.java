@@ -25,7 +25,7 @@ import org.esa.snap.raster.gpf.texture.GLCMOp;
 import org.junit.Ignore;
 import org.junit.Test;
 
-import java.io.File;
+import java.nio.file.Path;
 
 public class TestBenchmark_SAR extends BaseBenchmarks {
 
@@ -65,7 +65,7 @@ public class TestBenchmark_SAR extends BaseBenchmarks {
     }
 
 
-    private void multilook(final File srcFile, final WriteMode mode) throws Exception {
+    private void multilook(final Path srcFile, final WriteMode mode) throws Exception {
         Benchmark b = new Benchmark(groupName, testName) {
             @Override
             protected void execute() throws Exception {
@@ -92,7 +92,7 @@ public class TestBenchmark_SAR extends BaseBenchmarks {
         b.run();
     }
 
-    private void terrain_correct(final File srcFile, final WriteMode mode) throws Exception {
+    private void terrain_correct(final Path srcFile, final WriteMode mode) throws Exception {
         Benchmark b = new Benchmark(groupName, testName) {
             @Override
             protected void execute() throws Exception {
@@ -119,7 +119,7 @@ public class TestBenchmark_SAR extends BaseBenchmarks {
         b.run();
     }
 
-    private void ellipsoid_correct(final File srcFile, final WriteMode mode) throws Exception {
+    private void ellipsoid_correct(final Path srcFile, final WriteMode mode) throws Exception {
         Benchmark b = new Benchmark(groupName, testName) {
             @Override
             protected void execute() throws Exception {
@@ -146,7 +146,7 @@ public class TestBenchmark_SAR extends BaseBenchmarks {
         b.run();
     }
 
-    private void terrain_flatten(final File srcFile, final WriteMode mode) throws Exception {
+    private void terrain_flatten(final Path srcFile, final WriteMode mode) throws Exception {
         Benchmark b = new Benchmark(groupName, testName) {
             @Override
             protected void execute() throws Exception {
@@ -178,7 +178,7 @@ public class TestBenchmark_SAR extends BaseBenchmarks {
         b.run();
     }
 
-    private void glcm(final File srcFile, final WriteMode mode) throws Exception {
+    private void glcm(final Path srcFile, final WriteMode mode) throws Exception {
         Benchmark b = new Benchmark(groupName, testName) {
             @Override
             protected void execute() throws Exception {

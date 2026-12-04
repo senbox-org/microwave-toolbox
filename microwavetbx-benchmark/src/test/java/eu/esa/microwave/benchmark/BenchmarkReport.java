@@ -15,13 +15,14 @@
  */
 package eu.esa.microwave.benchmark;
 
+import com.bc.ceres.core.runtime.internal.IOHelper;
 import eu.esa.sar.cloud.json.JSON;
 import org.json.simple.JSONObject;
 import org.junit.Test;
 
-import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -44,12 +45,11 @@ import java.util.TreeMap;
  */
 public class BenchmarkReport {
 
-    private static final File RESULTS_DIR =
-            new File(System.getProperty("benchmark.results.dir",
-                    new File(System.getProperty("java.io.tmpdir"), "microwavetbx-benchmark").getPath()));
-    private static final File HISTORY_FILE = new File(RESULTS_DIR, "benchmark_history.jsonl");
-    private static final File MD_FILE = new File(RESULTS_DIR, "benchmark_report.md");
-    private static final File HTML_FILE = new File(RESULTS_DIR, "benchmark_report.html");
+    private static final Path RESULTS_DIR =
+            Path.of(System.getProperty("benchmark.results.dir", IOHelper.createATempDir("microwavetbx-benchmark").toString()));
+    private static final Path HISTORY_FILE = RESULTS_DIR.resolve("benchmark_history.jsonl");
+    private static final Path MD_FILE = RESULTS_DIR.resolve("benchmark_report.md");
+    private static final Path HTML_FILE = RESULTS_DIR.resolve("benchmark_report.html");
 
     /** One history record reduced to the fields the report needs. */
     private static final class Entry {
@@ -64,7 +64,7 @@ public class BenchmarkReport {
 
     @Test
     public void generateReport() throws Exception {
-        if (!HISTORY_FILE.exists()) {
+        if (!Files.exists(HISTORY_FILE)) {
             System.out.println("No benchmark history at " + HISTORY_FILE + " — nothing to report.");
             return;
         }
@@ -78,7 +78,7 @@ public class BenchmarkReport {
 
     private List<Entry> load() throws Exception {
         final List<Entry> entries = new ArrayList<>();
-        for (String line : Files.readAllLines(HISTORY_FILE.toPath(), StandardCharsets.UTF_8)) {
+        for (String line : Files.readAllLines(HISTORY_FILE, StandardCharsets.UTF_8)) {
             if (line.isBlank()) continue;
             final JSONObject rec = (JSONObject) JSON.parse(line);
             final Entry e = new Entry();
@@ -203,9 +203,9 @@ public class BenchmarkReport {
         }
         html.append("</body></html>");
 
-        RESULTS_DIR.mkdirs();
-        Files.write(MD_FILE.toPath(), md.toString().getBytes(StandardCharsets.UTF_8));
-        Files.write(HTML_FILE.toPath(), html.toString().getBytes(StandardCharsets.UTF_8));
+        Files.createDirectories(RESULTS_DIR);
+        Files.writeString(MD_FILE, md.toString());
+        Files.writeString(HTML_FILE, html.toString());
     }
 
     private static String fmt(final long millis) {

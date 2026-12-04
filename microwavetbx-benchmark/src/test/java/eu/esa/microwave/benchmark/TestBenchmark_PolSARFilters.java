@@ -19,7 +19,7 @@ import org.csa.rstb.polarimetric.gpf.PolarimetricSpeckleFilterOp;
 import org.esa.snap.core.datamodel.Product;
 import org.junit.Test;
 
-import java.io.File;
+import java.nio.file.Path;
 import java.io.IOException;
 
 public class TestBenchmark_PolSARFilters extends BaseBenchmarks {
@@ -52,7 +52,7 @@ public class TestBenchmark_PolSARFilters extends BaseBenchmarks {
         specklefilter(qpFile, "Improved Lee Sigma Filter", WriteMode.PRODUCT_IO);
     }
 
-    private void specklefilter(final File srcFile, final String filterName, final WriteMode mode) throws Exception {
+    private void specklefilter(final Path srcFile, final String filterName, final WriteMode mode) throws Exception {
         Benchmark b = new Benchmark(groupName, testName) {
             @Override
             protected void execute() throws Exception {
@@ -70,7 +70,7 @@ public class TestBenchmark_PolSARFilters extends BaseBenchmarks {
         b.run();
     }
 
-    private void process(final File srcFile, final String filterName, final File outputFolder,
+    private void process(final Path srcFile, final String filterName, final Path outputFolder,
                          final WriteMode mode) throws IOException {
         final Product srcProduct = read(srcFile);
 

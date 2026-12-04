@@ -23,8 +23,8 @@ import org.esa.snap.core.gpf.graph.Graph;
 import org.esa.snap.core.gpf.graph.GraphIO;
 import org.junit.Test;
 
-import java.io.File;
-import java.io.FileReader;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.io.Reader;
 
 public class TestBenchmark_InSAR extends BaseBenchmarks {
@@ -55,7 +55,7 @@ public class TestBenchmark_InSAR extends BaseBenchmarks {
 
 
 
-    private void backGeoCoding(final File srcFile1, final File srcFile2, final WriteMode mode) throws Exception {
+    private void backGeoCoding(final Path srcFile1, final Path srcFile2, final WriteMode mode) throws Exception {
         Benchmark b = new Benchmark(groupName, testName) {
             @Override
             protected void execute() throws Exception {
@@ -65,7 +65,7 @@ public class TestBenchmark_InSAR extends BaseBenchmarks {
                         processStack(srcFile1, srcFile2, outputFolder, mode);
                         break;
                     case GRAPH:
-                        processStackGraph(new File[] {srcFile1, srcFile2}, outputFolder);
+                        processStackGraph(new Path[] {srcFile1, srcFile2}, outputFolder);
                         break;
                 }
             }
@@ -73,8 +73,8 @@ public class TestBenchmark_InSAR extends BaseBenchmarks {
         b.run();
     }
 
-    private void processStack(final File srcFile1, final File srcFile2,
-                              final File outputFolder, final WriteMode mode) throws Exception {
+    private void processStack(final Path srcFile1, final Path srcFile2,
+                              final Path outputFolder, final WriteMode mode) throws Exception {
         try(final Product srcProduct1 = read(srcFile1)) {
             try(final Product srcProduct2 = read(srcFile2)) {
 
@@ -108,10 +108,10 @@ public class TestBenchmark_InSAR extends BaseBenchmarks {
         }
     }
 
-    private void processStackGraph(final File[] srcFiles, final File outputFile) throws Exception {
+    private void processStackGraph(final Path[] srcFiles, final Path outputFile) throws Exception {
         final String graphPath = getTestFilePath("/eu/esa/microwave/benchmark/graphs/Sentinel1-TOPS-Coregistration.xml");
 
-        try (Reader fileReader = new FileReader(graphPath)) {
+        try (Reader fileReader = Files.newBufferedReader(Path.of(graphPath))) {
             Graph graph = GraphIO.read(fileReader);
 
             setIO(graph, srcFiles, outputFile, "BEAM-DIMAP");

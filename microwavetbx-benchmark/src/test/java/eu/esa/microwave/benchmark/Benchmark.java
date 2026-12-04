@@ -15,27 +15,25 @@
  */
 package eu.esa.microwave.benchmark;
 
+import com.bc.ceres.core.runtime.internal.IOHelper;
 import eu.esa.sar.cloud.json.JSON;
 import eu.esa.snap.core.dataio.cache.CacheManager;
-import org.esa.snap.core.util.StopWatch;
-import org.esa.snap.core.util.SystemUtils;
-import org.esa.snap.core.util.io.FileUtils;
-import org.json.simple.JSONObject;
-
-import javax.media.jai.JAI;
-import java.io.File;
 import java.io.IOException;
-import java.io.RandomAccessFile;
 import java.net.InetAddress;
 import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.Paths;
+import java.nio.file.StandardOpenOption;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Arrays;
+import javax.media.jai.JAI;
+import org.esa.snap.core.util.StopWatch;
+import org.esa.snap.core.util.SystemUtils;
+import org.esa.snap.core.util.io.FileUtils;
+import org.json.simple.JSONObject;
 
 /**
  * Base class for microwave-toolbox operator benchmarks.
@@ -61,16 +59,15 @@ public abstract class Benchmark {
     private final static boolean deleteTempOutputFiles = true;
 
     /** Results directory. Override with -Dbenchmark.results.dir=... */
-    private static final File RESULTS_DIR =
-            new File(System.getProperty("benchmark.results.dir",
-                    new File(System.getProperty("java.io.tmpdir"), "microwavetbx-benchmark").getPath()));
-    private static final File HISTORY_FILE = new File(RESULTS_DIR, "benchmark_history.jsonl");
-    private static final File LATEST_FILE = new File(RESULTS_DIR, "benchmark_latest.json");
+    private static final Path RESULTS_DIR =
+            Path.of(System.getProperty("benchmark.results.dir", IOHelper.createATempDir("microwavetbx-benchmark").toString()));
+    private static final Path HISTORY_FILE = RESULTS_DIR.resolve("benchmark_history.jsonl");
+    private static final Path LATEST_FILE = RESULTS_DIR.resolve("benchmark_latest.json");
 
     private final String groupName;
     private final String testName;
     private final int iterations;
-    protected File outputFolder;
+    protected Path outputFolder;
 
     /** Optional: pixels processed per pass, set by execute() via {@link #recordThroughput(long)}. */
     private long pixelsProcessed = 0L;
@@ -256,14 +253,14 @@ public abstract class Benchmark {
 
     /** Most recent median for this machine+group+test from history, or null if none yet. */
     private Long previousMedianMillis() {
-        if (!HISTORY_FILE.exists()) {
+        if (!Files.exists(HISTORY_FILE)) {
             return null;
         }
         final String machine = hostname();
         Long latest = null;
         String latestTs = "";
         try {
-            for (String line : Files.readAllLines(HISTORY_FILE.toPath(), StandardCharsets.UTF_8)) {
+            for (String line : Files.readAllLines(HISTORY_FILE, StandardCharsets.UTF_8)) {
                 if (line.isBlank()) continue;
                 final JSONObject rec = (JSONObject) JSON.parse(line);
                 if (!groupName.equals(rec.get("group")) || !testName.equals(rec.get("test"))) continue;
@@ -285,10 +282,9 @@ public abstract class Benchmark {
 
     private static void appendHistory(final JSONObject record) {
         try {
-            RESULTS_DIR.mkdirs();
+            IOHelper.createDirectories(RESULTS_DIR);
             // Cross-process safe append: each surefire fork takes an exclusive lock before writing.
-            try (RandomAccessFile raf = new RandomAccessFile(HISTORY_FILE, "rw");
-                 FileChannel channel = raf.getChannel();
+            try (FileChannel channel = FileChannel.open(HISTORY_FILE, StandardOpenOption.READ, StandardOpenOption.WRITE);
                  FileLock ignored = channel.lock()) {
                 channel.position(channel.size());
                 final byte[] line = (record.toJSONString() + System.lineSeparator())
@@ -303,9 +299,9 @@ public abstract class Benchmark {
     /** Merge this record into benchmark_latest.json under {group: {test: record}}. */
     private static synchronized void mergeLatest(final JSONObject record) {
         try {
-            RESULTS_DIR.mkdirs();
-            final JSONObject root = LATEST_FILE.exists()
-                    ? (JSONObject) JSON.loadJSON(LATEST_FILE) : new JSONObject();
+            IOHelper.createDirectories(RESULTS_DIR);
+            final JSONObject root = Files.exists(LATEST_FILE)
+                    ? readJSON(LATEST_FILE) : new JSONObject();
             final String group = String.valueOf(record.get("group"));
             final String test = String.valueOf(record.get("test"));
             final JSONObject groupObj = (JSONObject) root.getOrDefault(group, new JSONObject());
@@ -355,7 +351,7 @@ public abstract class Benchmark {
         String commit = "unknown";
         try {
             final Process p = new ProcessBuilder("git", "rev-parse", "--short", "HEAD")
-                    .directory(new File(System.getProperty("user.dir")))
+                    .directory(IOHelper.createATempDir().toFile())
                     .redirectErrorStream(true)
                     .start();
             try (java.io.BufferedReader r = new java.io.BufferedReader(
@@ -386,14 +382,17 @@ public abstract class Benchmark {
         return version;
     }
 
-    private File createTempFolder(final String name) throws IOException {
-        String user = SystemUtils.getUserName();
-        String tempDir = System.getProperty("java.io.tmpdir");
-        Path subFolderPath = Paths.get(tempDir, "snap-" + user);
-        Files.createDirectories(subFolderPath);
-        File tmpFolder = Files.createTempDirectory(subFolderPath, name).toFile();
+    private Path createTempFolder(final String name) {
+        Path tmpFolder = IOHelper.createATempDir(name);
         System.out.println("Using temp folder: " + tmpFolder);
         return tmpFolder;
+    }
+
+    private static JSONObject readJSON(final Path file) throws Exception {
+        if(Files.exists(file)) {
+            return (JSONObject) JSON.loadJSON(file);
+        }
+        return new JSONObject();
     }
 
     /**
