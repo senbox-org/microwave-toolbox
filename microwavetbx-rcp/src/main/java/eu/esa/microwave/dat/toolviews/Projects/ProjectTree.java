@@ -30,7 +30,7 @@ import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
-import java.io.File;
+import java.nio.file.Path;
 import java.util.Enumeration;
 
 /**
@@ -235,7 +235,7 @@ class ProjectTree extends JTree implements PopupMenuFactory, ActionListener {
             }
             case "Import as DIMAP": {
                 final ProjectFile file = (ProjectFile) menuContext;
-                project.ImportFileList(new File[]{file.getFile()});
+                project.ImportFileList(new Path[]{file.getFile()});
                 break;
             }
             case "Import Subset as DIMAP": {
@@ -451,12 +451,12 @@ class ProjectTree extends JTree implements PopupMenuFactory, ActionListener {
                     if (parentFolder.getFolderType() == ProjectSubFolder.FolderType.PRODUCTSET) {
                         return new StringSelection(ProductSet.GetListAsString(file.getFile()));
                     } else {
-                        return new StringSelection(file.getFile().getAbsolutePath());
+                        return new StringSelection(file.getFile().toAbsolutePath().toString());
                     }
                 } else if (context instanceof ProjectSubFolder) {
                     final ProjectSubFolder parentFolder = (ProjectSubFolder) context;
 
-                    return new StringSelection(parentFolder.getPath().getAbsolutePath());
+                    return new StringSelection(parentFolder.getPath().toAbsolutePath().toString());
                 }
             }
             return null;
@@ -497,7 +497,7 @@ class ProjectTree extends JTree implements PopupMenuFactory, ActionListener {
                     final ProjectFile projFile = (ProjectFile) o;
                     final ProjectSubFolder projSubFolder = (ProjectSubFolder) parentNode.getUserObject();
                     if (projSubFolder.getFolderType() == ProjectSubFolder.FolderType.PRODUCTSET) {
-                        ProductSet.AddProduct(projFile.getFile(), new File(value));
+                        ProductSet.AddProduct(projFile.getFile(), Path.of(value));
                     }
                 }
             }

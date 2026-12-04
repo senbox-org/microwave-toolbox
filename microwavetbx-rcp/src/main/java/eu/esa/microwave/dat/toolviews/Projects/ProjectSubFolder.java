@@ -15,11 +15,14 @@
  */
 package eu.esa.microwave.dat.toolviews.Projects;
 
+import com.bc.ceres.core.runtime.internal.IOHelper;
 import org.jdom2.Attribute;
 import org.jdom2.Content;
 import org.jdom2.Element;
 
-import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -32,7 +35,7 @@ import java.util.List;
 public class ProjectSubFolder {
 
     private String folderName;
-    private final File path;
+    private final Path path;
     private final List<ProjectFile> fileList = new ArrayList<>();
     private final List<ProjectSubFolder> subFolders = new ArrayList<>();
     private boolean removeable = true;
@@ -42,14 +45,14 @@ public class ProjectSubFolder {
 
     enum FolderType {ROOT, PRODUCTSET, GRAPH, PRODUCT}
 
-    ProjectSubFolder(File newPath, String name, boolean isPhysical, FolderType type) {
+    ProjectSubFolder(Path newPath, String name, boolean isPhysical, FolderType type) {
         path = newPath;
         folderName = name;
         physical = isPhysical;
         folderType = type;
 
-        if (physical && !path.exists())
-            path.mkdir();
+        if (physical && !Files.exists(path))
+            IOHelper.createDirectory(path);
     }
 
     void setCreatedByUser(boolean flag) {
@@ -88,7 +91,7 @@ public class ProjectSubFolder {
         return folderName;
     }
 
-    public File getPath() {
+    public Path getPath() {
         return path;
     }
 
@@ -111,7 +114,7 @@ public class ProjectSubFolder {
         if (newFolder != null)
             return newFolder;
 
-        newFolder = new ProjectSubFolder(new File(path, name), name, physical, folderType);
+        newFolder = new ProjectSubFolder(path.resolve(name), name, physical, folderType);
         subFolders.add(newFolder);
         return newFolder;
     }
@@ -122,8 +125,8 @@ public class ProjectSubFolder {
 
         if (physical) {
             newFolder.setPhysical(physical);
-            if (!newFolder.getPath().exists())
-                newFolder.getPath().mkdir();
+            if (!Files.exists(newFolder.getPath()))
+                IOHelper.createDirectory(newFolder.getPath());
         }
         subFolders.add(newFolder);
         return newFolder;
@@ -132,9 +135,9 @@ public class ProjectSubFolder {
     void renameTo(String newName) {
 
         if (physical) {
-            final String newPath = path.getParent() + File.separator + folderName;
-            final File newFile = new File(newPath);
-            if (path.renameTo(newFile))
+            final String newPath = path.getParent() + IOHelper.SEPARATOR + folderName;
+            final Path newFile = Path.of(newPath);
+            if (IOHelper.rename(path,newFile))
                 folderName = newName;
         } else
             folderName = newName;
@@ -144,7 +147,7 @@ public class ProjectSubFolder {
         subFolders.remove(subFolder);
     }
 
-    void removeFile(File file) {
+    void removeFile(Path file) {
 
         for (ProjectFile projFile : fileList) {
             if (projFile.getFile().equals(file)) {
@@ -162,7 +165,7 @@ public class ProjectSubFolder {
         return null;
     }
 
-    public boolean containsFile(File file) {
+    public boolean containsFile(Path file) {
         for (ProjectFile projFile : fileList) {
             if (projFile.getFile().equals(file)) {
                 return true;
@@ -196,7 +199,7 @@ public class ProjectSubFolder {
 
         for (final ProjectFile projFile : fileList) {
             final Element fileElem = new Element("product");
-            fileElem.setAttribute("path", projFile.getFile().getAbsolutePath());
+            fileElem.setAttribute("path", projFile.getFile().toAbsolutePath().toString());
             fileElem.setAttribute("name", projFile.getDisplayName());
             elem.addContent(fileElem);
         }
@@ -220,8 +223,8 @@ public class ProjectSubFolder {
                     final Attribute pathAttrib = child.getAttribute("path");
                     final Attribute nameAttrib = child.getAttribute("name");
 
-                    final File file = new File(pathAttrib.getValue());
-                    if (file.exists()) {
+                    final Path file = Path.of(pathAttrib.getValue());
+                    if (Files.exists(file)) {
                         folderList.add(this);
                         final ProjectFile newFile = new ProjectFile(file, nameAttrib.getValue());
                         boolean added = prodList.add(newFile);

@@ -20,7 +20,7 @@ import org.esa.snap.core.dataio.ProductReader;
 import org.esa.snap.core.dataio.ProductReaderPlugIn;
 import org.esa.snap.core.util.io.SnapFileFilter;
 
-import java.io.File;
+import java.nio.file.Path;
 import java.util.Locale;
 
 /**
@@ -31,7 +31,7 @@ public class GenericReaderPlugIn implements ProductReaderPlugIn {
     private final static String[] FORMAT_NAMES = {"Generic Binary"};
     private final static String[] FORMAT_FILE_EXTENSIONS = {"bin", "bil", "bsq", "bip", "img", "ras", "dat"};
     private final static String PLUGIN_DESCRIPTION = "Generic Binary";
-    private final Class[] VALID_INPUT_TYPES = new Class[]{File.class, String.class};
+    private final Class[] VALID_INPUT_TYPES = new Class[]{Path.class, String.class};
 
     /**
      * Checks whether the given object is an acceptable input for this product reader and if so, the method checks if it
@@ -121,7 +121,7 @@ public class GenericReaderPlugIn implements ProductReaderPlugIn {
          * @return <code>true</code> if given file is accepted by this filter
          */
         @Override
-        public boolean accept(final File file) {
+        public boolean accept(final Path file) {
             return super.accept(file);
         }
 

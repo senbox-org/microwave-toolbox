@@ -15,15 +15,17 @@
  */
 package eu.esa.microwave.dat.toolviews.Projects;
 
+import com.bc.ceres.core.runtime.internal.IOHelper;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import org.jdom2.Element;
 import org.junit.Before;
 import org.junit.Test;
 
-import java.io.File;
-import java.util.ArrayList;
-import java.util.List;
-
-import static org.junit.Assert.*;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
 
 /**
  * Created by IntelliJ IDEA.
@@ -34,7 +36,7 @@ import static org.junit.Assert.*;
 public class TestProjectSubFolders {
 
     private ProjectSubFolder projectSubFolders;
-    private File projectFolder = new File(".");
+    private Path projectFolder = IOHelper.createATempDir();
 
     @Before
     public void setUp() throws Exception {
@@ -66,12 +68,12 @@ public class TestProjectSubFolders {
         ProjectSubFolder folder1 = projectSubFolders.addSubFolder("Folder1");
         ProjectSubFolder folder2 = projectSubFolders.addSubFolder("Folder2");
 
-        folder1.addFile(new ProjectFile(new File("abc"), "abc"));
-        folder2.addFile(new ProjectFile(new File("xyz"), "xyz"));
+        folder1.addFile(new ProjectFile(Path.of("abc"), "abc"));
+        folder2.addFile(new ProjectFile(Path.of("xyz"), "xyz"));
 
         Element xmlElement = projectSubFolders.toXML();
 
-        ProjectSubFolder loadedProject = new ProjectSubFolder(new File("."), "Project", false,
+        ProjectSubFolder loadedProject = new ProjectSubFolder(projectFolder, "Project", false,
                 ProjectSubFolder.FolderType.ROOT);
 
         List<ProjectSubFolder> folderList = new ArrayList();

@@ -44,7 +44,7 @@ public class GenericReaderAction {
 //            return;
 //        }
 //
-//        final File selectedFile = promptForFile();
+//        final Path selectedFile = promptForFile();
 //        if (selectedFile == null) {
 //            return;
 //        }
@@ -77,16 +77,16 @@ public class GenericReaderAction {
 //    }
 //
 //
-//    File promptForFile() {
+//    Path promptForFile() {
 //        if (lastDirKey == null) {
 //            lastDirKey = "user." + formatName.toLowerCase().replace(' ', '_') + ".import.dir";
 //        }
 //
-//        File currentDir = null;
+//        Path currentDir = null;
 //        final String currentDirPath = SnapApp.getDefault().getPreferences().get(lastDirKey,
 //                                                                                SystemUtils.getUserHomeDir().getPath());
 //        if (currentDirPath != null) {
-//            currentDir = new File(currentDirPath);
+//            currentDir = Path.of(currentDirPath);
 //        }
 //        if (fileChooser == null) {
 //            fileChooser = new ProductFileChooser();
@@ -101,27 +101,27 @@ public class GenericReaderAction {
 //            }
 //            HelpSys.enableHelpKey(fileChooser, getHelpId());
 //        }
-//        fileChooser.setCurrentDirectory(currentDir);
+//        fileChooser.setCurrentDirectory(currentDir.toFile());
 //
-//        File file = null;
+//        Path file = null;
 //        boolean canceled = false;
 //        while (file == null && !canceled) {
 //            final int result = fileChooser.showOpenDialog(SnapApp.getDefault().getMainFrame());
-//            file = fileChooser.getSelectedFile();
+//            file = fileChooser.getSelectedFile().toPath();
 //            if (file != null && file.getParent() != null) {
 //                SnapApp.getDefault().getPreferences().put(lastDirKey, file.getParent());
 //            }
 //            if (result == JFileChooser.APPROVE_OPTION) {
-//                if (file != null && file.getName().trim().length() != 0) {
-//                    if (useFilesAndFolders && file.isDirectory()) {
+//                if (file != null && file.getFileName().trim().length() != 0) {
+//                    if (useFilesAndFolders && Files.isDirectory(file)) {
 //                        return file;
 //                    }
-//                    if (!file.exists()) {
+//                    if (!Files.exists(file)) {
 //                        SnapDialogs.showError("File not found:\n" + file.getPath());
 //                        file = null;
 //                    } else {
 //
-//                        final double fileSize = file.length() / (1024.0 * 1024.0);
+//                        final double fileSize = Files.size(file) / (1024.0 * 1024.0);
 //                        if (fileSize == 0.0) {
 //                            SnapDialogs.showError("File is empty:\n" + file.getPath());
 //                            file = null;
@@ -136,7 +136,7 @@ public class GenericReaderAction {
 //        return canceled ? null : file;
 //    }
 //
-//    private Product readProductNodes(final File file) {
+//    private Product readProductNodes(final Path file) {
 //
 //        Product product = null;
 //        try {
@@ -155,7 +155,7 @@ public class GenericReaderAction {
 //        return product;
 //    }
 //
-//    protected static boolean isFileOfFormat(File file, String format) {
+//    protected static boolean isFileOfFormat(Path file, String format) {
 //        final ProductIOPlugInManager manager = ProductIOPlugInManager.getInstance();
 //        final Iterator it = manager.getReaderPlugIns(format);
 //        if (it.hasNext()) {
@@ -179,7 +179,7 @@ public class GenericReaderAction {
 //        }
 //
 //        /**
-//         * File chooser only returns a product, if a product subset was created.
+//         * Path chooser only returns a product, if a product subset was created.
 //         *
 //         * @return the product subset or null
 //         */
@@ -255,9 +255,9 @@ public class GenericReaderAction {
 //            setApproveButtonText("Import Product");/*I18N*/
 //            setApproveButtonMnemonic('I');/*I18N*/
 //            setApproveButtonToolTipText("Imports the entire product.");/*I18N*/
-//            File file = getSelectedFile();
-//            if (file != null && file.isFile()) {
-//                long fileSize = Math.round(file.length() / (1024.0 * 1024.0));
+//            Path file = getSelectedFile().toPath();
+//            if (file != null && Files.isRegularFile(file)) {
+//                long fileSize = Math.round(Files.size(file) / (1024.0 * 1024.0));
 //                if (fileSize >= 1) {
 //                    _sizeLabel.setText("File size: " + fileSize + " M");
 //                } else {
@@ -274,7 +274,7 @@ public class GenericReaderAction {
 //
 //        private void openProductSubsetDialog() {
 //
-//            File file = getSelectedFile();
+//            Path file = getSelectedFile().toPath();
 //            if (file == null) {
 //                // Should not come here...
 //                return;

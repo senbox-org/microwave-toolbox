@@ -20,8 +20,8 @@ import org.esa.snap.core.gpf.graph.Graph;
 import org.esa.snap.graphbuilder.rcp.dialogs.support.GPFProcessor;
 import org.esa.snap.rcp.util.Dialogs;
 
-import java.io.File;
-import java.io.FileReader;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 /**
  * Defines a File in a Project
@@ -29,12 +29,12 @@ import java.io.FileReader;
  * Date: Aug 28, 2008
  */
 public class ProjectFile {
-    private final File file;
+    private final Path file;
     private final String displayName;
     private String tooltipText;
     private ProjectSubFolder.FolderType folderType;
 
-    ProjectFile(File f, String name) {
+    ProjectFile(Path f, String name) {
         file = f;
         displayName = name.trim();
         tooltipText = displayName;
@@ -44,7 +44,7 @@ public class ProjectFile {
         folderType = folder;
         if (folderType == ProjectSubFolder.FolderType.GRAPH) {
             try {
-                Graph graph = GPFProcessor.readGraph(new FileReader(file), null);
+                Graph graph = GPFProcessor.readGraph(Files.newBufferedReader(file), null);
                 if (graph != null) {
                     XppDom presXML = graph.getApplicationData("Presentation");
                     if (presXML != null) {
@@ -64,7 +64,7 @@ public class ProjectFile {
         return folderType;
     }
 
-    public File getFile() {
+    public Path getFile() {
         return file;
     }
 

@@ -15,15 +15,19 @@
  */
 package eu.esa.microwave.dat.toolviews.Projects;
 
-import org.apache.commons.io.FileUtils;
+import com.bc.ceres.core.runtime.internal.IOHelper;
 import org.esa.snap.core.util.SystemUtils;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Collection;
 
-import static org.junit.Assert.*;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertTrue;
 
 /**
  * Created by IntelliJ IDEA.
@@ -34,18 +38,18 @@ import static org.junit.Assert.*;
 public class TestProject {
 
     private Project project = Project.instance();
-    private final static File projectFolder = new File(SystemUtils.getApplicationDataDir(), "testProject");
-    private final static File projectFile = new File(projectFolder, "TestProjectFile.xml");
+    private final static Path projectFolder = SystemUtils.getApplicationDataDir().resolve("testProject");
+    private final static Path projectFile = projectFolder.resolve("TestProjectFile.xml");
 
     @Before
     public void setUp() throws Exception {
-        if (!projectFolder.exists())
-            projectFolder.mkdir();
+        if (!Files.exists(projectFolder))
+            Files.createDirectory(projectFolder);
     }
 
     @After
-    public void tearDown() throws Exception {
-        FileUtils.deleteDirectory(projectFolder);
+    public void tearDown() {
+        IOHelper.deleteFileTree(projectFolder);
         project = null;
     }
 
@@ -53,20 +57,20 @@ public class TestProject {
     public void testInitProject() {
         project.initProject(projectFile);
 
-        final File[] files = projectFolder.listFiles();
+        final Collection<Path> files = IOHelper.listFiles(projectFolder);
         assertNotNull(files);
-        assertEquals(files.length, 4);
+        assertEquals(4, files.size());
 
         boolean foundGraphs=false, foundImport=false, foundProcessed=false, foundProductSets=false;
         // order not the same on different OS
-        for(File file : files) {
-            if(file.getName().equals("Graphs"))
+        for(Path file : files) {
+            if(file.getFileName().toString().equals("Graphs"))
                 foundGraphs = true;
-            if(file.getName().equals("Imported Products"))
+            if(file.getFileName().toString().equals("Imported Products"))
                 foundImport = true;
-            if(file.getName().equals("Processed Products"))
+            if(file.getFileName().toString().equals("Processed Products"))
                 foundProcessed = true;
-            if(file.getName().equals("ProductSets"))
+            if(file.getFileName().toString().equals("ProductSets"))
                 foundProductSets = true;
         }
         assertTrue(foundGraphs && foundImport && foundProcessed && foundProductSets);

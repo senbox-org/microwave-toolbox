@@ -28,7 +28,7 @@ import org.openide.util.Cancellable;
 
 import javax.swing.*;
 import java.awt.event.ActionEvent;
-import java.io.File;
+import java.nio.file.Path;
 import java.io.IOException;
 import java.text.MessageFormat;
 import java.util.Arrays;
@@ -72,8 +72,8 @@ public class ImportParameterizedProductAction extends AbstractAction {
 
     private boolean openProduct() {
         Preferences preferences = SnapApp.getDefault().getPreferences();
-        String userHomePath = SystemUtils.getUserHomeDir().getAbsolutePath();
-        ProductFileChooser fc = new ProductFileChooser(new File(preferences.get(ProductOpener.PREFERENCES_KEY_LAST_PRODUCT_DIR, userHomePath)));
+        String userHomePath = SystemUtils.getUserHomeDir().toAbsolutePath().toString();
+        ProductFileChooser fc = new ProductFileChooser(Path.of(preferences.get(ProductOpener.PREFERENCES_KEY_LAST_PRODUCT_DIR, userHomePath)));
         fc.setSubsetEnabled(true);
         fc.setDialogTitle("Import");
         fc.setAcceptAllFileFilterUsed(true);
@@ -87,15 +87,15 @@ public class ImportParameterizedProductAction extends AbstractAction {
             return false;
         }
 
-        File[] files = fc.getSelectedFiles();
+        final Path[] files = fc.getSelectedFilesPaths();
 
         if (files == null || files.length == 0) {
             // cancelled
             return false;
         }
 
-        File currentDirectory = fc.getCurrentDirectory();
-        if (currentDirectory != null) {
+        if (fc.getCurrentDirectory() != null) {
+            final Path currentDirectory = fc.getCurrentDirectory().toPath();
             preferences.put(ProductOpener.PREFERENCES_KEY_LAST_PRODUCT_DIR, currentDirectory.toString());
         }
 
@@ -106,14 +106,14 @@ public class ImportParameterizedProductAction extends AbstractAction {
 
         String formatName = getPropertyString("formatName");
 
-        for (File file : files) {
+        for (Path file : files) {
             openProductFileDoNotCheckOpened(file, formatName);
         }
         return true;
     }
 
-    private static Boolean openProductFileDoNotCheckOpened(File file, String formatName) {
-        SnapApp.getDefault().setStatusBarMessage(MessageFormat.format("Reading product ''{0}''...", file.getName()));
+    private static Boolean openProductFileDoNotCheckOpened(Path file, String formatName) {
+        SnapApp.getDefault().setStatusBarMessage(MessageFormat.format("Reading product ''{0}''...",(file.getFileName())));
 
         ReadProductOperation operation = new ReadProductOperation(file, formatName);
         operation.run();
@@ -125,11 +125,11 @@ public class ImportParameterizedProductAction extends AbstractAction {
 
     private static class ReadProductOperation implements Runnable, Cancellable {
 
-        private final File file;
+        private final Path file;
         private final String formatName;
         private Boolean status;
 
-        public ReadProductOperation(File file, String formatName) {
+        public ReadProductOperation(Path file, String formatName) {
             Assert.notNull(file, "file");
             Assert.notNull(formatName, "formatName");
             this.file = file;

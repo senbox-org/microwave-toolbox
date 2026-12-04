@@ -15,6 +15,7 @@
  */
 package eu.esa.microwave.dat.toolviews.Projects;
 
+import com.bc.ceres.core.runtime.internal.IOHelper;
 import eu.esa.microwave.dat.dialogs.ProductSetDialog;
 import org.esa.snap.core.dataop.downloadable.XMLSupport;
 import org.esa.snap.engine_utilities.util.ProductFunctions;
@@ -24,7 +25,8 @@ import org.jdom2.Content;
 import org.jdom2.Document;
 import org.jdom2.Element;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -38,31 +40,31 @@ import java.util.Objects;
  */
 public final class ProductSet {
 
-    private List<File> fileList = new ArrayList<>(10);
-    private File productSetFile = null;
-    private final File productSetFolder;
+    private List<Path> fileList = new ArrayList<>(10);
+    private Path productSetFile = null;
+    private final Path productSetFolder;
     private String name = null;
 
-    ProductSet(final File path) {
+    ProductSet(final Path path) {
 
-        productSetFolder = path.getParentFile();
-        setName(path.getName());
+        productSetFolder = path.getParent();
+        setName(path.getFileName().toString());
     }
 
-    public File[] getFileList() {
-        return fileList.toArray(new File[0]);
+    public Path[] getFileList() {
+        return fileList.toArray(new Path[0]);
     }
 
-    public void setFileList(final File[] inFileList) {
+    public void setFileList(final Path[] inFileList) {
         fileList.clear();
         fileList.addAll(Arrays.asList(inFileList));
     }
 
-    public File getFile() {
+    public Path getFile() {
         return productSetFile;
     }
 
-    boolean addProduct(final File file) {
+    boolean addProduct(final Path file) {
 
         if (ProductFunctions.isValidProduct(file)) {
             fileList.add(file);
@@ -73,12 +75,12 @@ public final class ProductSet {
 
     public void setName(String newName) {
         if (!Objects.equals(name, newName)) {
-            if (productSetFile != null && productSetFile.exists())
-                productSetFile.delete();
+            if (productSetFile != null && Files.exists(productSetFile))
+                IOHelper.delete(productSetFile);
             if (!newName.toLowerCase().endsWith(".xml"))
                 newName += ".xml";
             name = newName;
-            productSetFile = new File(productSetFolder, name);
+            productSetFile = productSetFolder.resolve(name);
         }
     }
 
@@ -91,22 +93,22 @@ public final class ProductSet {
         final Element root = new Element("ProjectSet");
         final Document doc = new Document(root);
 
-        for (File file : fileList) {
+        for (Path file : fileList) {
             final Element fileElem = new Element("product");
-            fileElem.setAttribute("path", file.getAbsolutePath());
+            fileElem.setAttribute("path", file.toAbsolutePath().toString());
             root.addContent(fileElem);
         }
 
-        XMLSupport.SaveXML(doc, productSetFile.getAbsolutePath());
+        XMLSupport.SaveXML(doc, productSetFile.toAbsolutePath().toString());
     }
 
-    boolean Load(final File file) {
+    boolean Load(final Path file) {
 
-        if (!file.exists())
+        if (!Files.exists(file))
             return false;
         Document doc;
         try {
-            doc = XMLSupport.LoadXML(file.getAbsolutePath());
+            doc = XMLSupport.LoadXML(file.toAbsolutePath().toString());
         } catch (IOException e) {
             Dialogs.showError("Unable to load " + file.toString() + ": " + e.getMessage());
             return false;
@@ -121,21 +123,21 @@ public final class ProductSet {
                 final Element child = (Element) aChild;
                 if (child.getName().equals("product")) {
                     final Attribute attrib = child.getAttribute("path");
-                    fileList.add(new File(attrib.getValue()));
+                    fileList.add(Path.of(attrib.getValue()));
                 }
             }
         }
         return true;
     }
 
-    public static void OpenProductSet(File file) {
+    public static void OpenProductSet(Path file) {
         final ProductSet prodSet = new ProductSet(file);
         prodSet.Load(file);
         final ProductSetDialog dlg = new ProductSetDialog("ProductSet", prodSet);
         dlg.show();
     }
 
-    public static void AddProduct(File productSetFile, File inputFile) {
+    public static void AddProduct(Path productSetFile, Path inputFile) {
         final ProductSet prodSet = new ProductSet(productSetFile);
         prodSet.Load(productSetFile);
         if (prodSet.addProduct(inputFile)) {
@@ -144,14 +146,14 @@ public final class ProductSet {
         }
     }
 
-    public static String GetListAsString(File productSetFile) {
+    public static String GetListAsString(Path productSetFile) {
         final ProductSet prodSet = new ProductSet(productSetFile);
         prodSet.Load(productSetFile);
 
         final StringBuilder listStr = new StringBuilder(256);
-        final File[] fileList = prodSet.getFileList();
-        for (File file : fileList) {
-            listStr.append(file.getAbsolutePath());
+        final Path[] fileList = prodSet.getFileList();
+        for (Path file : fileList) {
+            listStr.append(file.toAbsolutePath());
             listStr.append('\n');
         }
 

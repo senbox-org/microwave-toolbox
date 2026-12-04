@@ -16,7 +16,6 @@
 package eu.esa.microwave.io.generic;
 
 import com.bc.ceres.core.ProgressMonitor;
-import org.esa.snap.dataio.FileImageInputStreamExtImpl;
 import eu.esa.microwave.dat.dialogs.GenericBinaryDialog;
 import eu.esa.sar.io.binary.ArrayCopy;
 import eu.esa.sar.io.binary.BinaryFileReader;
@@ -28,6 +27,7 @@ import org.esa.snap.core.datamodel.Band;
 import org.esa.snap.core.datamodel.MetadataElement;
 import org.esa.snap.core.datamodel.Product;
 import org.esa.snap.core.datamodel.ProductData;
+import org.esa.snap.core.util.ImageUtils;
 import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import org.esa.snap.engine_utilities.datamodel.metadata.AbstractMetadataIO;
 import org.esa.snap.engine_utilities.gpf.ReaderUtils;
@@ -35,10 +35,9 @@ import org.esa.snap.rcp.SnapApp;
 import org.esa.snap.ui.ModalDialog;
 
 import javax.imageio.stream.ImageInputStream;
-import java.io.File;
+import java.nio.file.Path;
 import java.io.IOException;
 import java.nio.ByteOrder;
-import java.nio.file.Path;
 
 /**
  * The product reader for ImageIO products.
@@ -95,7 +94,7 @@ public class GenericReader extends AbstractProductReader {
         }
 
         final Path inputPath = ReaderUtils.getPathFromInput(getInput());
-        final File inputFile = inputPath.toFile();
+        final Path inputFile = inputPath;
 
         final Product product = new Product(inputPath.getFileName().toString(),
                 "Generic", rasterWidth, rasterHeight);
@@ -113,7 +112,7 @@ public class GenericReader extends AbstractProductReader {
         product.setProductReader(this);
         product.setModified(false);
 
-        imageInputStream = FileImageInputStreamExtImpl.createInputStream(inputFile);
+        imageInputStream = ImageUtils.getImageInputStream(inputFile);
         imageInputStream.setByteOrder(byteOrder);
         binaryReader = new BinaryFileReader(imageInputStream);
 
@@ -132,11 +131,11 @@ public class GenericReader extends AbstractProductReader {
         binaryReader.close();
     }
 
-    static DecodeQualification checkProductQualification(File file) {
+    static DecodeQualification checkProductQualification(Path file) {
         return DecodeQualification.SUITABLE;
     }
 
-    private static void addMetaData(final Product product, final File inputFile) throws IOException {
+    private static void addMetaData(final Product product, final Path inputFile) throws IOException {
         final MetadataElement root = product.getMetadataRoot();
         final MetadataElement absRoot = AbstractMetadata.addAbstractedMetadataHeader(root);
 

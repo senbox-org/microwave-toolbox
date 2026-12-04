@@ -15,6 +15,7 @@
  */
 package eu.esa.microwave.dat.toolviews.Projects;
 
+import com.bc.ceres.core.runtime.internal.IOHelper;
 import com.bc.ceres.swing.progress.ProgressMonitorSwingWorker;
 import eu.esa.microwave.dat.dialogs.ProductSetDialog;
 import org.esa.snap.core.dataio.ProductIO;
@@ -28,7 +29,6 @@ import org.esa.snap.core.util.io.FileUtils;
 import org.esa.snap.core.util.io.SnapFileFilter;
 import org.esa.snap.engine_utilities.gpf.CommonReaders;
 import org.esa.snap.engine_utilities.util.ProductFunctions;
-import org.esa.snap.engine_utilities.util.ResourceUtils;
 import org.esa.snap.graphbuilder.rcp.dialogs.GraphBuilderDialog;
 import org.esa.snap.graphbuilder.rcp.dialogs.PromptDialog;
 import org.esa.snap.rcp.SnapApp;
@@ -49,13 +49,19 @@ import org.netbeans.api.progress.ProgressUtils;
 import org.openide.windows.TopComponent;
 import org.openide.windows.WindowManager;
 
-import javax.swing.*;
-import java.awt.*;
-import java.io.File;
+import javax.swing.SwingUtilities;
+import javax.swing.SwingWorker;
+import java.awt.Frame;
 import java.io.IOException;
-import java.util.*;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
+import java.util.Observable;
+import java.util.StringTokenizer;
 import java.util.Timer;
+import java.util.TimerTask;
 
 /**
  * A Project helps to organize your data by storing all your work in one folder.
@@ -67,8 +73,8 @@ public class Project extends Observable {
     private final static Project _instance = new Project();
     private final List<Listener> listeners = new ArrayList<>();
 
-    private File projectFolder = null;
-    private File projectFile = null;
+    private Path projectFolder = null;
+    private Path projectFile = null;
     private ProductManager.Listener productManagerListener = null;
     private ProjectSubFolder projectSubFolders = null;
     private final static boolean SAVE_PROJECT = true;
@@ -111,23 +117,23 @@ public class Project extends Observable {
     }
 
     public void CreateNewProject() {
-        File file = Dialogs.requestFileForOpen("Create Project", false, projectFileFilter, LAST_PROJECT_DIR_KEY);
+        final Path file = Dialogs.requestFileForOpen("Create Project", false, projectFileFilter, LAST_PROJECT_DIR_KEY);
 
         if (file != null) {
             showProjectsView();
 
-            String prjName = file.getName();
+            String prjName = file.getFileName().toString();
             final String extension = ".xml";
             if (!prjName.toLowerCase().endsWith(extension)) {
                 prjName += extension;
             }
             final String folderName = FileUtils.getFilenameWithoutExtension(prjName);
-            final File prjFolder = new File(file.getParentFile(), folderName);
-            if (!prjFolder.exists())
-                prjFolder.mkdir();
-            final File newProjectFile = new File(prjFolder, prjName);
+            final Path prjFolder = file.getParent().resolve(folderName);
+            if (!Files.exists(prjFolder))
+                IOHelper.createDirectory(prjFolder);
+            final Path newProjectFile = prjFolder.resolve(prjName);
 
-            if (newProjectFile.exists()) {
+            if (Files.exists(newProjectFile)) {
                 Dialogs.showError("Project already exists!", "A project with the given name " + prjName + " already exists in this directory.");
                 return;
             }
@@ -146,15 +152,15 @@ public class Project extends Observable {
         }
     }
 
-    private static boolean findSubFolders(final File currentFolder, final ProjectSubFolder projSubFolder) {
-        final File[] files = currentFolder.listFiles();
+    private static boolean findSubFolders(final Path currentFolder, final ProjectSubFolder projSubFolder) {
+        final Collection<Path> files = IOHelper.listFiles(currentFolder);
         boolean hasProducts = false;
         if (files == null) return false;
 
-        for (File f : files) {
-            if (f.isDirectory()) {
-                if (!f.getName().endsWith(DimapProductConstants.DIMAP_DATA_DIRECTORY_EXTENSION)) {
-                    final ProjectSubFolder newProjFolder = projSubFolder.addSubFolder(f.getName());
+        for (Path f : files) {
+            if (Files.isDirectory(f)) {
+                if (!f.getFileName().toString().endsWith(DimapProductConstants.DIMAP_DATA_DIRECTORY_EXTENSION)) {
+                    final ProjectSubFolder newProjFolder = projSubFolder.addSubFolder(f.getFileName().toString());
 
                     if (findSubFolders(f, newProjFolder))
                         hasProducts = true;
@@ -168,12 +174,12 @@ public class Project extends Observable {
                     found = ProductFunctions.isValidProduct(f);
                 } else if (folderType == ProjectSubFolder.FolderType.PRODUCTSET ||
                         folderType == ProjectSubFolder.FolderType.GRAPH) {
-                    found = f.getName().toLowerCase().endsWith(".xml");
+                    found = f.getFileName().toString().toLowerCase().endsWith(".xml");
                 }
 
                 if (found) {
                     hasProducts = true;
-                    final ProjectFile newFile = new ProjectFile(f, f.getName());
+                    final ProjectFile newFile = new ProjectFile(f, f.getFileName().toString());
                     boolean added = projSubFolder.addFile(newFile);
 
                     if (added) {
@@ -185,22 +191,22 @@ public class Project extends Observable {
         return hasProducts;
     }
 
-    public File getProjectFolder() {
+    public Path getProjectFolder() {
         return projectFolder;
     }
 
-    public File getProjectFile() {
+    public Path getProjectFile() {
         return projectFile;
     }
 
     String getProjectName() {
-        final String name = projectFile.getName();
+        final String name = projectFile.getFileName().toString();
         if (name.endsWith(".xml"))
             return name.substring(0, name.length() - 4);
         return name;
     }
 
-    protected void initProject(final File file) {
+    protected void initProject(final Path file) {
         if (productManagerListener == null) {
             productManagerListener = new ProductManager.Listener() {
                 @Override
@@ -223,19 +229,19 @@ public class Project extends Observable {
         }
 
         projectFile = file;
-        projectFolder = file.getParentFile();
+        projectFolder = file.getParent();
 
         projectSubFolders = new ProjectSubFolder(projectFolder, getProjectName(), false,
                                                  ProjectSubFolder.FolderType.ROOT);
         projectSubFolders.setRemoveable(false);
 
         final ProjectSubFolder productSetsFolder = new ProjectSubFolder(
-                new File(projectFolder, "ProductSets"), "ProductSets", true, ProjectSubFolder.FolderType.PRODUCTSET);
+                projectFolder.resolve("ProductSets"), "ProductSets", true, ProjectSubFolder.FolderType.PRODUCTSET);
         projectSubFolders.addSubFolder(productSetsFolder);
         productSetsFolder.setRemoveable(false);
 
         final ProjectSubFolder graphsFolder = new ProjectSubFolder(
-                new File(projectFolder, "Graphs"), "Graphs", true, ProjectSubFolder.FolderType.GRAPH);
+                projectFolder.resolve("Graphs"), "Graphs", true, ProjectSubFolder.FolderType.GRAPH);
         projectSubFolders.addSubFolder(graphsFolder);
         graphsFolder.setRemoveable(false);
 
@@ -244,13 +250,13 @@ public class Project extends Observable {
         productLinksFolder.setFolderType(ProjectSubFolder.FolderType.PRODUCT);
 
         final ProjectSubFolder importedFolder = new ProjectSubFolder(
-                new File(projectFolder, "Imported Products"), "Imported Products", true,
+                projectFolder.resolve("Imported Products"), "Imported Products", true,
                 ProjectSubFolder.FolderType.PRODUCT);
         projectSubFolders.addSubFolder(importedFolder);
         importedFolder.setRemoveable(false);
 
         final ProjectSubFolder processedFolder = new ProjectSubFolder(
-                new File(projectFolder, "Processed Products"), "Processed Products", true,
+                projectFolder.resolve("Processed Products"), "Processed Products", true,
                 ProjectSubFolder.FolderType.PRODUCT);
         projectSubFolders.addSubFolder(processedFolder);
         processedFolder.setRemoveable(false);
@@ -264,7 +270,7 @@ public class Project extends Observable {
         }
 
         SnapApp.getDefault().getPreferences().put(
-                SaveProductAsAction.PREFERENCES_KEY_LAST_PRODUCT_DIR, processedFolder.getPath().getAbsolutePath());
+                SaveProductAsAction.PREFERENCES_KEY_LAST_PRODUCT_DIR, processedFolder.getPath().toAbsolutePath().toString());
 
         // start refresh timer for any outside changes to project folder
         startUpdateTimer();
@@ -309,7 +315,7 @@ public class Project extends Observable {
     }
 
     private void addProductLink(final Product product) {
-        final File productFile = product.getFileLocation();
+        final Path productFile = product.getFileLocation();
         if (productFile == null)
             return;
         if (projectSubFolders.containsFile(productFile))
@@ -355,8 +361,8 @@ public class Project extends Observable {
         // check for files to remove
         final ProjectFile[] fileList = projSubFolder.getFileList().toArray(new ProjectFile[0]);
         for (ProjectFile projFile : fileList) {
-            final File f = projFile.getFile();
-            if (!f.exists() || f.getName().endsWith(DimapProductConstants.DIMAP_DATA_DIRECTORY_EXTENSION)) {
+            final Path f = projFile.getFile();
+            if (!Files.exists(f) || f.getFileName().toString().endsWith(DimapProductConstants.DIMAP_DATA_DIRECTORY_EXTENSION)) {
                 projSubFolder.removeFile(f);
             }
         }
@@ -383,7 +389,7 @@ public class Project extends Observable {
 
     public void createNewProductSet(final ProjectSubFolder subFolder) {
         final String name = "ProductSet" + (subFolder.getFileList().size() + 1);
-        final ProductSet prodSet = new ProductSet(new File(subFolder.getPath(), name));
+        final ProductSet prodSet = new ProductSet(subFolder.getPath().resolve(name));
         final ProductSetDialog dlg = new ProductSetDialog("New ProductSet", prodSet);
         dlg.show();
         if (dlg.IsOK()) {
@@ -400,7 +406,7 @@ public class Project extends Observable {
         dialog.show();
     }
 
-    public static void openFile(final ProjectSubFolder parentFolder, final File file) {
+    public static void openFile(final ProjectSubFolder parentFolder, final Path file) {
         if (parentFolder.getFolderType() == ProjectSubFolder.FolderType.PRODUCTSET) {
             ProductSet.OpenProductSet(file);
         } else if (parentFolder.getFolderType() == ProjectSubFolder.FolderType.GRAPH) {
@@ -415,7 +421,7 @@ public class Project extends Observable {
         }
     }
 
-    public static void openSubset(final ProjectSubFolder parentFolder, final File prodFile) {
+    public static void openSubset(final ProjectSubFolder parentFolder, final Path prodFile) {
 
         try {
             final Product product = CommonReaders.readProduct(prodFile);
@@ -429,7 +435,7 @@ public class Project extends Observable {
         }
     }
 
-    public void importSubset(final ProjectSubFolder parentFolder, final File prodFile) {
+    public void importSubset(final ProjectSubFolder parentFolder, final Path prodFile) {
         final ProductReader reader = ProductIO.getProductReaderForInput(prodFile);
         if (reader != null) {
             final ProjectSubFolder importedFolder = projectSubFolders.findFolder("Imported Products");
@@ -438,7 +444,7 @@ public class Project extends Observable {
 
                 final Product subsetProduct = getProductSubset(product);
                 if (subsetProduct != null) {
-                    final File destFile = new File(importedFolder.getPath(), subsetProduct.getName());
+                    final Path destFile = importedFolder.getPath().resolve(subsetProduct.getName());
                     writeProduct(subsetProduct, destFile);
                 }
             } catch (Exception e) {
@@ -471,10 +477,10 @@ public class Project extends Observable {
     }
 
     private static class ImportProducts extends ProgressMonitorSwingWorker {
-        final File[] productFilesToOpen;
+        final Path[] productFilesToOpen;
         final ProjectSubFolder importedFolder;
 
-        ImportProducts(final File[] productFilesToOpen, final ProjectSubFolder importedFolder) {
+        ImportProducts(final Path[] productFilesToOpen, final ProjectSubFolder importedFolder) {
             super(SnapApp.getDefault().getMainFrame(), "Writing...");
             this.productFilesToOpen = productFilesToOpen;
             this.importedFolder = importedFolder;
@@ -484,7 +490,7 @@ public class Project extends Observable {
         protected Object doInBackground(com.bc.ceres.core.ProgressMonitor pm) throws Exception {
             pm.beginTask("Importing", productFilesToOpen.length);
             if (importedFolder.getFolderType() == ProjectSubFolder.FolderType.PRODUCT) {
-                for (File prodFile : productFilesToOpen) {
+                for (Path prodFile : productFilesToOpen) {
                     final ProductReader reader = ProductIO.getProductReaderForInput(prodFile);
                     if (reader != null) {
                         try {
@@ -494,7 +500,7 @@ public class Project extends Observable {
                                 if (product.getProductType().equals("ASA_WSS_1P")) {
                                     throw new Exception("WSS products need to be debursted before saving as DIMAP");
                                 }
-                                final File destFile = new File(importedFolder.getPath(), product.getName());
+                                final Path destFile = importedFolder.getPath().resolve(product.getName());
 
                                 WriteProductOperation operation = new WriteProductOperation(product, destFile, "BEAM-DIMAP", false);
                                 ProgressUtils.runOffEventThreadWithProgressDialog(operation,
@@ -518,7 +524,7 @@ public class Project extends Observable {
         }
     }
 
-    private void writeProduct(final Product product, final File destFile) {
+    private void writeProduct(final Product product, final Path destFile) {
 
         final SwingWorker worker = new SwingWorker() {
             @Override
@@ -543,7 +549,7 @@ public class Project extends Observable {
         worker.execute();
     }
 
-    public void ImportFileList(final File[] productFilesToOpen) {
+    public void ImportFileList(final Path[] productFilesToOpen) {
         if (!IsProjectOpen()) {
             CreateNewProject();
         }
@@ -579,21 +585,20 @@ public class Project extends Observable {
         }
     }
 
-    public void removeFile(final ProjectSubFolder parentFolder, final File file) {
+    public void removeFile(final ProjectSubFolder parentFolder, final Path file) {
         parentFolder.removeFile(file);
         if (parentFolder.getFolderType() == ProjectSubFolder.FolderType.PRODUCTSET ||
                 parentFolder.getFolderType() == ProjectSubFolder.FolderType.GRAPH)
-            file.delete();
+            IOHelper.delete(file);
         else if (parentFolder.getFolderType() == ProjectSubFolder.FolderType.PRODUCT) {
-            if (file.getName().endsWith(DimapProductConstants.DIMAP_HEADER_FILE_EXTENSION)) {
-                final String pathStr = file.getAbsolutePath();
-                final File dataDir = new File(pathStr.substring(0, pathStr.length() - 4) + DimapProductConstants.DIMAP_DATA_DIRECTORY_EXTENSION);
-                if (dataDir.exists()) {
-                    ResourceUtils.deleteFile(dataDir);
-                    file.delete();
+            if (file.getFileName().toString().endsWith(DimapProductConstants.DIMAP_HEADER_FILE_EXTENSION)) {
+                final String pathStr = file.toAbsolutePath().toString();
+                final Path dataDir = Path.of(pathStr.substring(0, pathStr.length() - 4) + DimapProductConstants.DIMAP_DATA_DIRECTORY_EXTENSION);
+                if (Files.exists(dataDir)) {
+                    IOHelper.delete(dataDir);
                 }
             } else {
-                file.delete();
+                IOHelper.delete(file);
             }
         }
         notifyEvent(SAVE_PROJECT);
@@ -614,11 +619,11 @@ public class Project extends Observable {
     }
 
     public void SaveProjectAs() {
-        File file = Dialogs.requestFileForSave("Save Project", false, projectFileFilter, ".xml", getProjectName(), null, LAST_PROJECT_DIR_KEY);
+        final Path file = Dialogs.requestFileForSave("Save Project", false, projectFileFilter, ".xml", getProjectName(), null, LAST_PROJECT_DIR_KEY);
         if (file == null) return;
 
         projectFile = file;
-        projectFolder = file.getParentFile();
+        projectFolder = file.getParent();
 
         SaveProject();
     }
@@ -639,7 +644,7 @@ public class Project extends Observable {
         }
 
         try {
-            XMLSupport.SaveXML(doc, projectFile.getAbsolutePath());
+            XMLSupport.SaveXML(doc, projectFile.toAbsolutePath().toString());
 
             saveSession(projectFile);
         } catch (IOException e) {
@@ -649,19 +654,19 @@ public class Project extends Observable {
 
     public void LoadProject() {
 
-        File file = Dialogs.requestFileForOpen("Load Project", false, projectFileFilter, LAST_PROJECT_DIR_KEY);
+        final Path file = Dialogs.requestFileForOpen("Load Project", false, projectFileFilter, LAST_PROJECT_DIR_KEY);
         if (file == null) return;
 
         LoadProject(file);
     }
 
-    public void LoadProject(final File file) {
+    public void LoadProject(final Path file) {
 
         showProjectsView();
 
         Document doc;
         try {
-            doc = XMLSupport.LoadXML(file.getAbsolutePath());
+            doc = XMLSupport.LoadXML(file.toAbsolutePath().toString());
         } catch (IOException e) {
             Dialogs.showError("Unable to load " + file.toString() + ": " + e.getMessage());
             return;
@@ -705,7 +710,7 @@ public class Project extends Observable {
 
                         final ProjectSubFolder subFolder = folderList.get(i);
                         final ProjectFile projFile = prodList.get(i);
-                        final File prodFile = projFile.getFile();
+                        final Path prodFile = projFile.getFile();
 
                         if (ProductFunctions.isValidProduct(prodFile)) {
                             subFolder.addFile(projFile);
@@ -721,15 +726,15 @@ public class Project extends Observable {
         worker.executeWithBlocking();
     }
 
-    private static void saveSession(final File projectFile) {
-        File sessionFile = FileUtils.exchangeExtension(projectFile, ".session.snap");
+    private static void saveSession(final Path projectFile) {
+        final Path sessionFile = FileUtils.exchangeExtension(projectFile, ".session.snap");
         SaveSessionAction sessionAction = new SaveSessionAction();
         sessionAction.saveSessionAsQuitely(sessionFile);
     }
 
-    private static void loadSession(final File projectFile) {
-        File sessionFile = FileUtils.exchangeExtension(projectFile, ".session.snap");
-        if (sessionFile.exists()) {
+    private static void loadSession(final Path projectFile) {
+        final Path sessionFile = FileUtils.exchangeExtension(projectFile, ".session.snap");
+        if (Files.exists(sessionFile)) {
             OpenSessionAction sessionAction = new OpenSessionAction();
             sessionAction.openSession(sessionFile);
         }

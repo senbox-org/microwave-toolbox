@@ -20,7 +20,7 @@ import org.esa.snap.core.dataio.ProductReader;
 import org.esa.snap.core.dataio.ProductReaderPlugIn;
 import org.esa.snap.core.util.io.SnapFileFilter;
 
-import java.io.File;
+import java.nio.file.Path;
 import java.util.Locale;
 
 /**
@@ -33,7 +33,7 @@ public class GenericComplexReaderPlugIn implements ProductReaderPlugIn {
     final static String[] FORMAT_NAMES = {"Complex Binary"};
     final static String[] FORMAT_FILE_EXTENSIONS = {"bin", "raw", "cpx", "cr4", "ci2"};
     final static String PLUGIN_DESCRIPTION = "Complex Binary";
-    Class[] VALID_INPUT_TYPES = new Class[]{File.class, String.class};
+    Class[] VALID_INPUT_TYPES = new Class[]{Path.class, String.class};
 
     /**
      * Checks whether the given object is an acceptable input for this product reader and if so, the method checks if it
@@ -120,7 +120,7 @@ public class GenericComplexReaderPlugIn implements ProductReaderPlugIn {
          * @param file the file to be or not be accepted.
          * @return <code>true</code> if given file is accepted by this filter
          */
-        public boolean accept(final File file) {
+        public boolean accept(final Path file) {
             if (super.accept(file)) {
                 return true;
             }
