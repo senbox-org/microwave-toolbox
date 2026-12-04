@@ -1,6 +1,5 @@
 package org.jlinda.core;
 
-import org.apache.commons.math3.util.FastMath;
 import org.esa.snap.core.datamodel.MetadataElement;
 import org.esa.snap.core.util.SystemUtils;
 import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
@@ -32,8 +31,8 @@ public final class Orbit {
     private int poly_degree;
 
     private static final int MAXITER = 10;
-    private final static double CRITERPOS = FastMath.pow(10, -6);
-    private final static double CRITERTIM = FastMath.pow(10, -10);
+    private final static double CRITERPOS = Math.pow(10, -6);
+    private final static double CRITERTIM = Math.pow(10, -10);
 
     // ellipsoid axes
     private final static double ell_a = Constants.WGS84_A;
@@ -252,8 +251,8 @@ public final class Orbit {
 
         // Pre-calculate constant terms for the loop
         final double rgTime2 = rgTime * rgTime;
-        final double ellA_h_2 = FastMath.pow(ell_a + height, 2);
-        final double ellB_h_2 = FastMath.pow(ell_b + height, 2);
+        final double ellA_h_2 = Math.pow(ell_a + height, 2);
+        final double ellB_h_2 = Math.pow(ell_b + height, 2);
 
         // iterate for the solution
         for (int iter = 0; iter <= MAXITER; iter++) {
@@ -504,12 +503,12 @@ public final class Orbit {
     }
 
     public double eq2_Range(final Point pointEllipsSat, final double rgTime) {
-        return pointEllipsSat.in(pointEllipsSat) - FastMath.pow(SOL * rgTime, 2);
+        return pointEllipsSat.in(pointEllipsSat) - Math.pow(SOL * rgTime, 2);
     }
 
     public double eq3_Ellipsoid(final Point pointOnEllips, final double height) {
-        return ((pointOnEllips.x*pointOnEllips.x + pointOnEllips.y*pointOnEllips.y) / FastMath.pow(ell_a + height, 2)) +
-                FastMath.pow(pointOnEllips.z / (ell_b + height), 2) - 1.0;
+        return ((pointOnEllips.x*pointOnEllips.x + pointOnEllips.y*pointOnEllips.y) / Math.pow(ell_a + height, 2)) +
+                Math.pow(pointOnEllips.z / (ell_b + height), 2) - 1.0;
     }
 
     public double eq3_Ellipsoid(final Point pointOnEllips) {
@@ -517,8 +516,8 @@ public final class Orbit {
     }
 
     public double eq3_Ellipsoid(final Point pointOnEllips, final double semiMajorA, final double semiMinorB, final double height) {
-        return ((pointOnEllips.x*pointOnEllips.x + pointOnEllips.y*pointOnEllips.y) / FastMath.pow(semiMajorA + height, 2)) +
-                FastMath.pow(pointOnEllips.z / (semiMinorB + height), 2) - 1.0;
+        return ((pointOnEllips.x*pointOnEllips.x + pointOnEllips.y*pointOnEllips.y) / Math.pow(semiMajorA + height, 2)) +
+                Math.pow(pointOnEllips.z / (semiMinorB + height), 2) - 1.0;
     }
 
     public int getNumStateVectors() {

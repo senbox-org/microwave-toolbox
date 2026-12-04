@@ -15,7 +15,6 @@
  */
 package org.csa.rstb.polarimetric.gpf;
 
-import org.apache.commons.math3.util.FastMath;
 import com.bc.ceres.core.ProgressMonitor;
 import org.csa.rstb.polarimetric.gpf.support.QuadPolProcessor;
 import eu.esa.sar.commons.polsar.PolBandUtils;
@@ -339,7 +338,7 @@ public final class GRVIOp extends Operator implements QuadPolProcessor {
                         final double num5 = num4[0][0] + num4[1][1] + num4[2][2] + num4[3][3]; //trace of matrix
                         final double den2 = Math.sqrt(Math.abs(num5));
                         final double den = den1*den2;
-                        final double tempaa = 2*FastMath.acos(num/den)*180/Math.PI;
+                        final double tempaa = 2*Math.acos(num/den)*180/Math.PI;
                         final double GD_rv = tempaa/180;
 
                         // Compute Geodesic distance between K_T and K_d
@@ -353,7 +352,7 @@ public final class GRVIOp extends Operator implements QuadPolProcessor {
                         final double num9 = num8[0][0] + num8[1][1] + num8[2][2] + num8[3][3]; //trace of matrix
                         final double den3 = Math.sqrt(Math.abs(num9));
                         final double den4 = den1*den3;
-                        final double tempaa1 = 2*FastMath.acos(num7/den4)*180/Math.PI;
+                        final double tempaa1 = 2*Math.acos(num7/den4)*180/Math.PI;
                         final double GD_d = tempaa1/180;
 
                         // Compute Geodesic distance between K_T and K_nd
@@ -367,7 +366,7 @@ public final class GRVIOp extends Operator implements QuadPolProcessor {
                         final double num9nd = num8nd[0][0] + num8nd[1][1] + num8nd[2][2] + num8nd[3][3]; //trace of matrix
                         final double den3nd = Math.sqrt(Math.abs(num9nd));
                         final double den4nd = den1*den3nd;
-                        final double tempaa1nd = 2*FastMath.acos(num7nd/den4nd)*180/Math.PI;
+                        final double tempaa1nd = 2*Math.acos(num7nd/den4nd)*180/Math.PI;
                         final double GD_nd = tempaa1nd/180;
 
                         // Compute Geodesic distance between K_T and K_c
@@ -381,7 +380,7 @@ public final class GRVIOp extends Operator implements QuadPolProcessor {
                         final double num9c = num8c[0][0] + num8c[1][1] + num8c[2][2] + num8c[3][3]; //trace of matrix
                         final double den3c = Math.sqrt(Math.abs(num9c));
                         final double den4c = den1*den3c;
-                        final double tempaa1c = 2*FastMath.acos(num7c/den4c)*180/Math.PI;
+                        final double tempaa1c = 2*Math.acos(num7c/den4c)*180/Math.PI;
                         final double GD_c = tempaa1c/180;
 
                         // Compute Geodesic distance between K_T and K_t
@@ -395,7 +394,7 @@ public final class GRVIOp extends Operator implements QuadPolProcessor {
                         final double num9t = num8t[0][0] + num8t[1][1] + num8t[2][2] + num8t[3][3]; //trace of matrix
                         final double den3t = Math.sqrt(Math.abs(num9t));
                         final double den4t = den1*den3t;
-                        final double tempaa1t = 2*FastMath.acos(num7t/den4t)*180/Math.PI;
+                        final double tempaa1t = 2*Math.acos(num7t/den4t)*180/Math.PI;
                         final double GD_t = tempaa1t/180;
 
 
@@ -403,11 +402,11 @@ public final class GRVIOp extends Operator implements QuadPolProcessor {
                         final Double[] gds = { GD_t, GD_c, GD_nd, GD_d };
                         final double a = Collections.max(Arrays.asList(gds));
                         final double b = Collections.min(Arrays.asList(gds));
-                        final double beta = FastMath.pow(b/a, 2);
+                        final double beta = Math.pow(b/a, 2);
 
 
                         // GRVI final calculation
-                        final double gRVI = (1 - GD_rv) * FastMath.pow(beta, GD_rv);
+                        final double gRVI = (1 - GD_rv) * Math.pow(beta, GD_rv);
 
 
 

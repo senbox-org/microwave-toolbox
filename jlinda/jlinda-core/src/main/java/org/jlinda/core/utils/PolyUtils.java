@@ -1,6 +1,5 @@
 package org.jlinda.core.utils;
 
-import org.apache.commons.math3.util.FastMath;
 import org.ejml.data.DMatrixRMaj;
 import org.ejml.dense.row.CommonOps_DDRM;
 import org.ejml.interfaces.linsol.LinearSolverDense;
@@ -44,7 +43,7 @@ public class PolyUtils {
     }
 
     public static int numberOfCoefficients(final int degree) {
-        return (int) (0.5 * (FastMath.pow(degree + 1, 2) + degree + 1));
+        return (int) (0.5 * (Math.pow(degree + 1, 2) + degree + 1));
     }
 
     /**
@@ -272,13 +271,13 @@ public class PolyUtils {
                 for (j = 0; j < columns; j++) {
                     double y1 = y[j];
                     double c00pc01y1 = c00 + c01 * y1;
-                    double c02y2 = c02 * FastMath.pow(y1, 2);
+                    double c02y2 = c02 * Math.pow(y1, 2);
                     double c11y1 = c11 * y1;
                     for (i = 0; i < rows; i++) {
                         double x1 = x[i];
                         result[i][j] = c00pc01y1
                                 + c10 * x1
-                                + c20 * FastMath.pow(x1, 2)
+                                + c20 * Math.pow(x1, 2)
                                 + c11y1 * x1
                                 + c02y2;
                     }
@@ -297,7 +296,7 @@ public class PolyUtils {
                 c03 = coeff[9];
                 for (j = 0; j < columns; j++) {
                     double y1 = y[j];
-                    double y2 = FastMath.pow(y1, 2);
+                    double y2 = Math.pow(y1, 2);
                     double c00pc01y1 = c00 + c01 * y1;
                     double c02y2 = c02 * y2;
                     double c11y1 = c11 * y1;
@@ -306,7 +305,7 @@ public class PolyUtils {
                     double c03y3 = c03 * y1 * y2;
                     for (i = 0; i < rows; i++) {
                         double x1 = x[i];
-                        double x2 = FastMath.pow(x1, 2);
+                        double x2 = Math.pow(x1, 2);
                         result[i][j] = c00pc01y1
                                 + c10 * x1
                                 + c20 * x2
@@ -338,7 +337,7 @@ public class PolyUtils {
                 c04 = coeff[14];
                 for (j = 0; j < columns; j++) {
                     double y1 = y[j];
-                    double y2 = FastMath.pow(y1, 2);
+                    double y2 = Math.pow(y1, 2);
                     double c00pc01y1 = c00 + c01 * y1;
                     double c02y2 = c02 * y2;
                     double c11y1 = c11 * y1;
@@ -351,7 +350,7 @@ public class PolyUtils {
                     double c04y4 = c04 * y2 * y2;
                     for (i = 0; i < rows; i++) {
                         double x1 = x[i];
-                        double x2 = FastMath.pow(x1, 2);
+                        double x2 = Math.pow(x1, 2);
                         result[i][j] = c00pc01y1
                                 + c10 * x1
                                 + c20 * x2
@@ -393,7 +392,7 @@ public class PolyUtils {
                 c05 = coeff[20];
                 for (j = 0; j < columns; j++) {
                     double y1 = y[j];
-                    double y2 = FastMath.pow(y1, 2);
+                    double y2 = Math.pow(y1, 2);
                     double y3 = y2 * y1;
                     double c00pc01y1 = c00 + c01 * y1;
                     double c02y2 = c02 * y2;
@@ -412,7 +411,7 @@ public class PolyUtils {
                     double c05y5 = c05 * y3 * y2;
                     for (i = 0; i < rows; i++) {
                         double x1 = x[i];
-                        double x2 = FastMath.pow(x1, 2);
+                        double x2 = Math.pow(x1, 2);
                         double x3 = x1 * x2;
                         result[i][j] = c00pc01y1
                                 + c10 * x1
@@ -759,7 +758,7 @@ public class PolyUtils {
             int coeffIndex = 0;
             for (int l = 0; l <= degree; l++) {
                 for (int k = 0; k <= l; k++) {
-                    sum += coeff[coeffIndex] * FastMath.pow(x, (double) (l - k)) * FastMath.pow(y, (double) k);
+                    sum += coeff[coeffIndex] * Math.pow(x, (double) (l - k)) * Math.pow(y, (double) k);
                     coeffIndex++;
                 }
             }

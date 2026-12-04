@@ -1,6 +1,5 @@
 package org.jlinda.core.utils;
 
-import org.apache.commons.math3.util.FastMath;
 import org.ejml.data.DMatrixRMaj;
 import org.jlinda.core.Window;
 import org.junit.Assert;
@@ -23,7 +22,7 @@ public class MathUtilsTest {
 
     final static double VALUE = 2;
     final static double EXPONENT = 2;
-    final static double DELTA = FastMath.pow(10, -6);
+    final static double DELTA = Math.pow(10, -6);
 
     /// for RAMP ///
     static int nRows;
@@ -54,8 +53,8 @@ public class MathUtilsTest {
     @BeforeClass
     public static void defineExpectedValues() {
 
-        powerOfTwo_EXPECTED = FastMath.pow(VALUE, EXPONENT);
-        notPowerOfTwo_EXPECTED = FastMath.pow(VALUE, EXPONENT) - 1;
+        powerOfTwo_EXPECTED = Math.pow(VALUE, EXPONENT);
+        notPowerOfTwo_EXPECTED = Math.pow(VALUE, EXPONENT) - 1;
         evenVal_EXPECTED = 8;
         oddVal_EXPECTED = 7;
 

@@ -1,6 +1,5 @@
 package org.jlinda.core.coregistration.utils;
 
-import org.apache.commons.math3.util.FastMath;
 import org.esa.snap.core.util.SystemUtils;
 import org.ejml.data.DMatrixRMaj;
 import org.jlinda.core.Window;
@@ -264,7 +263,7 @@ public class CoregistrationUtils {
             for (p = P; p < twoP; ++p) {
                 double realPart = magMaster.get(twoL - 1 - l, twoP - 1 - p);
                 double imagPart = magMask.get(l - L, p - P);
-                master2.put(l, p, FastMath.pow(realPart, 2), FastMath.pow(imagPart, 2));
+                master2.put(l, p, Math.pow(realPart, 2), Math.pow(imagPart, 2));
             }
         }
 
@@ -419,7 +418,7 @@ public class CoregistrationUtils {
                 for (int k = 0; k < MasksizeL; k++) {
                     for (int l = 0; l < MasksizeP; l++) {
                         cohs1s2 += (Master2.get(k, l) * Mask2.get(k, l));
-                        cohs1s1 += FastMath.pow(Master2.get(k, l), 2);
+                        cohs1s1 += Math.pow(Master2.get(k, l), 2);
                     }
                 }
                 coher.set(i, j, cohs1s2 / Math.sqrt(cohs1s1 * normmask)); // [-1 1]

@@ -1,6 +1,5 @@
 package org.jlinda.core.coregistration.estimation;
 
-import org.apache.commons.math3.util.FastMath;
 import org.jlinda.core.utils.PolyUtils;
 import java.util.List;
 
@@ -29,7 +28,7 @@ public class SystemOfEquations {
             int index = 0;
             for (int p = 0; p <= degree; p++) {
                 for (int q = 0; q <= p; q++) {
-                    A[i][index] = FastMath.pow(linei, p - q) * FastMath.pow(pixeli, q);
+                    A[i][index] = Math.pow(linei, p - q) * Math.pow(pixeli, q);
                     index++;
                 }
             }

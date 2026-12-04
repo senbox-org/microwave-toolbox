@@ -1,6 +1,5 @@
 package org.jlinda.core.geocode;
 
-import org.apache.commons.math3.util.FastMath;
 import org.esa.snap.core.util.SystemUtils;
 import org.ejml.data.DMatrixRMaj;
 import org.ejml.interfaces.linsol.LinearSolverDense;
@@ -236,7 +235,7 @@ public class Slant2Height {
             int index = 0;
             for (int j = 0; j <= degree2D; j++) {
                 for (int k = 0; k <= j; k++) {
-                    A.set(i, index, FastMath.pow(posL, j - k) * FastMath.pow(posP, k));
+                    A.set(i, index, Math.pow(posL, j - k) * Math.pow(posP, k));
                     index++;
                 }
             }

@@ -17,7 +17,6 @@ package org.csa.rstb.io.radarsat1;
 
 import Jama.Matrix;
 import com.bc.ceres.core.VirtualDir;
-import org.apache.commons.math3.util.FastMath;
 import eu.esa.sar.commons.io.SARReader;
 import eu.esa.sar.commons.product.Missions;
 import eu.esa.sar.io.binary.BinaryFileReader;
@@ -727,7 +726,7 @@ class RadarsatProductDirectory extends CEOSProductDirectory {
             for (int i = 0; i < gridWidth; i++) {
                 final double RS = rangeDist[k];
                 final double a = ((h * h) - (RS * RS) + (2.0 * r * h)) / (2.0 * RS * r);
-                angles[k] = (float) (FastMath.acos(a) * Constants.RTOD);
+                angles[k] = (float) (Math.acos(a) * Constants.RTOD);
                 k++;
             }
         }
@@ -756,7 +755,7 @@ class RadarsatProductDirectory extends CEOSProductDirectory {
     private static double calculateEarthRadius(BinaryRecord sceneRec) {
 
         final double platLat = sceneRec.getAttributeDouble("Sensor platform geodetic latitude at nadir");
-        final double a = FastMath.tan(platLat * Constants.DTOR);
+        final double a = Math.tan(platLat * Constants.DTOR);
         final double a2 = a * a;
         final double ellipmin = Constants.semiMinorAxis;
         final double ellipmin2 = ellipmin * ellipmin;

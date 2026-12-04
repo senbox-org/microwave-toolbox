@@ -1,6 +1,5 @@
 package org.jlinda.core;
 
-import org.apache.commons.math3.util.FastMath;
 import org.esa.snap.core.datamodel.*;
 import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import org.esa.snap.engine_utilities.gpf.OperatorUtils;
@@ -571,7 +570,7 @@ public final class SLCImage {
         // Convert range pixel to fDC (1 is first pixel, can be ovs)
         public double pix2fdc(double pixel) {
             final double tau = (pixel - 1.0) / (rsr2x / 2.0);// two-way time
-            return f_DC_a0 + (f_DC_a1 * tau) + (f_DC_a2 * FastMath.pow(tau, 2));
+            return f_DC_a0 + (f_DC_a1 * tau) + (f_DC_a2 * Math.pow(tau, 2));
         }
 
     }
