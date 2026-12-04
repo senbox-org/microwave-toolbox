@@ -24,6 +24,8 @@
     <indexitem text="Geolocation Grid Terrain Correction" target="GeolocationGridGeocodingOp"/>
     <indexitem text="GSLC Terrain Correction" target="GSLCGeocodingOp"/>
     <indexitem text="GSLC-Terrain-Correction (GPT operator)" target="GSLCGeocodingOp"/>
+    <indexitem text="Inverse-PFA (GPT operator)" target="InversePFAOp"/>
+    <indexitem text="Inverse-PFA Reformat" target="InversePFAOp"/>
     <indexitem text="Mosaic" target="MosaicOp"/>
     <indexitem text="Multi-Temporal Speckle Filter" target="MultiTemporalSpeckleFilterOp"/>
     <indexitem text="Multi-Temporal-Speckle-Filter (GPT operator)" target="MultiTemporalSpeckleFilterOp"/>
