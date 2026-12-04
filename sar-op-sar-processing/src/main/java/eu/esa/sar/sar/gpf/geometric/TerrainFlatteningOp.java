@@ -102,8 +102,8 @@ public final class TerrainFlatteningOp extends Operator {
     @Parameter(label = "DEM No Data Value", defaultValue = "0")
     private double externalDEMNoDataValue = 0;
 
-    @Parameter(label = "External DEM Apply EGM", defaultValue = "false")
-    private Boolean externalDEMApplyEGM = false;
+    @Parameter(label = "External DEM Apply EGM", defaultValue = "true")
+    private Boolean externalDEMApplyEGM = true;
 
     @Parameter(defaultValue = "false", label = "Output Simulated Image")
     private Boolean outputSimulatedImage = false;
@@ -197,6 +197,13 @@ public final class TerrainFlatteningOp extends Operator {
             validator.checkIfMapProjected(false);
             SARGeometryValidator.checkIfTerrainCorrected(sourceProduct, OperatorSpi.getOperatorAlias(getClass()));
 
+            if ("PFA".equals(AbstractMetadata.getAbstractedMetadata(sourceProduct)
+                    .getAttributeString(AbstractMetadata.algorithm, ""))) {
+                throw new OperatorException("Source is a PFA-focused product (e.g. Umbra SICD). " +
+                        "Run the Inverse-PFA Reformat operator first to obtain a zero-Doppler SLC, " +
+                        "then re-run Terrain Flattening.");
+            }
+
             PolBandUtils.MATRIX sourceProductType = PolBandUtils.getSourceProductType(sourceProduct);
             if (sourceProductType.equals(PolBandUtils.MATRIX.T3) || sourceProductType.equals(PolBandUtils.MATRIX.C3)
                     || sourceProductType.equals(PolBandUtils.MATRIX.C2)) {
@@ -217,7 +224,7 @@ public final class TerrainFlatteningOp extends Operator {
             }
 
             if (externalDEMApplyEGM == null) {
-                externalDEMApplyEGM = false;
+                externalDEMApplyEGM = true;
             }
 
             selectedResampling = ResamplingFactory.createResampling(demResamplingMethod);

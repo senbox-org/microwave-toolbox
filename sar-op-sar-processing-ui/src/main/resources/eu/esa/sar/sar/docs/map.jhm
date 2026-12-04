@@ -5,6 +5,9 @@
 
 <map version="2.0">
 
+    <!--Reformat Operators-->
+    <mapID target="InversePFAOp" url="operators/InversePFAOp.html"/>
+
     <!--Geometric Operators-->
     <mapID target="RangeDopplerGeocodingOp" url="operators/RangeDopplerGeocodingOp.html"/>
     <mapID target="GSLCGeocodingOp" url="operators/GSLCGeocodingOp.html"/>

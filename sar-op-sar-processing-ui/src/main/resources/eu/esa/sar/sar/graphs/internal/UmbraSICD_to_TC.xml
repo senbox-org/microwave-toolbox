@@ -1,0 +1,57 @@
+<graph id="UmbraSICD_to_TC">
+    <version>1.0</version>
+    <node id="Read">
+        <operator>Read</operator>
+        <sources/>
+        <parameters>
+            <file>${input}</file>
+        </parameters>
+    </node>
+    <node id="InversePFA">
+        <operator>Inverse-PFA</operator>
+        <sources>
+            <sourceProduct refid="Read"/>
+        </sources>
+        <parameters>
+            <demName>Copernicus 30m Global DEM</demName>
+            <demResamplingMethod>BILINEAR_INTERPOLATION</demResamplingMethod>
+            <sincHalfWidth>4</sincHalfWidth>
+            <anchorStep>16</anchorStep>
+            <trimFadedEdges>true</trimFadedEdges>
+            <edgeFadeThreshold>1.0</edgeFadeThreshold>
+        </parameters>
+    </node>
+    <node id="Calibration">
+        <operator>Calibration</operator>
+        <sources>
+            <sourceProduct refid="InversePFA"/>
+        </sources>
+        <parameters>
+            <outputSigmaBand>true</outputSigmaBand>
+        </parameters>
+    </node>
+    <node id="Terrain-Correction">
+        <operator>Terrain-Correction</operator>
+        <sources>
+            <sourceProduct refid="Calibration"/>
+        </sources>
+        <parameters>
+            <demName>Copernicus 30m Global DEM</demName>
+            <imgResamplingMethod>BILINEAR_INTERPOLATION</imgResamplingMethod>
+            <demResamplingMethod>BILINEAR_INTERPOLATION</demResamplingMethod>
+            <pixelSpacingInMeter>0.0</pixelSpacingInMeter>
+            <mapProjection>WGS84(DD)</mapProjection>
+            <nodataValueAtSea>false</nodataValueAtSea>
+        </parameters>
+    </node>
+    <node id="Write">
+        <operator>Write</operator>
+        <sources>
+            <sourceProduct refid="Terrain-Correction"/>
+        </sources>
+        <parameters>
+            <file>${output}</file>
+            <formatName>BEAM-DIMAP</formatName>
+        </parameters>
+    </node>
+</graph>
