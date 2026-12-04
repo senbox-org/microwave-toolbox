@@ -21,6 +21,7 @@ import org.esa.snap.core.dataio.ProductReaderPlugIn;
 import org.esa.snap.core.datamodel.Band;
 import org.esa.snap.core.datamodel.Product;
 import org.esa.snap.core.datamodel.ProductData;
+import org.esa.snap.engine_utilities.util.ZipUtils;
 
 import java.io.File;
 import java.io.IOException;
@@ -74,15 +75,24 @@ public class UmbraProductReader extends SARReader {
     @Override
     protected Product readProductNodesImpl() throws IOException {
         try {
-            Path inputPath = getPathFromInput(getInput());
-            File inputFile = UmbraReaderPlugIn.findMetadataFile(inputPath.toFile());
+            final Path inputPath = getPathFromInput(getInput());
+            final File input = inputPath.toFile();
+            final File headerFile;
+            if (ZipUtils.isZip(input)) {
+                headerFile = input;
+            } else {
+                headerFile = UmbraReaderPlugIn.findMetadataFile(input);
+                if (headerFile == null) {
+                    throw new IOException("no Umbra metadata (*_METADATA.json, *_MM.json or *.stac.v2.json) found for " + input);
+                }
+            }
 
-            dataDir = createDirectory(inputPath.toFile(), inputFile);
+            dataDir = createDirectory(input, headerFile);
             dataDir.readProductDirectory();
             final Product product = dataDir.createProduct();
 
             product.getGcpGroup();
-            product.setFileLocation(inputFile);
+            product.setFileLocation(input.isDirectory() ? headerFile : input);
             product.setProductReader(this);
 
             return product;

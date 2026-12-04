@@ -17,56 +17,104 @@
 </table>
 
 <h3>Purpose</h3>
-<p>Resample a SICD product produced with the Polar Format Algorithm (PFA) onto a
-zero-Doppler slant-range / azimuth-time grid. The output is a Single Look Complex
-(SLC) product directly consumable by SNAP's Range-Doppler operators (Terrain
-Correction, Calibration, InSAR).</p>
+<p>Resamples a SICD product formed with the Polar Format Algorithm (PFA), such as an Umbra
+spotlight SICD, onto a zero-Doppler slant-range / azimuth-time grid. The output is a Single Look
+Complex (SLC) product that the Range-Doppler operators accept: Calibration, Multilook,
+Terrain-Flattening and Terrain-Correction. These operators refuse a PFA product directly, because
+a PFA image is not laid out in slant range and zero-Doppler time.</p>
 
-<h3>When to use</h3>
-<p>Use this operator on Umbra Spotlight SICD products, or any SICD with
-<code>Grid.Type = PLANE</code> and <code>Grid.ImagePlane = GROUND</code>, where the
-abstracted metadata field <code>algorithm</code> equals <code>"PFA"</code>.</p>
+<h3>How it works</h3>
+<p>For each output pixel (zero-Doppler time, slant range), the operator finds the ground point
+on the terrain, using the DEM heights, and projects it into the SICD with the SICD image-to-scene
+model (SICD Volume 3, polar-angle / spatial-frequency formulation). The complex SICD samples are
+then interpolated there with a windowed-sinc kernel. Because Umbra spotlights are strongly
+squinted, where a ground point falls in the PFA image depends on its height (on the order of 15
+rows and 50 columns per 500 m). For this reason the reformat always uses a DEM. The ground point is
+found by a bracketed search of the height, so slopes steeper than the incidence angle are followed as well; in
+layover, where several ground points share an output pixel, one of them is used.</p>
+<p>Where the DEM has no data (the sea, or outside an external DEM) the terrain is put at sea level (the EGM96
+geoid). A DEM without data at the scene centre of a scene more than 100 m above sea level does not cover the
+scene and is refused; missing data at the image corners is reported in the log.</p>
+<p>The exact geometry is computed on a coarse grid of output pixels (the geometry grid step) and
+interpolated in between.</p>
+<p>Only the SICD's valid data is used: the ValidData polygon when the SICD has one (Umbra SICDs from 2023 and
+some later ones hold fill outside a sheared polygon), otherwise the whole image. Umbra SICDs also fade at every
+edge of their data: over the outer 2–8% the power rolls off from the interior level to the noise floor, 20–40 dB
+lower. The SICD calibration does not compensate it, so σ⁰ there is too low. By default the operator leaves this
+border out. For each edge it profiles the power (the median across the middle of that edge) from the boundary of
+the valid data to its centre. It trims up to the first distance where the power is no longer well below the SICD
+noise level (5 dB, or 30 dB below the centre level when the SICD gives no noise level) and is within the edge fade
+threshold of the level just inside it. Scene content, dark water included, is never well below the noise level, so
+a calm sea along an edge is kept. A broad brightness gradient across the scene, from illumination or from the scene
+itself, is not trimmed either. A dark strip that starts while the edge is still fading and is narrower than about
+5% of the image is trimmed with the fade. The output grid covers only the kept data; output pixels that map outside
+it are no-data (0). Measuring the edges reads a few thousand small pieces of the SICD and takes several
+seconds.</p>
 
 <h3>Input requirements</h3>
 <ul>
-    <li>Source product opened by the Umbra SICD reader (or any reader that sets
-        <code>algorithm = "PFA"</code> and surfaces the SICD XML into
-        <code>original_product_metadata</code>).</li>
-    <li>Real and imaginary bands (Unit = REAL / IMAGINARY).</li>
-    <li>SICD XML subtree containing PFA, Grid, GeoData, SCPCOA, Timeline,
-        ImageFormation, and RadarCollection blocks.</li>
+    <li>A SICD opened by the SICD reader (abstracted metadata <code>algorithm = "PFA"</code>), with
+        the SICD XML in <code>original_product_metadata/SICD</code>.</li>
+    <li>One pair of real and imaginary bands covering the full SICD image.</li>
 </ul>
 
 <h3>Parameters</h3>
 <table border="1">
     <tr><th>Parameter</th><th>Default</th><th>Description</th></tr>
-    <tr><td>Output azimuth samples</td><td>Source N_az</td><td>Output line count.</td></tr>
-    <tr><td>Output range samples</td><td>Source N_rg</td><td>Output sample count.</td></tr>
-    <tr><td>Output sampling</td><td>native</td><td><code>native</code>, <code>square_pixels_slant</code>, or <code>custom</code>.</td></tr>
-    <tr><td>Sinc kernel half-width</td><td>8</td><td>Knab-windowed sinc kernel half-width (4-16).</td></tr>
-    <tr><td>Apply phase correction</td><td>true</td><td>Off only for debugging. InSAR requires this on.</td></tr>
-    <tr><td>Anchor grid step</td><td>64</td><td>Anchor grid stride in output pixels. Smaller = more accurate, slower.</td></tr>
+    <tr><td>Range spacing [m]</td><td>SICD row spacing</td><td>Output slant-range sample spacing.</td></tr>
+    <tr><td>Azimuth spacing [m]</td><td>SICD column spacing</td><td>Output azimuth sample spacing on the ground; sets the line time interval.</td></tr>
+    <tr><td>Digital Elevation Model</td><td>Copernicus 30m Global DEM</td><td>Terrain heights for the reformat. Use the same DEM as in Terrain-Correction.</td></tr>
+    <tr><td>DEM Resampling Method</td><td>Bilinear</td><td>DEM interpolation.</td></tr>
+    <tr><td>External DEM / No Data Value</td><td></td><td>External DEM file and its no-data value, used when the
+        Digital Elevation Model is <code>External DEM</code> (a file with another DEM selected is refused).</td></tr>
+    <tr><td>External DEM Apply EGM</td><td>true</td><td>Add the EGM96 geoid to the external DEM heights. Turn it off
+        when the heights are already ellipsoidal. Use the same setting as in Terrain-Correction.</td></tr>
+    <tr><td>Sinc half-width</td><td>4</td><td>Half-width of the windowed-sinc interpolation kernel (3, 4, 6 or 8 samples).</td></tr>
+    <tr><td>Geometry grid step [pixels]</td><td>16</td><td>The exact geometry is computed every N output pixels and interpolated in between.</td></tr>
+    <tr><td>Trim faded edges</td><td>true</td><td>Leave out the faded border of the SICD (see How it works).
+        Turn it off to keep all the valid data, faded border included.</td></tr>
+    <tr><td>Edge fade threshold [dB]</td><td>1.0</td><td>How far the power at a kept edge may be below the level just
+        inside it. A larger value keeps more of the roll-off, with σ⁰ too low there by up to that amount; a smaller
+        value can also trim into a scene with a strong brightness gradient.</td></tr>
 </table>
 
 <h3>Output</h3>
-<p>A complex SLC with:</p>
 <ul>
-    <li><code>algorithm = "zero-Doppler (Inverse-PFA from SICD)"</code></li>
-    <li>Slant range to first pixel, range sampling rate, PRF, and line time interval
-        set to the new grid's parameters.</li>
-    <li>Tie-point grids: <code>slant_range_time</code>, <code>incident_angle</code>,
-        <code>zero_doppler_time</code>.</li>
-    <li>Tie-point geocoding from the new grid's scene corners.</li>
-    <li>Doppler centroid coefficients = [0.0] (now actually zero-Doppler, not just labeled).</li>
+    <li>Complex bands <code>i_&lt;pol&gt;</code> / <code>q_&lt;pol&gt;</code> plus a virtual intensity band,
+        product type SLC, named <code>&lt;source&gt;_ZD</code>.</li>
+    <li>Abstracted metadata of a zero-Doppler SLC: first/last line time, line time interval, slant
+        range to first pixel, range/azimuth spacing, orbit state vectors covering the image,
+        <code>algorithm = "PFA reformatted to zero-Doppler (Inverse-PFA)"</code>, and
+        <code>bistatic_correction_applied = 1</code>. The SICD geometry has no bistatic term, so the
+        geocoders must not add one.</li>
+    <li>Tie-point grids <code>latitude</code>, <code>longitude</code>, <code>incident_angle</code>,
+        <code>slant_range_time</code>, and the calibration grids <code>beta0_scale</code>,
+        <code>sigma0_scale</code> and <code>gamma0_scale</code> derived from the SICD Radiometric block.
+        Calibration uses these grids.</li>
 </ul>
+
+<h3>Accuracy</h3>
+<p>For the Umbra validation products, Terrain-Correction of the reformatted product agrees with
+the SICD projected directly onto the DEM to within 2 m (fixture: 0.4 m).</p>
+<p>Umbra's own GEC products are projected onto the plane through the SICD scene centre point. Umbra
+sets that point's height close to the orthometric height, not the ellipsoidal one. Where the geoid
+is large, the GEC is therefore displaced from SNAP's terrain-corrected output. Over the Miami test
+scene, with a geoid of about −27 m, the GEC is displaced by about 33 m.</p>
 
 <h3>Limitations</h3>
 <ul>
-    <li>Ground-plane PFA only. Slant-plane SICDs are rejected at <code>initialize()</code>.</li>
-    <li>No STDeskew unwind &mdash; products with <code>PFA.STDeskew.Applied = true</code> are rejected.</li>
-    <li>Single polarization per run.</li>
-    <li>CPU only.</li>
-    <li>Output keeps the SICD's radiometric scaling; run Calibration downstream as usual.</li>
+    <li>PFA SICDs only; other image formation algorithms are refused. SICDs with a non-zero
+        <code>Grid DeltaKCOAPoly</code> (spectrally skewed, beyond rounding noise) are refused. The Umbra SICDs
+        tested have it zero or at rounding level.</li>
+    <li>Calibration needs the SICD <code>Radiometric</code> block. Some early Umbra SICDs have none
+        (Panama Canal 2023-04-01); their reformatted products cannot be calibrated.</li>
+    <li>The <code>incident_angle</code> grid gives the incidence of the actual (squinted) imaging geometry.
+        Terrain-Flattening models the illumination in the zero-Doppler plane, which differs from the
+        squinted geometry of strongly squinted spotlights. Terrain-Flattening of reformatted Umbra products has
+        not been validated yet: in the tests so far it over-corrects.</li>
+    <li>The output phase is not referenced to zero-Doppler. The product is intended for detected
+        (amplitude / intensity) processing. Interferometry of reformatted Umbra products is not supported.</li>
+    <li>Single polarization per SICD.</li>
 </ul>
 
 <br>

@@ -75,9 +75,10 @@ public class TestUmbraSICDProductReaderPlugIn extends AbstractProductReaderPlugI
 
     @Test
     public void testValidDecodeQualification() {
-        isValidDecodeQualification(inputSICD);
         isValidDecodeQualification(inputSIDD);
-        isValidDecodeQualification(inputCPHD);
+        // SICD goes to UmbraSICDNativeReaderPlugIn; CPHD has no reader yet
+        isInValidDecodeQualification(inputSICD);
+        isInValidDecodeQualification(inputCPHD);
 
         isInValidDecodeQualification(inputSmallFolder);
         isInValidDecodeQualification(inputFolder);

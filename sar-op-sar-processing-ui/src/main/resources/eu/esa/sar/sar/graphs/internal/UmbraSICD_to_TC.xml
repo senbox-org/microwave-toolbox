@@ -13,9 +13,12 @@
             <sourceProduct refid="Read"/>
         </sources>
         <parameters>
-            <interpolatorRangeKernelSize>8</interpolatorRangeKernelSize>
-            <applyPhaseCorrection>true</applyPhaseCorrection>
-            <anchorGridStep>64</anchorGridStep>
+            <demName>Copernicus 30m Global DEM</demName>
+            <demResamplingMethod>BILINEAR_INTERPOLATION</demResamplingMethod>
+            <sincHalfWidth>4</sincHalfWidth>
+            <anchorStep>16</anchorStep>
+            <trimFadedEdges>true</trimFadedEdges>
+            <edgeFadeThreshold>1.0</edgeFadeThreshold>
         </parameters>
     </node>
     <node id="Calibration">
@@ -33,11 +36,12 @@
             <sourceProduct refid="Calibration"/>
         </sources>
         <parameters>
-            <demName>SRTM 1Sec HGT</demName>
+            <demName>Copernicus 30m Global DEM</demName>
             <imgResamplingMethod>BILINEAR_INTERPOLATION</imgResamplingMethod>
             <demResamplingMethod>BILINEAR_INTERPOLATION</demResamplingMethod>
             <pixelSpacingInMeter>0.0</pixelSpacingInMeter>
             <mapProjection>WGS84(DD)</mapProjection>
+            <nodataValueAtSea>false</nodataValueAtSea>
         </parameters>
     </node>
     <node id="Write">

@@ -76,7 +76,10 @@ public class UmbraSICDProductReader extends SARReader {
         try {
             Path inputPath = getPathFromInput(getInput());
             File inputFile = inputPath.toFile();
-            File metadataFile = UmbraSICDReaderPlugIn.findMetadataFile(inputFile);
+            final File metadataFile = UmbraReaderPlugIn.findCollectMetadataFile(inputFile);
+            if (metadataFile == null) {
+                throw new IOException("no Umbra metadata (*_METADATA.json, *_MM.json or *.stac.v2.json) found next to " + inputFile);
+            }
 
             dataDir = createDirectory(inputFile, metadataFile);
             dataDir.readProductDirectory();

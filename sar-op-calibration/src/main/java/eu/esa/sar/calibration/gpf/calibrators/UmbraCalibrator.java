@@ -98,7 +98,8 @@ public class UmbraCalibrator extends BaseCalibrator implements Calibrator {
             if (!tpgPath) {
                 // Fallback: constant scale from abstracted metadata. Used for GEC.
                 constantScale = absRoot.getAttributeDouble(AbstractMetadata.calibration_factor, 0.0);
-                if (constantScale <= 0.0) {
+                // NO_METADATA is the abstracted header's placeholder, not a calibration constant
+                if (constantScale <= 0.0 || constantScale == AbstractMetadata.NO_METADATA) {
                     throw new OperatorException("Umbra source has no calibration metadata. " +
                             "For SICD sources, run Inverse-PFA Reformat first; for GEC sources, " +
                             "ensure the reader exposes calibration_factor.");

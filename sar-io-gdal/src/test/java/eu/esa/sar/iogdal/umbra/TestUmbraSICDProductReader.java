@@ -18,22 +18,22 @@ package eu.esa.sar.iogdal.umbra;
 import eu.esa.sar.commons.test.ProductValidator;
 import eu.esa.sar.commons.test.ReaderTest;
 import eu.esa.sar.commons.test.TestData;
+import com.bc.ceres.annotation.STTM;
+import org.esa.snap.core.datamodel.GeoPos;
 import org.esa.snap.core.datamodel.MetadataElement;
+import org.esa.snap.core.datamodel.PixelPos;
 import org.esa.snap.core.datamodel.Product;
 import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
-import org.esa.snap.engine_utilities.gpf.OperatorUtils;
 import org.junit.Before;
 import org.junit.Test;
 
 import java.io.File;
 
 import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertNotNull;
-import static org.junit.Assert.assertNull;
 import static org.junit.Assume.assumeTrue;
 
 /**
- * Test Product Reader.
+ * Test Umbra SIDD reading (SICD is covered by TestUmbraSICDNativeProductReader).
  *
  * @author lveci
  */
@@ -50,53 +50,13 @@ public class TestUmbraSICDProductReader extends ReaderTest {
     @Before
     public void setUp() {
         // If the file does not exist: the test will be ignored
-        assumeTrue(inputSICD + " not found", inputSICD.exists());
         assumeTrue(inputSIDD + " not found", inputSIDD.exists());
-        assumeTrue(inputCPHD + " not found", inputCPHD.exists());
     }
 
     public TestUmbraSICDProductReader() {
         super(new UmbraSICDReaderPlugIn());
     }
 
-
-    @Test
-    public void testOpeningSICD() throws Exception {
-        try(Product prod = testReader(inputSICD.toPath())) {
-
-            final ProductValidator validator = new ProductValidator(prod, productOptions);
-            validator.validateProduct();
-            //validator.validateMetadata();
-            validator.validateBands(new String[]{"i_VV", "q_VV", "Intensity_VV"});
-
-            final MetadataElement absRoot = AbstractMetadata.getAbstractedMetadata(prod);
-
-            // Real metadata that must remain
-            assertEquals("PFA", absRoot.getAttributeString(AbstractMetadata.algorithm));
-            assertEquals("SICD", absRoot.getAttributeString(AbstractMetadata.PRODUCT_TYPE));
-            assertEquals("COMPLEX", absRoot.getAttributeString(AbstractMetadata.SAMPLE_TYPE));
-
-            // OSVs must still be present (synthesized from ARP polynomial — physically correct)
-            final MetadataElement osvList = absRoot.getElement(AbstractMetadata.orbit_state_vectors);
-            assertNotNull(osvList);
-            assertEquals(21, osvList.getNumElements());
-
-            // Fake fields must be GONE
-            assertEquals("Doppler centroid polynomial was synthesized as zero — must be absent for PFA",
-                    0, absRoot.getElement(AbstractMetadata.dop_coefficients).getNumElements());
-            assertEquals("slant_range_to_first_pixel must be NO_METADATA for a PFA product",
-                    AbstractMetadata.NO_METADATA, absRoot.getAttributeDouble(AbstractMetadata.slant_range_to_first_pixel),
-                    1e-9);
-            assertEquals("bistatic_correction_applied must be 0 for a PFA product",
-                    0, absRoot.getAttributeInt(AbstractMetadata.bistatic_correction_applied));
-            assertNull("slant_range_time TPG must not be synthesized for PFA",
-                    prod.getTiePointGrid(OperatorUtils.TPG_SLANT_RANGE_TIME));
-            assertNull("incident_angle TPG must not be synthesized for PFA",
-                    prod.getTiePointGrid(OperatorUtils.TPG_INCIDENT_ANGLE));
-            assertNull("zero_doppler_time TPG must not be synthesized for PFA",
-                    prod.getTiePointGrid("zero_doppler_time"));
-        }
-    }
 
     @Test
     public void testOpeningSIDD() throws Exception {
@@ -106,6 +66,25 @@ public class TestUmbraSICDProductReader extends ReaderTest {
             validator.validateProduct();
             //validator.validateMetadata();
             validator.validateBands(new String[]{"Amplitude_VV", "Intensity_VV"});
+        }
+    }
+
+    @Test
+    @STTM("SNAP-4345")
+    public void siddMetadataGeocodingAndTimes() throws Exception {
+        try (Product prod = testReader(inputSIDD.toPath())) {
+            final MetadataElement abs = AbstractMetadata.getAbstractedMetadata(prod);
+            assertEquals(prod.getSceneRasterWidth(), abs.getAttributeInt(AbstractMetadata.num_samples_per_line));
+            assertEquals(prod.getSceneRasterHeight(), abs.getAttributeInt(AbstractMetadata.num_output_lines));
+            assertEquals("08-MAY-2023 02:50:46.644756", abs.getAttributeUTC(AbstractMetadata.first_line_time).format());
+            // the JSON labels this collect DESCENDING; its orbit (ARP polynomial / SICD) is ascending
+            assertEquals("ASCENDING", abs.getAttributeString(AbstractMetadata.PASS));
+            assertEquals("SIDD", prod.getProductType());
+            // rotated GDAL geotransform: centre pixel at the scene centre point (25.7814, -80.1865)
+            final GeoPos c = prod.getSceneGeoCoding().getGeoPos(
+                    new PixelPos(prod.getSceneRasterWidth() / 2.0, prod.getSceneRasterHeight() / 2.0), null);
+            assertEquals(25.781397505106774, c.lat, 0.001);
+            assertEquals(-80.18650839666049, c.lon, 0.001);
         }
     }
 }

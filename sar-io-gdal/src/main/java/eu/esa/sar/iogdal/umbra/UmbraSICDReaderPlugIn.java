@@ -32,7 +32,7 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
 /**
- * The ReaderPlugIn for Umbra SICD/SIDD products
+ * The ReaderPlugIn for Umbra SIDD / CSI-SIDD products (GDAL NITF driver)
  */
 public class UmbraSICDReaderPlugIn implements SARProductReaderPlugIn {
 
@@ -40,7 +40,7 @@ public class UmbraSICDReaderPlugIn implements SARProductReaderPlugIn {
     private final static String[] FORMAT_FILE_EXTENSIONS = {"metadata.json"};
     private final static String   PLUGIN_DESCRIPTION = "Umbra SICD";
     private final static String[] PRODUCT_METADATA_PREFIX = {"UMBRA"};
-    private final static String[] VALID_EXTENSIONS = {"NITF","CPHD"};
+    private final static String[] VALID_EXTENSIONS = {"NITF"};
     private final static String   PRODUCT_METADATA_EXT = "METADATA.JSON";
     private final Class[] VALID_INPUT_TYPES = new Class[]{Path.class, File.class, String.class};
 
@@ -55,7 +55,8 @@ public class UmbraSICDReaderPlugIn implements SARProductReaderPlugIn {
 
         final Path path = ReaderUtils.getPathFromInput(input);
         if (path != null) {
-            if (isValid(path.toFile()) != null) {
+            // SICD files are read natively (I and Q) by UmbraSICDNativeReaderPlugIn
+            if (isValid(path.toFile()) != null && !UmbraSICDNativeReaderPlugIn.isUmbraSicd(path.toFile())) {
                 return DecodeQualification.INTENDED;
             }
         }

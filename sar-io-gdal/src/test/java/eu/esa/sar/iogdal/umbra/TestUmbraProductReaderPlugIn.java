@@ -59,7 +59,7 @@ public class TestUmbraProductReaderPlugIn extends AbstractProductReaderPlugInGDA
 
     @Test
     public void testGetDefaultFileExtensions() {
-        assertArrayEquals(new String[]{".json"}, plugin.getDefaultFileExtensions());
+        assertArrayEquals(new String[]{".json", ".tif", ".zip"}, plugin.getDefaultFileExtensions());
     }
 
     @Override

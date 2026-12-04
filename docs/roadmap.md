@@ -370,6 +370,29 @@ Read-only survey of snap-engine `master` (2e1c979ce5): data model, GPF runtime a
   - Name lookups are linear.
   - Zero-code mitigation: `-XX:+UseStringDeduplication` for duplicated metadata names.
 
+### 8.5 CPU: `FastMath` → `Math` **[Cross-repo]** (measured 2026-12-03)
+- [ ] **Switch commons-math3 `FastMath` back to `java.lang.Math`, except `hypot`.**
+  - **Why.** On JDK 21, `Math` is faster than `FastMath` for every function SAR code uses, because HotSpot now compiles most of them as intrinsics. `FastMath` was faster only on old JDKs. This was found while profiling Inverse-PFA (Umbra, SNAP-4345), where `cosh` and `exp` in the sinc kernel were about 75% of the CPU time.
+  - **Measured** with snap-engine `snap-core/src/test/java/org/esa/snap/core/util/math/FastMathTest.java` on JDK 21.0.5. The figure is FastMath time / Math time; 1 means equal speed. The previous version of that test was invalid: it discarded its results, so the JIT removed the calls; it used arguments up to 8e7, which hit NaN, overflow and saturation paths; and it had no warm-up.
+
+    | FastMath / Math | Functions |
+    |---|---|
+    | ~1.7–2.6× | sin, cos, tan, atan, atan2, log, exp, cosh, tanh |
+    | ~4× | log10 |
+    | ~6–7× | asin, acos, pow(x, y), floor |
+    | ~30× | `pow(x, 2)` (`Math.pow` special-cases it) |
+    | 1.0 (same) | sqrt |
+    | 0.8–1.25 (a tie) | hypot |
+
+    Both libraries are within 1 ulp of `StrictMath` everywhere. The test's `accuracy` check runs on every build. To get the timings, run with `-Denable.long.tests=true`.
+  - **Scope.** In microwave-toolbox, non-test code uses `FastMath` in 108 files. The most used calls are pow (200, 53 of them `pow(x, 2)`), sin (160), cos (112), acos (35), exp, sqrt, tan, asin and atan2. snap-engine uses it in 11 files, mostly cos, sin, pow and atan. hypot appears in 2 microwave-toolbox files; leave those on `FastMath`, since keeping or switching makes no difference.
+  - **Risk.** `Math` is allowed to differ from the exact result by up to 1 ulp, and its intrinsics can give different last bits on different CPUs. `FastMath` is pure Java, so it gives the same bits everywhere. Expected-output digests (for example `TestRangeDopplerOutputDigest`) will move once and need rebasing. A cross-platform regression comparison then needs a tolerance, not bitwise equality. Use `StrictMath` anywhere bitwise reproducibility matters.
+  - **Plan.**
+    1. Replace the calls one module at a time, starting with the hot geometry paths: `SARGeocoding`, Terrain Correction, the orbit interpolation and the DEM code.
+    2. Before and after each step, measure with snap-validation's run times on `grd_tc` and `tops_insar` (§8.1).
+    3. Write `pow(x, 2)` as `x * x`.
+  - **Size.** S–M, mostly mechanical.
+
 ---
 
 ## 9. Validation framework (workstream)

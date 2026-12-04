@@ -18,12 +18,18 @@ package eu.esa.sar.iogdal.umbra;
 import eu.esa.sar.commons.test.ProductValidator;
 import eu.esa.sar.commons.test.ReaderTest;
 import eu.esa.sar.commons.test.TestData;
+import com.bc.ceres.annotation.STTM;
+import org.esa.snap.core.datamodel.CrsGeoCoding;
+import org.esa.snap.core.datamodel.MetadataElement;
 import org.esa.snap.core.datamodel.Product;
+import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import org.junit.Before;
 import org.junit.Test;
 
 import java.io.File;
 
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
 import static org.junit.Assume.assumeTrue;
 
 /**
@@ -60,7 +66,7 @@ public class TestUmbraProductReader extends ReaderTest {
 
     @Test
     public void testOpeningTif() throws Exception {
-        final Product prod = testReader(inputSmallFolder.toPath());
+        final Product prod = testReader(inputSmallTif.toPath());
 
         final ProductValidator validator = new ProductValidator(prod);
         validator.validateProduct();
@@ -76,6 +82,30 @@ public class TestUmbraProductReader extends ReaderTest {
         validator.validateProduct();
         //validator.validateMetadata();
         validator.validateBands(new String[] {"Amplitude_VV","Intensity_VV"});
+    }
+
+    @Test
+    @STTM("SNAP-4345")
+    public void smallGecMetadataMatchesTheRaster() throws Exception {
+        final Product prod = testReader(inputSmallTif.toPath());
+        try {
+            final MetadataElement abs = AbstractMetadata.getAbstractedMetadata(prod);
+            // the raster is a 3738 x 2670 cut of the full GEC; its size wins over the JSON
+            assertEquals(3738, prod.getSceneRasterWidth());
+            assertEquals(2670, prod.getSceneRasterHeight());
+            assertEquals(3738, abs.getAttributeInt(AbstractMetadata.num_samples_per_line));
+            assertEquals(2670, abs.getAttributeInt(AbstractMetadata.num_output_lines));
+            assertEquals("01-APR-2023 02:38:32.735236", abs.getAttributeUTC(AbstractMetadata.first_line_time).format());
+            assertEquals("01-APR-2023 02:38:34.969248", abs.getAttributeUTC(AbstractMetadata.last_line_time).format());
+            assertEquals("VV", abs.getAttributeString(AbstractMetadata.mds1_tx_rx_polar));
+            assertEquals("ASCENDING", abs.getAttributeString(AbstractMetadata.PASS));
+            assertEquals("left", abs.getAttributeString(AbstractMetadata.antenna_pointing));
+            assertEquals(9799.999, abs.getAttributeDouble(AbstractMetadata.radar_frequency), 1e-3);
+            assertEquals("GEC", prod.getProductType());
+            assertTrue(prod.getSceneGeoCoding() instanceof CrsGeoCoding);
+        } finally {
+            prod.dispose();
+        }
     }
 
     @Test
