@@ -16,7 +16,6 @@
 package eu.esa.sar.insar.gpf.coregistration;
 
 import com.bc.ceres.core.ProgressMonitor;
-import org.apache.commons.math3.util.FastMath;
 import org.esa.snap.core.datamodel.*;
 import org.esa.snap.core.gpf.OperatorSpi;
 import org.esa.snap.core.gpf.annotations.OperatorMetadata;
@@ -163,7 +162,7 @@ public class TestCrossCorrelationOp {
         if (Float.compare(x, 0.0f) == 0) {
             return 0.0f;
         } else {
-            return (float) (FastMath.sin(x * Constants.PI) / (x * Constants.PI));
+            return (float) (Math.sin(x * Constants.PI) / (x * Constants.PI));
         }
     }
 }

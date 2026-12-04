@@ -16,7 +16,6 @@
 package eu.esa.sar.insar.gpf.utilities;
 
 import com.bc.ceres.core.ProgressMonitor;
-import org.apache.commons.math3.util.FastMath;
 import org.esa.snap.core.datamodel.Band;
 import org.esa.snap.core.datamodel.MetadataElement;
 import org.esa.snap.core.datamodel.Product;
@@ -390,7 +389,7 @@ public class DemodulateOp extends Operator {
             for (int x = x0; x < xMax; x++) {
                 final int pixel = Math.min(Math.max(0, x + offset[0]), dopplerCentroidArray.length - 1);
                 phase[y - y0][x - x0] = -Constants.TWO_PI * dopplerCentroidArray[pixel] * ta;
-                phase[y - y0][x - x0] += -Constants.PI * dopplerRateArray[pixel] * FastMath.pow(ta, 2);
+                phase[y - y0][x - x0] += -Constants.PI * dopplerRateArray[pixel] * Math.pow(ta, 2);
             }
         }
 
@@ -508,8 +507,8 @@ public class DemodulateOp extends Operator {
                 final double valueQ = sourceBufferQ.getElemDoubleAt(sourceIdx);
 
                 // Compute cos and sin of demodulation phase
-                final double cosPhase = FastMath.cos(demodPhase[yy][xx]);
-                final double sinPhase = FastMath.sin(demodPhase[yy][xx]);
+                final double cosPhase = Math.cos(demodPhase[yy][xx]);
+                final double sinPhase = Math.sin(demodPhase[yy][xx]);
 
                 // Calculate demodulated real and imaginary parts
                 final double demodI = valueI * cosPhase - valueQ * sinPhase;

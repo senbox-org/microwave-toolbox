@@ -16,7 +16,6 @@
 package eu.esa.sar.calibration.gpf.support;
 
 import eu.esa.sar.commons.Sentinel1Utils;
-import org.apache.commons.math3.util.FastMath;
 import org.esa.snap.core.datamodel.Band;
 import org.esa.snap.core.datamodel.MetadataElement;
 import org.esa.snap.core.datamodel.Product;
@@ -384,9 +383,9 @@ public class BaseCalibrator {
                                   final double incidenceAngleDeg) {
         switch (quantity) {
             case BETA0:
-                return sigma0 / FastMath.sin(incidenceAngleDeg * Constants.DTOR);
+                return sigma0 / Math.sin(incidenceAngleDeg * Constants.DTOR);
             case GAMMA0:
-                return sigma0 / FastMath.cos(incidenceAngleDeg * Constants.DTOR);
+                return sigma0 / Math.cos(incidenceAngleDeg * Constants.DTOR);
             default:
                 return sigma0;
         }

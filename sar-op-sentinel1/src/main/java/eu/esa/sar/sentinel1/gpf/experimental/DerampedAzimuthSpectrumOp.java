@@ -17,7 +17,6 @@ package eu.esa.sar.sentinel1.gpf.experimental;
 
 import com.bc.ceres.core.ProgressMonitor;
 import edu.emory.mathcs.jtransforms.fft.DoubleFFT_1D;
-import org.apache.commons.math3.util.FastMath;
 import eu.esa.sar.commons.Sentinel1Utils;
 import org.esa.snap.core.datamodel.Band;
 import org.esa.snap.core.datamodel.Product;
@@ -290,7 +289,7 @@ public final class DerampedAzimuthSpectrumOp extends Operator {
                         final int tgtIdx = tgtIndex.getIndex(x);
                         final int xx = x - x0;
                         final double kt = subSwath[s].dopplerRate[burstIndex][x];
-                        final double deramp = -Math.PI * kt * FastMath.pow(ta - subSwath[s].referenceTime[burstIndex][x], 2);
+                        final double deramp = -Math.PI * kt * Math.pow(ta - subSwath[s].referenceTime[burstIndex][x], 2);
                         final double demod = -2 * Math.PI * subSwath[s].dopplerCentroid[burstIndex][x] * ta;
                         if (derampOnly) {
                             phase[yy][xx] = deramp;
@@ -316,7 +315,7 @@ public final class DerampedAzimuthSpectrumOp extends Operator {
                     for (int x = x0; x < xMax; x++) {
                         final int xx = x - x0;
                         final double kt = subSwath[s].dopplerRate[burstIndex][x];
-                        final double deramp = -Math.PI * kt * FastMath.pow(ta - subSwath[s].referenceTime[burstIndex][x], 2);
+                        final double deramp = -Math.PI * kt * Math.pow(ta - subSwath[s].referenceTime[burstIndex][x], 2);
                         if (derampOnly) {
                             phase[yy][xx] = deramp;
                         } else {
@@ -357,8 +356,8 @@ public final class DerampedAzimuthSpectrumOp extends Operator {
                     final int xx = x - x0;
                     final double valueI = srcDataI.getElemDoubleAt(idx);
                     final double valueQ = srcDataQ.getElemDoubleAt(idx);
-                    final double cosPhase = FastMath.cos(derampDemodPhase[yy][xx]);
-                    final double sinPhase = FastMath.sin(derampDemodPhase[yy][xx]);
+                    final double cosPhase = Math.cos(derampDemodPhase[yy][xx]);
+                    final double sinPhase = Math.sin(derampDemodPhase[yy][xx]);
                     derampDemodI[yy][xx] = valueI*cosPhase - valueQ*sinPhase;
                     derampDemodQ[yy][xx] = valueI*sinPhase + valueQ*cosPhase;
                 }

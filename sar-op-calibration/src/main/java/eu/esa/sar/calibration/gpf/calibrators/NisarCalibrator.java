@@ -18,7 +18,6 @@ package eu.esa.sar.calibration.gpf.calibrators;
 import com.bc.ceres.core.ProgressMonitor;
 import eu.esa.sar.calibration.gpf.support.BaseCalibrator;
 import eu.esa.sar.calibration.gpf.support.Calibrator;
-import org.apache.commons.math3.util.FastMath;
 import org.esa.snap.core.datamodel.TiePointGeoCoding;
 import org.esa.snap.core.datamodel.GeoCoding;
 import org.esa.snap.core.datamodel.Band;
@@ -317,7 +316,7 @@ public final class NisarCalibrator extends BaseCalibrator implements Calibrator 
                     if (isUnitAmplitude) {
                         dn *= dn;
                     } else if (isUnitIntensitydB) {
-                        dn = FastMath.pow(10, dn / 10.0);
+                        dn = Math.pow(10, dn / 10.0);
                     } else if (isUnitReal) {
                         i = dn;
                         q = (srcData2 != null) ? srcData2.getElemDoubleAt(srcIdx) : 0.0;
@@ -433,7 +432,7 @@ public final class NisarCalibrator extends BaseCalibrator implements Calibrator 
             return v * lutVal;
         }
         if (bandUnit == Unit.UnitType.INTENSITY_DB) {
-            return FastMath.pow(10, v / 10.0) * lutVal;
+            return Math.pow(10, v / 10.0) * lutVal;
         }
         if (bandUnit == Unit.UnitType.REAL || bandUnit == Unit.UnitType.IMAGINARY) {
             return v * Math.sqrt(lutVal);

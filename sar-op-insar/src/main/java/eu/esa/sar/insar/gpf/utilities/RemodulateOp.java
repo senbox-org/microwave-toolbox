@@ -16,7 +16,6 @@
 package eu.esa.sar.insar.gpf.utilities;
 
 import com.bc.ceres.core.ProgressMonitor;
-import org.apache.commons.math3.util.FastMath;
 import org.esa.snap.core.datamodel.Band;
 import org.esa.snap.core.datamodel.Product;
 import org.esa.snap.core.datamodel.ProductData;
@@ -215,8 +214,8 @@ public class RemodulateOp extends Operator {
                 final double demodPhase = sourceDemodPhaseBuffer.getElemDoubleAt(sourceIdx);
 
                 // Get cos and sin of demodulation
-                final double cosPhase = FastMath.cos(demodPhase);
-                final double sinPhase = FastMath.sin(demodPhase);
+                final double cosPhase = Math.cos(demodPhase);
+                final double sinPhase = Math.sin(demodPhase);
 
                 // Calculate remodulated real and imaginary parts
                 final double remodI = valueI * cosPhase + valueQ * sinPhase;

@@ -15,7 +15,6 @@
  */
 package eu.esa.sar.io.gamma.header;
 
-import org.apache.commons.math3.util.FastMath;
 import eu.esa.sar.io.gamma.GammaProductWriter;
 import org.esa.snap.core.datamodel.Band;
 import org.esa.snap.core.datamodel.GeoPos;
@@ -235,9 +234,9 @@ public class HeaderWriter {
         GeoPos geoPos = srcProduct.getSceneGeoCoding().getGeoPos(
                 new PixelPos(srcProduct.getSceneRasterWidth() / 2, srcProduct.getSceneRasterHeight() / 2), null);
         final double lat = geoPos.getLat();
-        final double tmp1 = Constants.semiMajorAxis * Constants.semiMajorAxis * FastMath.cos(lat);
-        final double tmp2 = Constants.semiMinorAxis * Constants.semiMinorAxis * FastMath.sin(lat);
-        final double r = Math.sqrt((tmp1 * tmp1 + tmp2 * tmp2) / (tmp1 * FastMath.cos(lat) + tmp2 * FastMath.sin(lat)));
+        final double tmp1 = Constants.semiMajorAxis * Constants.semiMajorAxis * Math.cos(lat);
+        final double tmp2 = Constants.semiMinorAxis * Constants.semiMinorAxis * Math.sin(lat);
+        final double r = Math.sqrt((tmp1 * tmp1 + tmp2 * tmp2) / (tmp1 * Math.cos(lat) + tmp2 * Math.sin(lat)));
 
         p.println(GammaConstants.HEADER_KEY_EARTH_RADIUS_BELOW_SENSOR + sep + String.valueOf(r) + tab + 'm');
         p.println(GammaConstants.HEADER_KEY_EARTH_SEMI_MAJOR_AXIS + sep + String.valueOf(Constants.semiMajorAxis) + tab + 'm');

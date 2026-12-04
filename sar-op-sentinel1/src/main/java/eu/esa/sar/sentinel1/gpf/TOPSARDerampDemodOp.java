@@ -16,7 +16,6 @@
 package eu.esa.sar.sentinel1.gpf;
 
 import com.bc.ceres.core.ProgressMonitor;
-import org.apache.commons.math3.util.FastMath;
 import eu.esa.sar.commons.Sentinel1Utils;
 import org.esa.snap.core.datamodel.*;
 import org.esa.snap.core.gpf.Operator;
@@ -289,8 +288,8 @@ public final class TOPSARDerampDemodOp extends Operator {
                     final int xx = x - x0;
                     final double valueI = dataI.getElemDoubleAt(idx);
                     final double valueQ = dataQ.getElemDoubleAt(idx);
-                    final double cosPhase = FastMath.cos(derampDemodPhase[yy][xx]);
-                    final double sinPhase = FastMath.sin(derampDemodPhase[yy][xx]);
+                    final double cosPhase = Math.cos(derampDemodPhase[yy][xx]);
+                    final double sinPhase = Math.sin(derampDemodPhase[yy][xx]);
                     derampDemodI[yy][xx] = valueI*cosPhase - valueQ*sinPhase;
                     derampDemodQ[yy][xx] = valueI*sinPhase + valueQ*cosPhase;
                 }

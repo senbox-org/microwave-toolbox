@@ -28,7 +28,6 @@ import gov.nasa.worldwind.render.Path;
 import gov.nasa.worldwind.render.Renderable;
 import gov.nasa.worldwind.render.ShapeAttributes;
 import gov.nasa.worldwindx.examples.util.DirectedPath;
-import org.apache.commons.math3.util.FastMath;
 import org.esa.snap.core.datamodel.Band;
 import org.esa.snap.core.datamodel.MetadataElement;
 import org.esa.snap.core.datamodel.Product;
@@ -252,7 +251,7 @@ public class OWI extends OCNComponent {
                 //if (currCellRow > 0 && currCellCol > 0) {
                 for (int cellSizeResolution = 1; cellSizeResolution < theOWIArrowNumLevels; cellSizeResolution++) {
                     // treating the original cell size as 1
-                    int currBigCellSize = (int) FastMath.pow(2, cellSizeResolution);
+                    int currBigCellSize = (int) Math.pow(2, cellSizeResolution);
                     // a big cell is built at its last small cell; partial big cells at the end of the grid as well,
                     // otherwise the edges of the swath have no arrows at the coarser levels
                     if ((currCellRow % currBigCellSize == currBigCellSize - 1 || currCellRow == lastCellRow) &&
@@ -361,7 +360,7 @@ public class OWI extends OCNComponent {
                         } else if (selectedResolutionInd > 4) {
                             selectedResolutionInd = 4;
                         }
-                        int selectedInd = (int) FastMath.pow(2, selectedResolutionInd);
+                        int selectedInd = (int) Math.pow(2, selectedResolutionInd);
 
 
                         //int selectedInd = (int) (currAlt * (4 / 0.5e6));

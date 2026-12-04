@@ -16,7 +16,6 @@
 package eu.esa.sar.sentinel1.gpf;
 
 import com.bc.ceres.core.ProgressMonitor;
-import org.apache.commons.math3.util.FastMath;
 import eu.esa.sar.commons.Sentinel1Utils;
 import org.esa.snap.core.datamodel.*;
 import org.esa.snap.core.gpf.Operator;
@@ -38,11 +37,9 @@ import org.esa.snap.engine_utilities.gpf.TileIndex;
 import org.esa.snap.engine_utilities.util.Settings;
 import org.w3c.dom.Document;
 import org.w3c.dom.NamedNodeMap;
-import org.xml.sax.SAXException;
 
 import javax.xml.parsers.DocumentBuilder;
 import javax.xml.parsers.DocumentBuilderFactory;
-import javax.xml.parsers.ParserConfigurationException;
 import java.awt.*;
 import java.io.File;
 import java.io.FilenameFilter;
@@ -627,8 +624,8 @@ public final class EAPPhaseCorrectionOp extends Operator {
         final double delta = burstFirstLineTime - ascendingNodeTime;
         final double omegaByDelta = omega*delta;
 
-        return h0 + h1* FastMath.sin(omegaByDelta + phi1) + h2*FastMath.sin(2.0*omegaByDelta + phi2) +
-                h3*FastMath.sin(3.0*omegaByDelta + phi3) + h4*FastMath.sin(4.0*omegaByDelta + phi4);
+        return h0 + h1* Math.sin(omegaByDelta + phi1) + h2*Math.sin(2.0*omegaByDelta + phi2) +
+                h3*Math.sin(3.0*omegaByDelta + phi3) + h4*Math.sin(4.0*omegaByDelta + phi4);
     }
 
     private static double computeRollSteeringAngle(final double satelliteAltitude) {

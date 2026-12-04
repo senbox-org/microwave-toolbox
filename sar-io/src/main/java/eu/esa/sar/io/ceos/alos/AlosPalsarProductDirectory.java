@@ -19,7 +19,6 @@ import Jama.Matrix;
 import com.bc.ceres.core.ProgressMonitor;
 import com.bc.ceres.core.VirtualDir;
 import eu.esa.sar.io.ceos.CEOSImageFile;
-import org.apache.commons.math3.util.FastMath;
 import eu.esa.sar.commons.io.SARReader;
 import eu.esa.sar.io.binary.BinaryRecord;
 import eu.esa.sar.io.binary.IllegalBinaryFormatException;
@@ -609,7 +608,7 @@ public class AlosPalsarProductDirectory extends CEOSProductDirectory {
         final double rangeSpacing = absRoot.getAttributeDouble(AbstractMetadata.range_spacing);
         final double farRangeKm = nearRangeKm + rangeSpacing * product.getSceneRasterWidth() / 1000.0;
 
-        // Horner's method for polynomial evaluation — eliminates 4 FastMath.pow calls per
+        // Horner's method for polynomial evaluation — eliminates 4 Math.pow calls per
         // call site. a0 + r·(a1 + r·(a2 + r·(a3 + r·(a4 + r·a5)))).
         final double incidenceNear = (a0 + nearRangeKm * (a1 + nearRangeKm * (a2 + nearRangeKm
                 * (a3 + nearRangeKm * (a4 + nearRangeKm * a5))))) * Constants.RTOD;

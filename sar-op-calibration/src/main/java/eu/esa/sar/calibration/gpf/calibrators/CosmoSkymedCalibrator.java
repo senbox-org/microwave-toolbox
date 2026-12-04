@@ -15,7 +15,6 @@
 package eu.esa.sar.calibration.gpf.calibrators;
 
 import com.bc.ceres.core.ProgressMonitor;
-import org.apache.commons.math3.util.FastMath;
 import eu.esa.sar.calibration.gpf.support.BaseCalibrator;
 import eu.esa.sar.calibration.gpf.support.Calibrator;
 import org.esa.snap.core.datamodel.Band;
@@ -237,16 +236,16 @@ public class CosmoSkymedCalibrator extends BaseCalibrator implements Calibrator 
         } else if (bandUnit == Unit.UnitType.INTENSITY || bandUnit == Unit.UnitType.REAL || bandUnit == Unit.UnitType.IMAGINARY) {
             sigma = v;
         } else if (bandUnit == Unit.UnitType.INTENSITY_DB) {
-            sigma = FastMath.pow(10, v / 10.0); // convert dB to linear scale
+            sigma = Math.pow(10, v / 10.0); // convert dB to linear scale
         } else {
             throw new OperatorException("Unknown band unit");
         }
 
         if (applyRangeSpreadingLossCorrection)
-            sigma *= FastMath.pow(referenceSlantRange, 2 * referenceSlantRangeExp);
+            sigma *= Math.pow(referenceSlantRange, 2 * referenceSlantRangeExp);
 
         if (applyIncidenceAngleCorrection)
-            sigma *= FastMath.sin(referenceIncidenceAngle);
+            sigma *= Math.sin(referenceIncidenceAngle);
 
         sigma /= (rescalingFactor * rescalingFactor * Ks);
 
@@ -317,8 +316,8 @@ public class CosmoSkymedCalibrator extends BaseCalibrator implements Calibrator 
         double sigma, dn, i, q, phaseTerm = 0.0;
         final CalibratedQuantity quantity = getTargetQuantity(targetBand);
         int srcIdx, tgtIdx;
-        final double powFactor = FastMath.pow(referenceSlantRange, 2 * referenceSlantRangeExp);
-        final double sinRefIncidenceAngle = FastMath.sin(referenceIncidenceAngle);
+        final double powFactor = Math.pow(referenceSlantRange, 2 * referenceSlantRangeExp);
+        final double sinRefIncidenceAngle = Math.sin(referenceIncidenceAngle);
         final double rescaleCalFactor = rescalingFactor * rescalingFactor * Ks;
 
         for (int y = y0; y < maxY; ++y) {
@@ -348,7 +347,7 @@ public class CosmoSkymedCalibrator extends BaseCalibrator implements Calibrator 
                         phaseTerm = 0.0;
                     }
                 } else if (srcBandUnit == Unit.UnitType.INTENSITY_DB) {
-                    dn = FastMath.pow(10, dn / 10.0); // convert dB to linear scale
+                    dn = Math.pow(10, dn / 10.0); // convert dB to linear scale
                 } else {
                     throw new OperatorException("CosmoSkymed Calibration: unhandled unit");
                 }

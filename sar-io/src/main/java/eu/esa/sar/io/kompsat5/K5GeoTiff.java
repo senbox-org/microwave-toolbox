@@ -496,7 +496,7 @@ public class K5GeoTiff implements K5Format {
 //            if (i == 0) {
 //                srgrCoeff += referenceRange;
 //            } else {
-//                srgrCoeff /= FastMath.pow(rangeSpacing, i);
+//                srgrCoeff /= Math.pow(rangeSpacing, i);
 //            }
 //
 //            final MetadataElement coefElem = new MetadataElement(AbstractMetadata.coefficient + '.' + (i + 1));

@@ -15,7 +15,6 @@
  */
 package eu.esa.microwave.dat.layers.maptools.components;
 
-import org.apache.commons.math3.util.FastMath;
 import eu.esa.microwave.dat.layers.ArrowOverlay;
 import eu.esa.microwave.dat.layers.ScreenPixelConverter;
 import org.esa.snap.core.datamodel.GeoCoding;
@@ -38,7 +37,7 @@ public class NorthArrowComponent implements MapToolsComponent {
     public NorthArrowComponent(final RasterDataNode raster) {
         final int rasterWidth = raster.getRasterWidth();
         final int rasterHeight = raster.getRasterHeight();
-        final int margin = (int) (0.05 * FastMath.hypot(rasterWidth, rasterHeight));
+        final int margin = (int) (0.05 * Math.hypot(rasterWidth, rasterHeight));
         PixelPos point1 = new PixelPos(margin, margin);
 
         final GeoCoding geoCoding = raster.getGeoCoding();
@@ -65,8 +64,8 @@ public class NorthArrowComponent implements MapToolsComponent {
         }
 
         final double op = point1.x - point2.x;
-        final double hyp = FastMath.hypot(op, point1.y - point2.y);
-        angle = FastMath.asin(op / hyp);
+        final double hyp = Math.hypot(op, point1.y - point2.y);
+        angle = Math.asin(op / hyp);
 
         if (point1Geo.getLat() < centrePointGeo.getLat()) {
             angle += Constants.PI;

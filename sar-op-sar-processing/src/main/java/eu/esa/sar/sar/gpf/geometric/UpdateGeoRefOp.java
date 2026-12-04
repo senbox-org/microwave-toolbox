@@ -16,7 +16,6 @@
 package eu.esa.sar.sar.gpf.geometric;
 
 import com.bc.ceres.core.ProgressMonitor;
-import org.apache.commons.math3.util.FastMath;
 import eu.esa.sar.commons.OrbitStateVectors;
 import eu.esa.sar.commons.S1BistaticCorrection;
 import eu.esa.sar.commons.SARGeocoding;
@@ -777,7 +776,7 @@ public final class UpdateGeoRefOp extends Operator {
             minAbsLat = 0.0;
         }
         delLat = spacing / Constants.MeanEarthRadius * Constants.RTOD;
-        delLon = spacing / (Constants.MeanEarthRadius * FastMath.cos(minAbsLat)) * Constants.RTOD;
+        delLon = spacing / (Constants.MeanEarthRadius * Math.cos(minAbsLat)) * Constants.RTOD;
         delLat = Math.min(delLat, delLon); // (delLat + delLon)/2.0;
         delLon = delLat;
     }

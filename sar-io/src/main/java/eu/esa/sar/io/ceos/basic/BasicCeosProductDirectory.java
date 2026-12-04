@@ -17,7 +17,6 @@ package eu.esa.sar.io.ceos.basic;
 
 import Jama.Matrix;
 import com.bc.ceres.core.VirtualDir;
-import org.apache.commons.math3.util.FastMath;
 import eu.esa.sar.commons.io.SARReader;
 import eu.esa.sar.io.binary.BinaryRecord;
 import eu.esa.sar.io.binary.IllegalBinaryFormatException;
@@ -535,8 +534,8 @@ class BasicCeosProductDirectory extends CEOSProductDirectory {
         final double zVelECI = platformPosRec.getAttributeDouble("Velocity vector Z' " + num) / 1000.0;
 
         final double thetaInRd = theta * Constants.DTOR;
-        final double cosTheta = FastMath.cos(thetaInRd);
-        final double sinTheta = FastMath.sin(thetaInRd);
+        final double cosTheta = Math.cos(thetaInRd);
+        final double sinTheta = Math.sin(thetaInRd);
 
         final double xPosECEF = cosTheta * xPosECI + sinTheta * yPosECI;
         final double yPosECEF = -sinTheta * xPosECI + cosTheta * yPosECI;
@@ -647,7 +646,7 @@ class BasicCeosProductDirectory extends CEOSProductDirectory {
             for (int i = 0; i < gridWidth; i++) {
                 final double RS = rangeDist[k];
                 final double a = ((h * h) - (RS * RS) + (2.0 * r * h)) / (2.0 * RS * r);
-                angles[k] = (float)(FastMath.acos(a) * Constants.RTOD);
+                angles[k] = (float)(Math.acos(a) * Constants.RTOD);
                 k++;
             }
         }
@@ -676,7 +675,7 @@ class BasicCeosProductDirectory extends CEOSProductDirectory {
     private static double calculateEarthRadius(BinaryRecord sceneRec) {
 
         final double platLat = sceneRec.getAttributeDouble("Sensor platform geodetic latitude at nadir");
-        final double a = FastMath.tan(platLat * Constants.DTOR);
+        final double a = Math.tan(platLat * Constants.DTOR);
         final double a2 = a * a;
         final double ellipmin = Constants.semiMinorAxis;
         final double ellipmin2 = ellipmin * ellipmin;

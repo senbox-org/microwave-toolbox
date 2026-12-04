@@ -16,7 +16,6 @@
 package eu.esa.sar.insar.gpf;
 
 import com.bc.ceres.core.ProgressMonitor;
-import org.apache.commons.math3.util.FastMath;
 import org.esa.snap.core.datamodel.Band;
 import org.esa.snap.core.datamodel.MetadataElement;
 import org.esa.snap.core.datamodel.Product;
@@ -934,8 +933,8 @@ public class MultiMasterInSAROp extends Operator {
         final double ifgPhasorI = valueI0 * valueI1 + valueQ0 * valueQ1;
         final double ifgPhasorQ = -valueI0 * valueQ1 + valueQ0 * valueI1;
         final double angle = referencePhase0 - referencePhase1;
-        final double cosAngle = FastMath.cos(angle);
-        final double sinAngle = FastMath.sin(angle);
+        final double cosAngle = Math.cos(angle);
+        final double sinAngle = Math.sin(angle);
         final double flattenedIfgPhasorI = ifgPhasorI * cosAngle + ifgPhasorQ * sinAngle;
         final double flattenedIfgPhasorQ = -ifgPhasorI * sinAngle + ifgPhasorQ * cosAngle;
 

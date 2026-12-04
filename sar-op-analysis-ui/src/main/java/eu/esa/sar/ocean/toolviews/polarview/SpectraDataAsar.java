@@ -15,7 +15,6 @@
  */
 package eu.esa.sar.ocean.toolviews.polarview;
 
-import org.apache.commons.math3.util.FastMath;
 import eu.esa.sar.ocean.toolviews.polarview.polarplot.PolarData;
 import org.esa.snap.core.datamodel.MetadataElement;
 import org.esa.snap.core.datamodel.Product;
@@ -196,7 +195,7 @@ public class SpectraDataAsar extends SpectraDataBase implements SpectraData {
 
         final float[] radii = new float[spectrum[0].length + 1];
         for (int j = 0; j <= spectrum[0].length; j++) {
-            radii[j] = (float) (10000.0 / FastMath.exp(logr));
+            radii[j] = (float) (10000.0 / Math.exp(logr));
             logr += rStep;
         }
 
@@ -252,7 +251,7 @@ public class SpectraDataAsar extends SpectraDataBase implements SpectraData {
         final float rStep = (float) (Math.log(lastWLBin) - Math.log(firstWLBin)) / (float) (numWLBins - 1);
         int wvBin = (int) (((rStep / 2.0 + Math.log(10000.0 / rTh[0])) - Math.log(firstWLBin)) / rStep);
         wvBin = Math.min(wvBin, spectrum[0].length - 1);
-        final int wl = (int) Math.round(FastMath.exp((double) wvBin * rStep + Math.log(firstWLBin)));
+        final int wl = (int) Math.round(Math.exp((double) wvBin * rStep + Math.log(firstWLBin)));
 
         final float thFirst, thStep;
         final int thBin, element, direction;

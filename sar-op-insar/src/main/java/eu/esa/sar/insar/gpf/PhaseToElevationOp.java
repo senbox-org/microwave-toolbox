@@ -16,7 +16,6 @@
 package eu.esa.sar.insar.gpf;
 
 import com.bc.ceres.core.ProgressMonitor;
-import org.apache.commons.math3.util.FastMath;
 import eu.esa.sar.commons.SARUtils;
 import org.esa.snap.core.datamodel.*;
 import org.esa.snap.core.dataop.dem.ElevationModel;
@@ -545,8 +544,8 @@ public final class PhaseToElevationOp extends Operator {
                                  final double bpar, final double bperp, final double flatAngle,
                                  final boolean bistatic) {
         final double pathFactor = bistatic ? 1.0 : 2.0;
-        return -slantRange * FastMath.sin(incidenceAngle) /
-                (pathFactor * waveNumber * (bpar * FastMath.sin(flatAngle) + bperp * FastMath.cos(flatAngle)));
+        return -slantRange * Math.sin(incidenceAngle) /
+                (pathFactor * waveNumber * (bpar * Math.sin(flatAngle) + bperp * Math.cos(flatAngle)));
     }
 
     /** Factor converting a measured phase to the repeat-pass (4 pi / lambda) equivalent: 2 bistatic, 1 otherwise. */
@@ -693,7 +692,7 @@ public final class PhaseToElevationOp extends Operator {
         lookAngles = new double[sourceImageWidth];
         for (int x = 0; x < sourceImageWidth; x++) {
             final double sr = slantRangeTimeTPG.getPixelDouble(x, 0) / Constants.oneBillion * Constants.halfLightSpeed;
-            lookAngles[x] = FastMath.acos((sr * sr + ht * ht - er * er) / (2.0 * sr * ht));
+            lookAngles[x] = Math.acos((sr * sr + ht * ht - er * er) / (2.0 * sr * ht));
         }
     }
 
@@ -720,8 +719,8 @@ public final class PhaseToElevationOp extends Operator {
     private static double computeEarthRadius(final double senPosZ, final double satelliteHeight) {
         final double re = Constants.semiMajorAxis;
         final double rp = Constants.semiMinorAxis;
-        final double lat = FastMath.asin(senPosZ / satelliteHeight);
-        return (re * rp) / Math.sqrt(rp * rp * FastMath.cos(lat) * FastMath.cos(lat) + re * re * FastMath.sin(lat) * FastMath.sin(lat));
+        final double lat = Math.asin(senPosZ / satelliteHeight);
+        return (re * rp) / Math.sqrt(rp * rp * Math.cos(lat) * Math.cos(lat) + re * re * Math.sin(lat) * Math.sin(lat));
     }
 
     private double getElevation(final int x, final int y) throws Exception {

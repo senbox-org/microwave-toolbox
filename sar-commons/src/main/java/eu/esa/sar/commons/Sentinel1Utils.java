@@ -15,7 +15,6 @@
  */
 package eu.esa.sar.commons;
 
-import org.apache.commons.math3.util.FastMath;
 import org.esa.snap.core.datamodel.*;
 import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import org.esa.snap.engine_utilities.datamodel.OrbitStateVector;
@@ -637,7 +636,7 @@ public final class Sentinel1Utils {
                     final double dt = slrt - dcBurstList[b].t0;
                     double dcValue = 0.0;
                     for (int i = 0; i < dcBurstList[b].dataDcPolynomial.length; i++) {
-                        dcValue += dcBurstList[b].dataDcPolynomial[i] * FastMath.pow(dt, i);
+                        dcValue += dcBurstList[b].dataDcPolynomial[i] * Math.pow(dt, i);
                     }
                     subSwath[s].dopplerCentroid[b][x] = dcValue;
                 }

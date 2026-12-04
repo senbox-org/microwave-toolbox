@@ -15,7 +15,6 @@
 package eu.esa.sar.calibration.gpf.calibrators;
 
 import com.bc.ceres.core.ProgressMonitor;
-import org.apache.commons.math3.util.FastMath;
 import eu.esa.sar.calibration.gpf.support.BaseCalibrator;
 import eu.esa.sar.calibration.gpf.support.Calibrator;
 import org.esa.snap.core.dataio.ProductIO;
@@ -331,7 +330,7 @@ public class Kompsat5Calibrator extends BaseCalibrator implements Calibrator {
                 bandUnit == Unit.UnitType.REAL || bandUnit == Unit.UnitType.IMAGINARY) {
             sigma = v;
         } else if (bandUnit == Unit.UnitType.INTENSITY_DB) {
-            sigma = FastMath.pow(10, v / 10.0); // convert dB to linear scale
+            sigma = Math.pow(10, v / 10.0); // convert dB to linear scale
         } else {
             throw new OperatorException("Unknown band unit");
         }
@@ -437,7 +436,7 @@ public class Kompsat5Calibrator extends BaseCalibrator implements Calibrator {
                             phaseTerm = 0.0;
                         }
                     } else if (srcBandUnit == Unit.UnitType.INTENSITY_DB) {
-                        dn = FastMath.pow(10, dn / 10.0); // convert dB to linear scale
+                        dn = Math.pow(10, dn / 10.0); // convert dB to linear scale
                     } else {
                         throw new OperatorException("Kompsat-5 Calibration: unhandled unit");
                     }
@@ -446,7 +445,7 @@ public class Kompsat5Calibrator extends BaseCalibrator implements Calibrator {
                     if (productType.equals("GEC_B") || productType.equals("GTC_B")) {
                         sigma = calibrationFactor * Math.abs(dn * rescalingFactor * rescalingFactor);
                     } else {
-                        final double incidenceAngle = FastMath.abs(Math.sin(Math.toRadians(getIncidenceAngle(x, y, gimBandData, srcIdx))));
+                        final double incidenceAngle = Math.abs(Math.sin(Math.toRadians(getIncidenceAngle(x, y, gimBandData, srcIdx))));
                         sigma = calibrationFactor * Math.abs(dn * rescalingFactor * rescalingFactor) * incidenceAngle;
                     }
 
@@ -612,7 +611,7 @@ public class Kompsat5Calibrator extends BaseCalibrator implements Calibrator {
                     q = srcData2.getElemDoubleAt(srcIdx);
                     dn2 = i * i + q * q;
                 } else if (srcBandUnit == Unit.UnitType.INTENSITY_DB) {
-                    dn2 = FastMath.pow(10, srcData1.getElemDoubleAt(srcIdx) / 10.0);
+                    dn2 = Math.pow(10, srcData1.getElemDoubleAt(srcIdx) / 10.0);
                 }
 
                 final double incidenceAngle = getIncidenceAngle(xx, yy, gimBandData, srcIdx) * Constants.DTOR;
@@ -668,7 +667,7 @@ public class Kompsat5Calibrator extends BaseCalibrator implements Calibrator {
             q = srcData2.getElemDoubleAt(srcIdx);
             sigma0 = i * i + q * q;
         } else if (srcBandUnit == Unit.UnitType.INTENSITY_DB) {
-            sigma0 = FastMath.pow(10, srcData1.getElemDoubleAt(srcIdx) / 10.0);
+            sigma0 = Math.pow(10, srcData1.getElemDoubleAt(srcIdx) / 10.0);
         }
 
         return sigma0;

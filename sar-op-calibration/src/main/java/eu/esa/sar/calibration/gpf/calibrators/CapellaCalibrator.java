@@ -16,7 +16,6 @@
 package eu.esa.sar.calibration.gpf.calibrators;
 
 import com.bc.ceres.core.ProgressMonitor;
-import org.apache.commons.math3.util.FastMath;
 import eu.esa.sar.calibration.gpf.support.BaseCalibrator;
 import eu.esa.sar.calibration.gpf.support.Calibrator;
 import org.esa.snap.core.datamodel.*;
@@ -149,9 +148,9 @@ public class CapellaCalibrator extends BaseCalibrator implements Calibrator {
     private double toSigma0(final double value, final double incidenceAngleDeg) {
         switch (inputQuantity) {
             case BETA0:
-                return value * FastMath.sin(incidenceAngleDeg * Constants.DTOR);
+                return value * Math.sin(incidenceAngleDeg * Constants.DTOR);
             case GAMMA0:
-                return value * FastMath.cos(incidenceAngleDeg * Constants.DTOR);
+                return value * Math.cos(incidenceAngleDeg * Constants.DTOR);
             default:
                 return value;
         }
@@ -254,7 +253,7 @@ public class CapellaCalibrator extends BaseCalibrator implements Calibrator {
                         phaseTerm = 0.0;
                     }
                 } else if (srcBandUnit == Unit.UnitType.INTENSITY_DB) {
-                    dn = FastMath.pow(10, dn / 10.0); // convert dB to linear scale
+                    dn = Math.pow(10, dn / 10.0); // convert dB to linear scale
                 } else {
                     throw new OperatorException("Capella Calibration: unhandled unit");
                 }
@@ -292,25 +291,25 @@ public class CapellaCalibrator extends BaseCalibrator implements Calibrator {
         } else if (bandUnit == Unit.UnitType.INTENSITY || bandUnit == Unit.UnitType.REAL || bandUnit == Unit.UnitType.IMAGINARY) {
             sigma = v;
         } else if (bandUnit == Unit.UnitType.INTENSITY_DB) {
-            sigma = FastMath.pow(10, v / 10.0); // convert dB to linear scale
+            sigma = Math.pow(10, v / 10.0); // convert dB to linear scale
         } else {
             throw new OperatorException("Unknown band unit");
         }
 
         // beta0 at the ellipsoid
         final double beta0 = inputQuantity == CalibratedQuantity.BETA0 ? sigma :
-                toSigma0(sigma, centerIncidenceAngle) / FastMath.sin(centerIncidenceAngle * Constants.DTOR);
+                toSigma0(sigma, centerIncidenceAngle) / Math.sin(centerIncidenceAngle * Constants.DTOR);
 
         if (incidenceAngleSelection.contains(USE_INCIDENCE_ANGLE_FROM_DEM)) {
-            return beta0 * FastMath.sin(localIncidenceAngle * Constants.DTOR);
+            return beta0 * Math.sin(localIncidenceAngle * Constants.DTOR);
         } else { // USE_INCIDENCE_ANGLE_FROM_ELLIPSOID
-            return beta0 * FastMath.sin(centerIncidenceAngle * Constants.DTOR);
+            return beta0 * Math.sin(centerIncidenceAngle * Constants.DTOR);
         }
     }
 
     public double applyRetroCalibration(int x, int y, double v, String bandPolar, final Unit.UnitType bandUnit, int[] subSwathIndex) {
         if (incidenceAngleSelection.contains(USE_INCIDENCE_ANGLE_FROM_DEM)) {
-            return v / FastMath.sin(incidenceAngle.getPixelDouble(x, y) * Constants.DTOR);
+            return v / Math.sin(incidenceAngle.getPixelDouble(x, y) * Constants.DTOR);
         } else { // USE_INCIDENCE_ANGLE_FROM_ELLIPSOID
             return v;
         }

@@ -16,7 +16,6 @@
 package eu.esa.sar.insar.gpf;
 
 import com.bc.ceres.core.ProgressMonitor;
-import org.apache.commons.math3.util.FastMath;
 import eu.esa.sar.commons.Sentinel1Utils;
 import org.esa.snap.core.datamodel.*;
 import org.esa.snap.core.dataop.dem.ElevationModel;
@@ -1215,7 +1214,7 @@ public class CoherenceOp extends Operator {
                 final int x = sourceImageWidth / 2;
                 final int y = sourceImageHeight / 2;
                 final double incidenceAngleAtCentreRangePixel = incidenceAngle.getPixelDouble(x, y);
-                groundRangeSpacing /= FastMath.sin(incidenceAngleAtCentreRangePixel * Constants.DTOR);
+                groundRangeSpacing /= Math.sin(incidenceAngleAtCentreRangePixel * Constants.DTOR);
             }
         }
 
