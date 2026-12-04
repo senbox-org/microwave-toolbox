@@ -1,0 +1,111 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN">
+<html>
+<head><title>Help - Import Umbra</title>
+    <link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<table class="header">
+    <tbody>
+    <tr class="header">
+        <td class="header">&nbsp; Import Umbra</td>
+        <td class="header" align="right"><a href="nbdocs://org.esa.snap.snap.help/org/esa/snap/snap/help/docs/general/overview/SnapOverview.html"><img src="../images/snap_header.jpg" border="0"></a></td>
+    </tr>
+    </tbody>
+</table>
+
+<p>Three readers open Umbra Space SAR products. Open the product with <i>File &gt; Open Product</i>;
+SNAP picks the reader from the file you select.</p>
+<ul>
+    <li><b>Umbra</b> opens the detected GeoTIFF products (GEC, MM and CSI) with their JSON metadata.</li>
+    <li><b>Umbra SICD</b> opens the complex SICD products directly from the NITF file.</li>
+    <li><b>UmbraSICD</b> opens the SIDD and CSI-SIDD products (NITF, through GDAL).</li>
+</ul>
+
+<h2>Mission</h2>
+<ul>
+    <li><b>Operator:</b> Umbra Space (USA), a commercial constellation of small X-band SAR
+        satellites.</li>
+    <li><b>Instrument:</b> X-band SAR, centre frequency about 9.6&nbsp;GHz (wavelength about
+        3&nbsp;cm), up to 1200&nbsp;MHz bandwidth.</li>
+    <li><b>Orbit:</b> low Earth orbits, sun-synchronous and mid-inclination, about 500&ndash;550&nbsp;km
+        altitude.</li>
+    <li><b>Acquisition mode:</b> spotlight, single polarisation (VV or HH).</li>
+</ul>
+
+<h2>Supported products</h2>
+<table border="1" cellpadding="4">
+    <tr><th>Product</th><th>Content</th><th>Reader</th></tr>
+    <tr><td>SICD</td><td>Complex image, slant plane, polar-format (PFA) focused, NITF</td><td>Umbra SICD</td></tr>
+    <tr><td>GEC</td><td>Detected, map projected, GeoTIFF + JSON metadata</td><td>Umbra</td></tr>
+    <tr><td>MM</td><td>Detected multi-look, map projected, GeoTIFF + JSON metadata</td><td>Umbra</td></tr>
+    <tr><td>CSI</td><td>Colour sub-aperture image (RGB), GeoTIFF</td><td>Umbra</td></tr>
+    <tr><td>SIDD, CSI-SIDD</td><td>Detected and colour images, NITF</td><td>UmbraSICD</td></tr>
+    <tr><td>CPHD</td><td>Phase history</td><td>Not supported</td></tr>
+</table>
+<p>The Umbra reader understands the metadata JSON schemas 1.0.0, 1.2.0 and 2.0.0, the
+<code>_MM.json</code> files (schema 3.x) and the STAC item <code>.stac.v2.json</code>.</p>
+
+<h2>How to open</h2>
+<ul>
+    <li><b>SICD:</b> select the <code>.nitf</code> file. The reader checks that the first image
+        segment is a SICD and that the file names Umbra as its source.</li>
+    <li><b>GEC, MM and CSI:</b> select the <code>_METADATA.json</code>, <code>_MM.json</code> or
+        <code>.stac.v2.json</code> file, the GeoTIFF, the delivery folder or its ZIP archive. When a
+        delivery holds several images, the GEC is opened first, then the MM, then other detected
+        images, then the CSI.</li>
+    <li><b>SIDD and CSI-SIDD:</b> select the <code>.nitf</code> file; its name must contain
+        <code>UMBRA</code>.</li>
+</ul>
+
+<h2>What you get</h2>
+<ul>
+    <li><b>SICD:</b> complex bands <code>i_VV</code> and <code>q_VV</code> (float) and a virtual
+        <code>Intensity_VV</code>. The raster is laid out as in other SNAP slant-range products: x is
+        range (the SICD row direction) and y is azimuth, increasing with time. Left-looking
+        collections are flipped in y to keep that order. The product type is <code>SICD</code> and
+        the algorithm is <code>PFA</code>. Orbit state vectors are propagated from the SICD aperture
+        reference position. The full SICD XML is in <i>Original_Product_Metadata/SICD</i>.</li>
+    <li><b>GEC and MM:</b> one detected band <code>Amplitude_VV</code> (or <code>_HH</code>) with a
+        virtual <code>Intensity</code> band. The map geocoding uses the full GeoTIFF geotransform,
+        including its rotation terms: Umbra GeoTIFFs are rotated, and ignoring the rotation moves the
+        scene by kilometres.</li>
+    <li><b>CSI and CSI-SIDD:</b> three bands <code>r</code>, <code>g</code> and <code>b</code>.</li>
+    <li>Acquisition parameters are in the
+        <a href="nbdocs://eu.esa.microwavetbx.microwavetbx.rcp/eu/esa/microwave/dat/docs/general/AbstractedMetadata.html">Abstracted Metadata</a>.</li>
+</ul>
+
+<h2>Known limitations</h2>
+<ul>
+    <li>SICD products are focused with the polar-format algorithm. Their geometry is not zero-Doppler
+        range-Doppler, so Terrain Correction, Terrain Flattening, Create Stack and Calibration refuse
+        them. Convert them first with
+        <a href="nbdocs://eu.esa.microwavetbx.sar.op.sar.processing.ui/eu/esa/sar/sar/docs/operators/InversePFAOp.html">Inverse-PFA</a>.</li>
+    <li>GEC and MM products are projected onto a plane at the scene-centre height, not onto a DEM.
+        Where the terrain is far from that height, or where the geoid is large, positions can be off
+        by tens of metres. For accurate positions, process the SICD with Inverse-PFA and Terrain
+        Correction.</li>
+    <li>Schema 1.2.0 and MM metadata do not state the polarisation; VV is assumed and logged.</li>
+    <li>CPHD products cannot be opened.</li>
+</ul>
+
+<h2>Recommended next step</h2>
+<ul>
+    <li>SICD:
+        <a href="nbdocs://eu.esa.microwavetbx.sar.op.sar.processing.ui/eu/esa/sar/sar/docs/operators/InversePFAOp.html">Inverse-PFA</a>
+        &rarr; <a href="nbdocs://eu.esa.microwavetbx.sar.op.calibration.ui/eu/esa/sar/calibration/docs/operators/CalibrationOp.html">Radiometric Calibration</a>
+        &rarr; <a href="nbdocs://eu.esa.microwavetbx.sar.op.sar.processing.ui/eu/esa/sar/sar/docs/operators/MultilookOp.html">Multilook</a>
+        &rarr; <a href="nbdocs://eu.esa.microwavetbx.sar.op.sar.processing.ui/eu/esa/sar/sar/docs/operators/RangeDopplerGeocodingOp.html">Range Doppler Terrain Correction</a>.</li>
+    <li>GEC and MM:
+        <a href="nbdocs://eu.esa.microwavetbx.sar.op.sar.processing.ui/eu/esa/sar/sar/docs/operators/SpeckleFilterOp.html">Speckle Filter</a>
+        or direct analysis.</li>
+</ul>
+
+<h2>Product format specification</h2>
+<p>Umbra's product guide: <a href="https://docs.canopy.umbra.space/docs/product-guide">https://docs.canopy.umbra.space/docs/product-guide</a>.
+The SICD format is defined by the NGA standard NGA.STND.0024 (SICD), published by the NSG
+Standards Registry. Mission overview:
+<a href="https://www.eoportal.org/satellite-missions/umbra">https://www.eoportal.org/satellite-missions/umbra</a>.</p>
+
+<hr>
+</body>
+</html>

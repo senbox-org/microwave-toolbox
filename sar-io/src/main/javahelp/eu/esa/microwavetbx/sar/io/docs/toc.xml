@@ -49,6 +49,7 @@
                         <tocitem text="StriX (Synspective)" target="importStriX"/>
                         <tocitem text="TerraSAR-X and TanDEM-X" target="ImportTerraSarX"/>
                         <tocitem text="UAVSAR" target="importUAVSAR"/>
+                        <tocitem text="Umbra" target="ImportUmbra"/>
                     </tocitem>
                     <tocitem text="Microwave Radiometer">
                         <tocitem text="CIMR L1B" target="ImportCimrL1B"/>

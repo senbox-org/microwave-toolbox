@@ -57,6 +57,7 @@
     <indexitem text="Import StriX" target="importStriX"/>
     <indexitem text="Import TerraSAR-X and TanDEM-X" target="ImportTerraSarX"/>
     <indexitem text="Import UAVSAR" target="importUAVSAR"/>
+    <indexitem text="Import Umbra" target="ImportUmbra"/>
     <indexitem text="JERS-1" target="ImportJERSCeos"/>
     <indexitem text="KOMPSAT-5" target="ImportKompsat5"/>
     <indexitem text="NISAR" target="ImportNisar"/>
@@ -75,4 +76,5 @@
     <indexitem text="Supported Missions" target="SupportedMissions"/>
     <indexitem text="TerraSAR-X and TanDEM-X" target="ImportTerraSarX"/>
     <indexitem text="UAVSAR" target="importUAVSAR"/>
+    <indexitem text="Umbra" target="ImportUmbra"/>
 </index>
