@@ -41,7 +41,7 @@ import org.jdom2.Element;
 import javax.imageio.stream.ImageInputStream;
 import javax.media.jai.ImageLayout;
 import java.awt.*;
-import java.io.File;
+import java.nio.file.Path;
 import java.io.IOException;
 import java.io.InputStream;
 import java.text.DateFormat;
@@ -67,7 +67,7 @@ public class RCMProductDirectory extends XMLProductDirectory {
 
     private final DateFormat standardDateFormat = ProductData.UTC.createDateFormat("yyyy-MM-dd HH:mm:ss");
 
-    public RCMProductDirectory(final File headerFile) {
+    public RCMProductDirectory(final Path headerFile) {
         super(headerFile);
     }
 
@@ -248,7 +248,7 @@ public class RCMProductDirectory extends XMLProductDirectory {
 
     private Band addBand(final Product product, String name, final int w, final int h,
                          final ImageIOFile img, final int bandIndex, final String unit) throws IOException {
-        File bandFile = getFile(img.getName());
+        final Path bandFile = getFile(img.getName());
         ProductReader reader = geotiffPlugIn.createReaderInstance();
         Product bandProduct = reader.readProductNodes(bandFile, null);
         if (bandProduct != null) {
@@ -327,8 +327,8 @@ public class RCMProductDirectory extends XMLProductDirectory {
         for (String path : searchPaths) {
             try {
                 if (productDir.exists(path)) {
-                    final File noiseFile = getFile(path);
-                    final Document noiseDoc = XMLSupport.LoadXML(noiseFile.getAbsolutePath());
+                    final Path noiseFile = getFile(path);
+                    final Document noiseDoc = XMLSupport.LoadXML(noiseFile.toAbsolutePath().toString());
                     final Element noiseRoot = noiseDoc.getRootElement();
 
                     final MetadataElement noiseElem = new MetadataElement("noiseLevels");

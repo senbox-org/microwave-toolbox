@@ -39,7 +39,6 @@ import java.awt.image.DataBuffer;
 import java.awt.image.Raster;
 import java.awt.image.RenderedImage;
 import java.awt.image.SampleModel;
-import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Path;
@@ -105,7 +104,7 @@ public class Radarsat2ProductReader extends SARReader {
 
         try {
             final Path pathFromInput = ReaderUtils.getPathFromInput(getInput());
-            dataDir = createDirectory(pathFromInput.toFile());
+            dataDir = createDirectory(pathFromInput);
             dataDir.readProductDirectory();
             final Product product = dataDir.createProduct();
 
@@ -115,7 +114,7 @@ public class Radarsat2ProductReader extends SARReader {
             addCalibrationLUT(product);
 
             product.getGcpGroup();
-            product.setFileLocation(pathFromInput.toFile());
+            product.setFileLocation(pathFromInput);
             product.setProductReader(this);
 
             setQuicklookBandName(product);
@@ -129,11 +128,11 @@ public class Radarsat2ProductReader extends SARReader {
         return null;
     }
 
-    protected Radarsat2ProductDirectory createDirectory(final File fileFromInput) {
+    protected Radarsat2ProductDirectory createDirectory(final Path fileFromInput) {
         return new Radarsat2ProductDirectory(fileFromInput);
     }
 
-    private File getQuicklookFile() {
+    private Path getQuicklookFile() {
         try {
             if(dataDir.exists(dataDir.getRootFolder() + "BrowseImage.tif")) {
                 return dataDir.getFile(dataDir.getRootFolder() + "BrowseImage.tif");

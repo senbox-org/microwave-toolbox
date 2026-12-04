@@ -22,7 +22,8 @@ import org.esa.snap.core.datamodel.Product;
 import org.junit.Before;
 import org.junit.Test;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 import static org.junit.Assume.assumeTrue;
 
@@ -33,16 +34,16 @@ import static org.junit.Assume.assumeTrue;
  */
 public class TestRadarsatProductReader extends ReaderTest  {
 
-    private static final File zipFile = new File(TestData.inputSAR + "RS1/RS1_m0700850_S7_20121103_232202_HH_SGF.zip");
-    private static final File folder = new File(TestData.inputSAR + "RS1/RS1_m0700850_S7_20121103_232202_HH_SGF");
-    private static final File metaFile = new File(TestData.inputSAR + "RS1/RS1_m0700850_S7_20121103_232202_HH_SGF/RS1_m0700850_S7_20121103_232202_HH_SGF.vol");
+    private static final Path zipFile = Path.of(TestData.inputSAR + "RS1/RS1_m0700850_S7_20121103_232202_HH_SGF.zip");
+    private static final Path folder = Path.of(TestData.inputSAR + "RS1/RS1_m0700850_S7_20121103_232202_HH_SGF");
+    private static final Path metaFile = Path.of(TestData.inputSAR + "RS1/RS1_m0700850_S7_20121103_232202_HH_SGF/RS1_m0700850_S7_20121103_232202_HH_SGF.vol");
 
     @Before
     public void setUp() {
         // If the file does not exist: the test will be ignored
-        assumeTrue(zipFile + " not found", zipFile.exists());
-        assumeTrue(folder + " not found", folder.exists());
-        assumeTrue(metaFile + " not found", metaFile.exists());
+        assumeTrue(zipFile + " not found", Files.exists(zipFile));
+        assumeTrue(folder + " not found", Files.exists(folder));
+        assumeTrue(metaFile + " not found", Files.exists(metaFile));
     }
 
     public TestRadarsatProductReader() {
@@ -51,7 +52,7 @@ public class TestRadarsatProductReader extends ReaderTest  {
 
     @Test
     public void testOpeningZip() throws Exception {
-        Product prod = testReader(zipFile.toPath());
+        Product prod = testReader(zipFile);
 
         final ProductValidator validator = new ProductValidator(prod);
         validator.validateProduct();
@@ -66,7 +67,7 @@ public class TestRadarsatProductReader extends ReaderTest  {
 
     @Test
     public void testOpeningVolFile() throws Exception {
-        Product prod = testReader(metaFile.toPath());
+        Product prod = testReader(metaFile);
 
         final ProductValidator validator = new ProductValidator(prod);
         validator.validateProduct();

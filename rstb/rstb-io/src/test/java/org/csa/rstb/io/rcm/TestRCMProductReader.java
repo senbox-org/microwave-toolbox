@@ -22,7 +22,8 @@ import org.esa.snap.core.datamodel.Product;
 import org.junit.Before;
 import org.junit.Test;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 import static org.junit.Assume.assumeTrue;
 
@@ -33,21 +34,21 @@ import static org.junit.Assume.assumeTrue;
  */
 public class TestRCMProductReader extends ReaderTest {
 
-    private final static File inputGRDZip = new File(TestData.inputSAR +"RCM/QP/RCM1_OK21594_PK225278_4_QP15_20110624_225945_HH_VV_HV_VH_GRD.zip");
-    private final static File inputGRDFolder = new File(TestData.inputSAR +"RCM/QP/RCM1_OK21594_PK225278_4_QP15_20110624_225945_HH_VV_HV_VH_GRD");
-    private final static File inputGRDManifest = new File(TestData.inputSAR +"RCM/QP/RCM1_OK21594_PK225278_4_QP15_20110624_225945_HH_VV_HV_VH_GRD/manifest.safe");
+    private final static Path inputGRDZip = Path.of(TestData.inputSAR +"RCM/QP/RCM1_OK21594_PK225278_4_QP15_20110624_225945_HH_VV_HV_VH_GRD.zip");
+    private final static Path inputGRDFolder = Path.of(TestData.inputSAR +"RCM/QP/RCM1_OK21594_PK225278_4_QP15_20110624_225945_HH_VV_HV_VH_GRD");
+    private final static Path inputGRDManifest = Path.of(TestData.inputSAR +"RCM/QP/RCM1_OK21594_PK225278_4_QP15_20110624_225945_HH_VV_HV_VH_GRD/manifest.safe");
 
-    private final static File inputGRCFolder = new File(TestData.inputSAR +"RCM/QP/RCM1_OK21594_PK225278_6_QP15_20110624_225945_HH_VV_HV_VH_GRC");
-    private final static File inputGRCManifest = new File(TestData.inputSAR +"RCM/QP/RCM1_OK21594_PK225278_6_QP15_20110624_225945_HH_VV_HV_VH_GRC/manifest.safe");
+    private final static Path inputGRCFolder = Path.of(TestData.inputSAR +"RCM/QP/RCM1_OK21594_PK225278_6_QP15_20110624_225945_HH_VV_HV_VH_GRC");
+    private final static Path inputGRCManifest = Path.of(TestData.inputSAR +"RCM/QP/RCM1_OK21594_PK225278_6_QP15_20110624_225945_HH_VV_HV_VH_GRC/manifest.safe");
 
-    //private final static File inputSLCZip = new File(TestData.inputSAR +"RCM/QP/RCM1_OK77686_PK688502_2_3M26_20130822_020936_HH_SLC.zip");
-    private final static File inputSLCFolder = new File(TestData.inputSAR +"RCM/QP/RCM1_OK21594_PK225278_2_QP15_20110624_225945_HH_VV_HV_VH_SLC");
-    private final static File inputSLCManifest = new File(TestData.inputSAR +"RCM/QP/RCM1_OK21594_PK225278_2_QP15_20110624_225945_HH_VV_HV_VH_SLC/manifest.safe");
+    //private final static Path inputSLCZip = Path.of(TestData.inputSAR +"RCM/QP/RCM1_OK77686_PK688502_2_3M26_20130822_020936_HH_SLC.zip");
+    private final static Path inputSLCFolder = Path.of(TestData.inputSAR +"RCM/QP/RCM1_OK21594_PK225278_2_QP15_20110624_225945_HH_VV_HV_VH_SLC");
+    private final static Path inputSLCManifest = Path.of(TestData.inputSAR +"RCM/QP/RCM1_OK21594_PK225278_2_QP15_20110624_225945_HH_VV_HV_VH_SLC/manifest.safe");
 
-    private final static File inputCPSLC = new File(TestData.inputSAR +"RCM/CP/RCM1_OK21594_PK225278_2_16MCP9_20110624_225945_CH_CV_SLC");
-    private final static File inputCPGRC = new File(TestData.inputSAR +"RCM/CP/RCM1_OK21594_PK225278_6_16MCP9_20110624_225945_CH_CV_GRC");
-    private final static File inputCPGRD = new File(TestData.inputSAR +"RCM/CP/RCM1_OK21594_PK225278_4_16MCP9_20110624_225945_CH_CV_GRD");
-    private final static File inputCPGRCZip = new File(TestData.inputSAR +"RCM/CP/RCM1_OK21594_PK225278_6_16MCP9_20110624_225945_CH_CV_GRC.zip");
+    private final static Path inputCPSLC = Path.of(TestData.inputSAR +"RCM/CP/RCM1_OK21594_PK225278_2_16MCP9_20110624_225945_CH_CV_SLC");
+    private final static Path inputCPGRC = Path.of(TestData.inputSAR +"RCM/CP/RCM1_OK21594_PK225278_6_16MCP9_20110624_225945_CH_CV_GRC");
+    private final static Path inputCPGRD = Path.of(TestData.inputSAR +"RCM/CP/RCM1_OK21594_PK225278_4_16MCP9_20110624_225945_CH_CV_GRD");
+    private final static Path inputCPGRCZip = Path.of(TestData.inputSAR +"RCM/CP/RCM1_OK21594_PK225278_6_16MCP9_20110624_225945_CH_CV_GRC.zip");
 
     public TestRCMProductReader() {
         super(new RCMProductReaderPlugIn());
@@ -56,25 +57,25 @@ public class TestRCMProductReader extends ReaderTest {
     @Before
     public void setUp() {
         // If any of the file does not exist: the test will be ignored
-        assumeTrue(inputGRDZip + " not found", inputGRDZip.exists());
-        assumeTrue(inputGRDFolder + " not found", inputGRDFolder.exists());
-        assumeTrue(inputGRDManifest + " not found", inputGRDManifest.exists());
+        assumeTrue(inputGRDZip + " not found", Files.exists(inputGRDZip));
+        assumeTrue(inputGRDFolder + " not found", Files.exists(inputGRDFolder));
+        assumeTrue(inputGRDManifest + " not found", Files.exists(inputGRDManifest));
 
-        assumeTrue(inputGRCFolder + " not found", inputGRCFolder.exists());
-        assumeTrue(inputGRCManifest + " not found", inputGRCManifest.exists());
+        assumeTrue(inputGRCFolder + " not found", Files.exists(inputGRCFolder));
+        assumeTrue(inputGRCManifest + " not found", Files.exists(inputGRCManifest));
 
-        assumeTrue(inputSLCFolder + " not found", inputSLCFolder.exists());
-        assumeTrue(inputSLCManifest + " not found", inputSLCManifest.exists());
+        assumeTrue(inputSLCFolder + " not found", Files.exists(inputSLCFolder));
+        assumeTrue(inputSLCManifest + " not found", Files.exists(inputSLCManifest));
 
-        assumeTrue(inputCPSLC + " not found", inputCPSLC.exists());
-        assumeTrue(inputCPGRC + " not found", inputCPGRC.exists());
-        assumeTrue(inputCPGRD + " not found", inputCPGRD.exists());
-        assumeTrue(inputCPGRCZip + " not found", inputCPGRCZip.exists());
+        assumeTrue(inputCPSLC + " not found", Files.exists(inputCPSLC));
+        assumeTrue(inputCPGRC + " not found", Files.exists(inputCPGRC));
+        assumeTrue(inputCPGRD + " not found", Files.exists(inputCPGRD));
+        assumeTrue(inputCPGRCZip + " not found", Files.exists(inputCPGRCZip));
     }
 
     @Test
     public void testOpeningGRDManifest() throws Exception {
-        Product prod = testReader(inputGRDManifest.toPath());
+        Product prod = testReader(inputGRDManifest);
 
         final ProductValidator validator = new ProductValidator(prod);
         validator.validateProduct();
@@ -84,7 +85,7 @@ public class TestRCMProductReader extends ReaderTest {
 
     @Test
     public void testOpeningGRDFolder() throws Exception {
-        Product prod = testReader(inputGRDFolder.toPath());
+        Product prod = testReader(inputGRDFolder);
 
         final ProductValidator validator = new ProductValidator(prod);
         validator.validateProduct();
@@ -94,7 +95,7 @@ public class TestRCMProductReader extends ReaderTest {
 
     @Test
     public void testOpeningGRCManifest() throws Exception {
-        Product prod = testReader(inputGRCManifest.toPath());
+        Product prod = testReader(inputGRCManifest);
 
         final ProductValidator validator = new ProductValidator(prod);
         validator.validateProduct();
@@ -104,7 +105,7 @@ public class TestRCMProductReader extends ReaderTest {
 
     @Test
     public void testOpeningGRCFolder() throws Exception {
-        Product prod = testReader(inputGRCFolder.toPath());
+        Product prod = testReader(inputGRCFolder);
 
         final ProductValidator validator = new ProductValidator(prod);
         validator.validateProduct();
@@ -114,7 +115,7 @@ public class TestRCMProductReader extends ReaderTest {
 
     @Test
     public void testOpeningSLCManifest() throws Exception {
-        Product prod = testReader(inputSLCManifest.toPath());
+        Product prod = testReader(inputSLCManifest);
 
         final ProductValidator validator = new ProductValidator(prod);
         validator.validateProduct();
@@ -124,7 +125,7 @@ public class TestRCMProductReader extends ReaderTest {
 
     @Test
     public void testOpeningSLCFolder() throws Exception {
-        Product prod = testReader(inputSLCFolder.toPath());
+        Product prod = testReader(inputSLCFolder);
 
         final ProductValidator validator = new ProductValidator(prod);
         validator.validateProduct();
@@ -134,7 +135,7 @@ public class TestRCMProductReader extends ReaderTest {
 
     @Test
     public void testOpeningCPSLC() throws Exception {
-        Product prod = testReader(inputCPSLC.toPath());
+        Product prod = testReader(inputCPSLC);
 
         final ProductValidator validator = new ProductValidator(prod);
         validator.validateProduct();
@@ -144,7 +145,7 @@ public class TestRCMProductReader extends ReaderTest {
 
     @Test
     public void testOpeningCPGRC() throws Exception {
-        Product prod = testReader(inputCPGRC.toPath());
+        Product prod = testReader(inputCPGRC);
 
         final ProductValidator validator = new ProductValidator(prod);
         validator.validateProduct();
@@ -154,7 +155,7 @@ public class TestRCMProductReader extends ReaderTest {
 
     @Test
     public void testOpeningCPGRD() throws Exception {
-        Product prod = testReader(inputCPGRD.toPath());
+        Product prod = testReader(inputCPGRD);
 
         final ProductValidator validator = new ProductValidator(prod);
         validator.validateProduct();

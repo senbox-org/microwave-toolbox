@@ -23,7 +23,7 @@ import org.esa.snap.core.datamodel.*;
 import org.esa.snap.core.datamodel.quicklooks.Quicklook;
 import org.esa.snap.core.util.SystemUtils;
 
-import java.io.File;
+import java.nio.file.Files;
 import java.io.IOException;
 import java.nio.file.Path;
 
@@ -76,10 +76,9 @@ public class RCMProductReader extends SARReader {
     protected Product readProductNodesImpl() throws IOException {
 
         try {
-            Path path = getPathFromInput(getInput());
-            File fileFromInput = path.toFile();
-            if (fileFromInput.isDirectory()) {
-                fileFromInput = RCMProductReaderPlugIn.findMetadataFile(path);
+            Path fileFromInput = getPathFromInput(getInput());
+            if (Files.isDirectory(fileFromInput)) {
+                fileFromInput = RCMProductReaderPlugIn.findMetadataFile(fileFromInput);
             }
             dataDir = createDirectory(fileFromInput);
             dataDir.readProductDirectory();
@@ -99,11 +98,11 @@ public class RCMProductReader extends SARReader {
         return null;
     }
 
-    protected RCMProductDirectory createDirectory(final File fileFromInput) {
+    protected RCMProductDirectory createDirectory(final Path fileFromInput) {
         return new RCMProductDirectory(fileFromInput);
     }
 
-    private File getQuicklookFile() {
+    private Path getQuicklookFile() {
         try {
             final String folder = "preview";
             final String[] files = dataDir.findFilesContaining(dataDir.getRootFolder() + folder, ".png");

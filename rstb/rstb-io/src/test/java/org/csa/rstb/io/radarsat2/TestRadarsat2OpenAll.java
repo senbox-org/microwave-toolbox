@@ -25,7 +25,8 @@ import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 import static org.junit.Assume.assumeTrue;
 
@@ -38,15 +39,15 @@ import static org.junit.Assume.assumeTrue;
 public class TestRadarsat2OpenAll extends ReaderTest {
 
     public final static String inputRS2 = TestData.inputSAR + "RS2/";
-    public final static File[] rootPathsRadarsat2 = SARTests.loadFilePath(inputRS2);
+    public final static Path[] rootPathsRadarsat2 = SARTests.loadFilePath(inputRS2);
 
     private final static ProductValidator.Expected expectedSLC = new ProductValidator.Expected();
 
     @Before
     public void setUp() {
         // If any of the file does not exist: the test will be ignored
-        for (File file : rootPathsRadarsat2) {
-            assumeTrue(file + " not found", file.exists());
+        for (Path file : rootPathsRadarsat2) {
+            assumeTrue(file + " not found", Files.exists(file));
         }
 
         expectedSLC.isSAR = true;

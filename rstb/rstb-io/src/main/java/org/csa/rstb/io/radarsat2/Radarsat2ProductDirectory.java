@@ -41,7 +41,7 @@ import org.esa.snap.engine_utilities.gpf.ReaderUtils;
 
 import javax.imageio.stream.ImageInputStream;
 import java.awt.*;
-import java.io.File;
+import java.nio.file.Path;
 import java.io.IOException;
 import java.io.InputStream;
 import java.text.DateFormat;
@@ -68,7 +68,7 @@ public class Radarsat2ProductDirectory extends XMLProductDirectory {
     private Product bandProduct = null;
     private final transient Map<String, String> polarizationMap = new HashMap<>(4);
 
-    public Radarsat2ProductDirectory(final File headerFile) {
+    public Radarsat2ProductDirectory(final Path headerFile) {
         super(headerFile);
     }
 
@@ -97,7 +97,7 @@ public class Radarsat2ProductDirectory extends XMLProductDirectory {
 
                     if (bandProduct == null && !isCompressed()) {
                         final ProductReader geoTiffReader = geoTiffPlugIn.createReaderInstance();
-                        bandProduct = geoTiffReader.readProductNodes(getBaseDir().toPath().resolve(imgPath).toFile(), null);
+                        bandProduct = geoTiffReader.readProductNodes(getBaseDir().resolve(imgPath), null);
                     }
 
                     final ImageIOFile img;

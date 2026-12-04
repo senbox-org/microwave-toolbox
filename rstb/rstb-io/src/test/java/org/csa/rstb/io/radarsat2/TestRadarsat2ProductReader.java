@@ -22,7 +22,8 @@ import org.esa.snap.core.datamodel.Product;
 import org.junit.Before;
 import org.junit.Test;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 import static org.junit.Assume.assumeTrue;
 
@@ -33,28 +34,28 @@ import static org.junit.Assume.assumeTrue;
  */
 public class TestRadarsat2ProductReader extends ReaderTest {
 
-    private static final File folderSLC = new File(TestData.inputSAR +"RS2/RS2_OK76385_PK678063_DK606752_FQ2_20080415_143807_HH_VV_HV_VH_SLC");
-    private static final File metadataSLC = new File(TestData.inputSAR +"RS2/RS2_OK76385_PK678063_DK606752_FQ2_20080415_143807_HH_VV_HV_VH_SLC/product.xml");
-    private static final File slc2 = new File(TestData.inputSAR +"RS2/RS2_OK2084_PK24911_DK25857_FQ14_20080802_225909_HH_VV_HV_VH_SLC/product.xml");
-    private static final File inputRS2_SQuadFile = TestData.inputRS2_SQuad;
+    private static final Path folderSLC = Path.of(TestData.inputSAR +"RS2/RS2_OK76385_PK678063_DK606752_FQ2_20080415_143807_HH_VV_HV_VH_SLC");
+    private static final Path metadataSLC = Path.of(TestData.inputSAR +"RS2/RS2_OK76385_PK678063_DK606752_FQ2_20080415_143807_HH_VV_HV_VH_SLC/product.xml");
+    private static final Path slc2 = Path.of(TestData.inputSAR +"RS2/RS2_OK2084_PK24911_DK25857_FQ14_20080802_225909_HH_VV_HV_VH_SLC/product.xml");
+    private static final Path inputRS2_SQuadFile = TestData.inputRS2_SQuad;
 
-    private static final File zipQP_SGX = new File(TestData.inputSAR +"RS2/RS2_OK76385_PK678075_DK606764_FQ15_20080506_142542_HH_VV_HV_VH_SGX.zip");
-    private static final File zipDP_SGF = new File(TestData.inputSAR +"RS2/RS2_OK76385_PK678077_DK606766_S7_20081111_141314_HH_HV_SGF.zip");
-    private static final File zipDP_SGX = new File(TestData.inputSAR +"RS2/RS2_OK76385_PK678083_DK606772_S7_20081111_141314_HH_HV_SGX.zip");
-    private static final File zipDP_SSG = new File(TestData.inputSAR +"RS2/RS2_OK76397_PK678155_DK606835_S7_20081111_141314_HH_HV_SSG.zip");
+    private static final Path zipQP_SGX = Path.of(TestData.inputSAR +"RS2/RS2_OK76385_PK678075_DK606764_FQ15_20080506_142542_HH_VV_HV_VH_SGX.zip");
+    private static final Path zipDP_SGF = Path.of(TestData.inputSAR +"RS2/RS2_OK76385_PK678077_DK606766_S7_20081111_141314_HH_HV_SGF.zip");
+    private static final Path zipDP_SGX = Path.of(TestData.inputSAR +"RS2/RS2_OK76385_PK678083_DK606772_S7_20081111_141314_HH_HV_SGX.zip");
+    private static final Path zipDP_SSG = Path.of(TestData.inputSAR +"RS2/RS2_OK76397_PK678155_DK606835_S7_20081111_141314_HH_HV_SSG.zip");
 
     private final static ProductValidator.Expected expectedSLC = new ProductValidator.Expected();
 
     @Before
     public void setUp() {
         // If any of the file does not exist: the test will be ignored
-        assumeTrue(inputRS2_SQuadFile + " not found", inputRS2_SQuadFile.exists());
-        assumeTrue(folderSLC + " not found", folderSLC.exists());
-        assumeTrue(metadataSLC + " not found", metadataSLC.exists());
-        assumeTrue(zipQP_SGX + " not found", zipQP_SGX.exists());
-        assumeTrue(zipDP_SGF + " not found", zipDP_SGF.exists());
-        assumeTrue(zipDP_SGX + " not found", zipDP_SGX.exists());
-        assumeTrue(zipDP_SSG + " not found", zipDP_SSG.exists());
+        assumeTrue(inputRS2_SQuadFile + " not found", Files.exists(inputRS2_SQuadFile));
+        assumeTrue(folderSLC + " not found", Files.exists(folderSLC));
+        assumeTrue(metadataSLC + " not found", Files.exists(metadataSLC));
+        assumeTrue(zipQP_SGX + " not found", Files.exists(zipQP_SGX));
+        assumeTrue(zipDP_SGF + " not found", Files.exists(zipDP_SGF));
+        assumeTrue(zipDP_SGX + " not found", Files.exists(zipDP_SGX));
+        assumeTrue(zipDP_SSG + " not found", Files.exists(zipDP_SSG));
 
         expectedSLC.isSAR = true;
         expectedSLC.isComplex = true;
@@ -67,7 +68,7 @@ public class TestRadarsat2ProductReader extends ReaderTest {
 
     @Test
     public void testOpeningFolder() throws Exception {
-        Product prod = testReader(folderSLC.toPath());
+        Product prod = testReader(folderSLC);
 
         final ProductValidator validator = new ProductValidator(prod);
         validator.setExpected(expectedSLC);
@@ -82,7 +83,7 @@ public class TestRadarsat2ProductReader extends ReaderTest {
 
     @Test
     public void testOpeningMetadataFile() throws Exception {
-        Product prod = testReader(metadataSLC.toPath());
+        Product prod = testReader(metadataSLC);
 
         final ProductValidator validator = new ProductValidator(prod);
         validator.setExpected(expectedSLC);
@@ -97,7 +98,7 @@ public class TestRadarsat2ProductReader extends ReaderTest {
 
     @Test
     public void testOpeningQP() throws Exception {
-        Product prod = testReader(inputRS2_SQuadFile.toPath());
+        Product prod = testReader(inputRS2_SQuadFile);
 
         final ProductValidator validator = new ProductValidator(prod);
         validator.setExpected(expectedSLC);
@@ -112,7 +113,7 @@ public class TestRadarsat2ProductReader extends ReaderTest {
 
     @Test
     public void testOpeningSLC2() throws Exception {
-        Product prod = testReader(slc2.toPath());
+        Product prod = testReader(slc2);
 
         final ProductValidator validator = new ProductValidator(prod);
         validator.setExpected(expectedSLC);
@@ -127,7 +128,7 @@ public class TestRadarsat2ProductReader extends ReaderTest {
 
     @Test
     public void testOpeningQP_SGX_Zip() throws Exception {
-        Product prod = testReader(zipQP_SGX.toPath());
+        Product prod = testReader(zipQP_SGX);
 
         final ProductValidator validator = new ProductValidator(prod);
         validator.validateProduct();
@@ -138,7 +139,7 @@ public class TestRadarsat2ProductReader extends ReaderTest {
 
     @Test
     public void testOpeningDP_SGFZip() throws Exception {
-        Product prod = testReader(zipDP_SGF.toPath());
+        Product prod = testReader(zipDP_SGF);
 
         final ProductValidator validator = new ProductValidator(prod);
         validator.validateProduct();
@@ -150,7 +151,7 @@ public class TestRadarsat2ProductReader extends ReaderTest {
 
     @Test
     public void testOpeningDP_SGXZip() throws Exception {
-        Product prod = testReader(zipDP_SGX.toPath());
+        Product prod = testReader(zipDP_SGX);
 
         final ProductValidator validator = new ProductValidator(prod);
         validator.validateProduct();
@@ -162,7 +163,7 @@ public class TestRadarsat2ProductReader extends ReaderTest {
 
     @Test
     public void testOpeningDP_SSGZip() throws Exception {
-        Product prod = testReader(zipDP_SSG.toPath());
+        Product prod = testReader(zipDP_SSG);
 
         final ProductValidator validator = new ProductValidator(prod);
         validator.validateProduct();

@@ -15,6 +15,7 @@
  */
 package org.csa.rstb.io.rcm;
 
+import com.bc.ceres.core.runtime.internal.IOHelper;
 import org.esa.snap.core.dataio.DecodeQualification;
 import org.esa.snap.core.dataio.ProductReader;
 import org.esa.snap.core.dataio.ProductReaderPlugIn;
@@ -22,8 +23,9 @@ import org.esa.snap.core.util.io.SnapFileFilter;
 import org.esa.snap.engine_utilities.gpf.ReaderUtils;
 import org.esa.snap.engine_utilities.util.ZipUtils;
 
-import java.io.File;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Collection;
 import java.util.Locale;
 
 /**
@@ -38,7 +40,7 @@ public class RCMProductReaderPlugIn implements ProductReaderPlugIn {
     final static String[] PRODUCT_HEADER_EXT = {".SAFE"};
     private final static String PLUGIN_DESCRIPTION = "Radarsat Constellation Mission";
 
-    private final Class[] VALID_INPUT_TYPES = new Class[]{Path.class, File.class, String.class};
+    private final Class[] VALID_INPUT_TYPES = new Class[]{Path.class, Path.class, String.class};
 
     /**
      * Checks whether the given object is an acceptable input for this product reader and if so, the method checks if it
@@ -61,15 +63,14 @@ public class RCMProductReaderPlugIn implements ProductReaderPlugIn {
         return DecodeQualification.UNABLE;
     }
 
-    public static File findMetadataFile(final Path inputPath) {
-        final String folderName = inputPath.getFileName().toString();
-        File folder = inputPath.toFile();
-        String parentName = folder.getParentFile().getName();
-        if (folder.isDirectory() && folderName.startsWith(PRODUCT_PREFIX)) {
-            final File[] fileList = folder.listFiles();
+    public static Path findMetadataFile(final Path folder) {
+        final String folderName = folder.getFileName().toString();
+        String parentName = folder.getParent().getFileName().toString();
+        if (Files.isDirectory(folder) && folderName.startsWith(PRODUCT_PREFIX)) {
+            final Collection<Path> fileList = IOHelper.listFiles(folder);
             if (fileList != null) {
-                for (File f : fileList) {
-                    final String name = f.toPath().getFileName().toString();
+                for (Path f : fileList) {
+                    final String name = f.getFileName().toString();
                     if (isValidProductName(name)) {
                         if (!(name.endsWith("MUX.xml") || name.endsWith("PAN.xml"))) {
                             return f;
@@ -174,10 +175,10 @@ public class RCMProductReaderPlugIn implements ProductReaderPlugIn {
          * @param file the file to be or not be accepted.
          * @return <code>true</code> if given file is accepted by this filter
          */
-        public boolean accept(final File file) {
+        public boolean accept(final Path file) {
             if (super.accept(file)) {
-                final String filename = file.getName().toLowerCase();
-                if (file.isDirectory()) {
+                final String filename = file.getFileName().toString().toLowerCase();
+                if (Files.isDirectory(file)) {
                     return true;
                 }
                 if (filename.startsWith(RCMConstants.PRODUCT_ZIP_PREFIX) && filename.endsWith(RCMConstants.PRODUCT_ZIP_EXT)) {

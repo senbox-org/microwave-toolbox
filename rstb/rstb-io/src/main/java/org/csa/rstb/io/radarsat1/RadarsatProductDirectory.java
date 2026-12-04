@@ -273,8 +273,8 @@ class RadarsatProductDirectory extends CEOSProductDirectory {
 
         // try txt summary file
         // removed because it is not in the property name value format
-        //final File volFile = CeosHelper.getCEOSFile(baseDir, constants.getVolumeFilePrefix());
-        //final File txtFile = FileUtils.exchangeExtension(volFile, ".txt");
+        //final Path volFile = CeosHelper.getCEOSFile(baseDir, constants.getVolumeFilePrefix());
+        //final Path txtFile = FileUtils.exchangeExtension(volFile, ".txt");
         //addSummaryMetadata(txtFile, "Scene Description", root);
 
         addAbstractedMetadataHeader(product, product.getMetadataRoot());

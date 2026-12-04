@@ -15,6 +15,7 @@
  */
 package org.csa.rstb.io.radarsat2;
 
+import com.bc.ceres.core.runtime.internal.IOHelper;
 import org.esa.snap.core.dataio.DecodeQualification;
 import org.esa.snap.core.dataio.ProductReader;
 import org.esa.snap.core.dataio.ProductReaderPlugIn;
@@ -22,8 +23,9 @@ import org.esa.snap.core.util.io.SnapFileFilter;
 import org.esa.snap.engine_utilities.gpf.ReaderUtils;
 import org.esa.snap.engine_utilities.util.ZipUtils;
 
-import java.io.File;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Collection;
 import java.util.Locale;
 
 /**
@@ -41,13 +43,13 @@ public class Radarsat2ProductReaderPlugIn implements ProductReaderPlugIn {
     public DecodeQualification getDecodeQualification(final Object input) {
         final Path path = ReaderUtils.getPathFromInput(input);
         if (path != null) {
-            final File metadataFile = findMetadataFile(path);
+            final Path metadataFile = findMetadataFile(path);
             if (metadataFile != null) {
 
-                final File[] files = metadataFile.getParentFile().listFiles();
+                final Collection<Path> files = IOHelper.listFiles(metadataFile.getParent());
                 if(files != null) {
-                    for (File f : files) {
-                        final String name = f.toPath().getFileName().toString().toLowerCase();
+                    for (Path f : files) {
+                        final String name = f.getFileName().toString().toLowerCase();
                         if (name.startsWith("lut") || name.startsWith("imagery")) {
                             return DecodeQualification.INTENDED;
                         }
@@ -56,14 +58,14 @@ public class Radarsat2ProductReaderPlugIn implements ProductReaderPlugIn {
                         }
                     }
                 }
-                if(metadataFile.getParent().toUpperCase().startsWith("RS2")) {
+                if(metadataFile.getParent().toString().toUpperCase().startsWith("RS2")) {
                     return DecodeQualification.INTENDED;
                 }
                 return DecodeQualification.SUITABLE;
             }
             final String filename = path.getFileName().toString().toLowerCase();
             if (filename.endsWith(".zip") && filename.startsWith("rs2") &&
-                    ZipUtils.findInZip(path.toFile(), "", Radarsat2Constants.PRODUCT_HEADER_NAME)) {
+                    ZipUtils.findInZip(path, "", Radarsat2Constants.PRODUCT_HEADER_NAME)) {
                 return DecodeQualification.INTENDED;
             }
         }
@@ -72,20 +74,19 @@ public class Radarsat2ProductReaderPlugIn implements ProductReaderPlugIn {
         return DecodeQualification.UNABLE;
     }
 
-    public static File findMetadataFile(final Path folderPath) {
-        final File folder = folderPath.toFile();
-        if (folder.isDirectory()) {
-            final File[] fileList = folder.listFiles();
+    public static Path findMetadataFile(final Path folder) {
+        if (Files.isDirectory(folder)) {
+            final Collection<Path> fileList = IOHelper.listFiles(folder);
             if (fileList != null) {
-                for (File f : fileList) {
-                    final String fileName = f.toPath().getFileName().toString().toLowerCase();
+                for (Path f : fileList) {
+                    final String fileName = f.getFileName().toString().toLowerCase();
                     if (fileName.equals(Radarsat2Constants.PRODUCT_HEADER_NAME) ||
                             fileName.equalsIgnoreCase(Radarsat2Constants.RSM_SIM_PRODUCT_HEADER_NAME)) {
                         return f;
                     }
                     // don't search deeper
-//                    if (f.isDirectory()) {
-//                        final File foundFile = findMetadataFile(f.toPath());
+//                    if (Files.isDirectory(f)) {
+//                        final Path foundFile = findMetadataFile(f);
 //                        if (foundFile != null) {
 //                            return foundFile;
 //                        }
@@ -93,7 +94,7 @@ public class Radarsat2ProductReaderPlugIn implements ProductReaderPlugIn {
                 }
             }
         } else {
-            final String fileName = folderPath.getFileName().toString().toLowerCase();
+            final String fileName = folder.getFileName().toString().toLowerCase();
             if (fileName.equals(Radarsat2Constants.PRODUCT_HEADER_NAME) ||
                     fileName.equalsIgnoreCase(Radarsat2Constants.RSM_SIM_PRODUCT_HEADER_NAME)){
                 return folder;
@@ -179,10 +180,10 @@ public class Radarsat2ProductReaderPlugIn implements ProductReaderPlugIn {
          * @param file the file to be or not be accepted.
          * @return <code>true</code> if given file is accepted by this filter
          */
-        public boolean accept(final File file) {
+        public boolean accept(final Path file) {
             if (super.accept(file)) {
-                final String name = file.getName().toUpperCase();
-                if (file.isDirectory() ||
+                final String name = file.getFileName().toString().toUpperCase();
+                if (Files.isDirectory(file) ||
                         (name.startsWith(Radarsat2Constants.PRODUCT_HEADER_PREFIX) && name.endsWith(Radarsat2Constants.getIndicationKey())) ||
                         (name.startsWith("RS2") && name.endsWith(".ZIP"))) {
                     return true;
