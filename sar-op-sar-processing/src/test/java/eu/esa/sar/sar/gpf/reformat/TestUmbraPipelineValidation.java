@@ -61,10 +61,11 @@ import static org.junit.Assume.assumeTrue;
  * <p>
  * The geolocation reference is the SICD itself, projected onto the DEM (ellipsoidal heights) with the SICD
  * image-to-scene model, which is independent of the zero-Doppler reformat and matches NGA sarpy. Umbra's GEC is
- * NOT a geolocation reference: the 2023 GECs are projected onto the plane through the SCP, and Umbra fills the SCP
- * HAE with a height near the orthometric one (Miami fixture: SCP HAE +0.3 m where the terrain is at about −21 m
- * HAE), which displaces them by 10–33 m. The 2025 GECs are terrain corrected and agree with SNAP's TC to 0.6–3 m.
- * The GEC is checked against either explanation (SICD on the SCP plane within 1 m, or TC within 2 m), which
+ * NOT a geolocation reference. Every GEC measured (2023 to November 2025, 11 collects) is projected onto the plane
+ * through the SCP, not onto the terrain. Where the SCP HAE is near the orthometric height (Miami fixture: SCP HAE
+ * +0.3 m where the terrain is at about −21 m HAE) or the terrain departs from the SCP height (Santa Barbara hills),
+ * that displaces the GEC by 10–38 m from SNAP's TC; it agrees with TC to 0.5–5 m only where the terrain is near the
+ * SCP height. The GEC is checked against either explanation (SICD on the SCP plane, or TC, within 2 m), which
  * validates the GEC reader's geocoding.
  * <p>
  * Run with -Dtests.data.dir=E:/TestData/s1tbx/SAR/ -Denable.long.tests=true; add -Dumbra.products.dir=folder to
@@ -81,7 +82,12 @@ public class TestUmbraPipelineValidation {
     static final double SPACING_M = 1.0;   // grid spacing
     static final int MAX_SHIFT = 40;       // cells
     static final double MAX_OFFSET_M = 2.0;
-    static final double MAX_GEC_OFFSET_M = 1.0;
+    /**
+     * Umbra's GEC against the SICD projected on the SCP plane. Measured 2026-12-03 on 11 collects: 0.00-0.02 m for
+     * 2023, 0.45-0.95 m for 2024 and January 2025, 1.03 and 1.28 m for Santa Barbara (November 2025): GEC resampling,
+     * not a different geometry (the next match, against TC, is 24-38 m off there).
+     */
+    static final double MAX_GEC_OFFSET_M = 2.0;
     static final double MAX_LEVEL_DB = 1.0;
     static final String DEM = "Copernicus 30m Global DEM";
 
@@ -111,7 +117,8 @@ public class TestUmbraPipelineValidation {
             if (!(Math.abs(tc.medianDiffDb - expectedSigma0Db) < MAX_LEVEL_DB)) {
                 f.add(name + String.format(" TC sigma0 level %.2f dB, expected %.2f dB", tc.medianDiffDb, expectedSigma0Db));
             }
-            // 2023 GECs sit on the SCP plane; 2025 GECs are terrain corrected: either must match closely
+            // every GEC measured so far (2023-2025) is the SICD projected on the SCP plane, not terrain corrected:
+            // it agrees with TC only where the terrain is near the SCP height. A terrain-corrected GEC must match TC
             if (gec != null && !(matches(gec, MAX_GEC_OFFSET_M) || matches(gecVsTc, MAX_OFFSET_M))) {
                 f.add(name + " GEC matches neither the SICD on the SCP plane (" + gec + ") nor TC (" + gecVsTc + ")");
             }

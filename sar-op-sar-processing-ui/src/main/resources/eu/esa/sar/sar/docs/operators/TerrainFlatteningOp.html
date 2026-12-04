@@ -45,7 +45,7 @@ matrices in T3, C3 or C2 format. </li></ul>
     <li>DEM resampling Method: resampling method used in getting elevation from DEM.</li><li>External DEM:&nbsp;User specified external DEM file. Currently only DEM in Geotiff format 
         with geographic coordinates (P<sub>lat</sub>, P<sub>lon</sub>, P<sub>h</sub>) 
         in WGS84 (and height in 
-        meters)&nbsp;is supported.&nbsp;</li><li>DEM No Data Value: No Data Value for user specified external DEM.&nbsp; </li><li>External DEM Apply EGM: if selected, SNAP converts the heights of the external DEM from geoid heights (as in SRTM or Copernicus DEM files) to the ellipsoid heights that SAR geometry needs. Turn it on for geoid (orthometric) heights; leave it off if the file already contains ellipsoid heights. It has no effect on DEMs downloaded by SNAP. Default in this operator: <b>not selected</b> (in Range-Doppler Terrain Correction and GSLC Geocoding it is selected by default).&nbsp; </li><li>Additional
+        meters)&nbsp;is supported.&nbsp;</li><li>DEM No Data Value: No Data Value for user specified external DEM.&nbsp; </li><li>External DEM Apply EGM: if selected, SNAP converts the heights of the external DEM from geoid heights (as in SRTM or Copernicus DEM files) to the ellipsoid heights that SAR geometry needs. Turn it on for geoid (orthometric) heights; leave it off if the file already contains ellipsoid heights. It has no effect on DEMs downloaded by SNAP. Default: <b>selected</b>, as in Range-Doppler Terrain Correction, GSLC Geocoding and Inverse-PFA.&nbsp; </li><li>Additional
 Overlap Percentage: To perform terrain flattening to a given tile,
 pixels from adjacent tiles are generally needed due to the topography
 in the image area. The overlap percentage is automatically
@@ -77,8 +77,8 @@ Allowed range of the multiple: [1, 4].</li>
 <li>Apply Atmospheric Path Delay Correction (<code>applyAPDCorrection</code>, default off) is available only in
     GPT and graphs; it is not in the dialog.</li>
 </ul>
-<p>Note: External DEM Apply EGM is <b>off</b> by default here but <b>on</b> by default in Range-Doppler Terrain
-    Correction. When you use the same external geoid-height DEM in both, select it in both.</p>
+<p>Note: when you use the same external DEM in Terrain Flattening and Range-Doppler Terrain Correction, use the
+    same External DEM Apply EGM setting in both (both select it by default).</p>
 <img style="width: 435px; height: 441px;" alt="" src="images/TerrainFlatteningOp.jpg"><br>
 
 <h3>References</h3>
@@ -96,7 +96,7 @@ Allowed range of the multiple: [1, 4].</li>
 <tr><td><code>demResamplingMethod</code></td><td>String</td><td>BILINEAR_INTERPOLATION</td><td>&nbsp;</td><td>&nbsp;</td><td>DEM Resampling Method</td></tr>
 <tr><td><code>externalDEMFile</code></td><td>File</td><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td><td>External DEM</td></tr>
 <tr><td><code>externalDEMNoDataValue</code></td><td>double</td><td>0</td><td>&nbsp;</td><td>&nbsp;</td><td>DEM No Data Value</td></tr>
-<tr><td><code>externalDEMApplyEGM</code></td><td>Boolean</td><td>false</td><td>&nbsp;</td><td>&nbsp;</td><td>External DEM Apply EGM</td></tr>
+<tr><td><code>externalDEMApplyEGM</code></td><td>Boolean</td><td>true</td><td>&nbsp;</td><td>&nbsp;</td><td>External DEM Apply EGM</td></tr>
 <tr><td><code>outputSimulatedImage</code></td><td>Boolean</td><td>false</td><td>&nbsp;</td><td>&nbsp;</td><td>Output Simulated Image</td></tr>
 <tr><td><code>outputSigma0</code></td><td>Boolean</td><td>false</td><td>&nbsp;</td><td>&nbsp;</td><td>Output Terrain Flattened Sigma0</td></tr>
 <tr><td><code>nodataValueAtSea</code></td><td>boolean</td><td>true</td><td>&nbsp;</td><td>&nbsp;</td><td>Mask the sea with no data value (faster)</td></tr>

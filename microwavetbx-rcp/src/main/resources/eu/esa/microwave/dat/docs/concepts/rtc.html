@@ -92,7 +92,8 @@ A<sub>&beta;</sub> / A<sub>&sigma;,T</sub>.</p>
     <li><b>Resolution.</b> Use a DEM as fine as the output pixels or finer. Oversampling adds no slope detail;
         multilooking the image towards the DEM resolution is often better.</li>
     <li><b>Height datum.</b> Built-in DEMs are converted to ellipsoidal heights automatically. For an external DEM,
-        <b>External DEM Apply EGM</b> is off by default in Terrain Flattening but on in Terrain Correction; see
+        <b>External DEM Apply EGM</b> is on by default in both Terrain Flattening and Terrain Correction (turn it off in
+        both for a DEM of ellipsoid heights); see
         <a href="height_references.html">DEMs and height references</a>.</li>
     <li><b>DEM errors become radiometric errors.</b> If the DEM makes a 20&deg; fore-slope 5&deg; too steep at
         &theta;<sub>E</sub> = 35&deg;, &gamma;<sup>0</sup><sub>T</sub> comes out about 1.8 dB too low; the same error on a

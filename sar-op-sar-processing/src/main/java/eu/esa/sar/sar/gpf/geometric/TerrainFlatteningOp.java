@@ -102,8 +102,8 @@ public final class TerrainFlatteningOp extends Operator {
     @Parameter(label = "DEM No Data Value", defaultValue = "0")
     private double externalDEMNoDataValue = 0;
 
-    @Parameter(label = "External DEM Apply EGM", defaultValue = "false")
-    private Boolean externalDEMApplyEGM = false;
+    @Parameter(label = "External DEM Apply EGM", defaultValue = "true")
+    private Boolean externalDEMApplyEGM = true;
 
     @Parameter(defaultValue = "false", label = "Output Simulated Image")
     private Boolean outputSimulatedImage = false;
@@ -224,7 +224,7 @@ public final class TerrainFlatteningOp extends Operator {
             }
 
             if (externalDEMApplyEGM == null) {
-                externalDEMApplyEGM = false;
+                externalDEMApplyEGM = true;
             }
 
             selectedResampling = ResamplingFactory.createResampling(demResamplingMethod);
