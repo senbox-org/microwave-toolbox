@@ -11,9 +11,7 @@ package eu.esa.sar.calibration.gpf.calibrators;
 import com.bc.ceres.core.ProgressMonitor;
 import eu.esa.sar.calibration.gpf.support.BaseCalibrator;
 import eu.esa.sar.calibration.gpf.support.Calibrator;
-import org.apache.commons.math3.util.FastMath;
 import org.esa.snap.core.datamodel.Band;
-import org.esa.snap.core.datamodel.MetadataElement;
 import org.esa.snap.core.datamodel.Product;
 import org.esa.snap.core.datamodel.ProductData;
 import org.esa.snap.core.datamodel.TiePointGrid;
@@ -181,7 +179,7 @@ public class UmbraCalibrator extends BaseCalibrator implements Calibrator {
                         phaseTerm = 0.0;
                     }
                 } else if (srcBandUnit == Unit.UnitType.INTENSITY_DB) {
-                    dn = FastMath.pow(10, dn / 10.0);
+                    dn = Math.pow(10, dn / 10.0);
                 } else {
                     throw new OperatorException("Umbra Calibration: unhandled source band unit " + srcBandUnit);
                 }
@@ -193,10 +191,10 @@ public class UmbraCalibrator extends BaseCalibrator implements Calibrator {
                     // GEC fallback: σ₀ = β₀ · sin(θ_inc); β₀ = constantScale · DN².
                     sigma = dn * constantScale;
                     if (isSigma0Target(targetBand.getName()) && incidenceAngle != null) {
-                        sigma *= FastMath.sin(incidenceAngle.getPixelDouble(x, y) * Constants.DTOR);
+                        sigma *= Math.sin(incidenceAngle.getPixelDouble(x, y) * Constants.DTOR);
                     } else if (isGamma0Target(targetBand.getName()) && incidenceAngle != null) {
-                        sigma *= FastMath.sin(incidenceAngle.getPixelDouble(x, y) * Constants.DTOR)
-                               / FastMath.cos(incidenceAngle.getPixelDouble(x, y) * Constants.DTOR);
+                        sigma *= Math.sin(incidenceAngle.getPixelDouble(x, y) * Constants.DTOR)
+                               / Math.cos(incidenceAngle.getPixelDouble(x, y) * Constants.DTOR);
                     }
                     // Beta0 needs no incidence correction.
                 }
@@ -241,7 +239,7 @@ public class UmbraCalibrator extends BaseCalibrator implements Calibrator {
         } else if (bandUnit == Unit.UnitType.INTENSITY || bandUnit == Unit.UnitType.REAL || bandUnit == Unit.UnitType.IMAGINARY) {
             dn = v;
         } else if (bandUnit == Unit.UnitType.INTENSITY_DB) {
-            dn = FastMath.pow(10, v / 10.0);
+            dn = Math.pow(10, v / 10.0);
         } else {
             throw new OperatorException("Unknown band unit");
         }
@@ -249,7 +247,7 @@ public class UmbraCalibrator extends BaseCalibrator implements Calibrator {
             // Per-pixel TPG path: cannot apply at a single point without (x,y); return uncorrected.
             return dn;
         }
-        return dn * constantScale * FastMath.sin(localIncidenceAngle * Constants.DTOR);
+        return dn * constantScale * Math.sin(localIncidenceAngle * Constants.DTOR);
     }
 
     @Override

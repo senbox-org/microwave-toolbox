@@ -1,7 +1,6 @@
 package org.jlinda.nest.gpf;
 
 import com.bc.ceres.core.ProgressMonitor;
-import org.apache.commons.math3.util.FastMath;
 import org.esa.snap.core.datamodel.Band;
 import org.esa.snap.core.datamodel.MetadataElement;
 import org.esa.snap.core.datamodel.Product;
@@ -351,7 +350,7 @@ public class RangeFilterOp extends Operator {
             if (!MathUtils.isPower2(w)) {
 
                 double nextPow2 = Math.ceil(Math.log(w) / Math.log(2));
-                int value = (int) FastMath.pow(2, nextPow2);
+                int value = (int) Math.pow(2, nextPow2);
                 extraRange = value - w;
 //                targetRectangle.width = value;
             }

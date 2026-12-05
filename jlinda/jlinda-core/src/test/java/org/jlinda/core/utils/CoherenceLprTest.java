@@ -15,7 +15,6 @@
  */
 package org.jlinda.core.utils;
 
-import org.apache.commons.math3.util.FastMath;
 import org.ejml.data.DMatrixRMaj;
 import org.ejml.dense.row.CommonOps_DDRM;
 import org.ejml.dense.row.factory.LinearSolverFactory_DDRM;
@@ -96,7 +95,7 @@ public class CoherenceLprTest {
         final int resCols = cols - winP + 1;
         final double[] phase = new double[input.rows * cols];
         for (int k = 0; k < phase.length; k++) {
-            phase[k] = FastMath.atan2(input.data[2 * k + 1], input.data[2 * k]);   // as SarUtils.angle
+            phase[k] = Math.atan2(input.data[2 * k + 1], input.data[2 * k]);   // as SarUtils.angle
         }
         final int nPoints = (winL - 1) * winP + winL * (winP - 1);
         final DMatrixRMaj a = new DMatrixRMaj(nPoints, 2);

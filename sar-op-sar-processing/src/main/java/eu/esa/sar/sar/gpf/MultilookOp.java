@@ -16,7 +16,6 @@
 package eu.esa.sar.sar.gpf;
 
 import com.bc.ceres.core.ProgressMonitor;
-import org.apache.commons.math3.util.FastMath;
 import org.esa.snap.core.datamodel.*;
 import org.esa.snap.core.gpf.Operator;
 import org.esa.snap.core.gpf.OperatorException;
@@ -514,7 +513,7 @@ public final class MultilookOp extends Operator {
             for (int y = yStart; y < yEnd; y++) {
                 offset = srcIndex.calculateStride(y);
                 for (int x = xStart; x < xEnd; x++) {
-                    meanValue += FastMath.pow(10, srcData1.getElemDoubleAt(x - offset) / 10.0); // dB to linear
+                    meanValue += Math.pow(10, srcData1.getElemDoubleAt(x - offset) / 10.0); // dB to linear
                 }
             }
 
@@ -579,7 +578,7 @@ public final class MultilookOp extends Operator {
             if (incidenceAngle != null) {
                 final double incidenceAngleAtCentreRangePixel = getIncidenceAngleAtCentreRangePixel(srcProduct,
                         incidenceAngle);
-                groundRangeSpacing /= FastMath.sin(incidenceAngleAtCentreRangePixel * Constants.DTOR);
+                groundRangeSpacing /= Math.sin(incidenceAngleAtCentreRangePixel * Constants.DTOR);
             }
         }
 

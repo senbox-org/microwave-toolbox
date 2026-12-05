@@ -11,6 +11,9 @@ default:
 variables:
   TEST_DATA_DIR: "${CI_PROJECT_DIR}/testData"
   S3_ARGS: --endpoint-url https://s3.sbg.io.cloud.ovh.net --region sbg --no-progress
+  # Maven 3.9+ prepends MAVEN_ARGS to every mvn call: no per-download progress lines, which
+  # otherwise push the job log past GitLab's 4 MiB limit
+  MAVEN_ARGS: "--batch-mode --no-transfer-progress"
 
 .add_libs_and_data: &add_libs_and_data
   - apt-get -qq update && apt-get -qq -y install libgfortran5
@@ -47,3 +50,13 @@ mvn-deploy-release:
   before_script:
     - *add_libs_and_data
     - !reference [".mvn-base", "before_script"]
+
+# windows/macos come from the included snap-engine file with a plain `mvn clean package`;
+# make the flags explicit in case a runner's Maven predates MAVEN_ARGS support
+windows:
+  script:
+    - mvn --batch-mode --no-transfer-progress clean package
+
+macos:
+  script:
+    - mvn --batch-mode --no-transfer-progress clean package

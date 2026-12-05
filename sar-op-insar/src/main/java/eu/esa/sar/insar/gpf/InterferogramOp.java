@@ -16,7 +16,6 @@
 package eu.esa.sar.insar.gpf;
 
 import com.bc.ceres.core.ProgressMonitor;
-import org.apache.commons.math3.util.FastMath;
 import eu.esa.sar.commons.Sentinel1Utils;
 import org.esa.snap.core.datamodel.*;
 import org.esa.snap.core.dataop.dem.ElevationModel;
@@ -1201,7 +1200,7 @@ public class InterferogramOp extends Operator {
                 height = 0.0;
             }
         }
-        final Point xyz = Ellipsoid.ell2xyz(FastMath.toRadians(geo.lat), FastMath.toRadians(geo.lon), height);
+        final Point xyz = Ellipsoid.ell2xyz(Math.toRadians(geo.lat), Math.toRadians(geo.lon), height);
         return gslcRefOrbit.xyz2t(xyz, gslcRefSLC).y;
     }
 
@@ -1486,7 +1485,7 @@ public class InterferogramOp extends Operator {
                     double im = mQ * sI - mI * sQ;
                     if (refPhase != null) {
                         final double ang = refPhase[y][x];
-                        final double cs = FastMath.cos(ang), sn = FastMath.sin(ang);
+                        final double cs = Math.cos(ang), sn = Math.sin(ang);
                         final double r2 = re * cs + im * sn;
                         im = -re * sn + im * cs;
                         re = r2;
@@ -1669,8 +1668,8 @@ public class InterferogramOp extends Operator {
                         double ifgQ = mQ * sI - mI * sQ;
                         if (refPhaseRow != null) {
                             final double ang = refPhaseRow[x - refRect.x];
-                            final double cs = FastMath.cos(ang);
-                            final double sn = FastMath.sin(ang);
+                            final double cs = Math.cos(ang);
+                            final double sn = Math.sin(ang);
                             final double rI = ifgI * cs + ifgQ * sn;
                             final double rQ = -ifgI * sn + ifgQ * cs;
                             ifgI = rI;
@@ -1835,7 +1834,7 @@ public class InterferogramOp extends Operator {
                             height = 0.0;
                         }
                     }
-                    final Point xyz = Ellipsoid.ell2xyz(FastMath.toRadians(geo.lat), FastMath.toRadians(geo.lon), height);
+                    final Point xyz = Ellipsoid.ell2xyz(Math.toRadians(geo.lat), Math.toRadians(geo.lon), height);
                     final Point tpRef = gslcRefOrbit.xyz2t(xyz, gslcRefSLC);
                     if (includeRefTerm) {
                         final double tSec = secOrbit.xyz2t(xyz, secSLC).x;
@@ -1848,8 +1847,8 @@ public class InterferogramOp extends Operator {
                             // (everything under ~2*step px of terrain wavelength was simply
                             // MISSING from the removal — measured on Etna as a height-correlated
                             // residual at ~44% of the full topo term at fine scale).
-                            final Point xyzUp = Ellipsoid.ell2xyz(FastMath.toRadians(geo.lat),
-                                    FastMath.toRadians(geo.lon), height + TOPO_SENS_DH);
+                            final Point xyzUp = Ellipsoid.ell2xyz(Math.toRadians(geo.lat),
+                                    Math.toRadians(geo.lon), height + TOPO_SENS_DH);
                             final double tRefUp = gslcRefOrbit.xyz2t(xyzUp, gslcRefSLC).x;
                             final double tSecUp = secOrbit.xyz2t(xyzUp, secSLC).x;
                             final double vUp = -(phaseFactor * Constants.lightSpeed * (tSecUp - tRefUp));
@@ -1943,8 +1942,8 @@ public class InterferogramOp extends Operator {
                 final double[] c = new double[src.length];
                 final double[] s = new double[src.length];
                 for (int i = 0; i < src.length; i++) {
-                    c[i] = FastMath.cos(src[i]);
-                    s[i] = FastMath.sin(src[i]);
+                    c[i] = Math.cos(src[i]);
+                    s[i] = Math.sin(src[i]);
                 }
                 refCos[j] = c;
                 refSin[j] = s;
@@ -2647,7 +2646,7 @@ public class InterferogramOp extends Operator {
 
             for (int j = 0; j <= srpPolynomialDegree; j++) {
                 for (int k = 0; k <= j; k++) {
-                    A.set(i, index, (FastMath.pow(posL, (double) (j - k)) * FastMath.pow(posP, (double) k)));
+                    A.set(i, index, (Math.pow(posL, (double) (j - k)) * Math.pow(posP, (double) k)));
                     index++;
                 }
             }
@@ -2720,7 +2719,7 @@ public class InterferogramOp extends Operator {
 
             for (int j = 0; j <= srpPolynomialDegree; j++) {
                 for (int k = 0; k <= j; k++) {
-                    A.set(i, index, (FastMath.pow(posL, (double) (j - k)) * FastMath.pow(posP, (double) k)));
+                    A.set(i, index, (Math.pow(posL, (double) (j - k)) * Math.pow(posP, (double) k)));
                     index++;
                 }
             }

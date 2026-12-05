@@ -1,6 +1,5 @@
 package org.jlinda.core.utils;
 
-import org.apache.commons.math3.util.FastMath;
 import org.ejml.data.DMatrixRMaj;
 import org.ejml.dense.row.CommonOps_DDRM;
 import org.esa.snap.core.util.SystemUtils;
@@ -224,9 +223,9 @@ public class SarUtils {
                     w = (i == k) ? 1.0 : 0.0;
                 } else {
                     final double t = (double) i / factor - k;
-                    w = 1.0 + FastMath.cos(Math.PI * t);
+                    w = 1.0 + Math.cos(Math.PI * t);
                     for (int q = 1; q < half; q++) {
-                        w += 2.0 * FastMath.cos(2.0 * Math.PI * q * t / n);
+                        w += 2.0 * Math.cos(2.0 * Math.PI * q * t / n);
                     }
                     w /= n;
                 }
@@ -254,7 +253,7 @@ public class SarUtils {
         DMatrixRMaj phaseData = new DMatrixRMaj(cplxData.rows, cplxData.columns);
         final double[] d = cplxData.data;
         for (int i = 0; i < cplxData.length; i++) {
-            phaseData.data[i] = FastMath.atan2(d[2 * i + 1], d[2 * i]);
+            phaseData.data[i] = Math.atan2(d[2 * i + 1], d[2 * i]);
         }
         return phaseData;
     }

@@ -16,7 +16,6 @@
 package eu.esa.sar.calibration.gpf.calibrators;
 
 import com.bc.ceres.core.ProgressMonitor;
-import org.apache.commons.math3.util.FastMath;
 import eu.esa.sar.calibration.gpf.support.BaseCalibrator;
 import eu.esa.sar.calibration.gpf.support.Calibrator;
 import org.esa.snap.core.dataio.ProductIO;
@@ -440,7 +439,7 @@ public class TerraSARXCalibrator extends BaseCalibrator implements Calibrator {
                         phaseTerm = 0.0;
                     }
                 } else if (srcBandUnit == Unit.UnitType.INTENSITY_DB) {
-                    dn = FastMath.pow(10, dn / 10.0); // convert dB to linear scale
+                    dn = Math.pow(10, dn / 10.0); // convert dB to linear scale
                 } else {
                     throw new OperatorException("TerraSAR-X Calibration: unhandled unit");
                 }
@@ -457,9 +456,9 @@ public class TerraSARXCalibrator extends BaseCalibrator implements Calibrator {
                     }
 
                     if (noiseCorrectedFlag) {
-                        sigma = Ks * dn * FastMath.sin(inciAng);
+                        sigma = Ks * dn * Math.sin(inciAng);
                     } else {
-                        sigma = Ks * Math.abs(dn - tileNoise[y - y0][x - x0]) * FastMath.sin(inciAng);
+                        sigma = Ks * Math.abs(dn - tileNoise[y - y0][x - x0]) * Math.sin(inciAng);
                     }
 
                     if (isComplex && outputImageInComplex) {
@@ -543,13 +542,13 @@ public class TerraSARXCalibrator extends BaseCalibrator implements Calibrator {
         } else if (bandUnit == Unit.UnitType.INTENSITY || bandUnit == Unit.UnitType.REAL || bandUnit == Unit.UnitType.IMAGINARY) {
             sigma = v;
         } else if (bandUnit == Unit.UnitType.INTENSITY_DB) {
-            sigma = FastMath.pow(10, v / 10.0); // convert dB to linear scale
+            sigma = Math.pow(10, v / 10.0); // convert dB to linear scale
         } else {
             throw new OperatorException("TerraSARXCalibrator: Unknown band unit");
         }
 
         final double Ks = calibrationFactor.get(bandPolar.toUpperCase());
-        sigma *= Ks * FastMath.sin(localIncidenceAngle * Constants.DTOR);
+        sigma *= Ks * Math.sin(localIncidenceAngle * Constants.DTOR);
         return sigma;
     }
 

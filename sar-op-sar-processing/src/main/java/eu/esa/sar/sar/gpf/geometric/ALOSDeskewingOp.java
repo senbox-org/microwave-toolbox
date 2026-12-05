@@ -16,7 +16,6 @@
 package eu.esa.sar.sar.gpf.geometric;
 
 import com.bc.ceres.core.ProgressMonitor;
-import org.apache.commons.math3.util.FastMath;
 import eu.esa.sar.commons.OrbitStateVectors;
 import eu.esa.sar.commons.SARGeocoding;
 import eu.esa.sar.commons.SARUtils;
@@ -246,7 +245,7 @@ public class ALOSDeskewingOp extends Operator {
 
         final double vel = Math.sqrt(v.xVel * v.xVel + v.yVel * v.yVel + v.zVel * v.zVel);
 
-        final double newSlantRangeToFirstPixel = FastMath.cos(FastMath.asin(fd * radarWaveLength / (2.0 * vel))) * slantRangeToFirstPixel;
+        final double newSlantRangeToFirstPixel = Math.cos(Math.asin(fd * radarWaveLength / (2.0 * vel))) * slantRangeToFirstPixel;
 
         AbstractMetadata.setAttribute(absTgt, AbstractMetadata.slant_range_to_first_pixel, newSlantRangeToFirstPixel);
     }
@@ -299,13 +298,13 @@ public class ALOSDeskewingOp extends Operator {
                     for (int x = sx0; x < sxMax; x++) {
 
                         if (useMapreadyShiftOnly) {
-                            totalShift = FastMath.round(fracShift * x);
+                            totalShift = Math.round(fracShift * x);
                         } else if (useFAQShiftOnly) {
                             totalShift = computeFAQShift(v, x);
                         } else if (useBoth) {
-                            totalShift = computeFAQShift(v, x) + FastMath.round(fracShift * x);
+                            totalShift = computeFAQShift(v, x) + Math.round(fracShift * x);
                         } else if (useHybrid) {
-                            totalShift = absShift + FastMath.round(fracShift * x);
+                            totalShift = absShift + Math.round(fracShift * x);
                         } else {
                             throw new OperatorException("No method was selected for shift calculation");
                         }
@@ -327,12 +326,12 @@ public class ALOSDeskewingOp extends Operator {
     private double computeMaxShift(final int txMax, final int ty0) throws Exception {
 
         if (useMapreadyShiftOnly) {
-            return FastMath.round(txMax * fracShift);
+            return Math.round(txMax * fracShift);
         } else if (useFAQShiftOnly) {
             final stateVector v = getOrbitStateVector(firstLineTime + ty0 * lineTimeInterval);
-            return computeFAQShift(v, txMax) + FastMath.round(txMax * fracShift);
+            return computeFAQShift(v, txMax) + Math.round(txMax * fracShift);
         } else { // hybrid
-            return absShift + FastMath.round(txMax * fracShift);
+            return absShift + Math.round(txMax * fracShift);
         }
     }
 
@@ -383,7 +382,7 @@ public class ALOSDeskewingOp extends Operator {
         // fractional shift
         final double[] lookYaw = new double[2];
         computeLookYawAngles(v, slr, fd, lookYaw);
-        fracShift = FastMath.sin(lookYaw[0]) * FastMath.sin(lookYaw[1]);
+        fracShift = Math.sin(lookYaw[0]) * Math.sin(lookYaw[1]);
 
         if (useMapreadyShiftOnly) {
             return;
@@ -549,7 +548,7 @@ public class ALOSDeskewingOp extends Operator {
 
         final double ht = Math.sqrt(v.xPos * v.xPos + v.yPos * v.yPos + v.zPos * v.zPos);
 
-        double look = FastMath.acos((ht * ht + slant * slant - earthRadius * earthRadius) / (2.0 * slant * ht));
+        double look = Math.acos((ht * ht + slant * slant - earthRadius * earthRadius) / (2.0 * slant * ht));
 
         for (int iter = 0; iter < 100; iter++) {
 
@@ -558,7 +557,7 @@ public class ALOSDeskewingOp extends Operator {
                 plook[0] = look;
                 return true;
             } else {
-                double sininc = (ht / earthRadius) * FastMath.sin(look);
+                double sininc = (ht / earthRadius) * Math.sin(look);
                 double taninc = sininc / Math.sqrt(1 - sininc * sininc);
                 look += delta_range / (slant * taninc);
             }
@@ -572,10 +571,10 @@ public class ALOSDeskewingOp extends Operator {
         final double[][] rM = new double[3][3];
         getRotationMatrix(v, rM);
 
-        final double cosyaw = FastMath.cos(yaw);
-        final double x = FastMath.sin(yaw);
-        final double y = -FastMath.sin(look) * cosyaw;
-        final double z = -FastMath.cos(look) * cosyaw;
+        final double cosyaw = Math.cos(yaw);
+        final double x = Math.sin(yaw);
+        final double y = -Math.sin(look) * cosyaw;
+        final double z = -Math.cos(look) * cosyaw;
 
         final double rx = rM[0][0] * x + rM[1][0] * y + rM[2][0] * z;
         final double ry = rM[0][1] * x + rM[1][1] * y + rM[2][1] * z;
@@ -633,9 +632,9 @@ public class ALOSDeskewingOp extends Operator {
         final double spx = v.xPos, spy = v.yPos, spz = v.zPos;
         final double svx = v.xVel, svy = v.yVel, svz = v.zVel;
 
-        final double x = FastMath.sin(yaw);
-        final double y = -FastMath.sin(look) * FastMath.cos(yaw);
-        final double z = -FastMath.cos(look) * FastMath.cos(yaw);
+        final double x = Math.sin(yaw);
+        final double y = -Math.sin(look) * Math.cos(yaw);
+        final double z = -Math.cos(look) * Math.cos(yaw);
 
         final double[][] rM = new double[3][3];
         getRotationMatrix(v, rM);
@@ -682,12 +681,12 @@ public class ALOSDeskewingOp extends Operator {
      */
     private static double computeEarthRadius(final GeoPos geoPos) {
 
-        // geoPos.lat is in degrees; FastMath.sin/cos take radians.
+        // geoPos.lat is in degrees; Math.sin/cos take radians.
         final double latRad = geoPos.lat * Math.PI / 180.0;
         final double re = Constants.semiMajorAxis;
         final double rp = Constants.semiMinorAxis;
-        final double cosLat = FastMath.cos(latRad);
-        final double sinLat = FastMath.sin(latRad);
+        final double cosLat = Math.cos(latRad);
+        final double sinLat = Math.sin(latRad);
         return (re * rp) / Math.sqrt(rp * rp * cosLat * cosLat + re * re * sinLat * sinLat);
     }
 

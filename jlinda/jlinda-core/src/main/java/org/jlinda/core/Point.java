@@ -1,7 +1,6 @@
 package org.jlinda.core;
 
 import org.locationtech.jts.geom.Coordinate;
-import org.apache.commons.math3.util.FastMath;
 
 /**
  * User: pmar@ppolabs.com
@@ -111,7 +110,7 @@ public class Point extends Coordinate {
 
     // Radians [0:pi]
     public double angle(Point p) {
-        return FastMath.acos(in(p) / (norm() * p.norm()));
+        return Math.acos(in(p) / (norm() * p.norm()));
     }
 
     public Point scale(double scalar) {

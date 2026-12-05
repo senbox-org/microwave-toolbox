@@ -15,7 +15,6 @@
  */
 package org.csa.rstb.polarimetric.gpf.decompositions;
 
-import org.apache.commons.math3.util.FastMath;
 import org.csa.rstb.polarimetric.gpf.support.QuadPolProcessor;
 import eu.esa.sar.commons.polsar.PolBandUtils;
 import eu.esa.sar.commons.polsar.PolBandUtils.MATRIX;
@@ -194,9 +193,9 @@ public class Krogager extends DecompositionBase implements Decomposition, QuadPo
         public final double ks;
 
         public KDD(final double A0, final double B0, final double F) {
-            this.ks = FastMath.sqrt(A0);
-            this.kd = FastMath.sqrt(B0 - FastMath.abs(F));
-            this.kh = FastMath.sqrt(B0 + FastMath.abs(F)) - FastMath.sqrt(B0 - FastMath.abs(F));
+            this.ks = Math.sqrt(A0);
+            this.kd = Math.sqrt(B0 - Math.abs(F));
+            this.kh = Math.sqrt(B0 + Math.abs(F)) - Math.sqrt(B0 - Math.abs(F));
         }
     }
 }

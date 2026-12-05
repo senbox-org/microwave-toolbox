@@ -3,7 +3,6 @@ package eu.esa.sar.io.strix;
 import Jama.Matrix;
 import com.bc.ceres.core.ProgressMonitor;
 import com.bc.ceres.core.VirtualDir;
-import org.apache.commons.math3.util.FastMath;
 import eu.esa.sar.commons.io.SARReader;
 import eu.esa.sar.io.binary.BinaryRecord;
 import eu.esa.sar.io.ceos.CEOSImageFile;
@@ -1097,7 +1096,7 @@ public class StriXProductDirectory extends CEOSProductDirectory {
                 for (int j = destRect.y; j < gridHeight; j++) {
                     for (int i = destRect.x; i < gridWidth; i++) {
                         angles[k] = (float) ((a0 + a1 * rangeDist[k] / 1000.0 +
-                                a2 * FastMath.pow(rangeDist[k] / 1000.0, 2.0)) * Constants.RTOD);
+                                a2 * Math.pow(rangeDist[k] / 1000.0, 2.0)) * Constants.RTOD);
                         k++;
                     }
                 }

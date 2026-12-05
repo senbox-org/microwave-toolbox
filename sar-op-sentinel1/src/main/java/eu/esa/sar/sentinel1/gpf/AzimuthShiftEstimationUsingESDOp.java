@@ -16,7 +16,6 @@
 package eu.esa.sar.sentinel1.gpf;
 
 import com.bc.ceres.core.ProgressMonitor;
-import org.apache.commons.math3.util.FastMath;
 import eu.esa.sar.commons.Sentinel1Utils;
 import org.esa.snap.core.datamodel.*;
 import org.esa.snap.core.dataop.downloadable.StatusProgressMonitor;
@@ -672,8 +671,8 @@ public class AzimuthShiftEstimationUsingESDOp extends Operator {
         for (int i = 0; i < arrayLength; i++) {
             if (blockCoherence[i] > cohThreshold) {
                 final double theta = Math.atan2(diffIntImag[i], diffIntReal[i]);
-                sumReal += FastMath.cos(theta);
-                sumImag += FastMath.sin(theta);
+                sumReal += Math.cos(theta);
+                sumImag += Math.sin(theta);
             }
         }
 

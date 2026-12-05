@@ -16,7 +16,6 @@
 package eu.esa.sar.calibration.gpf.calibrators;
 
 import com.bc.ceres.core.ProgressMonitor;
-import org.apache.commons.math3.util.FastMath;
 import eu.esa.sar.calibration.gpf.support.BaseCalibrator;
 import eu.esa.sar.calibration.gpf.support.Calibrator;
 import eu.esa.sar.commons.product.Missions;
@@ -229,15 +228,15 @@ public class IceyeCalibrator extends BaseCalibrator implements Calibrator {
                     dn = i * i + q * q;
                     if (dn > 0.0) {
                         if (tgtBandUnit == Unit.UnitType.REAL) {
-                            phaseTerm = i / FastMath.sqrt(dn);
+                            phaseTerm = i / Math.sqrt(dn);
                         } else if (tgtBandUnit == Unit.UnitType.IMAGINARY) {
-                            phaseTerm = q / FastMath.sqrt(dn);
+                            phaseTerm = q / Math.sqrt(dn);
                         }
                     } else {
                         phaseTerm = 0.0;
                     }
                 } else if (srcBandUnit == Unit.UnitType.INTENSITY_DB) {
-                    dn = FastMath.pow(10, dn / 10.0); // convert dB to linear scale
+                    dn = Math.pow(10, dn / 10.0); // convert dB to linear scale
                 } else {
                     throw new OperatorException("ICEYE Calibration: unhandled unit");
                 }
@@ -247,13 +246,13 @@ public class IceyeCalibrator extends BaseCalibrator implements Calibrator {
                 } else {
                     //K * DN2, calibrated_dB=10*log10(calibrated), DN2=square(S_I)+square(S_Q)
                     if (isComplex) { // SLC
-                        sigma = calibrationFactor * dn * FastMath.sin(incidenceAngle.getPixelDouble(x, y) * Constants.DTOR);
+                        sigma = calibrationFactor * dn * Math.sin(incidenceAngle.getPixelDouble(x, y) * Constants.DTOR);
                     } else { // GRD
                         sigma = calibrationFactor * dn;
                     }
 
                     if (isComplex && outputImageInComplex) {
-                        sigma = FastMath.sqrt(sigma)*phaseTerm;
+                        sigma = Math.sqrt(sigma)*phaseTerm;
                     }
                 }
 
@@ -263,7 +262,7 @@ public class IceyeCalibrator extends BaseCalibrator implements Calibrator {
                     if (sigma < underFlowFloat) {
                         sigma = -underFlowFloat;
                     } else {
-                        sigma = 10.0 * FastMath.log10(sigma);
+                        sigma = 10.0 * Math.log10(sigma);
                     }
                 }
 
@@ -283,13 +282,13 @@ public class IceyeCalibrator extends BaseCalibrator implements Calibrator {
         } else if (bandUnit == Unit.UnitType.INTENSITY || bandUnit == Unit.UnitType.REAL || bandUnit == Unit.UnitType.IMAGINARY) {
             sigma = v;
         } else if (bandUnit == Unit.UnitType.INTENSITY_DB) {
-            sigma = FastMath.pow(10, v / 10.0); // convert dB to linear scale
+            sigma = Math.pow(10, v / 10.0); // convert dB to linear scale
         } else {
             throw new OperatorException("ICEYE Unknown band unit");
         }
 
         if (incidenceAngleSelection.contains(USE_INCIDENCE_ANGLE_FROM_DEM)) {
-            return sigma * calibrationFactor * FastMath.sin(localIncidenceAngle * Constants.DTOR);
+            return sigma * calibrationFactor * Math.sin(localIncidenceAngle * Constants.DTOR);
         } else { // USE_INCIDENCE_ANGLE_FROM_ELLIPSOID
             return sigma / calibrationFactor;
         }
@@ -297,7 +296,7 @@ public class IceyeCalibrator extends BaseCalibrator implements Calibrator {
 
     public double applyRetroCalibration(int x, int y, double v, String bandPolar, final Unit.UnitType bandUnit, int[] subSwathIndex) {
         if (incidenceAngleSelection.contains(USE_INCIDENCE_ANGLE_FROM_DEM)) {
-            return v / FastMath.sin(incidenceAngle.getPixelDouble(x, y) * Constants.DTOR);
+            return v / Math.sin(incidenceAngle.getPixelDouble(x, y) * Constants.DTOR);
         } else { // USE_INCIDENCE_ANGLE_FROM_ELLIPSOID
             return v;
         }

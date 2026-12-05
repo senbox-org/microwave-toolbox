@@ -17,7 +17,6 @@ package eu.esa.sar.insar.gpf.filtering;
 
 import com.bc.ceres.core.ProgressMonitor;
 import edu.emory.mathcs.jtransforms.fft.DoubleFFT_1D;
-import org.apache.commons.math3.util.FastMath;
 import org.esa.snap.core.datamodel.Band;
 import org.esa.snap.core.datamodel.MetadataElement;
 import org.esa.snap.core.datamodel.Product;
@@ -364,8 +363,8 @@ public class GoldsteinFilterOp extends Operator {
 
                 final int stepSizeX = fftSizeX / 4;
                 final int stepSizeY = fftSizeY / 4;
-                final int syMax = FastMath.min(sy0 + sh - fftSizeY, sourceImageHeight - fftSizeY);
-                final int sxMax = FastMath.min(sx0 + sw - fftSizeX, sourceImageWidth - fftSizeX);
+                final int syMax = Math.min(sy0 + sh - fftSizeY, sourceImageHeight - fftSizeY);
+                final int sxMax = Math.min(sx0 + sw - fftSizeX, sourceImageWidth - fftSizeX);
                 // The block origins step by a quarter block and the last step rarely lands on syMax/sxMax,
                 // so a final clamped block is added. Without it the trailing (stepSize - 1) rows and
                 // columns at the scene edge are never filtered.
@@ -567,7 +566,7 @@ public class GoldsteinFilterOp extends Operator {
                     final double inc = incidenceAngle.getPixelDouble(
                             sourceProduct.getSceneRasterWidth() / 2.0,
                             sourceProduct.getSceneRasterHeight() / 2.0);
-                    final double s = FastMath.sin(inc * org.esa.snap.engine_utilities.eo.Constants.DTOR);
+                    final double s = Math.sin(inc * org.esa.snap.engine_utilities.eo.Constants.DTOR);
                     if (s > 0.0) {
                         groundRangeSpacing = rgSpacing / s;
                     }
@@ -606,10 +605,10 @@ public class GoldsteinFilterOp extends Operator {
 
         final int marginX = fftSizeX * 3 / 4;
         final int marginY = fftSizeY * 3 / 4;
-        final int sx0 = FastMath.max(x0 - marginX, 0);
-        final int sy0 = FastMath.max(y0 - marginY, 0);
-        final int sxMax = FastMath.min(x0 + w - 1 + marginX, sourceImageWidth - 1);
-        final int syMax = FastMath.min(y0 + h - 1 + marginY, sourceImageHeight - 1);
+        final int sx0 = Math.max(x0 - marginX, 0);
+        final int sy0 = Math.max(y0 - marginY, 0);
+        final int sxMax = Math.min(x0 + w - 1 + marginX, sourceImageWidth - 1);
+        final int syMax = Math.min(y0 + h - 1 + marginY, sourceImageHeight - 1);
         final int sw = sxMax - sx0 + 1;
         final int sh = syMax - sy0 + 1;
 
@@ -772,7 +771,7 @@ public class GoldsteinFilterOp extends Operator {
                     }
                 }
                 if(k != 0) {
-                    fltSpec[r][c] = FastMath.pow(sum / k, alpha);
+                    fltSpec[r][c] = Math.pow(sum / k, alpha);
                 } else {
                     fltSpec[r][c] = 0;
                 }
@@ -842,10 +841,10 @@ public class GoldsteinFilterOp extends Operator {
                                      final float[] iBandFiltered, final float[] qBandFiltered,
                                      final boolean[] filtered) {
 
-        final int xSt = FastMath.max(x, x0);
-        final int ySt = FastMath.max(y, y0);
-        final int xEd = FastMath.min(x + fftSizeX, x0 + w);
-        final int yEd = FastMath.min(y + fftSizeY, y0 + h);
+        final int xSt = Math.max(x, x0);
+        final int ySt = Math.max(y, y0);
+        final int xEd = Math.min(x + fftSizeX, x0 + w);
+        final int yEd = Math.min(y + fftSizeY, y0 + h);
         for (int yy = ySt; yy < yEd; yy++) {
             final int yi = yy - y;
             final int yw = (yy - y0) * w;

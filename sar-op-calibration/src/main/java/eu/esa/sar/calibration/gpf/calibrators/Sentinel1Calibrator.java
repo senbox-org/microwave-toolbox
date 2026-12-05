@@ -16,7 +16,6 @@
 package eu.esa.sar.calibration.gpf.calibrators;
 
 import com.bc.ceres.core.ProgressMonitor;
-import org.apache.commons.math3.util.FastMath;
 import eu.esa.sar.calibration.gpf.support.BaseCalibrator;
 import eu.esa.sar.calibration.gpf.support.Calibrator;
 import eu.esa.sar.commons.Sentinel1Utils;
@@ -440,7 +439,7 @@ public final class Sentinel1Calibrator extends BaseCalibrator implements Calibra
                             phaseTerm = 0.0;
                         }
                     } else if (isUnitIntensitydB) {
-                        dn = FastMath.pow(10, dn / 10.0); // convert dB to linear scale
+                        dn = Math.pow(10, dn / 10.0); // convert dB to linear scale
                     } else {
                         throw new OperatorException("Sentinel-1 Calibration: unhandled unit");
                     }
@@ -534,7 +533,7 @@ public final class Sentinel1Calibrator extends BaseCalibrator implements Calibra
         } else if (bandUnit == Unit.UnitType.INTENSITY) {
             sigma = v / (lutVal*lutVal);
         } else if (bandUnit == Unit.UnitType.INTENSITY_DB) {
-            sigma = FastMath.pow(10, v / 10.0) / (lutVal * lutVal); // convert dB to linear scale
+            sigma = Math.pow(10, v / 10.0) / (lutVal * lutVal); // convert dB to linear scale
         } else if (bandUnit == Unit.UnitType.REAL || bandUnit == Unit.UnitType.IMAGINARY) {
             sigma = v / lutVal;
         } else {

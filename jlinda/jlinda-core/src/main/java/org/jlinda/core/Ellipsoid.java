@@ -1,6 +1,5 @@
 package org.jlinda.core;
 
-import org.apache.commons.math3.util.FastMath;
 import org.esa.snap.core.util.SystemUtils;
 
 import java.util.logging.Logger;
@@ -71,14 +70,14 @@ public class Ellipsoid {
 
         final double r = Math.sqrt(xyz.x*xyz.x + xyz.y*xyz.y);
         final double nu = Math.atan2((xyz.z * a), (r * b));
-        final double sinNu = FastMath.sin(nu);
-        final double cosNu = FastMath.cos(nu);
+        final double sinNu = Math.sin(nu);
+        final double cosNu = Math.cos(nu);
         final double sin3 = sinNu*sinNu*sinNu;
         final double cos3 = cosNu*cosNu*cosNu;
         final double phi = Math.atan2((xyz.z + e2b * b * sin3), (r - e2 * a * cos3));
         final double lambda = Math.atan2(xyz.y, xyz.x);
         final double N = computeEllipsoidNormal(phi);
-        final double height = (r / FastMath.cos(phi)) - N;
+        final double height = (r / Math.cos(phi)) - N;
 
         return new double[]{phi, lambda, height};
     }
@@ -99,11 +98,11 @@ public class Ellipsoid {
 
         final double N = computeEllipsoidNormal(phi);
         final double Nph = N + height;
-        final double A = Nph * FastMath.cos(phi);
+        final double A = Nph * Math.cos(phi);
         return new Point(
-                A * FastMath.cos(lambda),
-                A * FastMath.sin(lambda),
-                (Nph - e2 * N) * FastMath.sin(phi));
+                A * Math.cos(lambda),
+                A * Math.sin(lambda),
+                (Nph - e2 * N) * Math.sin(phi));
     }
 
     public static Point ell2xyz(final double[] phiLambdaHeight) throws IllegalArgumentException {
@@ -118,11 +117,11 @@ public class Ellipsoid {
 
         final double N = computeEllipsoidNormal(phi);
         final double Nph = N + height;
-        final double A = Nph * FastMath.cos(phi);
+        final double A = Nph * Math.cos(phi);
         return new Point(
-                A * FastMath.cos(lambda),
-                A * FastMath.sin(lambda),
-                (Nph - e2 * N) * FastMath.sin(phi));
+                A * Math.cos(lambda),
+                A * Math.sin(lambda),
+                (Nph - e2 * N) * Math.sin(phi));
     }
 
     public static Point ell2xyz(final GeoPoint geoPoint, final double height) {
@@ -148,24 +147,24 @@ public class Ellipsoid {
     }
 
     private static double computeEllipsoidNormal(final double phi) {
-        return a / Math.sqrt(1.0 - e2 * FastMath.pow(FastMath.sin(phi), 2));
+        return a / Math.sqrt(1.0 - e2 * Math.pow(Math.sin(phi), 2));
     }
 
     private double computeCurvatureRadiusInMeridianPlane(final double phi) {
-        return a * (1 - e2) / FastMath.pow((1 - e2 * FastMath.pow(FastMath.sin(phi), 2)), 3 / 2);
+        return a * (1 - e2) / Math.pow((1 - e2 * Math.pow(Math.sin(phi), 2)), 3 / 2);
 
     }
 
     // first ecc.
     private static void set_ecc1st_sqr() {
         //  faster than e2=(sqr(a)-sqr(b))/sqr(a)
-        e2 = 1.0 - FastMath.pow(b / a, 2);
+        e2 = 1.0 - Math.pow(b / a, 2);
     }
 
     // second ecc.
     private static void set_ecc2nd_sqr() {
         // faster than e2b=(sqr(a)-sqr(b))/sqr(b);
-        e2b = FastMath.pow(a / b, 2) - 1.0;
+        e2b = Math.pow(a / b, 2) - 1.0;
     }
 
 }

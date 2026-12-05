@@ -21,10 +21,8 @@ import eu.esa.sar.commons.CRSGeoCodingHandler;
 import eu.esa.sar.commons.OrbitStateVectors;
 import eu.esa.sar.commons.S1BistaticCorrection;
 import eu.esa.sar.commons.SARGeocoding;
-import eu.esa.sar.commons.SARUtils;
 import eu.esa.sar.commons.Sentinel1Utils;
 import eu.esa.sar.commons.SolidEarthTide;
-import org.apache.commons.math3.util.FastMath;
 import org.esa.snap.core.datamodel.*;
 import org.esa.snap.core.dataop.dem.ElevationModel;
 import org.esa.snap.core.dataop.resamp.Resampling;
@@ -1367,7 +1365,7 @@ public class GSLCGeocodingOp extends Operator {
      */
     static double[] outputGroundSpacing(final double delLonDeg, final double delLatDeg, final double centreLatDeg) {
         final double metresPerDegree = Constants.semiMajorAxis * Constants.DTOR;
-        return new double[]{delLonDeg * metresPerDegree * FastMath.cos(centreLatDeg * Constants.DTOR),
+        return new double[]{delLonDeg * metresPerDegree * Math.cos(centreLatDeg * Constants.DTOR),
                 delLatDeg * metresPerDegree};
     }
 
@@ -2090,8 +2088,8 @@ public class GSLCGeocodingOp extends Operator {
                     imgResampling.computeCornerBasedIndex(rangeIndex, azimuthIndex, sourceImageWidth, sourceImageHeight, resamplingIndex);
 
                     final double phase = phaseConstant * slantRange;
-                    final double cosPhi = FastMath.cos(phase);
-                    final double sinPhi = FastMath.sin(phase);
+                    final double cosPhi = Math.cos(phase);
+                    final double sinPhi = Math.sin(phase);
 
                     // Azimuth reramp phase at the target position. The resampler removed
                     // the azimuth carrier {@code exp(+j·2π·f_dc(r)·eta·dt)} from every
@@ -2105,8 +2103,8 @@ public class GSLCGeocodingOp extends Operator {
                     if (fdcPerSourceColumn != null) {
                         final double fdcTgt = interpFdcAt(rangeIndex);
                         phiAzTgt = 2.0 * Math.PI * fdcTgt * azimuthIndex * lineTimeIntervalSec;
-                        cosAzTgt = FastMath.cos(phiAzTgt);
-                        sinAzTgt = FastMath.sin(phiAzTgt);
+                        cosAzTgt = Math.cos(phiAzTgt);
+                        sinAzTgt = Math.sin(phiAzTgt);
                     }
                     if (bufCarrier != null) bufCarrier.setElemDoubleAt(idx, phiAzTgt);
                     if (bufFlattening != null) bufFlattening.setElemDoubleAt(idx, phase);
@@ -2518,8 +2516,8 @@ public class GSLCGeocodingOp extends Operator {
                         if (outputPhaseTerms && pxCarrierPhase != null) {
                             pxCarrierPhase[idx] = sampPhase;
                         }
-                        final double cosReramp = FastMath.cos(sampPhase);
-                        final double sinReramp = FastMath.sin(sampPhase);
+                        final double cosReramp = Math.cos(sampPhase);
+                        final double sinReramp = Math.sin(sampPhase);
                         convergentI = sampI * cosReramp + sampQ * sinReramp;
                         convergentQ = -sampI * sinReramp + sampQ * cosReramp;
                     }
@@ -2533,8 +2531,8 @@ public class GSLCGeocodingOp extends Operator {
                     // ((4π·Δr/λ) mod 2π per pixel) and degrades sub-pixel interpolation.
                     if (outputFlattened) {
                         final double rangePhase = phaseConstant * slantRanges[idx];
-                        final double cosPhi = FastMath.cos(rangePhase);
-                        final double sinPhi = FastMath.sin(rangePhase);
+                        final double cosPhi = Math.cos(rangePhase);
+                        final double sinPhi = Math.sin(rangePhase);
                         final double[] flattened = new double[2];
                         multiplyByExpJPhi(convergentI, convergentQ, cosPhi, sinPhi, flattened);
                         convergentI = flattened[0];
@@ -2585,7 +2583,7 @@ public class GSLCGeocodingOp extends Operator {
         for (int idx = 0; idx < numPixels; idx++) {
             if (bestBurst[idx] == -1) continue;
             final double phase = phaseConstant * slantRanges[idx];
-            if (bufPhase != null) bufPhase.setElemDoubleAt(idx, Math.atan2(FastMath.sin(phase), FastMath.cos(phase)));
+            if (bufPhase != null) bufPhase.setElemDoubleAt(idx, Math.atan2(Math.sin(phase), Math.cos(phase)));
             if (bufUnwrappedPhase != null) bufUnwrappedPhase.setElemDoubleAt(idx, phase);
             if (bufFlatten != null) bufFlatten.setElemDoubleAt(idx, phase);
             if (bufCarrier != null && pxCarrierPhase != null) {
@@ -3034,8 +3032,8 @@ public class GSLCGeocodingOp extends Operator {
                 final int srcIdx = idx.getIndex(x);
                 final double valueI = dataI.getElemDoubleAt(srcIdx);
                 final double valueQ = dataQ.getElemDoubleAt(srcIdx);
-                final double cosPhase = FastMath.cos(derampDemodPhase[yy][xx]);
-                final double sinPhase = FastMath.sin(derampDemodPhase[yy][xx]);
+                final double cosPhase = Math.cos(derampDemodPhase[yy][xx]);
+                final double sinPhase = Math.sin(derampDemodPhase[yy][xx]);
                 derampedI[yy][xx] = valueI * cosPhase - valueQ * sinPhase;
                 derampedQ[yy][xx] = valueI * sinPhase + valueQ * cosPhase;
             }
@@ -3394,8 +3392,8 @@ public class GSLCGeocodingOp extends Operator {
                             // (I + jQ) · exp(−j·phi_az)
                             //   = (I·cos + Q·sin) + j(Q·cos − I·sin)
                             final double phiAz = azPhaseScale * fdcPerSourceColumn[xj] * yi;
-                            final double cosAz = FastMath.cos(phiAz);
-                            final double sinAz = FastMath.sin(phiAz);
+                            final double cosAz = Math.cos(phiAz);
+                            final double sinAz = Math.sin(phiAz);
                             cachedI[i][j] = iVal * cosAz + qVal * sinAz;
                             cachedQ[i][j] = qVal * cosAz - iVal * sinAz;
                         } else {

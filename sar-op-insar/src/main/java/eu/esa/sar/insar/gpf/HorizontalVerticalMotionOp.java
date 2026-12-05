@@ -16,7 +16,6 @@
 package eu.esa.sar.insar.gpf;
 
 import com.bc.ceres.core.ProgressMonitor;
-import org.apache.commons.math3.util.FastMath;
 import org.esa.snap.core.datamodel.Band;
 import org.esa.snap.core.datamodel.MetadataElement;
 import org.esa.snap.core.datamodel.Product;
@@ -336,10 +335,10 @@ public class HorizontalVerticalMotionOp extends Operator {
                 final double defoAsc = -(valueUnwPhaseAsc - refOffsetAsc) * wavelength / 4 / Constants.PI * 1E3;
 
                 // Perform inversion
-                final double a1 = -FastMath.cos(FastMath.toRadians(headingDsc)) * FastMath.sin(FastMath.toRadians(valueIncAngleDsc));
-                final double a2 = -FastMath.cos(FastMath.toRadians(headingAsc)) * FastMath.sin(FastMath.toRadians(valueIncAngleAsc));
-                final double b1 = FastMath.cos(FastMath.toRadians(valueIncAngleDsc));
-                final double b2 = FastMath.cos(FastMath.toRadians(valueIncAngleAsc));
+                final double a1 = -Math.cos(Math.toRadians(headingDsc)) * Math.sin(Math.toRadians(valueIncAngleDsc));
+                final double a2 = -Math.cos(Math.toRadians(headingAsc)) * Math.sin(Math.toRadians(valueIncAngleAsc));
+                final double b1 = Math.cos(Math.toRadians(valueIncAngleDsc));
+                final double b2 = Math.cos(Math.toRadians(valueIncAngleAsc));
 
                 final double[] solution = invertSystem(a1, a2, b1, b2, defoDsc, defoAsc);
                 final double horizontalMotion = solution[0];

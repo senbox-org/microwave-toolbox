@@ -17,7 +17,6 @@ package eu.esa.sar.sentinel1.gpf;
 
 import com.bc.ceres.core.ProgressMonitor;
 import edu.emory.mathcs.jtransforms.fft.DoubleFFT_1D;
-import org.apache.commons.math3.util.FastMath;
 import eu.esa.sar.commons.Sentinel1Utils;
 import org.esa.snap.core.datamodel.*;
 import org.esa.snap.core.dataop.downloadable.StatusProgressMonitor;
@@ -609,8 +608,8 @@ public class RangeShiftOp extends Operator {
                 phaseK = phase * (k - signalLength);
             }
             k2 = k * 2;
-            phaseArray[k2] = FastMath.cos(phaseK);
-            phaseArray[k2 + 1] = FastMath.sin(phaseK);
+            phaseArray[k2] = Math.cos(phaseK);
+            phaseArray[k2 + 1] = Math.sin(phaseK);
         }
     }
 

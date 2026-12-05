@@ -16,7 +16,6 @@
 package eu.esa.sar.sar.gpf.geometric;
 
 import com.bc.ceres.core.ProgressMonitor;
-import org.apache.commons.math3.util.FastMath;
 import eu.esa.sar.commons.SARGeometryValidator;
 import eu.esa.sar.commons.OrbitStateVectors;
 import eu.esa.sar.commons.S1BistaticCorrection;
@@ -1092,8 +1091,8 @@ public final class SARSimulationOp extends Operator {
      */
     private static double computeBackscatteredPower(final double localIncidenceAngle) {
         final double alpha = localIncidenceAngle * Constants.DTOR;
-        final double cosAlpha = FastMath.cos(alpha);
-        return (0.0118 * cosAlpha / FastMath.pow(FastMath.sin(alpha) + 0.111 * cosAlpha, 3));
+        final double cosAlpha = Math.cos(alpha);
+        return (0.0118 * cosAlpha / Math.pow(Math.sin(alpha) + 0.111 * cosAlpha, 3));
     }
 
     /**
@@ -1110,7 +1109,7 @@ public final class SARSimulationOp extends Operator {
         final double H2 = sensorPos.x * sensorPos.x + sensorPos.y * sensorPos.y + sensorPos.z * sensorPos.z;
         final double R2 = earthPoint.x * earthPoint.x + earthPoint.y * earthPoint.y + earthPoint.z * earthPoint.z;
 
-        return FastMath.acos((slantRange * slantRange + H2 - R2) / (2 * slantRange * Math.sqrt(H2))) * Constants.RTOD;
+        return Math.acos((slantRange * slantRange + H2 - R2) / (2 * slantRange * Math.sqrt(H2))) * Constants.RTOD;
     }
 
     /**
@@ -1185,7 +1184,7 @@ public final class SARSimulationOp extends Operator {
             minAbsLat = 0.0;
         }
         delLat = spacing / Constants.MeanEarthRadius * Constants.RTOD;
-        delLon = spacing / (Constants.MeanEarthRadius * FastMath.cos(minAbsLat)) * Constants.RTOD;
+        delLon = spacing / (Constants.MeanEarthRadius * Math.cos(minAbsLat)) * Constants.RTOD;
         delLat = Math.min(delLat, delLon); // (delLat + delLon)/2.0;
         delLon = delLat;
     }

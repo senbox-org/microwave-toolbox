@@ -23,7 +23,6 @@ import eu.esa.sar.io.netcdf.NcVariableMap;
 import eu.esa.sar.io.netcdf.NetCDFReader;
 import eu.esa.sar.io.netcdf.NetCDFUtils;
 import eu.esa.sar.io.netcdf.NetcdfConstants;
-import org.apache.commons.math3.util.FastMath;
 import org.esa.snap.core.dataio.IllegalFileFormatException;
 import org.esa.snap.core.dataio.ProductReaderPlugIn;
 import org.esa.snap.core.datamodel.Band;
@@ -605,7 +604,7 @@ public class CosmoSkymedNetCDFReader implements CosmoSkymedReader.CosmoReader {
             if (i == 0) {
                 srgrCoeff += referenceRange;
             } else {
-                srgrCoeff /= FastMath.pow(rangeSpacing, i);
+                srgrCoeff /= Math.pow(rangeSpacing, i);
             }
 
             final MetadataElement coefElem = new MetadataElement(AbstractMetadata.coefficient + '.' + (i + 1));

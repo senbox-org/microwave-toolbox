@@ -22,7 +22,6 @@ import eu.esa.sar.io.netcdf.NcVariableMap;
 import eu.esa.sar.io.netcdf.NetCDFReader;
 import eu.esa.sar.io.netcdf.NetCDFUtils;
 import eu.esa.sar.io.netcdf.NetcdfConstants;
-import org.apache.commons.math3.util.FastMath;
 import eu.esa.sar.commons.io.SARReader;
 import eu.esa.sar.io.binary.ArrayCopy;
 import org.esa.snap.core.dataio.IllegalFileFormatException;
@@ -517,7 +516,7 @@ public class K5HDF implements K5Format {
             if (i == 0) {
                 srgrCoeff += referenceRange;
             } else {
-                srgrCoeff /= FastMath.pow(rangeSpacing, i);
+                srgrCoeff /= Math.pow(rangeSpacing, i);
             }
 
             final MetadataElement coefElem = new MetadataElement(AbstractMetadata.coefficient + '.' + (i + 1));

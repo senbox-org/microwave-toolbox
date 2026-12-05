@@ -18,7 +18,6 @@ package eu.esa.sar.sentinel1.gpf;
 
 import com.bc.ceres.core.ProgressMonitor;
 import edu.emory.mathcs.jtransforms.fft.DoubleFFT_1D;
-import org.apache.commons.math3.util.FastMath;
 import eu.esa.sar.commons.Sentinel1Utils;
 import eu.esa.sar.sentinel1.gpf.util.ArcDataIntegration;
 import eu.esa.sar.sentinel1.gpf.util.GraphUtils;
@@ -1523,7 +1522,7 @@ public class SpectralDiversityOp extends Operator {
         double maxSpectralSeparation = 0.0;
 
         for (int i = 0; i < spectralSeparation.length; i++) {
-            maxSpectralSeparation = FastMath.max(spectralSeparation[i], maxSpectralSeparation);
+            maxSpectralSeparation = Math.max(spectralSeparation[i], maxSpectralSeparation);
         }
 
         // Calculate boundary of the search space
@@ -1933,8 +1932,8 @@ public class SpectralDiversityOp extends Operator {
 
         // Set-up summation
         for (int i = 0; i < noOfSamples; i++) {
-            sumReal += FastMath.cos(esdPhase[i]) * weight[i];
-            sumImaginary += FastMath.sin(esdPhase[i]) * weight[i];
+            sumReal += Math.cos(esdPhase[i]) * weight[i];
+            sumImaginary += Math.sin(esdPhase[i]) * weight[i];
             sumDCFrequencyDiffs += spectralSeparation[i] * weight[i];
         }
 
@@ -2036,14 +2035,14 @@ public class SpectralDiversityOp extends Operator {
                 for (int j = 0; j < esdPhase.length; j++) {
                     double simPhase = 2 * Constants.PI * spectralSeparation[j] * azimuthShift * azimuthTimeInterval;
                     double resPhase = esdPhase[j] - simPhase;
-                    imag += FastMath.sin(resPhase) * weight[j];
-                    real += FastMath.cos(resPhase) * weight[j];
+                    imag += Math.sin(resPhase) * weight[j];
+                    real += Math.cos(resPhase) * weight[j];
                 }
 
                 // Find shift according to optimization criterion
                 double currentValue;
                 if (findMinArgument) {  // minArgument: phase minimization
-                    currentValue = FastMath.abs(FastMath.atan2(imag, real));
+                    currentValue = Math.abs(Math.atan2(imag, real));
                     if (currentValue < bestValue) {
                         bestValue = currentValue;
                         bestIndex = i;
@@ -2065,7 +2064,7 @@ public class SpectralDiversityOp extends Operator {
             }
 
             // Check if the tolerance is met
-            double difference = FastMath.abs(previousBestValue - bestValue);
+            double difference = Math.abs(previousBestValue - bestValue);
             if (difference < optTolerance && solutionsSeparation < optTolerance) {
                 SystemUtils.LOG.fine(new StringBuilder("Iteration: ").append(iteration)
                                              .append(". Tolerance threshold met. Difference ").append(difference)
@@ -2173,8 +2172,8 @@ public class SpectralDiversityOp extends Operator {
                 phaseK = phase * (k - signalLength);
             }
             k2 = k * 2;
-            phaseArray[k2] = FastMath.cos(phaseK);
-            phaseArray[k2 + 1] = FastMath.sin(phaseK);
+            phaseArray[k2] = Math.cos(phaseK);
+            phaseArray[k2 + 1] = Math.sin(phaseK);
         }
     }
 
@@ -2332,8 +2331,8 @@ public class SpectralDiversityOp extends Operator {
         final double[][] derampDemodQ = new double[h][w];
         for (int r = 0; r < h; r++) {
             for (int c = 0; c < w; c++) {
-                final double cosPhase = FastMath.cos(derampDemodPhase[r][c]);
-                final double sinPhase = FastMath.sin(derampDemodPhase[r][c]);
+                final double cosPhase = Math.cos(derampDemodPhase[r][c]);
+                final double sinPhase = Math.sin(derampDemodPhase[r][c]);
                 derampDemodI[r][c] = rangeShiftedI[r][c] * cosPhase - rangeShiftedQ[r][c] * sinPhase;
                 derampDemodQ[r][c] = rangeShiftedI[r][c] * sinPhase + rangeShiftedQ[r][c] * cosPhase;
             }
@@ -2380,8 +2379,8 @@ public class SpectralDiversityOp extends Operator {
                     final int y = y0 + r;
                     final int idx = tgtTileI.getDataBufferIndex(x, y);
 
-                    final double cosPhase = FastMath.cos(col2[r2]);
-                    final double sinPhase = FastMath.sin(col2[r2]);
+                    final double cosPhase = Math.cos(col2[r2]);
+                    final double sinPhase = Math.sin(col2[r2]);
                     tgtDataI.setElemDoubleAt(idx, col1[r2] * cosPhase + col1[r2 + 1] * sinPhase);
                     tgtDataQ.setElemDoubleAt(idx, -col1[r2] * sinPhase + col1[r2 + 1] * cosPhase);
                 }
@@ -2425,7 +2424,7 @@ public class SpectralDiversityOp extends Operator {
     public enum WeightFunction {
         linear(WEIGHT_FN_LINEAR, (coherence, threshold) -> (coherence > threshold) ? coherence : 0),
         quadratic(WEIGHT_FN_QUAD, (coherence, threshold) -> (coherence > threshold) ? coherence * coherence : 0),
-        inverseQuadratic(WEIGHT_FN_INVQUAD, (coherence, threshold) -> (coherence > threshold) ? FastMath.sqrt(coherence) : 0),
+        inverseQuadratic(WEIGHT_FN_INVQUAD, (coherence, threshold) -> (coherence > threshold) ? Math.sqrt(coherence) : 0),
         none(WEIGHT_FN_NONE, (coherence, threshold) -> (coherence > threshold) ? 1 : 0);
 
         final private String caption;

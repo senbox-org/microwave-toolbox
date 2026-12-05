@@ -17,7 +17,6 @@ package org.csa.rstb.polarimetric.gpf.decompositions_cp;
 
 import org.csa.rstb.polarimetric.gpf.support.CompactPolProcessor;
 import org.csa.rstb.polarimetric.gpf.support.StokesParameters;
-import org.apache.commons.math3.util.FastMath;
 import org.csa.rstb.polarimetric.gpf.decompositions.Decomposition;
 import org.csa.rstb.polarimetric.gpf.decompositions.DecompositionBase;
 import eu.esa.sar.commons.polsar.PolBandUtils;
@@ -135,11 +134,11 @@ public class CP_MDelta extends DecompositionBase implements Decomposition, Compa
                     for (TargetInfo target : targetInfo) {
 
                         if (target.colour == TargetBandColour.R) {
-                            v = Math.sqrt(sp.DegreeOfPolarization * g[0] * (1 - FastMath.sin(sp.RelativePhase)) / 2.0);
+                            v = Math.sqrt(sp.DegreeOfPolarization * g[0] * (1 - Math.sin(sp.RelativePhase)) / 2.0);
                         } else if (target.colour == TargetBandColour.G) {
                             v = Math.sqrt(sp.DegreeOfDepolarization * g[0]);
                         } else if (target.colour == TargetBandColour.B) {
-                            v = Math.sqrt(sp.DegreeOfPolarization * g[0] * (1 + FastMath.sin(sp.RelativePhase)) / 2.0);
+                            v = Math.sqrt(sp.DegreeOfPolarization * g[0] * (1 + Math.sin(sp.RelativePhase)) / 2.0);
                         }
 
                         target.dataBuffer.setElemFloatAt(index, (float) v);

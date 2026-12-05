@@ -16,7 +16,6 @@
 package eu.esa.sar.sar.gpf.geometric;
 
 import com.bc.ceres.core.ProgressMonitor;
-import org.apache.commons.math3.util.FastMath;
 import eu.esa.sar.calibration.gpf.CalibrationOp;
 import eu.esa.sar.commons.SARGeometryValidator;
 import eu.esa.sar.commons.S1BistaticCorrection;
@@ -887,7 +886,7 @@ public final class TerrainFlatteningOp extends Operator {
                     simVal /= aBeta;
                     if (isGRD) {
                         simVal /= computeSRGRRatio(x, srgrCoeff);
-//                        simVal /= FastMath.sin(incidenceAngleTPG.getPixelDouble(x, y) * Constants.DTOR);
+//                        simVal /= Math.sin(incidenceAngleTPG.getPixelDouble(x, y) * Constants.DTOR);
                     }
                     targetData.setElemDoubleAt(tgtIdx, simVal);
                 } else {
@@ -946,12 +945,12 @@ public final class TerrainFlatteningOp extends Operator {
                         simVal = simulatedImage[yy][xx];
 
                         if (simVal != noDataValue) {
-                            final double aGamma = aBeta / FastMath.tan(incidenceAngleTPG.getPixelDouble(x, y) * Constants.DTOR);
+                            final double aGamma = aBeta / Math.tan(incidenceAngleTPG.getPixelDouble(x, y) * Constants.DTOR);
                             if (simVal > threshold * aGamma) {
                                 simVal /= aBeta;
                                 if (computeSRGR) {
                                     simVal /= computeSRGRRatio(x, srgrCoeff);
-//                                    simVal /= FastMath.sin(incidenceAngleTPG.getPixelDouble(x, y) * Constants.DTOR);
+//                                    simVal /= Math.sin(incidenceAngleTPG.getPixelDouble(x, y) * Constants.DTOR);
                                 }
                                 v = sourceData.getElemDoubleAt(srcIdx);
                                 targetData.setElemDoubleAt(tgtIdx, v / simVal);
@@ -1032,7 +1031,7 @@ public final class TerrainFlatteningOp extends Operator {
                         simVal = simulatedImage[yy][xx];
 
                         if (simVal != noDataValue) {
-                            final double aGamma = aBeta / FastMath.tan(incidenceAngleTPG.getPixelDouble(x, y) * Constants.DTOR);
+                            final double aGamma = aBeta / Math.tan(incidenceAngleTPG.getPixelDouble(x, y) * Constants.DTOR);
                             if (simVal > threshold * aGamma) {
                                 simVal /= aBeta;
                                 v = sourceData.getElemDoubleAt(srcIdx);
@@ -1317,7 +1316,7 @@ public final class TerrainFlatteningOp extends Operator {
         final double H2 = sensorPos.x * sensorPos.x + sensorPos.y * sensorPos.y + sensorPos.z * sensorPos.z;
         final double R2 = earthPoint.x * earthPoint.x + earthPoint.y * earthPoint.y + earthPoint.z * earthPoint.z;
 
-        return FastMath.acos((slantRange * slantRange + H2 - R2) / (2 * slantRange * Math.sqrt(H2))) * Constants.RTOD;
+        return Math.acos((slantRange * slantRange + H2 - R2) / (2 * slantRange * Math.sqrt(H2))) * Constants.RTOD;
     }
 
     /**

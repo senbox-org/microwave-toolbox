@@ -15,7 +15,6 @@
  */
 package org.csa.rstb.polarimetric.gpf.decompositions;
 
-import org.apache.commons.math3.util.FastMath;
 import org.csa.rstb.polarimetric.gpf.PolarimetricDecompositionOp;
 import org.csa.rstb.polarimetric.gpf.support.DualPolProcessor;
 import eu.esa.sar.commons.polsar.PolBandUtils;
@@ -190,12 +189,12 @@ public class ModelBasedC2 extends DecompositionBase implements Decomposition, Du
         final double delta = computeDelta(stokesVector);
 
         final ModelBased data = new ModelBased();
-        data.surface = 10.0 * FastMath.log10(ms);
-        data.volume = 10.0 * FastMath.log10(mv);
+        data.surface = 10.0 * Math.log10(ms);
+        data.volume = 10.0 * Math.log10(mv);
         data.ratio = data.surface - data.volume;
         data.alpha = alpha;
         data.delta = delta;
-        data.rho = norm(Cr[0][1], Ci[0][1]) / FastMath.sqrt(Cr[0][0] * Cr[1][1]);
+        data.rho = norm(Cr[0][1], Ci[0][1]) / Math.sqrt(Cr[0][0] * Cr[1][1]);
         data.span = Cr[0][0] + Cr[1][1];
 
         return data;
@@ -224,7 +223,7 @@ public class ModelBasedC2 extends DecompositionBase implements Decomposition, Du
         final double a = 0.75;
         final double b = -2.0*s[0] + sign*s[1];
         final double c = s[0]*s[0] - s[1]*s[1] - s[2]*s[2] - s[3]*s[3];
-        final double d = FastMath.sqrt(b*b - 4.0*a*c);
+        final double d = Math.sqrt(b*b - 4.0*a*c);
         final double mv1 = (-b + d) / (2.0*a);
         final double mv2 = (-b - d) / (2.0*a);
 
@@ -242,16 +241,16 @@ public class ModelBasedC2 extends DecompositionBase implements Decomposition, Du
     }
 
     private static double computeAlpha(final double[] s, final double mv, final int sign) {
-        return 0.5 * FastMath.acos((sign * s[1] - 0.5 * mv) / (s[0] - mv)) * Constants._RTOD;
-//        return 0.5 * FastMath.acos((s[1] - sign * 0.5 * mv) / (s[0] - mv)) * Constants._RTOD;
+        return 0.5 * Math.acos((sign * s[1] - 0.5 * mv) / (s[0] - mv)) * Constants._RTOD;
+//        return 0.5 * Math.acos((s[1] - sign * 0.5 * mv) / (s[0] - mv)) * Constants._RTOD;
     }
 
     private static double computeDelta(final double[] s) {
-        return FastMath.atan2(s[3], s[2]) * Constants._RTOD;
+        return Math.atan2(s[3], s[2]) * Constants._RTOD;
     }
 
     private static double norm(final double real, final double imag) {
-        return FastMath.sqrt(real * real + imag * imag);
+        return Math.sqrt(real * real + imag * imag);
     }
 
     public static class ModelBased {

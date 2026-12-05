@@ -16,7 +16,6 @@
 package eu.esa.sar.insar.gpf.coregistration;
 
 import com.bc.ceres.core.ProgressMonitor;
-import org.apache.commons.math3.util.FastMath;
 import eu.esa.sar.insar.gpf.support.JAIFunctions;
 import org.esa.snap.core.datamodel.*;
 import org.esa.snap.core.dataop.dem.ElevationModel;
@@ -668,14 +667,14 @@ public class CrossCorrelationOp extends Operator {
             if (!srgrFlag && incidenceAngle != null) {
                 final double incidenceAngleAtCentreRangePixel =
                         incidenceAngle.getPixelDouble(sourceImageWidth / 2f, sourceImageHeight / 2f);
-                groundRangeSpacing /= FastMath.sin(incidenceAngleAtCentreRangePixel * Constants.DTOR);
+                groundRangeSpacing /= Math.sin(incidenceAngleAtCentreRangePixel * Constants.DTOR);
             }
             final int nRgLooks = Math.max(1, sourceImageWidth / 2048);
             final int nAzLooks = Math.max(1, (int) ((double) nRgLooks * groundRangeSpacing / azimuthSpacing + 0.5));
             final int targetImageWidth = sourceImageWidth / nRgLooks;
             final int targetImageHeight = sourceImageHeight / nAzLooks;
-            final int windowWidth = (int) FastMath.pow(2, (int) (Math.log10(targetImageWidth) / Math.log10(2)));
-            final int windowHeight = (int) FastMath.pow(2, (int) (Math.log10(targetImageHeight) / Math.log10(2)));
+            final int windowWidth = (int) Math.pow(2, (int) (Math.log10(targetImageWidth) / Math.log10(2)));
+            final int windowHeight = (int) Math.pow(2, (int) (Math.log10(targetImageHeight) / Math.log10(2)));
             final double[] mI = new double[windowWidth * windowHeight];
             final double[] sI = new double[windowWidth * windowHeight];
 

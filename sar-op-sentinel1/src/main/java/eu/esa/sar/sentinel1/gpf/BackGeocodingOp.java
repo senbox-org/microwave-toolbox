@@ -17,7 +17,6 @@ package eu.esa.sar.sentinel1.gpf;
 
 import com.bc.ceres.core.ProgressMonitor;
 import eu.esa.sar.sentinel1.gpf.etadcorrectors.ETADUtils;
-import org.apache.commons.math3.util.FastMath;
 import eu.esa.sar.insar.gpf.coregistration.CreateStackOp;
 import eu.esa.sar.insar.gpf.coregistration.DEMAssistedCoregistrationOp;
 import eu.esa.sar.commons.SARGeocoding;
@@ -1864,8 +1863,8 @@ public final class BackGeocodingOp extends Operator {
                     final int xx = x - x0;
                     final double valueI = dataI.getElemDoubleAt(idx);
                     final double valueQ = dataQ.getElemDoubleAt(idx);
-                    final double cosPhase = FastMath.cos(derampDemodPhase[yy][xx]);
-                    final double sinPhase = FastMath.sin(derampDemodPhase[yy][xx]);
+                    final double cosPhase = Math.cos(derampDemodPhase[yy][xx]);
+                    final double sinPhase = Math.sin(derampDemodPhase[yy][xx]);
                     derampDemodI[yy][xx] = valueI*cosPhase - valueQ*sinPhase;
                     derampDemodQ[yy][xx] = valueI*sinPhase + valueQ*cosPhase;
                 }
@@ -1994,8 +1993,8 @@ public final class BackGeocodingOp extends Operator {
                             sourceRectangle.width, sourceRectangle.height, resamplingIndex);
 
                     final double samplePhase = selectedResampling.resample(resamplingRasterPhase, resamplingIndex);
-                    final double cosPhase = FastMath.cos(samplePhase);
-                    final double sinPhase = FastMath.sin(samplePhase);
+                    final double cosPhase = Math.cos(samplePhase);
+                    final double sinPhase = Math.sin(samplePhase);
                     double sampleI = selectedResampling.resample(resamplingRasterI, resamplingIndex);
                     double sampleQ = selectedResampling.resample(resamplingRasterQ, resamplingIndex);
 

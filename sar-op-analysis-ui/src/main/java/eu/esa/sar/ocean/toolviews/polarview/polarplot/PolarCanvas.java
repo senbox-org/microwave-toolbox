@@ -15,7 +15,6 @@
  */
 package eu.esa.sar.ocean.toolviews.polarview.polarplot;
 
-import org.apache.commons.math3.util.FastMath;
 import org.esa.snap.core.util.Debug;
 import org.esa.snap.engine_utilities.eo.Constants;
 
@@ -291,10 +290,10 @@ public class PolarCanvas extends Container implements AutoCloseable {
 
     private static void drawWindDirection(Graphics graphics, double radius, double theta) {
         final double a = theta * Constants.DTOR;
-        final int x1 = (int) (radius * FastMath.cos(a));
-        final int y1 = (int) (radius * FastMath.sin(a));
-        final int x2 = (int) ((radius + 50) * FastMath.cos(a));
-        final int y2 = (int) ((radius + 50) * FastMath.sin(a));
+        final int x1 = (int) (radius * Math.cos(a));
+        final int y1 = (int) (radius * Math.sin(a));
+        final int x2 = (int) ((radius + 50) * Math.cos(a));
+        final int y2 = (int) ((radius + 50) * Math.sin(a));
 
         graphics.setColor(Color.black);
         graphics.drawLine(x1, y1, x2, y2);
@@ -324,13 +323,13 @@ public class PolarCanvas extends Container implements AutoCloseable {
 
     private static void drawArrowHead(Graphics graphics, int x, int y, double theta, double length) {
         final double b = (theta + 1) * Constants.DTOR;
-        final int x3 = (int) (length * FastMath.cos(b));
-        final int y3 = (int) (length * FastMath.sin(b));
+        final int x3 = (int) (length * Math.cos(b));
+        final int y3 = (int) (length * Math.sin(b));
         graphics.drawLine(x, y, x3, y3);
 
         final double c = (theta - 1) * Constants.DTOR;
-        final int x4 = (int) (length * FastMath.cos(c));
-        final int y4 = (int) (length * FastMath.sin(c));
+        final int x4 = (int) (length * Math.cos(c));
+        final int y4 = (int) (length * Math.sin(c));
         graphics.drawLine(x, y, x4, y4);
     }
 

@@ -16,7 +16,6 @@
 package eu.esa.sar.calibration.gpf.calibrators;
 
 import com.bc.ceres.core.ProgressMonitor;
-import org.apache.commons.math3.util.FastMath;
 import eu.esa.sar.calibration.gpf.support.BaseCalibrator;
 import eu.esa.sar.calibration.gpf.support.Calibrator;
 import org.esa.snap.core.datamodel.*;
@@ -358,7 +357,7 @@ public class SaocomCalibrator extends BaseCalibrator implements Calibrator {
                         phaseTerm = 0.0;
                     }
                 } else if (srcBandUnit == Unit.UnitType.INTENSITY_DB) {
-                    dn = FastMath.pow(10, dn / 10.0);
+                    dn = Math.pow(10, dn / 10.0);
                 } else {
                     throw new OperatorException("SAOCOM Calibration: unhandled unit");
                 }
@@ -401,7 +400,7 @@ public class SaocomCalibrator extends BaseCalibrator implements Calibrator {
         } else if (bandUnit == Unit.UnitType.INTENSITY || bandUnit == Unit.UnitType.REAL || bandUnit == Unit.UnitType.IMAGINARY) {
             sigma = v;
         } else if (bandUnit == Unit.UnitType.INTENSITY_DB) {
-            sigma = FastMath.pow(10, v / 10.0);
+            sigma = Math.pow(10, v / 10.0);
         } else {
             throw new OperatorException("Unknown band unit");
         }
@@ -410,8 +409,8 @@ public class SaocomCalibrator extends BaseCalibrator implements Calibrator {
             if (incidenceAngleSelection.contains(USE_INCIDENCE_ANGLE_FROM_DEM)) {
                 final double ellipsoidAngle = incidenceAngle != null ?
                         incidenceAngle.getPixelDouble(rangeIndex, azimuthIndex) : localIncidenceAngle;
-                return sigma * FastMath.sin(localIncidenceAngle * Constants.DTOR) /
-                        FastMath.sin(ellipsoidAngle * Constants.DTOR);
+                return sigma * Math.sin(localIncidenceAngle * Constants.DTOR) /
+                        Math.sin(ellipsoidAngle * Constants.DTOR);
             }
             return sigma;
         } else {
@@ -420,7 +419,7 @@ public class SaocomCalibrator extends BaseCalibrator implements Calibrator {
             double calibrated = sigma / (calValue * calValue);
 
             if (incidenceAngleSelection.contains(USE_INCIDENCE_ANGLE_FROM_DEM)) {
-                calibrated *= FastMath.sin(localIncidenceAngle * Constants.DTOR);
+                calibrated *= Math.sin(localIncidenceAngle * Constants.DTOR);
             }
             return calibrated;
         }
@@ -428,7 +427,7 @@ public class SaocomCalibrator extends BaseCalibrator implements Calibrator {
 
     public double applyRetroCalibration(int x, int y, double v, String bandPolar, final Unit.UnitType bandUnit, int[] subSwathIndex) {
         if (incidenceAngleSelection.contains(USE_INCIDENCE_ANGLE_FROM_DEM)) {
-            return v / FastMath.sin(incidenceAngle.getPixelDouble(x, y) * Constants.DTOR);
+            return v / Math.sin(incidenceAngle.getPixelDouble(x, y) * Constants.DTOR);
         } else {
             return v;
         }

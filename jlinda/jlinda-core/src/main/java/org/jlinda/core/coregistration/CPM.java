@@ -1,6 +1,5 @@
 package org.jlinda.core.coregistration;
 
-import org.apache.commons.math3.util.FastMath;
 import org.ejml.data.DMatrixRMaj;
 import org.ejml.data.DMatrix1Row;
 import org.ejml.dense.row.factory.LinearSolverFactory_DDRM;
@@ -545,12 +544,12 @@ public class CPM implements PolynomialModel {
             double overAllModelTest_P = 0;
 
             for (int i = 0; i < numObservations; i++) {
-                overAllModelTest_L += FastMath.pow(eL_hat.get(i), 2) * Qy_1.get(i);
-                overAllModelTest_P += FastMath.pow(eP_hat.get(i), 2) * Qy_1.get(i);
+                overAllModelTest_L += Math.pow(eL_hat.get(i), 2) * Qy_1.get(i);
+                overAllModelTest_P += Math.pow(eP_hat.get(i), 2) * Qy_1.get(i);
             }
 
-            overAllModelTest_L = (overAllModelTest_L / FastMath.pow(SIGMA_L, 2)) / (numObservations - numUnknowns);
-            overAllModelTest_P = (overAllModelTest_P / FastMath.pow(SIGMA_P, 2)) / (numObservations - numUnknowns);
+            overAllModelTest_L = (overAllModelTest_L / Math.pow(SIGMA_L, 2)) / (numObservations - numUnknowns);
+            overAllModelTest_P = (overAllModelTest_P / Math.pow(SIGMA_P, 2)) / (numObservations - numUnknowns);
 
             //logger.info("Overall Model Test Lines: {}"+ overAllModelTest_L);
             //logger.info("Overall Model Test Pixels: {}"+ overAllModelTest_P);
@@ -591,7 +590,7 @@ public class CPM implements PolynomialModel {
             /** use summed wTest in Azimuth and Range direction for outlier detection */
             DMatrixRMaj wTestSum = new DMatrixRMaj(numObservations, 1);
             for (int i = 0; i < numObservations; i++) {
-                wTestSum.set(i, FastMath.pow(wTest_L.get(i), 2) + FastMath.pow(wTest_P.get(i), 2));
+                wTestSum.set(i, Math.pow(wTest_L.get(i), 2) + Math.pow(wTest_P.get(i), 2));
             }
 
             // Select the observation to remove in the next iteration: the one with the

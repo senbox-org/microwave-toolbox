@@ -18,7 +18,6 @@ package eu.esa.sar.sentinel1.gpf.etadcorrectors;
 import com.bc.ceres.core.ProgressMonitor;
 import eu.esa.sar.commons.Sentinel1Utils;
 import eu.esa.sar.sentinel1.gpf.BackGeocodingOp;
-import org.apache.commons.math3.util.FastMath;
 import org.esa.snap.core.datamodel.*;
 import org.esa.snap.core.dataop.resamp.Resampling;
 import org.esa.snap.core.gpf.Operator;
@@ -33,8 +32,6 @@ import org.esa.snap.engine_utilities.eo.Constants;
 import org.esa.snap.engine_utilities.gpf.*;
 
 import java.awt.*;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Map;
 
 /**
@@ -696,8 +693,8 @@ import java.util.Map;
                             }
                         }
 
-                        final double cosPhase = FastMath.cos(samplePhase);
-                        final double sinPhase = FastMath.sin(samplePhase);
+                        final double cosPhase = Math.cos(samplePhase);
+                        final double sinPhase = Math.sin(samplePhase);
                         rerampRemodI = sampleI * cosPhase + sampleQ * sinPhase;
                         rerampRemodQ = -sampleI * sinPhase + sampleQ * cosPhase;
                     }

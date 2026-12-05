@@ -16,7 +16,6 @@
 package eu.esa.sar.calibration.gpf.calibrators;
 
 import com.bc.ceres.core.ProgressMonitor;
-import org.apache.commons.math3.util.FastMath;
 import eu.esa.sar.calibration.gpf.support.BaseCalibrator;
 import eu.esa.sar.calibration.gpf.support.Calibrator;
 import org.esa.snap.core.datamodel.Band;
@@ -360,7 +359,7 @@ public final class ERSCalibrator extends BaseCalibrator implements Calibrator {
                         sourceBand1, sourceBand2, x0, y0, w, h, srcBandUnit);
             }
 
-            final double k = calibrationConstant * FastMath.sin(referenceIncidenceAngle);
+            final double k = calibrationConstant * Math.sin(referenceIncidenceAngle);
 
             final int maxY = y0 + h;
             final int maxX = x0 + w;
@@ -372,7 +371,7 @@ public final class ERSCalibrator extends BaseCalibrator implements Calibrator {
 
             for (int x = x0; x < maxX; x++) {
 
-                final double sinIncidenceAngleByK = FastMath.sin(incidenceAngles[x]) / k;
+                final double sinIncidenceAngleByK = Math.sin(incidenceAngles[x]) / k;
                 if (applyADCSaturationCorrectionToCurrentTile) {
                     adcJ = Math.min(((x - x0) / blockWidth), adcPowerLoss[0].length - 1);
                 }
@@ -399,7 +398,7 @@ public final class ERSCalibrator extends BaseCalibrator implements Calibrator {
                             phaseTerm = 0.0;
                         }
                     } else if (srcBandUnit == Unit.UnitType.INTENSITY_DB) {
-                        dn = FastMath.pow(10, dn / 10.0); // convert dB to linear scale
+                        dn = Math.pow(10, dn / 10.0); // convert dB to linear scale
                     } else {
                         throw new OperatorException("ERS Calibration: unhandled unit");
                     }
@@ -1161,9 +1160,9 @@ public final class ERSCalibrator extends BaseCalibrator implements Calibrator {
         }
         final double lambda = sceneCentreLatitude * Constants.DTOR;
         final double alpha1 = getIncidenceAngleAtFirstRangePixel() * Constants.DTOR;
-        final double cos2 = FastMath.pow(FastMath.cos(lambda), 2.0);
-        final double sin2 = FastMath.pow(FastMath.sin(lambda), 2.0);
-        final double e2 = FastMath.pow(b / a, 2.0);
+        final double cos2 = Math.pow(Math.cos(lambda), 2.0);
+        final double sin2 = Math.pow(Math.sin(lambda), 2.0);
+        final double e2 = Math.pow(b / a, 2.0);
         final double rt = a * Math.sqrt((cos2 + e2 * e2 * sin2) / (cos2 + e2 * sin2));
         final double rt2 = rt * rt;
         final double deltaPsi = rangeSpacing / rt; // in radian
@@ -1175,21 +1174,21 @@ public final class ERSCalibrator extends BaseCalibrator implements Calibrator {
         if (!pafID.contains(UK_PAF) || processingTime.compareTo(time19930408) >= 0) {
 
             // Method 1 in Appendix B1
-            final double rtPlusH = Math.sqrt(rt2 + r1 * r1 + 2.0 * rt * r1 * FastMath.cos(alpha1));
+            final double rtPlusH = Math.sqrt(rt2 + r1 * r1 + 2.0 * rt * r1 * Math.cos(alpha1));
             final double rtPlusH2 = rtPlusH * rtPlusH;
-            final double theta1 = FastMath.acos((r1 + rt * FastMath.cos(alpha1)) / rtPlusH);
+            final double theta1 = Math.acos((r1 + rt * Math.cos(alpha1)) / rtPlusH);
             final double psi1 = alpha1 - theta1;
             for (int i = 0; i < sourceImageWidth; i++) {
                 if (!isComplex) {
                     psi = psi1 + i * deltaPsi;
-                    ri = Math.sqrt(rt2 + rtPlusH2 - 2.0 * rt * rtPlusH * FastMath.cos(psi));
+                    ri = Math.sqrt(rt2 + rtPlusH2 - 2.0 * rt * rtPlusH * Math.cos(psi));
                 } else { // see Andrea's email dataed June 9, 2010
                     ri = r1 + i * rangeSpacing;
                 }
-                alpha = FastMath.acos((rtPlusH2 - ri * ri - rt2) / (2.0 * ri * rt));
+                alpha = Math.acos((rtPlusH2 - ri * ri - rt2) / (2.0 * ri * rt));
                 incidenceAngles[i] = alpha;
-                lookAngles[i] = FastMath.acos((ri + rt * FastMath.cos(alpha)) / rtPlusH);
-                rangeSpreadingLoss[i] = FastMath.pow(ri / referenceSlantRange, 3.0);
+                lookAngles[i] = Math.acos((ri + rt * Math.cos(alpha)) / rtPlusH);
+                rangeSpreadingLoss[i] = Math.pow(ri / referenceSlantRange, 3.0);
             }
 
         } else { // For UK-PAF products processed prior to 8th April 1993
@@ -1206,19 +1205,19 @@ public final class ERSCalibrator extends BaseCalibrator implements Calibrator {
             final double z = positionVector[2];
             final double rtPlusH = Math.sqrt(x * x + y * y + z * z);
             final double rtPlusH2 = rtPlusH * rtPlusH;
-            final double theta1 = FastMath.asin(FastMath.sin(alpha1) * rt / rtPlusH);
+            final double theta1 = Math.asin(Math.sin(alpha1) * rt / rtPlusH);
             final double psi1 = alpha1 - theta1;
             for (int i = 0; i < sourceImageWidth; i++) {
                 if (!isComplex) {
-                    psi = psi1 + FastMath.asin(i * deltaPsi);
-                    ri = Math.sqrt(rt2 + rtPlusH2 - 2.0 * rt * rtPlusH * FastMath.cos(psi));
+                    psi = psi1 + Math.asin(i * deltaPsi);
+                    ri = Math.sqrt(rt2 + rtPlusH2 - 2.0 * rt * rtPlusH * Math.cos(psi));
                 } else { // see Andrea's email dataed June 9, 2010
                     ri = r1 + i * rangeSpacing;
                 }
-                alpha = FastMath.acos((rtPlusH2 - ri * ri - rt2) / (2.0 * ri * rt));
+                alpha = Math.acos((rtPlusH2 - ri * ri - rt2) / (2.0 * ri * rt));
                 incidenceAngles[i] = alpha;
-                lookAngles[i] = FastMath.asin(FastMath.sin(alpha) * rt / rtPlusH);
-                rangeSpreadingLoss[i] = FastMath.pow(ri / referenceSlantRange, 3.0);
+                lookAngles[i] = Math.asin(Math.sin(alpha) * rt / rtPlusH);
+                rangeSpreadingLoss[i] = Math.pow(ri / referenceSlantRange, 3.0);
             }
         }
         /*
@@ -1557,8 +1556,8 @@ public final class ERSCalibrator extends BaseCalibrator implements Calibrator {
             final int k = (int) ((theta - elevationAngle + 5.0) / delta);
             final double theta1 = elevationAngle - 5.0 + k * delta;
             final double theta2 = theta1 + delta;
-            final double gain1 = FastMath.pow(10.0, (double) antPatForPGS[k] / 10.0); // convert dB to linear scale
-            final double gain2 = FastMath.pow(10.0, (double) antPatForPGS[k + 1] / 10.0);
+            final double gain1 = Math.pow(10.0, (double) antPatForPGS[k] / 10.0); // convert dB to linear scale
+            final double gain2 = Math.pow(10.0, (double) antPatForPGS[k + 1] / 10.0);
             array[x - x0] = ((theta2 - theta) * gain1 + (theta - theta1) * gain2) / (theta2 - theta1);
 
             /*
@@ -1646,7 +1645,7 @@ public final class ERSCalibrator extends BaseCalibrator implements Calibrator {
         final double gain2 = array[row2][1];
         final double lambda = (boreSightAngle - delTheta1) / (delTheta2 - delTheta1);
         double gain = ((1 - lambda) * gain1 + lambda * gain2);
-        gain = FastMath.pow(10, gain / 10.0); // dB to linear scale
+        gain = Math.pow(10, gain / 10.0); // dB to linear scale
 
         return gain;
     }
@@ -1719,7 +1718,7 @@ public final class ERSCalibrator extends BaseCalibrator implements Calibrator {
         final double lambda2 = (boreSightAngle - delTheta1) / (delTheta2 - delTheta1);
         double gain = (1 - lambda2) * ((1 - lambda1) * gain11 + lambda1 * gain21) +
                 lambda2 * ((1 - lambda1) * gain12 + lambda1 * gain22);
-        gain = FastMath.pow(10, gain / 10); // dB to linear scale
+        gain = Math.pow(10, gain / 10); // dB to linear scale
 
         return gain;
     }
@@ -2215,7 +2214,7 @@ public final class ERSCalibrator extends BaseCalibrator implements Calibrator {
         final double loss2 = array[row2][1];
         final double lambda = (dnInDb - intensityK1) / (intensityK2 - intensityK1);
         double loss = (1 - lambda) * loss1 + lambda * loss2;
-        loss = FastMath.pow(10.0, loss / 10.0); // dB to linear scale
+        loss = Math.pow(10.0, loss / 10.0); // dB to linear scale
 
         return loss;
     }
@@ -2288,11 +2287,11 @@ public final class ERSCalibrator extends BaseCalibrator implements Calibrator {
             final double alpha = incidenceAngleTiePointGrid.getPixelDouble(x + 0.5, y + 0.5) * Constants.DTOR; // in radian
             final double time = slantRangeTimeTiePointGrid.getPixelDouble(x + 0.5, y + 0.5) / Constants.oneBillion; //convert ns to s
             final double r = time * Constants.halfLightSpeed; // in m
-            final double theta = alpha - FastMath.asin(FastMath.sin(alpha) * r / rSat); // in radian
+            final double theta = alpha - Math.asin(Math.sin(alpha) * r / rSat); // in radian
 
             incidenceAngles[x] = alpha;
             lookAngles[x] = theta;
-            rangeSpreadingLoss[x] = FastMath.pow(r / referenceSlantRange, 3.0);
+            rangeSpreadingLoss[x] = Math.pow(r / referenceSlantRange, 3.0);
         }
         /*
         for (int i = 0; i < sourceImageWidth; i=i+20) {
@@ -2339,7 +2338,7 @@ public final class ERSCalibrator extends BaseCalibrator implements Calibrator {
     private double getReplicaPulsePowerForENVISAT() {
 
         double replicaPulsePower = absRoot.getAttributeDouble(AbstractMetadata.chirp_power); // in dB
-        replicaPulsePower = FastMath.pow(10.0, replicaPulsePower / 10.0); // convert to linear scale
+        replicaPulsePower = Math.pow(10.0, replicaPulsePower / 10.0); // convert to linear scale
         //System.out.println("Replica pulse power is " + replicaPulsePower);
 
         return replicaPulsePower;
@@ -2382,22 +2381,22 @@ public final class ERSCalibrator extends BaseCalibrator implements Calibrator {
         if (bandUnit == Unit.UnitType.AMPLITUDE) {
             sigma = v * v;
         } else if (bandUnit == Unit.UnitType.AMPLITUDE_DB) {
-            sigma = FastMath.pow(10, v / 5.0); // convert dB to linear scale, then square
+            sigma = Math.pow(10, v / 5.0); // convert dB to linear scale, then square
         } else if (bandUnit == Unit.UnitType.INTENSITY || bandUnit == Unit.UnitType.REAL || bandUnit == Unit.UnitType.IMAGINARY) {
             sigma = v;
         } else if (bandUnit == Unit.UnitType.INTENSITY_DB) {
-            sigma = FastMath.pow(10, v / 10.0); // convert dB to linear scale
+            sigma = Math.pow(10, v / 10.0); // convert dB to linear scale
         } else {
             throw new OperatorException("Unknown band unit");
         }
 
         if (multilookFlag && antennaPatternCorrectionFlag) { // calibration constant and incidence angle corrections only
-            return FastMath.sin(Math.abs(localIncidenceAngle) * Constants.DTOR) /
-                    FastMath.sin(referenceIncidenceAngle) / calibrationConstant;
+            return Math.sin(Math.abs(localIncidenceAngle) * Constants.DTOR) /
+                    Math.sin(referenceIncidenceAngle) / calibrationConstant;
         }
 
-        sigma *= FastMath.sin(Math.abs(localIncidenceAngle) * Constants.DTOR) /
-                FastMath.sin(referenceIncidenceAngle);
+        sigma *= Math.sin(Math.abs(localIncidenceAngle) * Constants.DTOR) /
+                Math.sin(referenceIncidenceAngle);
 
         sigma /= getNewAntennaPatternGainSquare((int) rangeIndex);
 
@@ -2445,8 +2444,8 @@ public final class ERSCalibrator extends BaseCalibrator implements Calibrator {
         final int k = (int) ((theta - elevationAngle + 5.0) / delta);
         final double theta1 = elevationAngle - 5.0 + k * delta;
         final double theta2 = theta1 + delta;
-        final double gain1 = FastMath.pow(10.0, (double) antPatForPGS[k] / 10.0); // convert dB to linear scale
-        final double gain2 = FastMath.pow(10.0, (double) antPatForPGS[k + 1] / 10.0);
+        final double gain1 = Math.pow(10.0, (double) antPatForPGS[k] / 10.0); // convert dB to linear scale
+        final double gain2 = Math.pow(10.0, (double) antPatForPGS[k + 1] / 10.0);
         final double gain = ((theta2 - theta) * gain1 + (theta - theta1) * gain2) / (theta2 - theta1);
         return gain; // see Andrea's email dated Nov. 11, 2008
     }
@@ -2522,11 +2521,11 @@ public final class ERSCalibrator extends BaseCalibrator implements Calibrator {
                     final double dn = srcData.getElemDoubleAt(srcIndex);
                     sigma = dn * dn;
                 } else if (bandUnit == Unit.UnitType.AMPLITUDE_DB) {
-                    sigma = FastMath.pow(10, srcData.getElemDoubleAt(srcIndex) / 5.0);
+                    sigma = Math.pow(10, srcData.getElemDoubleAt(srcIndex) / 5.0);
                 } else if (bandUnit == Unit.UnitType.INTENSITY) {
                     sigma = srcData.getElemDoubleAt(srcIndex);
                 } else if (bandUnit == Unit.UnitType.INTENSITY_DB) {
-                    sigma = FastMath.pow(10, srcData.getElemDoubleAt(srcIndex) / 10.0);
+                    sigma = Math.pow(10, srcData.getElemDoubleAt(srcIndex) / 10.0);
                 } else {
                     throw new OperatorException("ERSCalibrator: Unknown band unit");
                 }

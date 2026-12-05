@@ -16,7 +16,6 @@
 package org.csa.rstb.polarimetric.gpf;
 
 import com.bc.ceres.core.ProgressMonitor;
-import org.apache.commons.math3.util.FastMath;
 import org.csa.rstb.polarimetric.gpf.support.CompactPolProcessor;
 import org.csa.rstb.polarimetric.gpf.support.QuadPolProcessor;
 import eu.esa.sar.commons.polsar.PolBandUtils;
@@ -133,7 +132,7 @@ public final class CompactPolDataSimulationOp extends Operator implements QuadPo
             srcBandList = PolBandUtils.getSourceBands(sourceProduct, sourceProductType);
 
             if (simulateNoiseFloor) {
-                sigma = Math.sqrt(FastMath.pow(10.0, noisePower / 10.0) / 2.0);
+                sigma = Math.sqrt(Math.pow(10.0, noisePower / 10.0) / 2.0);
             }
             createTargetProduct();
 

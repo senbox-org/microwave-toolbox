@@ -15,7 +15,6 @@
  */
 package eu.esa.sar.commons;
 
-import org.apache.commons.math3.util.FastMath;
 import org.esa.snap.core.datamodel.*;
 import org.esa.snap.core.dataop.dem.ElevationModel;
 import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
@@ -702,7 +701,7 @@ public final class SARGeocoding {
 
         if (saveLocalIncidenceAngle) { // local incidence angle
             final double nsInnerProduct = Maths.innerProduct(n, s);
-            localIncidenceAngles[0] = FastMath.acos(nsInnerProduct) * Constants.RTOD;
+            localIncidenceAngles[0] = Math.acos(nsInnerProduct) * Constants.RTOD;
         }
 
         if (saveProjectedLocalIncidenceAngle || saveSigmaNought) { // projected local incidence angle
@@ -711,7 +710,7 @@ public final class SARGeocoding {
             final double mnInnerProduct = Maths.innerProduct(m, n);
             final PosVector n1 = new PosVector(n.x - m.x * mnInnerProduct, n.y - m.y * mnInnerProduct, n.z - m.z * mnInnerProduct);
             Maths.normalizeVector(n1);
-            localIncidenceAngles[1] = FastMath.acos(Maths.innerProduct(n1, s)) * Constants.RTOD;
+            localIncidenceAngles[1] = Math.acos(Maths.innerProduct(n1, s)) * Constants.RTOD;
         }
     }
 
@@ -841,7 +840,7 @@ public final class SARGeocoding {
 
         if (saveLocalIncidenceAngle) { // local incidence angle
             final double nsInnerProduct = Maths.innerProduct(n, s);
-            localIncidenceAngles[0] = FastMath.acos(nsInnerProduct) * Constants.RTOD;
+            localIncidenceAngles[0] = Math.acos(nsInnerProduct) * Constants.RTOD;
         }
 
         if (saveProjectedLocalIncidenceAngle || saveSigmaNought) { // projected local incidence angle
@@ -850,7 +849,7 @@ public final class SARGeocoding {
             final double mnInnerProduct = Maths.innerProduct(m, n);
             final PosVector n1 = new PosVector(n.x - m.x * mnInnerProduct, n.y - m.y * mnInnerProduct, n.z - m.z * mnInnerProduct);
             Maths.normalizeVector(n1);
-            localIncidenceAngles[1] = FastMath.acos(Maths.innerProduct(n1, s)) * Constants.RTOD;
+            localIncidenceAngles[1] = Math.acos(Maths.innerProduct(n1, s)) * Constants.RTOD;
         }
     }
 
@@ -880,7 +879,7 @@ public final class SARGeocoding {
         if (srgrFlag) {
             return rangeSpacing;
         } else {
-            return rangeSpacing / FastMath.sin(getIncidenceAngleAtCentreRangePixel(srcProduct));
+            return rangeSpacing / Math.sin(getIncidenceAngleAtCentreRangePixel(srcProduct));
         }
     }
 
@@ -899,7 +898,7 @@ public final class SARGeocoding {
         if (srgrFlag) {
             return Math.min(rangeSpacing, azimuthSpacing);
         } else {
-            return Math.min(rangeSpacing / FastMath.sin(getIncidenceAngleAtCentreRangePixel(srcProduct)), azimuthSpacing);
+            return Math.min(rangeSpacing / Math.sin(getIncidenceAngleAtCentreRangePixel(srcProduct)), azimuthSpacing);
         }
     }
 

@@ -16,7 +16,6 @@
 package eu.esa.sar.calibration.gpf.calibrators;
 
 import com.bc.ceres.core.ProgressMonitor;
-import org.apache.commons.math3.util.FastMath;
 import eu.esa.sar.calibration.gpf.CalibrationOp;
 import eu.esa.sar.calibration.gpf.support.BaseCalibrator;
 import eu.esa.sar.calibration.gpf.support.Calibrator;
@@ -974,7 +973,7 @@ public class ASARCalibrator extends BaseCalibrator implements Calibrator {
                         phaseTerm = 0.0;
                     }
                 } else if (srcBandUnit == Unit.UnitType.INTENSITY_DB) {
-                    dn = FastMath.pow(10, dn / 10.0); // convert dB to linear scale
+                    dn = Math.pow(10, dn / 10.0); // convert dB to linear scale
                 } else {
                     throw new OperatorException("ASAR Calibration: unhandled unit");
                 }
@@ -989,10 +988,10 @@ public class ASARCalibrator extends BaseCalibrator implements Calibrator {
                     }
 
                     // apply calibration constant and incidence angle corrections
-                    calFactor *= FastMath.sin(incidenceAnglesArray[xx] * Constants.DTOR) / theCalibrationFactor;
+                    calFactor *= Math.sin(incidenceAnglesArray[xx] * Constants.DTOR) / theCalibrationFactor;
 
                     if (applyRangeSpreadingCorr && targetTileSlantRange != null) { // apply range spreading loss compensation
-                        calFactor *= FastMath.pow(targetTileSlantRange[yy][xx] / refSlantRange800km, rangeSpreadingCompPower);
+                        calFactor *= Math.pow(targetTileSlantRange[yy][xx] / refSlantRange800km, rangeSpreadingCompPower);
                     }
 
                     if (applyAntennaPatternCorr) { // apply antenna pattern correction
@@ -1195,8 +1194,8 @@ public class ASARCalibrator extends BaseCalibrator implements Calibrator {
         }
         final double theta0 = refElevationAngle - 5.0 + k0 * delta;
         final double theta1 = theta0 + delta;
-        final double gain0 = FastMath.pow(10, (double) antPatArray[k0] / 10.0); // convert dB to linear scale
-        final double gain1 = FastMath.pow(10, (double) antPatArray[k0 + 1] / 10.0);
+        final double gain0 = Math.pow(10, (double) antPatArray[k0] / 10.0); // convert dB to linear scale
+        final double gain1 = Math.pow(10, (double) antPatArray[k0 + 1] / 10.0);
         final double mu = (elevAngle - theta0) / (theta1 - theta0);
 
         return Maths.interpolationLinear(gain0, gain1, mu);
@@ -1299,7 +1298,7 @@ public class ASARCalibrator extends BaseCalibrator implements Calibrator {
             minAbsLat = 0.0;
         }
         delLat = minSpacing / Constants.MeanEarthRadius * Constants.RTOD;
-        final double delLon = minSpacing / (Constants.MeanEarthRadius * FastMath.cos(minAbsLat)) * Constants.RTOD;
+        final double delLon = minSpacing / (Constants.MeanEarthRadius * Math.cos(minAbsLat)) * Constants.RTOD;
         delLat = Math.min(delLat, delLon);
 
         final int h = (int) ((latMax - latMin) / delLat) + 1;
@@ -1335,7 +1334,7 @@ public class ASARCalibrator extends BaseCalibrator implements Calibrator {
     private static double computeElevationAngle(final double slantRange, final double satelliteHeight,
                                                final double sceneToEarthCentre) {
 
-        return FastMath.acos((slantRange * slantRange + satelliteHeight * satelliteHeight -
+        return Math.acos((slantRange * slantRange + satelliteHeight * satelliteHeight -
                 sceneToEarthCentre * sceneToEarthCentre) / (2 * slantRange * satelliteHeight)) * Constants.RTOD;
     }
 
@@ -1384,13 +1383,13 @@ public class ASARCalibrator extends BaseCalibrator implements Calibrator {
         }
 
         if (bandUnit == Unit.UnitType.AMPLITUDE) {
-            return v * Math.sqrt(gain) * FastMath.pow(refSlantRange800km / slantRange, halfRangeSpreadingCompPower); // amplitude
+            return v * Math.sqrt(gain) * Math.pow(refSlantRange800km / slantRange, halfRangeSpreadingCompPower); // amplitude
         } else if (bandUnit == Unit.UnitType.AMPLITUDE_DB) {
-            return 10.0 * Math.log10(FastMath.pow(10, v / 10.0) * Math.sqrt(gain) * FastMath.pow(refSlantRange800km / slantRange, halfRangeSpreadingCompPower));
+            return 10.0 * Math.log10(Math.pow(10, v / 10.0) * Math.sqrt(gain) * Math.pow(refSlantRange800km / slantRange, halfRangeSpreadingCompPower));
         } else if (bandUnit == Unit.UnitType.INTENSITY || bandUnit == Unit.UnitType.REAL || bandUnit == Unit.UnitType.IMAGINARY) {
-            return v * gain * FastMath.pow(refSlantRange800km / slantRange, rangeSpreadingCompPower); // intensity
+            return v * gain * Math.pow(refSlantRange800km / slantRange, rangeSpreadingCompPower); // intensity
         } else if (bandUnit == Unit.UnitType.INTENSITY_DB) {
-            return 10.0 * Math.log10(FastMath.pow(10, v / 10.0) * gain * FastMath.pow(refSlantRange800km / slantRange, rangeSpreadingCompPower));
+            return 10.0 * Math.log10(Math.pow(10, v / 10.0) * gain * Math.pow(refSlantRange800km / slantRange, rangeSpreadingCompPower));
         } else {
             throw new OperatorException("Unknown band unit");
         }
@@ -1455,16 +1454,16 @@ public class ASARCalibrator extends BaseCalibrator implements Calibrator {
         if (bandUnit == Unit.UnitType.AMPLITUDE) {
             sigma = v * v;
         } else if (bandUnit == Unit.UnitType.AMPLITUDE_DB) {
-            sigma = FastMath.pow(10, v / 5.0); // convert dB to linear scale, then square
+            sigma = Math.pow(10, v / 5.0); // convert dB to linear scale, then square
         } else if (bandUnit == Unit.UnitType.INTENSITY || bandUnit == Unit.UnitType.REAL || bandUnit == Unit.UnitType.IMAGINARY) {
             sigma = v;
         } else if (bandUnit == Unit.UnitType.INTENSITY_DB) {
-            sigma = FastMath.pow(10, v / 10.0); // convert dB to linear scale
+            sigma = Math.pow(10, v / 10.0); // convert dB to linear scale
         } else {
             throw new OperatorException("Unknown band unit");
         }
 
-        sigma *= FastMath.sin(Math.abs(localIncidenceAngle) * Constants.DTOR) /
+        sigma *= Math.sin(Math.abs(localIncidenceAngle) * Constants.DTOR) /
                 newCalibrationConstant[bandPolarIdx];
 
         if (multilookFlag && antElevCorrFlag) { // calibration constant and incidence angle corrections only
@@ -1472,7 +1471,7 @@ public class ASARCalibrator extends BaseCalibrator implements Calibrator {
         }
 
         if (auxFile == null || !auxFile.contains(CalibrationOp.PRODUCT_AUX)) {
-            sigma *= FastMath.pow(slantRange / refSlantRange800km, rangeSpreadingCompPower);
+            sigma *= Math.pow(slantRange / refSlantRange800km, rangeSpreadingCompPower);
         }
 
         if (applyAntennaPatternCorr) {
@@ -1567,14 +1566,14 @@ public class ASARCalibrator extends BaseCalibrator implements Calibrator {
                 slantRange = targetTileSlantRange[yy][xx];
 
                 if (bandUnit == Unit.UnitType.AMPLITUDE) {
-                    v *= Math.sqrt(gain) * FastMath.pow(refSlantRange800km / slantRange, 0.5 * rangeSpreadingCompPower);
+                    v *= Math.sqrt(gain) * Math.pow(refSlantRange800km / slantRange, 0.5 * rangeSpreadingCompPower);
                 } else if (bandUnit == Unit.UnitType.AMPLITUDE_DB) {
-                    v = FastMath.pow(10, v / 10.0) * Math.sqrt(gain) * FastMath.pow(refSlantRange800km / slantRange, 0.5 * rangeSpreadingCompPower);
+                    v = Math.pow(10, v / 10.0) * Math.sqrt(gain) * Math.pow(refSlantRange800km / slantRange, 0.5 * rangeSpreadingCompPower);
                     v = 10.0 * Math.log10(v);
                 } else if (bandUnit == Unit.UnitType.INTENSITY) {
-                    v *= gain * FastMath.pow(refSlantRange800km / slantRange, rangeSpreadingCompPower);
+                    v *= gain * Math.pow(refSlantRange800km / slantRange, rangeSpreadingCompPower);
                 } else if (bandUnit == Unit.UnitType.INTENSITY_DB) {
-                    v = FastMath.pow(10, v / 10.0) * gain * FastMath.pow(refSlantRange800km / slantRange, rangeSpreadingCompPower);
+                    v = Math.pow(10, v / 10.0) * gain * Math.pow(refSlantRange800km / slantRange, rangeSpreadingCompPower);
                     v = 10.0 * Math.log10(v);
                 } else {
                     throw new OperatorException("Unknown band unit");
