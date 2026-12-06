@@ -46,15 +46,21 @@ import org.jlinda.core.SLCImage;
 import org.jlinda.core.coregistration.CPM;
 import org.jlinda.core.coregistration.PolynomialModel;
 import org.jlinda.core.coregistration.SimpleLUT;
+import org.jlinda.core.coregistration.warp.WarpTablePlanner;
+import org.jlinda.core.coregistration.warp.WarpTableMath;
+import org.jlinda.core.coregistration.warp.WarpTile;
 
 import javax.media.jai.Interpolation;
 import javax.media.jai.InterpolationTable;
 import javax.media.jai.RenderedOp;
+import javax.media.jai.WarpPolynomial;
 import java.awt.*;
 import java.awt.image.RenderedImage;
 import java.io.File;
 import java.util.*;
 import java.util.List;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.logging.Level;
 
 /**
@@ -137,12 +143,19 @@ public class WarpOp extends Operator {
 
     public static final String NEAREST_NEIGHBOR = "Nearest-neighbor interpolation";
     public static final String BILINEAR = "Bilinear interpolation";
+
+    /** System property: {@code true} computes the look-up-table interpolations with JAI instead of plain Java. */
+    public static final String USE_JAI_PROPERTY = WarpTablePlanner.USE_JAI_PROPERTY;
     public static final String BICUBIC = "Bicubic interpolation";
     public static final String BICUBIC2 = "Bicubic2 interpolation";
 
     private final Map<Band, Band> sourceRasterMap = new HashMap<>(10);
     private final Map<Band, Band> complexSrcMap = new HashMap<>(10);
     private final Map<Band, PolynomialModel> warpDataMap = new HashMap<>(10);
+    /** The JAI warp image per source band; the plain-Java path uses only its bounds and tile grid. */
+    private final Map<Band, RenderedOp> jaiWarpImages = new ConcurrentHashMap<>();
+    private final AtomicLong javaWarpTiles = new AtomicLong();
+    private boolean useJai;
     private final Map<Band, WarpMethod> warpMethodMap = new HashMap<>(10);
 
     private String processedSlaveBand;
@@ -185,6 +198,7 @@ public class WarpOp extends Operator {
      */
     @Override
     public void initialize() throws OperatorException {
+        useJai = !WarpTablePlanner.enabled();
         try {
             // clear any old residual file
             final File residualsFile = getResidualsFile(sourceProduct);
@@ -506,19 +520,62 @@ public class WarpOp extends Operator {
                 throw new OperatorException("Warp: no valid warp model for " + realSrcBand.getName());
             }
 
-            // get warped image (demodulation bands can be interpolated linearly)
-            RenderedOp warpedImage = createWarp(srcBand, targetRectangle, warpData);
+            final WarpPolynomial jaiWarp = warpData.getJAIWarp();
+            if (isJavaEligible(srcBand, jaiWarp)) {
+                computeWithJava(srcBand, jaiWarp, targetRectangle, targetTile);
+            } else {
+                // get warped image (demodulation bands can be interpolated linearly)
+                RenderedOp warpedImage = createWarp(srcBand, targetRectangle, warpData);
 
-            // copy warped image data to target
-            final float[] dataArray = warpedImage.getData(targetRectangle).getSamples(x0, y0, w, h, 0, (float[]) null);
+                // copy warped image data to target
+                final float[] dataArray = warpedImage.getData(targetRectangle).getSamples(x0, y0, w, h, 0, (float[]) null);
 
-            targetTile.setRawSamples(ProductData.createInstance(dataArray));
+                targetTile.setRawSamples(ProductData.createInstance(dataArray));
+            }
 
         } catch (Throwable e) {
             OperatorUtils.catchOperatorException(getId(), e);
         } finally {
             pm.done();
         }
+    }
+
+    /**
+     * The plain-Java path covers the look-up-table interpolations of bands that have a warp. Demodulation-phase
+     * bands (always bilinear) and sources whose float cast differs from JAI's stay on JAI, as does everything
+     * when {@value #USE_JAI_PROPERTY} is set.
+     */
+    private boolean isJavaEligible(final Band srcBand, final WarpPolynomial jaiWarp) {
+        return !useJai && interpTable != null && jaiWarp != null
+                && !srcBand.getName().startsWith(DEMOD_PHASE_PREFIX)
+                && WarpTablePlanner.castsLikeJai(srcBand.getDataType());
+    }
+
+    /** The JAI warp with the look-up table, computed in plain Java: bit-identical, without JAI's overhead. */
+    private void computeWithJava(final Band srcBand, final WarpPolynomial jaiWarp, final Rectangle targetRectangle,
+                                 final Tile targetTile) {
+        final RenderedImage srcImage = srcBand.getSourceImage();
+        final RenderedOp jaiWarpImage = jaiWarpImages.computeIfAbsent(
+                srcBand, b -> JAIFunctions.createWarpImage(jaiWarp, srcImage, null, interpTable));
+        final Rectangle sourceBounds = new Rectangle(srcImage.getMinX(), srcImage.getMinY(),
+                                                     srcImage.getWidth(), srcImage.getHeight());
+        final WarpTile tile = WarpTablePlanner.plan(jaiWarp, jaiWarpImage, sourceBounds, interpTable,
+                targetRectangle, box -> WarpTablePlanner.castToFloat(getSourceTile(srcBand, box).getRawSamples(),
+                                                                     box.width * box.height));
+        WarpTableMath.run(tile);
+        targetTile.setRawSamples(ProductData.createInstance(tile.output()));
+        javaWarpTiles.incrementAndGet();
+    }
+
+    /** Number of tiles computed by the plain-Java path so far. */
+    public long javaWarpTiles() {
+        return javaWarpTiles.get();
+    }
+
+    @Override
+    public void dispose() {
+        jaiWarpImages.clear();
+        super.dispose();
     }
 
     private synchronized RenderedOp createWarp(final Band srcBand, final Rectangle targetRectangle,
