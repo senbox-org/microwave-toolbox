@@ -15,21 +15,23 @@
  */
 package eu.esa.sar.cloud.json;
 
+import com.bc.ceres.core.runtime.internal.IOHelper;
 import org.json.simple.JSONObject;
 import org.junit.Before;
-import org.junit.Rule;
 import org.junit.Test;
-import org.junit.rules.TemporaryFolder;
 
-import java.io.File;
-import java.io.FileWriter;
+import java.io.Writer;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
-import static org.junit.Assert.*;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertTrue;
 
 public class TestJSON {
 
-    @Rule
-    public TemporaryFolder tempFolder = new TemporaryFolder();
+    public Path tempFolder = IOHelper.createATempDir();
 
     private JSONObject sampleJson;
 
@@ -68,8 +70,8 @@ public class TestJSON {
 
     @Test
     public void testLoadJSON() throws Exception {
-        File file = tempFolder.newFile("test.json");
-        try (FileWriter writer = new FileWriter(file)) {
+        final Path file = tempFolder.resolve("test.json");
+        try (Writer writer = Files.newBufferedWriter(file)) {
             writer.write("{\"name\":\"test\",\"count\":10}");
         }
 
@@ -83,17 +85,17 @@ public class TestJSON {
 
     @Test(expected = Exception.class)
     public void testLoadJSONNonExistentFile() throws Exception {
-        JSON.loadJSON(new File("/nonexistent/path/file.json"));
+        JSON.loadJSON(Path.of("/nonexistent/path/file.json"));
     }
 
     // --- write and prettyPrint ---
 
     @Test
     public void testWriteAndReadBack() throws Exception {
-        File file = new File(tempFolder.getRoot(), "output.json");
+        final Path file = tempFolder.resolve("output.json");
 
         JSON.write(sampleJson, file);
-        assertTrue(file.exists());
+        assertTrue(Files.exists(file));
 
         Object readBack = JSON.loadJSON(file);
         assertNotNull(readBack);
@@ -102,11 +104,11 @@ public class TestJSON {
 
     @Test
     public void testWriteCreatesParentDirectories() throws Exception {
-        File file = new File(tempFolder.getRoot(), "sub/dir/output.json");
+        final Path file = tempFolder.resolve("sub/dir/output.json");
 
         JSON.write(sampleJson, file);
-        assertTrue(file.exists());
-        assertTrue(file.getParentFile().exists());
+        assertTrue(Files.exists(file));
+        assertTrue(Files.exists(file.getParent()));
     }
 
     @Test

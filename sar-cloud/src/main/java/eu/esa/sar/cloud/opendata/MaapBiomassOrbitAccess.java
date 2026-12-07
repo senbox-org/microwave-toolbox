@@ -15,6 +15,7 @@
  */
 package eu.esa.sar.cloud.opendata;
 
+import com.bc.ceres.core.runtime.internal.IOHelper;
 import eu.esa.sar.cloud.utils.CredentialsManager;
 import org.apache.commons.io.IOUtils;
 import org.apache.http.auth.UsernamePasswordCredentials;
@@ -28,8 +29,6 @@ import org.json.simple.JSONObject;
 import org.json.simple.parser.JSONParser;
 
 import java.io.BufferedReader;
-import java.io.File;
-import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -39,6 +38,8 @@ import java.net.URI;
 import java.net.URL;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 /**
  * Access to BIOMASS auxiliary products (notably AUX_ORB___ precise orbit files) hosted on the
@@ -126,7 +127,7 @@ public class MaapBiomassOrbitAccess {
         return new Result(id, href);
     }
 
-    public File download(final Result result, final File outputFolder) throws Exception {
+    public Path download(final Result result, final Path outputFolder) throws Exception {
         if (token == null) {
             throw new IOException("ESA MAAP credentials not configured. Add a Product Library entry "
                     + "under repository name \"" + MAAP_REPO + "\" with the offline token from "
@@ -136,25 +137,25 @@ public class MaapBiomassOrbitAccess {
             throw new IOException("No MAAP asset URL to download");
         }
 
-        outputFolder.mkdirs();
+        Files.createDirectories(outputFolder);
         final String filename = result.id.endsWith(".EOF") || result.id.endsWith(".zip")
                 ? result.id : result.id + ".EOF";
-        final File outputFile = new File(outputFolder, filename);
-        if (outputFile.exists() && outputFile.length() > 0) {
+        final Path outputFile = outputFolder.resolve(filename);
+        if (Files.exists(outputFile) && IOHelper.size(outputFile) > 0) {
             return outputFile;
         }
         downloadAsset(result.href, outputFile);
         return outputFile;
     }
 
-    private void downloadAsset(final String assetUrl, final File outputFile) throws Exception {
+    private void downloadAsset(final String assetUrl, final Path outputFile) throws Exception {
         final CloseableHttpClient httpClient = HttpClients.createDefault();
         final HttpGet httpGet = new HttpGet(new URL(assetUrl).toString());
         httpGet.setHeader("Authorization", token);
 
         try (CloseableHttpResponse response = httpClient.execute(httpGet);
              InputStream inputStream = response.getEntity().getContent();
-             FileOutputStream out = new FileOutputStream(outputFile)) {
+             final OutputStream out = Files.newOutputStream(outputFile)) {
             IOUtils.copy(inputStream, out);
             EntityUtils.consume(response.getEntity());
         }

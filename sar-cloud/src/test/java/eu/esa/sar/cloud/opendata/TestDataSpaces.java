@@ -15,16 +15,19 @@
  */
 package eu.esa.sar.cloud.opendata;
 
+import com.bc.ceres.core.runtime.internal.IOHelper;
 import org.json.simple.JSONArray;
 import org.json.simple.JSONObject;
-import org.junit.Before;
 import org.junit.Test;
 
-import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.Path;
 
-import static org.junit.Assert.*;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 import static org.junit.Assume.assumeTrue;
 
 
@@ -181,7 +184,7 @@ public class TestDataSpaces {
     @Test
     public void testDownloadSkipsExistingFile() throws Exception {
         DataSpaces dataSpaces = new DataSpaces();
-        File outputFolder = Files.createTempDirectory("dataspace-test").toFile();
+        final Path outputFolder = IOHelper.createATempDir("dataspace-test");
         try {
             DataSpaces.Result result = new DataSpaces.Result(
                     "https://example.com/download",
@@ -192,18 +195,15 @@ public class TestDataSpaces {
             );
 
             // Pre-create the file so download returns immediately
-            File expectedFile = new File(outputFolder, "existing-product.zip");
-            expectedFile.createNewFile();
+            final Path expectedFile = outputFolder.resolve("existing-product.zip");
+            IOHelper.createFile(expectedFile);
 
-            File downloaded = dataSpaces.download(result, outputFolder);
-            assertEquals(expectedFile.getAbsolutePath(), downloaded.getAbsolutePath());
-            assertTrue(downloaded.exists());
+            final Path downloaded = dataSpaces.download(result, outputFolder);
+            assertEquals(expectedFile.toAbsolutePath(), downloaded.toAbsolutePath());
+            assertTrue(Files.exists(downloaded));
         } finally {
             // cleanup
-            for (File f : outputFolder.listFiles()) {
-                f.delete();
-            }
-            outputFolder.delete();
+            IOHelper.delete(outputFolder);
         }
     }
 
@@ -222,8 +222,8 @@ public class TestDataSpaces {
         DataSpaces.Result[] results = dataSpaces.getResults(response);
         assertTrue(results.length != 0);
 
-        File outputFolder = Files.createTempDirectory("etad").toFile();
-        File file = dataSpaces.download(results[0], outputFolder);
-        assertTrue(file.exists());
+        final Path outputFolder = IOHelper.createATempDir("etad");
+        final Path file = dataSpaces.download(results[0], outputFolder);
+        assertTrue(Files.exists(file));
     }
 }

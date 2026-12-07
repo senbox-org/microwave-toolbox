@@ -15,6 +15,7 @@
  */
 package eu.esa.sar.cloud.opendata;
 
+import com.bc.ceres.core.runtime.internal.IOHelper;
 import eu.esa.sar.cloud.utils.CredentialsManager;
 import org.apache.commons.io.IOUtils;
 import org.apache.http.auth.UsernamePasswordCredentials;
@@ -23,14 +24,11 @@ import org.apache.http.client.methods.HttpGet;
 import org.apache.http.impl.client.CloseableHttpClient;
 import org.apache.http.impl.client.HttpClients;
 import org.apache.http.util.EntityUtils;
-//import org.esa.snap.core.dataop.downloadable.SSLUtil;
 import org.json.simple.JSONArray;
 import org.json.simple.JSONObject;
 import org.json.simple.parser.JSONParser;
 
 import java.io.BufferedReader;
-import java.io.File;
-import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -40,6 +38,8 @@ import java.net.URI;
 import java.net.URL;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -131,17 +131,17 @@ public class DataSpaces {
         return results.toArray(new Result[0]);
     }
 
-    public File download(final Result result, final File outputFolder) throws Exception {
-        outputFolder.mkdirs();
-        File outputFile = new File(outputFolder, result.name+".zip");
-        if(outputFile.exists()) {
+    public Path download(final Result result, final Path outputFolder) throws Exception {
+        IOHelper.createDirectories(outputFolder);
+        final Path outputFile = outputFolder.resolve(result.name+".zip");
+        if(Files.exists(outputFile)) {
             return outputFile;
         }
         downloadFile(result.url, outputFile);
         return outputFile;
     }
 
-    private void downloadFile(String fileUrl, final File outputFile) throws Exception {
+    private void downloadFile(String fileUrl, final Path outputFile) throws Exception {
         //final SSLUtil ssl = new SSLUtil();
         //ssl.disableSSLCertificateCheck();
 
@@ -153,12 +153,12 @@ public class DataSpaces {
 
         try (CloseableHttpResponse response = httpClient.execute(httpGet);
              InputStream inputStream = response.getEntity().getContent();
-             FileOutputStream fileOutputStream = new FileOutputStream(outputFile)) {
+             final OutputStream fileOutputStream = Files.newOutputStream(outputFile)) {
 
             IOUtils.copy(inputStream, fileOutputStream);
 
             EntityUtils.consume(response.getEntity());
-            //SystemUtils.LOG.info("File "+outputFile.getAbsolutePath()+ " downloaded successfully!");
+            //SystemUtils.LOG.info("File "+outputFile.toAbsolutePath()+ " downloaded successfully!");
 
         } catch (IOException e) {
             e.printStackTrace();

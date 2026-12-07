@@ -15,18 +15,25 @@
  */
 package eu.esa.sar.cloud.json;
 
+import com.bc.ceres.core.runtime.internal.IOHelper;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.esa.snap.core.util.ProductUtils;
 import org.json.simple.JSONObject;
 import org.json.simple.parser.JSONParser;
 
-import java.io.*;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.Reader;
+import java.io.Writer;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 public interface JSON {
 
-    static Object loadJSON(final File file) throws Exception {
+    static Object loadJSON(final Path file) throws Exception {
         final JSONParser parser = new JSONParser();
         try (final InputStream is = ProductUtils.getProductInputStream(file);
              final Reader fileReader = new InputStreamReader(is, StandardCharsets.UTF_8)) {
@@ -44,12 +51,12 @@ public interface JSON {
         return mapper.writerWithDefaultPrettyPrinter().writeValueAsString(json);
     }
 
-    static void write(final Object json, final File file) throws IOException {
-        final File parent = file.getParentFile();
+    static void write(final Object json, final Path file) throws IOException {
+        final Path parent = file.getParent();
         if (parent != null) {
-            parent.mkdirs();
+            IOHelper.createDirectories(parent);
         }
-        try (final FileWriter fileWriter = new FileWriter(file)) {
+        try (final Writer fileWriter = Files.newBufferedWriter(file)) {
             fileWriter.write(prettyPrint(json));
         }
     }
