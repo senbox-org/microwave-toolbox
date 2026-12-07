@@ -15,6 +15,7 @@
  */
 package org.csa.rstb.soilmoisture.gpf.ui;
 
+import com.bc.ceres.core.runtime.internal.IOHelper;
 import org.csa.rstb.soilmoisture.gpf.support.IEMInverBase;
 import org.esa.snap.graphbuilder.gpf.ui.BaseOperatorUI;
 import org.esa.snap.graphbuilder.gpf.ui.UIValidation;
@@ -22,10 +23,25 @@ import org.esa.snap.graphbuilder.rcp.utils.DialogUtils;
 import org.esa.snap.ui.AppContext;
 import org.esa.snap.ui.SnapFileChooser;
 
-import javax.swing.*;
-import java.awt.*;
+import javax.swing.AbstractAction;
+import javax.swing.JButton;
+import javax.swing.JCheckBox;
+import javax.swing.JComboBox;
+import javax.swing.JComponent;
+import javax.swing.JFileChooser;
+import javax.swing.JLabel;
+import javax.swing.JPanel;
+import javax.swing.JTextField;
+import javax.swing.SwingUtilities;
+import java.awt.BorderLayout;
+import java.awt.Dimension;
+import java.awt.GridBagConstraints;
+import java.awt.GridBagLayout;
+import java.awt.Window;
 import java.awt.event.ActionEvent;
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Collection;
 import java.util.Map;
 
 /**
@@ -46,7 +62,7 @@ public class IEMInverOpUI extends BaseOperatorUI {
     private final JTextField numRDCNeighbours = new JTextField("Length (pixels) of side of square neighbourhood (M)");
     private final JTextField thresholdRDC = new JTextField("RDC deviation threshold");
     private final JCheckBox filterCheckBox = new JCheckBox("Filter remaining outliers with mean");
-    private File lutFolder;
+    private Path lutFolder;
 
     @Override
     public JComponent CreateOpTab(String operatorName, Map<String, Object> parameterMap, AppContext appContext) {
@@ -66,17 +82,17 @@ public class IEMInverOpUI extends BaseOperatorUI {
 
     private void populateLUTs(final String operatorName) {
         lutFolder = IEMInverBase.initializeLUTFolder();
-        final File[] files = lutFolder.listFiles(file -> file.isFile() && (file.getName().endsWith(IEMInverBase.MAT_FILE_EXTENSION) ||
-                file.getName().endsWith(IEMInverBase.CSV_FILE_EXTENSION)));
+        final Collection<Path> files = IOHelper.listFiles(lutFolder, file -> Files.isRegularFile(file) && (file.getFileName().toString().endsWith(IEMInverBase.MAT_FILE_EXTENSION) ||
+                file.getFileName().toString().endsWith(IEMInverBase.CSV_FILE_EXTENSION)));
         if (files != null) {
-            for (File file : files) {
-                String name = file.getName().toUpperCase();
+            for (Path file : files) {
+                String name = file.getFileName().toString().toUpperCase();
                 if (operatorName.equals("IEM-Hybrid-Inversion")) {
                     if (name.startsWith("IEM_"))
-                        lutFileComboBox.addItem(file.getAbsolutePath());
+                        lutFileComboBox.addItem(file.toAbsolutePath().toString());
                 } else {
                     if (name.startsWith("IEMC_"))
-                        lutFileComboBox.addItem(file.getAbsolutePath());
+                        lutFileComboBox.addItem(file.toAbsolutePath().toString());
                 }
             }
         }
@@ -85,9 +101,9 @@ public class IEMInverOpUI extends BaseOperatorUI {
     @Override
     public void initParameters() {
 
-        final File lutFile = (File) paramMap.get("lutFile");
+        final Path lutFile = (Path) paramMap.get("lutFile");
         if (lutFile != null) {
-            lutFileComboBox.setSelectedItem(lutFile.getAbsolutePath());
+            lutFileComboBox.setSelectedItem(lutFile.toAbsolutePath().toString());
         }
 
         //check if parameters have polarisation
@@ -152,7 +168,7 @@ public class IEMInverOpUI extends BaseOperatorUI {
 
         final String lutFileStr = (String) lutFileComboBox.getSelectedItem();
         if (lutFileStr != null && !lutFileStr.isEmpty()) {
-            paramMap.put("lutFile", new File(lutFileStr));
+            paramMap.put("lutFile", Path.of(lutFileStr));
         }
         if (polarizationsComboBox.isVisible()) {
             paramMap.put("sigmaPol", polarizationsComboBox.getSelectedItem());
@@ -231,13 +247,13 @@ public class IEMInverOpUI extends BaseOperatorUI {
         @Override
         public void actionPerformed(ActionEvent event) {
             final Window window = SwingUtilities.getWindowAncestor((JComponent) event.getSource());
-            chooser.setCurrentDirectory(lutFolder);
+            chooser.setCurrentDirectory(lutFolder.toFile());
 
             if (chooser.showDialog(window, APPROVE_BUTTON_TEXT) == JFileChooser.APPROVE_OPTION) {
-                final File file = chooser.getSelectedFile();
+                final Path file = chooser.getSelectedFile().toPath();
 
-                lutFileComboBox.addItem(file.getAbsolutePath());
-                lutFileComboBox.setSelectedItem(file.getAbsolutePath());
+                lutFileComboBox.addItem(file.toAbsolutePath().toString());
+                lutFileComboBox.setSelectedItem(file.toAbsolutePath().toString());
             }
         }
     }
