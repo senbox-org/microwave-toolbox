@@ -27,6 +27,8 @@ import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
+import java.nio.file.Files;
+
 import static org.junit.Assume.assumeTrue;
 
 /**
@@ -46,7 +48,7 @@ public class TestCalibrationOpenAll extends ProcessorTest {
             testProcessor = SARTests.createTestProcessor();
 
             // If any of the file does not exist: the test will be ignored
-            assumeTrue(TestData.inputRS2_SQuad + "not found", TestData.inputRS2_SQuad.exists());
+            assumeTrue(TestData.inputRS2_SQuad + "not found", Files.exists(TestData.inputRS2_SQuad));
         } catch (Exception e) {
             TestUtils.skipTest(this, e.getMessage());
             throw e;

@@ -24,7 +24,8 @@ import org.esa.snap.engine_utilities.util.TestUtils;
 import org.junit.Before;
 import org.junit.Test;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assume.assumeTrue;
@@ -40,7 +41,7 @@ public class TestCalibrationOp extends ProcessorTest {
     public void setUp() throws Exception {
         try {
             // If any of the file does not exist: the test will be ignored
-            assumeTrue(TestData.inputRS2_SQuad + "not found", TestData.inputRS2_SQuad.exists());
+            assumeTrue(TestData.inputRS2_SQuad + "not found", Files.exists(TestData.inputRS2_SQuad));
         } catch (Exception e) {
             TestUtils.skipTest(this, e.getMessage());
             throw e;
@@ -62,7 +63,7 @@ public class TestCalibrationOp extends ProcessorTest {
      * @param expected expected values
      * @throws Exception general exception
      */
-    private void processFile(final File inputFile, final String bandName, final float[] expected) throws Exception {
+    private void processFile(final Path inputFile, final String bandName, final float[] expected) throws Exception {
 
         final Product sourceProduct = TestUtils.readSourceProduct(inputFile);
 

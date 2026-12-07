@@ -20,7 +20,7 @@ import eu.esa.sar.calibration.gpf.support.CalibratorRegistry;
 import org.esa.snap.core.gpf.OperatorException;
 import org.junit.Test;
 
-import java.io.File;
+import java.nio.file.Path;
 import java.util.Arrays;
 
 import static org.junit.Assert.assertArrayEquals;
@@ -52,7 +52,7 @@ public class TestRCMCalibrator {
     public void testSetExternalAuxFileRejectsNonNullFile() {
         final RCMCalibrator cal = new RCMCalibrator();
         try {
-            cal.setExternalAuxFile(new File("dummy.xml"));
+            cal.setExternalAuxFile(Path.of("dummy.xml"));
             fail("RCMCalibrator must reject an external auxiliary file");
         } catch (OperatorException expected) {
             assertTrue("Error message should explain the rejection",
