@@ -34,9 +34,6 @@
 
 <ul>
     <li>
-        <b>Interpolation Polynomial Degree:</b> Degree of two-dimensional polynomial. Degree 2 is advised.
-    </li>
-    <li>
         <b>Interpolation Method:</b> List of interpolation kernels.
     </li>
     <li>
@@ -56,12 +53,13 @@
 <h4>Implementation Details</h4>
 
 <p>
-    Basically this operator performs estimation of the resampling polynomial, and resampling of input image from the 
-    source into the target geometry using a deterministic relationship between source/target geometries. In this 
-    case, this deterministic, relationship is defined by ratios of azimuth resolution (governed by 
-    Pulse Repetition Frequency (PRF)) and range resolution (governed by Range Sampling Rate (RSR)) - see Figure 1. 
-    Ratios between source and target resolution is used to compute a deterministic offsets between geometries, 
-    than these offsets are used to compute polynomial and resample geometries.
+    The operator resamples the input image from the source into the target geometry. The relationship between the
+    two is deterministic: it is set by the ratios of the azimuth sampling (the Pulse Repetition Frequency, PRF) and
+    of the range sampling (the Range Sampling Rate, RSR) of the two sensors - see Figure 1. The first line and the
+    first range sample keep their time, so target line <i>k</i> is taken from source line
+    <i>k</i>&nbsp;&middot;&nbsp;PRF<sub>source</sub>/PRF<sub>target</sub>, and target sample <i>k</i> from source
+    sample <i>k</i>&nbsp;&middot;&nbsp;RSR<sub>source</sub>/RSR<sub>target</sub>, interpolated with the selected
+    kernel.
 </p>
 
 <br>
@@ -80,7 +78,7 @@
 <p>GPT operator: <code>CrossResampling</code>. Generated from the operator source; parameter names are those used in GPT and graph XML.</p>
 <table border="1" cellpadding="3" cellspacing="0">
 <tr><th>Parameter</th><th>Type</th><th>Default</th><th>Allowed values</th><th>Unit</th><th>Description</th></tr>
-<tr><td><code>warpPolynomialOrder</code></td><td>int</td><td>2</td><td>1, 2, 3</td><td>&nbsp;</td><td>The order of polynomial function</td></tr>
+<tr><td><code>warpPolynomialOrder</code></td><td>int</td><td>2</td><td>1, 2, 3</td><td>&nbsp;</td><td>Not used: the resampling is an exact scaling by the PRF and RSR ratios</td></tr>
 <tr><td><code>interpolationMethod</code></td><td>String</td><td>Cubic convolution (6 points)</td><td>Cubic convolution (4 points), Cubic convolution (6 points), Truncated sinc (6 points), Truncated sinc (8 points), Truncated sinc (16 points)</td><td>&nbsp;</td><td>Interpolation Method</td></tr>
 <tr><td><code>targetGeometry</code></td><td>String</td><td>ERS</td><td>ERS, Envisat ASAR</td><td>&nbsp;</td><td>Target Geometry</td></tr>
 </table>
