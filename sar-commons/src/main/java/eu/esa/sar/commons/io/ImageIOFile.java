@@ -15,7 +15,13 @@
  */
 package eu.esa.sar.commons.io;
 
-import org.esa.snap.core.datamodel.*;
+import com.bc.ceres.core.runtime.internal.IOHelper;
+import org.esa.snap.core.datamodel.Band;
+import org.esa.snap.core.datamodel.ColorPaletteDef;
+import org.esa.snap.core.datamodel.ImageInfo;
+import org.esa.snap.core.datamodel.IndexCoding;
+import org.esa.snap.core.datamodel.ProductData;
+import org.esa.snap.core.util.ImageUtils;
 import org.esa.snap.core.util.SystemUtils;
 import org.esa.snap.engine_utilities.datamodel.Unit;
 import org.esa.snap.engine_utilities.util.ZipUtils;
@@ -28,11 +34,20 @@ import javax.imageio.ImageTypeSpecifier;
 import javax.imageio.stream.FileCacheImageInputStream;
 import javax.imageio.stream.ImageInputStream;
 import javax.imageio.stream.MemoryCacheImageInputStream;
-import java.awt.*;
-import java.awt.image.*;
-import java.io.File;
+import java.awt.Color;
+import java.awt.Dimension;
+import java.awt.Rectangle;
+import java.awt.image.BufferedImage;
+import java.awt.image.ColorModel;
+import java.awt.image.DataBuffer;
+import java.awt.image.IndexColorModel;
+import java.awt.image.Raster;
+import java.awt.image.RenderedImage;
+import java.awt.image.SampleModel;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.Iterator;
 
@@ -50,20 +65,20 @@ public class ImageIOFile {
     private ImageInfo imageInfo = null;
     private IndexCoding indexCoding = null;
     private boolean isIndexed = false;
-    private final File productInputFile;
+    private final Path productInputFile;
 
     private ImageInputStream stream;
     private ImageReader reader;
 
     private static final boolean useFileCache = Config.instance().preferences().getBoolean("s1tbx.readers.useFileCache", false);
 
-    public ImageIOFile(final File inputFile, final ImageReader iioReader,
-                       final File productInputFile) throws IOException {
-        this(inputFile.getName(), ImageIO.createImageInputStream(inputFile), iioReader, productInputFile);
+    public ImageIOFile(final Path inputFile, final ImageReader iioReader,
+                       final Path productInputFile) throws IOException {
+        this(inputFile.getFileName().toString(), ImageUtils.getImageInputStream(inputFile), iioReader, productInputFile);
     }
 
     public ImageIOFile(final String name, final ImageInputStream inputStream, final ImageReader iioReader,
-                       final File productInputFile) throws IOException {
+                       final Path productInputFile) throws IOException {
 
         this.name = name;
         this.stream = inputStream;
@@ -76,7 +91,7 @@ public class ImageIOFile {
 
     public ImageIOFile(final String name, final ImageInputStream inputStream, final ImageReader iioReader,
                        final int numImages, final int numBands, final int dataType,
-                       final File productInputFile) throws IOException {
+                       final Path productInputFile) throws IOException {
 
         this.name = name;
         this.stream = inputStream;
@@ -129,11 +144,11 @@ public class ImageIOFile {
         return stream;
     }
 
-    public static ImageReader getIIOReader(final File inputFile) throws IOException {
+    public static ImageReader getIIOReader(final Path inputFile) throws IOException {
         // We only need the reader, not the stream — the caller will open its own stream
         // and call reader.setInput(...). Close the probing stream so it doesn't leak
         // when reader selection fails (or even when it succeeds).
-        final ImageInputStream stream = ImageIO.createImageInputStream(inputFile);
+        final ImageInputStream stream = ImageUtils.getImageInputStream(inputFile);
         if (stream == null)
             throw new IOException("Unable to open " + inputFile.toString());
 
@@ -310,7 +325,7 @@ public class ImageIOFile {
             return image.getData(new Rectangle(destOffsetX, destOffsetY, destWidth, destHeight));
         } catch (Exception e) {
             if(ZipUtils.isZip(productInputFile) && !ZipUtils.isValid(productInputFile)) {
-                throw new IOException("Zip file is corrupt "+productInputFile.getName());
+                throw new IOException("Zip file is corrupt "+productInputFile.getFileName());
             }
             throw e;
         }
@@ -350,9 +365,9 @@ public class ImageIOFile {
         }
     }
 
-    public static File createCacheDir() throws IOException {
-        final File cacheDir = new File(SystemUtils.getCacheDir(), "temp");
-        if (!cacheDir.exists() && !cacheDir.mkdirs()) {
+    public static Path createCacheDir() throws IOException {
+        final Path cacheDir = SystemUtils.getCacheDir().resolve("temp");
+        if (!Files.exists(cacheDir) && !IOHelper.createDirectories(cacheDir)) {
             throw new IOException("Failed to create directory '" + cacheDir + "'.");
         }
         return cacheDir;
@@ -363,7 +378,7 @@ public class ImageIOFile {
         final long size = bandDimensions.width / 1024 * bandDimensions.height /1024 * 32L;
         if(useFileCache || freeMemory < 100L || size > 15000L) {
             SystemUtils.LOG.info("Using FileCacheImageInputStream");
-            return new FileCacheImageInputStream(inStream, createCacheDir());
+            return new FileCacheImageInputStream(inStream, createCacheDir().toFile());
         }
         return new MemoryCacheImageInputStream(inStream);
     }

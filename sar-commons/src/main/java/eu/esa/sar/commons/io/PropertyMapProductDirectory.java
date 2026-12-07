@@ -23,20 +23,20 @@ import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import org.esa.snap.engine_utilities.datamodel.metadata.AbstractMetadataIO;
 import org.jdom2.Element;
 
-import java.io.File;
+import java.nio.file.Path;
 import java.io.IOException;
 
 public abstract class PropertyMapProductDirectory extends AbstractProductDirectory {
 
     protected PropertyMap propertyMap = new DefaultPropertyMap();
 
-    public PropertyMapProductDirectory(final File headerFile) {
+    public PropertyMapProductDirectory(final Path headerFile) {
         super(headerFile);
     }
 
     public void readProductDirectory() throws IOException {
-        final File headerFile = getFile(getRootFolder() + getHeaderFileName());
-        propertyMap.load(headerFile.toPath());
+        final Path headerFile = getFile(getRootFolder() + getHeaderFileName());
+        propertyMap.load(headerFile);
     }
 
     protected MetadataElement addMetaData() throws IOException {

@@ -15,6 +15,7 @@
  */
 package eu.esa.sar.commons.io;
 
+import com.bc.ceres.core.runtime.internal.IOHelper;
 import org.esa.snap.core.datamodel.MetadataAttribute;
 import org.esa.snap.core.datamodel.MetadataElement;
 import org.esa.snap.core.datamodel.Product;
@@ -23,23 +24,24 @@ import org.esa.snap.core.util.io.FileUtils;
 import org.junit.Before;
 import org.junit.Test;
 
-import java.io.File;
-import java.io.FileOutputStream;
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
-import static org.junit.Assert.*;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
 
 public class AbstractProductDirectoryTest {
 
     private AbstractProductDirectory productDirectory;
-    private File testFile;
+    private Path testFile;
 
     @Before
     public void setUp() throws IOException {
-        testFile = File.createTempFile("testFile", ".zip");
-        try (ZipOutputStream zos = new ZipOutputStream(new FileOutputStream(testFile))) {
+        testFile = IOHelper.createTempFile("testFile", ".zip");
+        try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(testFile))) {
             ZipEntry entry = new ZipEntry("emptyFile.txt");
             zos.putNextEntry(entry);
             zos.closeEntry();
@@ -56,12 +58,11 @@ public class AbstractProductDirectoryTest {
 
     @Test
     public void createProductDir_withDirectory() throws IOException {
-        File dir = File.createTempFile("testDir", "");
-        dir.mkdir();
+        final Path dir = IOHelper.createTempFile("testDir", "");
         productDirectory.createProductDir(dir);
         assertNotNull(productDirectory.getProductDir());
-        assertEquals(dir.getParentFile().getName(), productDirectory.getBaseName());
-        dir.delete();
+        assertEquals(dir.getParent().getFileName().toString(), productDirectory.getBaseName());
+        Files.delete(dir);
     }
 
     @Test
@@ -101,7 +102,7 @@ public class AbstractProductDirectoryTest {
 
     private static class TestDirectory extends JSONProductDirectory {
 
-        public TestDirectory(File headerFile) {
+        public TestDirectory(Path headerFile) {
             super(headerFile);
         }
 

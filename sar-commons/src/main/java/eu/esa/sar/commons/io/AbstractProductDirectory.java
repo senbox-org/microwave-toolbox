@@ -27,7 +27,8 @@ import org.esa.snap.engine_utilities.gpf.ReaderUtils;
 import org.esa.snap.engine_utilities.util.ZipUtils;
 
 import java.awt.*;
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
@@ -42,9 +43,9 @@ public abstract class AbstractProductDirectory {
 
     protected VirtualDir productDir = null;
     protected String baseName;
-    protected File baseDir;
+    protected Path baseDir;
     protected String rootFolder = null;
-    protected final File productInputFile;
+    protected final Path productInputFile;
 
     private boolean isSLC = false;
     private boolean isMapProjected;
@@ -52,29 +53,29 @@ public abstract class AbstractProductDirectory {
     protected transient final Map<String, ImageIOFile> bandImageFileMap = new TreeMap<>();
     protected transient final Map<Band, ImageIOFile.BandInfo> bandMap = new HashMap<>(3);
 
-    protected AbstractProductDirectory(final File inputFile) {
+    protected AbstractProductDirectory(final Path inputFile) {
         Guardian.assertNotNull("inputFile", inputFile);
         this.productInputFile = inputFile;
 
         createProductDir(inputFile);
     }
 
-    protected void createProductDir(final File inputFile) {
+    protected void createProductDir(final Path inputFile) {
         if (ZipUtils.isZip(inputFile)) {
             baseDir = FileUtils.getCachedFile(inputFile);
             productDir = ProductUtils.getProductVirtualDir(baseDir);
-            baseName = baseDir.getName();
+            baseName = baseDir.getFileName().toString();
             if(baseName.endsWith(".zip")) {
                 baseName = baseName.substring(0, baseName.lastIndexOf(".zip"));
             }
         } else {
-            if(inputFile.isDirectory()) {
+            if(Files.isDirectory(inputFile)) {
                 baseDir = inputFile;
             } else {
-                baseDir = inputFile.getParentFile();
+                baseDir = inputFile.getParent();
             }
             productDir = ProductUtils.getProductVirtualDir(baseDir);
-            baseName = baseDir.getName();
+            baseName = baseDir.getFileName().toString();
         }
     }
 
@@ -143,7 +144,7 @@ public abstract class AbstractProductDirectory {
     public abstract void readProductDirectory() throws IOException;
 
     protected String getHeaderFileName() {
-        return productInputFile.getName();
+        return productInputFile.getFileName().toString();
     }
 
     protected abstract void addImageFile(final String imgPath, final MetadataElement newRoot) throws IOException;
@@ -291,17 +292,17 @@ public abstract class AbstractProductDirectory {
                 int dotIndex = path.lastIndexOf('.');
                 return dotIndex < sepIndex;
             } else {
-                try (ZipFile productZip = new ZipFile(baseDir, ZipFile.OPEN_READ)) {
+                try (ZipFile productZip = new ZipFile(baseDir.toFile(), ZipFile.OPEN_READ)) {
                     return productZip.stream()
                             .anyMatch(ze -> ze.isDirectory() && ze.getName().equals(path));
                 }
             }
         } else {
-            return productDir.getFile(path).isDirectory();
+            return Files.isDirectory(productDir.getFile(path));
         }
     }
 
-    public File getFile(final String path) throws IOException {
+    public Path getFile(final String path) throws IOException {
         return getProductDir().getFile(path);
     }
 
@@ -317,7 +318,7 @@ public abstract class AbstractProductDirectory {
         return inStream;
     }
 
-    protected File getBaseDir() {
+    protected Path getBaseDir() {
         return baseDir;
     }
 

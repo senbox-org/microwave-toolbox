@@ -28,7 +28,6 @@ import org.esa.snap.engine_utilities.eo.GeoUtils;
 import org.esa.snap.engine_utilities.gpf.InputProductValidator;
 import org.esa.snap.engine_utilities.gpf.ReaderUtils;
 
-import java.io.File;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.Arrays;
@@ -80,7 +79,7 @@ public abstract class SARReader extends AbstractProductReader {
         }
     }
 
-    protected void addQuicklook(final Product product, final String name, final File qlFile) {
+    protected void addQuicklook(final Product product, final String name, final Path qlFile) {
         if(qlFile != null) {
             product.getQuicklookGroup().add(new Quicklook(product, name, qlFile));
         }
@@ -219,7 +218,7 @@ public abstract class SARReader extends AbstractProductReader {
     }
 
     /**
-     * Returns a <code>Path</code> if the given input is a <code>String</code> or <code>File</code>,
+     * Returns a <code>Path</code> if the given input is a <code>String</code> or <code>Path</code>,
      * otherwise it returns null;
      *
      * @param input an input object of unknown type

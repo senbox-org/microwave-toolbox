@@ -17,7 +17,8 @@ package eu.esa.sar.commons.io;
 
 import org.esa.snap.core.util.io.SnapFileFilter;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 public class SARFileFilter extends SnapFileFilter {
 
@@ -40,9 +41,9 @@ public class SARFileFilter extends SnapFileFilter {
      * @param file the file to be or not be accepted.
      * @return <code>true</code> if given file is accepted by this filter
      */
-    public boolean accept(final File file) {
+    public boolean accept(final Path file) {
         if (super.accept(file)) {
-            return file.isDirectory() || plugIn.findMetadataFile(file.toPath()) != null;
+            return Files.isDirectory(file) || plugIn.findMetadataFile(file) != null;
         }
         return false;
     }

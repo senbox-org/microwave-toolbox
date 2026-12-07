@@ -15,15 +15,17 @@
  */
 package eu.esa.sar.commons.test;
 
+import com.bc.ceres.core.runtime.internal.IOHelper;
 import org.esa.snap.core.dataio.ProductIO;
 import org.esa.snap.core.datamodel.Product;
 import org.esa.snap.core.util.io.FileUtils;
 import org.esa.snap.engine_utilities.util.TestUtils;
 
-import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 
 public class ProcessorTest {
@@ -32,24 +34,24 @@ public class ProcessorTest {
         TestUtils.initTestEnvironment();
     }
 
-    protected File createTmpFolder(final String folderName) throws IOException {
-        File folder = Files.createTempDirectory(folderName).toFile();
-        folder.mkdirs();
+    protected Path createTmpFolder(final String folderName) {
+        final Path folder = IOHelper.createATempDir(folderName);
+        IOHelper.createDirectories(folder);
         return folder;
     }
 
-    protected List<Product> readProducts(final File folder) throws IOException {
-        if(!folder.isDirectory()) {
+    protected List<Product> readProducts(final Path folder) throws IOException {
+        if(!Files.isDirectory(folder)) {
             throw new IOException("Expecting " + folder + " to be a directory");
         }
-        final File[] files = folder.listFiles();
+        final Collection<Path> files = IOHelper.listFiles(folder);
         return readProducts(files);
     }
 
-    protected List<Product> readProducts(final File[] files) throws IOException {
+    protected List<Product> readProducts(final Collection<Path> files) throws IOException {
         final List<Product> productList = new ArrayList<>();
         if(files != null) {
-            for(File file : files) {
+            for(Path file : files) {
                 Product product = ProductIO.readProduct(file);
                 if(product != null) {
                     productList.add(product);
@@ -59,7 +61,7 @@ public class ProcessorTest {
         return productList;
     }
 
-    public static void delete(final File file) {
+    public static void delete(final Path file) {
         FileUtils.deleteTree(file);
     }
 }

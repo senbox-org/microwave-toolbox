@@ -23,7 +23,7 @@ import org.esa.snap.engine_utilities.datamodel.metadata.AbstractMetadataIO;
 import org.jdom2.Document;
 import org.jdom2.Element;
 
-import java.io.File;
+import java.nio.file.Path;
 import java.io.IOException;
 import java.io.InputStream;
 
@@ -34,7 +34,7 @@ public abstract class XMLProductDirectory extends AbstractProductDirectory {
 
     protected Document xmlDoc = null;
 
-    protected XMLProductDirectory(final File inputFile) {
+    protected XMLProductDirectory(final Path inputFile) {
         super(inputFile);
     }
 

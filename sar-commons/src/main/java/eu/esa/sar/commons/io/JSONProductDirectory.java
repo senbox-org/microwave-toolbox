@@ -24,20 +24,20 @@ import org.jdom2.Element;
 import org.json.simple.JSONArray;
 import org.json.simple.JSONObject;
 
-import java.io.File;
+import java.nio.file.Path;
 import java.io.IOException;
 
 public abstract class JSONProductDirectory extends AbstractProductDirectory {
 
     protected JSONObject json;
 
-    public JSONProductDirectory(final File headerFile) {
+    public JSONProductDirectory(final Path headerFile) {
         super(headerFile);
     }
 
     public void readProductDirectory() throws IOException {
         try {
-            final File headerFile = getFile(getRootFolder() + getHeaderFileName());
+            final Path headerFile = getFile(getRootFolder() + getHeaderFileName());
             this.json = (JSONObject) JSON.loadJSON(headerFile);
         } catch (Exception e) {
             throw new IOException(e);

@@ -19,7 +19,7 @@ import org.esa.snap.engine_utilities.gpf.TestProcessor;
 import org.esa.snap.engine_utilities.util.TestUtils;
 import org.esa.snap.runtime.Config;
 
-import java.io.File;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.StringTokenizer;
@@ -36,19 +36,19 @@ public class SARTests {
 
     private static final Preferences testPreferences = Config.instance(SAR_TESTS).load().preferences();
 
-    public final static File[] rootPathsTerraSarX = loadFilePath("test.rootPathTerraSarX", TestData.inputSAR + "TerraSAR-X");
-    public final static File[] rootPathsASAR = loadFilePath("test.rootPathASAR", TestData.inputSAR + "ASAR");
-    public final static File[] rootPathsRadarsat2 = loadFilePath("test.rootPathASAR", TestData.inputSAR + "RS2");
-    public final static File[] rootPathsRadarsat1 = loadFilePath("test.rootPathRadarsat1", TestData.inputSAR + "RS1");
-    public final static File[] rootPathsSentinel1 = loadFilePath("test.rootPathSentinel1", TestData.inputSAR + "S1");
-    public final static File[] rootPathsERS = loadFilePath("test.rootPathERS", TestData.inputSAR + "ERS");
-    public final static File[] rootPathsJERS = loadFilePath("test.rootPathJERS", TestData.inputSAR + "JERS");
-    public final static File[] rootPathsALOS = loadFilePath("test.rootPathALOS", TestData.inputSAR + "ALOS");
-    public final static File[] rootPathsALOS2 = loadFilePath("test.rootPathALOS2", TestData.inputSAR + "ALOS2");
-    public final static File[] rootPathsCosmoSkymed = loadFilePath("test.rootPathCosmoSkymed", TestData.inputSAR + "Cosmo");
-    public final static File[] rootPathsIceye = loadFilePath("test.rootPathIceye", TestData.inputSAR + "Iceye");
-    public final static File[] rootPathsStriX = loadFilePath("test.rootPathStriX", TestData.inputSAR + "Synpective");
-    public final static File[] rootPathsK5 = loadFilePath("test.rootPathK5", TestData.inputSAR + "K5");
+    public final static Path[] rootPathsTerraSarX = loadFilePath("test.rootPathTerraSarX", TestData.inputSAR + "TerraSAR-X");
+    public final static Path[] rootPathsASAR = loadFilePath("test.rootPathASAR", TestData.inputSAR + "ASAR");
+    public final static Path[] rootPathsRadarsat2 = loadFilePath("test.rootPathASAR", TestData.inputSAR + "RS2");
+    public final static Path[] rootPathsRadarsat1 = loadFilePath("test.rootPathRadarsat1", TestData.inputSAR + "RS1");
+    public final static Path[] rootPathsSentinel1 = loadFilePath("test.rootPathSentinel1", TestData.inputSAR + "S1");
+    public final static Path[] rootPathsERS = loadFilePath("test.rootPathERS", TestData.inputSAR + "ERS");
+    public final static Path[] rootPathsJERS = loadFilePath("test.rootPathJERS", TestData.inputSAR + "JERS");
+    public final static Path[] rootPathsALOS = loadFilePath("test.rootPathALOS", TestData.inputSAR + "ALOS");
+    public final static Path[] rootPathsALOS2 = loadFilePath("test.rootPathALOS2", TestData.inputSAR + "ALOS2");
+    public final static Path[] rootPathsCosmoSkymed = loadFilePath("test.rootPathCosmoSkymed", TestData.inputSAR + "Cosmo");
+    public final static Path[] rootPathsIceye = loadFilePath("test.rootPathIceye", TestData.inputSAR + "Iceye");
+    public final static Path[] rootPathsStriX = loadFilePath("test.rootPathStriX", TestData.inputSAR + "Synpective");
+    public final static Path[] rootPathsK5 = loadFilePath("test.rootPathK5", TestData.inputSAR + "K5");
 
     public static int subsetX = 0;
     public static int subsetY = 0;
@@ -77,26 +77,26 @@ public class SARTests {
         }
     }
 
-    public static File[] loadFilePath(final String id, final String defaultPath) {
+    public static Path[] loadFilePath(final String id, final String defaultPath) {
         if (testPreferences == null)
-            return new File[]{};
+            return new Path[]{};
 
-        final List<File> fileList = new ArrayList<>(3);
+        final List<Path> fileList = new ArrayList<>(3);
         final String pathsStr = testPreferences.get(id, "");
         final StringTokenizer st = new StringTokenizer(pathsStr, ",");
         while (st.hasMoreTokens()) {
-            fileList.add(new File(st.nextToken()));
+            fileList.add(Path.of(st.nextToken()));
         }
         if(fileList.isEmpty()) {
-            fileList.add(new File(defaultPath));
+            fileList.add(Path.of(defaultPath));
         }
-        return fileList.toArray(new File[0]);
+        return fileList.toArray(new Path[0]);
     }
 
-    public static File[] loadFilePath(final String defaultPath) {
-        final List<File> fileList = new ArrayList<>(3);
-        fileList.add(new File(defaultPath));
-        return fileList.toArray(new File[0]);
+    public static Path[] loadFilePath(final String defaultPath) {
+        final List<Path> fileList = new ArrayList<>(3);
+        fileList.add(Path.of(defaultPath));
+        return fileList.toArray(new Path[0]);
     }
 
     public static TestProcessor createTestProcessor() {

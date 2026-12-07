@@ -15,13 +15,15 @@
  */
 package eu.esa.sar.commons.io;
 
+import com.bc.ceres.core.runtime.internal.IOHelper;
 import org.esa.snap.core.dataio.ProductReaderPlugIn;
 import org.esa.snap.core.util.SystemUtils;
 import org.esa.snap.core.util.io.FileUtils;
 
-import java.io.File;
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Collection;
 
 public interface SARProductReaderPlugIn extends ProductReaderPlugIn {
 
@@ -29,23 +31,22 @@ public interface SARProductReaderPlugIn extends ProductReaderPlugIn {
 
     String[] getProductMetadataFilePrefixes();
 
-    default File findMetadataFile(final Path folderPath) {
-        final File folder = folderPath.toFile();
-        if (folder.isDirectory()) {
-            final File[] fileList = folder.listFiles();
+    default Path findMetadataFile(final Path folder) {
+        if (Files.isDirectory(folder)) {
+            final Collection<Path> fileList = IOHelper.listFiles(folder);
             if (fileList != null) {
                 // root directory first
-                for (File f : fileList) {
-                    if (isPrimaryMetadataFileName(f.getName())) {
+                for (Path f : fileList) {
+                    if (isPrimaryMetadataFileName(f.getFileName().toString())) {
                         return f;
                     }
                 }
-                for (File f : fileList) {
-                    if (f.isDirectory()) {
-                        final File[] fileList2 = f.listFiles();
+                for (Path f : fileList) {
+                    if (Files.isDirectory(f)) {
+                        final Collection<Path> fileList2 = IOHelper.listFiles(f);
                         if (fileList2 != null) {
-                            for (File f2 : fileList2) {
-                                if (isPrimaryMetadataFileName(f2.getName())) {
+                            for (Path f2 : fileList2) {
+                                if (isPrimaryMetadataFileName(f2.getFileName().toString())) {
                                     return f2;
                                 }
                             }
@@ -55,14 +56,15 @@ public interface SARProductReaderPlugIn extends ProductReaderPlugIn {
             }
         } else {
             try {
-                if (isPrimaryMetadataFileName(folder.getName())) {
+                final String name = folder.getFileName() == null ? "" : folder.getFileName().toString();
+                if (isPrimaryMetadataFileName(name)) {
                     return folder;
                 } else {
-                    final File file = folderPath.toRealPath().toFile();
-                    final String fileName = FileUtils.getFilenameWithoutExtension(file.getName());
+                    final Path file = folder.toRealPath();
+                    final String fileName = FileUtils.getFilenameWithoutExtension(file.getFileName());
                     for(String ext : getProductMetadataFileExtensions()) {
-                        File metadataFile = file.getParentFile().toPath().resolve(fileName+ext).toFile();
-                        if (metadataFile.exists() && isPrimaryMetadataFileName(metadataFile.getName())) {
+                        final Path metadataFile = file.getParent().resolve(fileName+ext);
+                        if (Files.exists(metadataFile) && isPrimaryMetadataFileName(metadataFile.getFileName().toString())) {
                             return metadataFile;
                         }
                     }
