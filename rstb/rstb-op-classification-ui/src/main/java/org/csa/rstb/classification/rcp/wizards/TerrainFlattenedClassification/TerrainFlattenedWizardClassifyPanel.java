@@ -23,7 +23,7 @@ import org.esa.snap.rcp.SnapApp;
 
 import javax.swing.*;
 import java.awt.*;
-import java.io.File;
+import java.nio.file.Path;
 
 /**
  * Processing
@@ -33,12 +33,12 @@ public class TerrainFlattenedWizardClassifyPanel extends WizardPanel {
     private final GraphBuilderDialog graphDialog;
     private final static String wishartGraph = "WishartClassifier.xml";
 
-    public TerrainFlattenedWizardClassifyPanel(final File[] productFileList) {
+    public TerrainFlattenedWizardClassifyPanel(final Path[] productFileList) {
         super("Classification");
 
         graphDialog = new GraphBuilderDialog(SnapApp.getDefault().getAppContext(), "Classification", "Classification", false);
 
-        final File graphFile = new File(GraphBuilderDialog.getStandardGraphFolder(), wishartGraph);
+        final Path graphFile = GraphBuilderDialog.getStandardGraphFolder().resolve(wishartGraph);
 
         graphDialog.loadGraph(graphFile);
 

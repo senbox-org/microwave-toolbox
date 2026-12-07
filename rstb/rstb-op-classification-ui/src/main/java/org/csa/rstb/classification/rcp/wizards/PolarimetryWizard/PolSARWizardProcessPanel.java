@@ -22,7 +22,7 @@ import org.esa.snap.rcp.SnapApp;
 
 import javax.swing.*;
 import java.awt.*;
-import java.io.File;
+import java.nio.file.Path;
 
 /**
  * Processing
@@ -37,7 +37,7 @@ public class PolSARWizardProcessPanel extends WizardPanel {
 
         graphDialog = new GraphBuilderDialog(SnapApp.getDefault().getAppContext(), "Classification", "Classification", false);
 
-        final File graphFile = new File(wizardGraphPath, wishartGraph);
+        final Path graphFile = wizardGraphPath.resolve(wishartGraph);
 
         graphDialog.loadGraph(graphFile);
         graphDialog.setInputFile(srcProduct);

@@ -18,10 +18,10 @@ package org.csa.rstb.classification.rcp.actions;
 import Jama.Matrix;
 import com.bc.ceres.core.ProgressMonitor;
 import com.bc.ceres.swing.progress.ProgressMonitorSwingWorker;
+import eu.esa.sar.commons.polsar.PolBandUtils;
 import org.csa.rstb.classification.rcp.dialogs.ProductGeometrySelectorDialog;
 import org.csa.rstb.polarimetric.gpf.support.DualPolProcessor;
 import org.csa.rstb.polarimetric.gpf.support.QuadPolProcessor;
-import eu.esa.sar.commons.polsar.PolBandUtils;
 import org.esa.snap.core.datamodel.Band;
 import org.esa.snap.core.datamodel.Mask;
 import org.esa.snap.core.datamodel.Product;
@@ -37,12 +37,13 @@ import org.openide.awt.ActionReference;
 import org.openide.awt.ActionRegistration;
 import org.openide.util.NbBundle;
 
-import javax.swing.*;
-import java.awt.*;
+import javax.swing.AbstractAction;
+import java.awt.Rectangle;
 import java.awt.event.ActionEvent;
-import java.io.File;
-import java.io.FileOutputStream;
 import java.io.PrintStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -122,7 +123,7 @@ public class SupervisedTrainingAction extends AbstractAction implements DualPolP
         private final Product sourceProduct;
         private final Product roiProduct;
         private final String[] geometries;
-        private final File file;
+        private final Path file;
         private final Band[] sourceBands;
         private final PolBandUtils.MATRIX sourceProductType;
         private Throwable error;
@@ -130,7 +131,7 @@ public class SupervisedTrainingAction extends AbstractAction implements DualPolP
 
         private TrainingSwingWorker(final SupervisedTrainingAction action,
                                     final Product sourceProduct, final Product roiProduct,
-                                    final String[] geometries, final File file,
+                                    final String[] geometries, final Path file,
                                     final Band[] sourceBands, final PolBandUtils.MATRIX sourceProductType) {
             super(SnapApp.getDefault().getMainFrame(), "Training...");
             this.action = action;
@@ -152,7 +153,10 @@ public class SupervisedTrainingAction extends AbstractAction implements DualPolP
 
             timeMonitor.start();
             final String[] subGeometries = createSubGeometries(roiProduct, geometries);
-            try (PrintStream out = new PrintStream(new FileOutputStream(file.getAbsolutePath(), false))) {
+            try (PrintStream out = new PrintStream(Files.newOutputStream(file,
+                    StandardOpenOption.CREATE,
+                    StandardOpenOption.TRUNCATE_EXISTING,
+                    StandardOpenOption.WRITE))) {
                 out.println("number_of_clusters = " + subGeometries.length);
                 out.println();
                 final String title = "Generating Supervised Training Dataset... ";
@@ -354,7 +358,7 @@ public class SupervisedTrainingAction extends AbstractAction implements DualPolP
                 if (isOk) {
                     final String durationStr = "Processing completed in " + ProcessTimeMonitor.formatDuration(duration);
                     Dialogs.showInformation("Done",
-                                                "Supervised Training Dataset Completed\n" + file.getAbsolutePath() + "\n\n" + durationStr, null);
+                                                "Supervised Training Dataset Completed\n" + file.toAbsolutePath() + "\n\n" + durationStr, null);
                 } else {
                     Dialogs.showError("An error occurred\n" + error.getMessage());
                 }

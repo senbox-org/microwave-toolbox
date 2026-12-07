@@ -22,7 +22,7 @@ import org.esa.snap.rcp.SnapApp;
 
 import javax.swing.*;
 import java.awt.*;
-import java.io.File;
+import java.nio.file.Path;
 
 /**
  * Processing
@@ -36,7 +36,7 @@ public class TerrainFlattenedWizardProcessPanel extends WizardPanel {
 
         graphDialog = new GraphBuilderDialog(SnapApp.getDefault().getAppContext(), "TerrainFlatten", "Terrain Flattened Terrain Correction", false);
 
-        final File graphFile = new File(wizardGraphPath, "TerrainFlattenedT3.xml");
+        final Path graphFile = wizardGraphPath.resolve("TerrainFlattenedT3.xml");
 
         graphDialog.loadGraph(graphFile);
         graphDialog.setInputFile(srcProduct);

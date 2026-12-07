@@ -25,7 +25,7 @@ import javax.swing.*;
 import java.awt.*;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
-import java.io.File;
+import java.nio.file.Path;
 import java.util.Map;
 
 public class SupervisedWishartClassificationOpUI extends BaseOperatorUI {
@@ -48,8 +48,8 @@ public class SupervisedWishartClassificationOpUI extends BaseOperatorUI {
         trainingDataSet.setColumns(30);
         trainingDataSetBrowseButton.addActionListener(new ActionListener() {
             public void actionPerformed(ActionEvent e) {
-                final File file = Dialogs.requestFileForOpen("Training Data Set", false, null, LAST_TRAINING_DIR);
-                trainingDataSet.setText(file.getAbsolutePath());
+                final Path file = Dialogs.requestFileForOpen("Training Data Set", false, null, LAST_TRAINING_DIR);
+                trainingDataSet.setText(file.toAbsolutePath().toString());
             }
         });
 
@@ -59,9 +59,9 @@ public class SupervisedWishartClassificationOpUI extends BaseOperatorUI {
     @Override
     public void initParameters() {
 
-        final File dataSetFile = (File) paramMap.get("trainingDataSet");
+        final Path dataSetFile = (Path) paramMap.get("trainingDataSet");
         if (dataSetFile != null) {
-            trainingDataSet.setText(dataSetFile.getAbsolutePath());
+            trainingDataSet.setText(dataSetFile.toAbsolutePath().toString());
         }
         windowSize.setText(String.valueOf(paramMap.get("windowSize")));
     }
@@ -77,7 +77,7 @@ public class SupervisedWishartClassificationOpUI extends BaseOperatorUI {
 
         final String dataSetStr = trainingDataSet.getText();
         if (!dataSetStr.isEmpty()) {
-            paramMap.put("trainingDataSet", new File(dataSetStr));
+            paramMap.put("trainingDataSet", Path.of(dataSetStr));
         }
         paramMap.put("windowSize", Integer.parseInt(windowSize.getText()));
     }

@@ -15,6 +15,7 @@
  */
 package org.csa.rstb.classification.rcp.dialogs;
 
+import com.bc.ceres.core.runtime.internal.IOHelper;
 import org.csa.rstb.classification.gpf.ui.SupervisedWishartClassificationOpUI;
 import org.esa.snap.core.datamodel.Product;
 import org.esa.snap.core.util.SystemUtils;
@@ -24,12 +25,23 @@ import org.esa.snap.rcp.SnapApp;
 import org.esa.snap.rcp.util.Dialogs;
 import org.esa.snap.ui.ModalDialog;
 
-import javax.swing.*;
+import javax.swing.BorderFactory;
+import javax.swing.JButton;
+import javax.swing.JComboBox;
+import javax.swing.JLabel;
+import javax.swing.JList;
+import javax.swing.JPanel;
+import javax.swing.JScrollPane;
+import javax.swing.JTextField;
 import javax.swing.filechooser.FileSystemView;
-import java.awt.*;
+import java.awt.BorderLayout;
+import java.awt.Dimension;
+import java.awt.GridBagConstraints;
+import java.awt.GridBagLayout;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 
 import static org.esa.snap.rcp.SnapApp.SelectionSourceHint.AUTO;
@@ -72,16 +84,16 @@ public class ProductGeometrySelectorDialog extends ModalDialog {
         }
 
         // set default save path to training dataset folder
-        final String defaultSavePath = getDefaultSaveLocation().getAbsolutePath();
+        final String defaultSavePath = getDefaultSaveLocation().toAbsolutePath().toString();
         savePath.setText(defaultSavePath);
         savePath.setColumns(40);
 
         browseButton.addActionListener(new ActionListener() {
             public void actionPerformed(ActionEvent e) {
-                final File file = Dialogs.requestFileForSave("Classification Training Dataset", false, null, ".txt",
+                final Path file = Dialogs.requestFileForSave("Classification Training Dataset", false, null, ".txt",
                                                              defaultSavePath, null,
                                                              SupervisedWishartClassificationOpUI.LAST_TRAINING_DIR);
-                savePath.setText(file.getAbsolutePath());
+                savePath.setText(file.toAbsolutePath().toString());
             }
         });
 
@@ -145,18 +157,18 @@ public class ProductGeometrySelectorDialog extends ModalDialog {
         return list.toArray(new String[0]);
     }
 
-    public File getSaveFile() {
-        return new File(savePath.getText());
+    public Path getSaveFile() {
+        return Path.of(savePath.getText());
     }
 
-    private static File getDefaultSaveLocation() {
-        File folder;
+    private static Path getDefaultSaveLocation() {
+        Path folder;
         try {
-            folder = new File(Settings.instance().getAuxDataFolder(), "classifiers"+ File.separator +"Wishart");
+            folder = Settings.instance().getAuxDataFolder().resolve("classifiers"+ IOHelper.SEPARATOR +"Wishart");
         } catch (Exception e) {
-            folder = FileSystemView.getFileSystemView().getRoots()[0];
+            folder = FileSystemView.getFileSystemView().getRoots()[0].toPath();
         }
-        return new File(folder, "training_cluster_centers.txt");
+        return folder.resolve("training_cluster_centers.txt");
     }
 
     private boolean validate() {
@@ -167,14 +179,14 @@ public class ProductGeometrySelectorDialog extends ModalDialog {
             return false;
         }
 
-        final File file = getSaveFile();
-        if (file.exists()) {
-            return Dialogs.requestDecision("File exists", "File " + file.getAbsolutePath() +
+        final Path file = getSaveFile();
+        if (Files.exists(file)) {
+            return Dialogs.requestDecision("File exists", "File " + file.toAbsolutePath() +
                                                           "\nalready exists. Would you like to overwrite it?", false, null) == Dialogs.Answer.YES;
         }
-        if (!file.getParentFile().exists()) {
-            if(!file.getParentFile().mkdirs()) {
-                SystemUtils.LOG.severe("Unable to create folders in "+file.getParentFile());
+        if (!Files.exists(file.getParent())) {
+            if(!IOHelper.createDirectories(file.getParent())) {
+                SystemUtils.LOG.severe("Unable to create folders in "+file.getParent());
             }
         }
         return true;
