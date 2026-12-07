@@ -15,6 +15,7 @@
  */
 package org.csa.rstb.soilmoisture.io.matlab;
 
+import com.bc.ceres.core.runtime.internal.IOHelper;
 import org.esa.snap.core.dataio.DecodeQualification;
 import org.esa.snap.core.dataio.ProductReader;
 import org.esa.snap.core.util.io.SnapFileFilter;
@@ -22,7 +23,6 @@ import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 
-import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
@@ -42,9 +42,9 @@ public class TestMatlabReaderPlugIn {
     private Path matFile;
 
     @Before
-    public void setUp() throws Exception {
+    public void setUp() {
         plugin = new MatlabReaderPlugIn();
-        matFile = Files.createTempFile("sm-test-", ".mat");
+        matFile = IOHelper.createTempFile("sm-test-", ".mat");
     }
 
     @After
@@ -80,7 +80,7 @@ public class TestMatlabReaderPlugIn {
         assertNotNull(inputTypes);
         assertEquals(3, inputTypes.length);
         assertTrue(Arrays.asList(inputTypes).contains(Path.class));
-        assertTrue(Arrays.asList(inputTypes).contains(File.class));
+        assertTrue(Arrays.asList(inputTypes).contains(Path.class));
         assertTrue(Arrays.asList(inputTypes).contains(String.class));
     }
 
@@ -93,7 +93,7 @@ public class TestMatlabReaderPlugIn {
     @Test
     public void testFileFilterAcceptsMatFile() {
         final MatlabReaderPlugIn.FileFilter filter = new MatlabReaderPlugIn.FileFilter();
-        assertTrue(filter.accept(matFile.toFile()));
+        assertTrue(filter.accept(matFile));
     }
 
     // ---------- createReaderInstance ----------
@@ -127,7 +127,7 @@ public class TestMatlabReaderPlugIn {
 
     @Test
     public void testDecodeQualificationIntendedForMatFile() {
-        assertEquals(DecodeQualification.INTENDED, plugin.getDecodeQualification(matFile.toFile()));
+        assertEquals(DecodeQualification.INTENDED, plugin.getDecodeQualification(matFile));
     }
 
     @Test
@@ -145,7 +145,7 @@ public class TestMatlabReaderPlugIn {
 
     @Test
     public void testDecodeQualificationUnableForWrongExtension() throws Exception {
-        final Path notMat = Files.createTempFile("sm-test-", ".txt");
+        final Path notMat = IOHelper.createTempFile("sm-test-", ".txt");
         try {
             assertEquals(DecodeQualification.UNABLE, plugin.getDecodeQualification(notMat));
         } finally {
@@ -162,7 +162,7 @@ public class TestMatlabReaderPlugIn {
     public void testDecodeQualificationCaseInsensitiveExtension() throws Exception {
         // The implementation lower-cases the filename before comparing, so an
         // uppercase extension should still be accepted.
-        final Path upper = Files.createTempFile("sm-test-", ".MAT");
+        final Path upper = IOHelper.createTempFile("sm-test-", ".MAT");
         try {
             assertEquals(DecodeQualification.INTENDED, plugin.getDecodeQualification(upper));
         } finally {

@@ -30,7 +30,7 @@ import org.esa.snap.core.gpf.annotations.TargetProduct;
 import org.esa.snap.engine_utilities.gpf.OperatorUtils;
 
 import java.awt.*;
-import java.io.File;
+import java.nio.file.Path;
 import java.util.Map;
 
 
@@ -87,7 +87,7 @@ public class IEMMultiAngleInverOp extends IEMInverBase {
     Product targetProduct;
     // The LUT has 4 columns: rms, RDC, sigmaHH, sigmaVV.
     @Parameter
-    private File lutFile;
+    private Path lutFile;
     // Users can choose which one of the 4 combinations of sigma polarizations.
     @Parameter(valueSet = {"HH1-HH2", "HH1-VV2", "VV1-VV2", "VV1-HH2"}, description = "Multi-Angle Polarizations",
             defaultValue = "HH1-HH2", label = "Polarizations")
@@ -457,7 +457,7 @@ public class IEMMultiAngleInverOp extends IEMInverBase {
      * @param lutFilePath The full path to the LUT file.
      */
     public void setLUTFile(final String lutFilePath) {
-        lutFile = new File(lutFilePath);
+        lutFile = Path.of(lutFilePath);
     }
 
     /**

@@ -436,7 +436,7 @@ public class TestIEMMultiAngleInverOp {
         final IEMMultiAngleInverOp op = (IEMMultiAngleInverOp) spi.createOperator();
         assertNotNull(op);
         op.setSourceProduct(sourceProduct);
-        op.setLUTFile(resourcePath.resolve("IEMC_cb_nt_RDC_RSAT2_QP.mat").toFile().getAbsolutePath());
+        op.setLUTFile(resourcePath.resolve("IEMC_cb_nt_RDC_RSAT2_QP.mat").toAbsolutePath().toString());
 
         switch (pol) {
 

@@ -32,7 +32,8 @@ import org.esa.snap.engine_utilities.gpf.OperatorUtils;
 import org.esa.snap.engine_utilities.util.Settings;
 
 import java.awt.*;
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.io.IOException;
 import java.util.Map;
 
@@ -385,16 +386,16 @@ public class MironovDielectricModel extends BaseDielectricModel implements Diele
 
     private void getConfigParameters() throws IOException {
 
-        final File configFolder = new File(Settings.instance().getAuxDataFolder(), "sm_luts");
-        final File configFile = new File(configFolder, "soil_moisture.config");
+        final Path configFolder = Settings.instance().getAuxDataFolder().resolve("sm_luts");
+        final Path configFile = configFolder.resolve("soil_moisture.config");
 
-        if(!configFile.exists()) {
+        if(!Files.exists(configFile)) {
             SoilMoistureActivator activator = new SoilMoistureActivator();
             activator.start();
         }
 
         final PropertyMap configPref = new DefaultPropertyMap();
-        configPref.load(configFile.toPath());
+        configPref.load(configFile);
 
         useSymmetrized = configPref.getPropertyBool("Mironov.Use_Symmetrized_Model");
         theSM1 = configPref.getPropertyDouble("Mironov.SM1_Thld");

@@ -233,7 +233,7 @@ public class TestIEMMultiPolInverOp {
         final IEMMultiPolInverOp op = (IEMMultiPolInverOp) spi.createOperator();
         assertNotNull(op);
         op.setSourceProduct(sourceProduct);
-        op.setLUTFile(resourcePath.resolve("IEMC_cb_nt_RDC_RSAT2_QP.mat").toFile().getAbsolutePath());
+        op.setLUTFile(resourcePath.resolve("IEMC_cb_nt_RDC_RSAT2_QP.mat").toAbsolutePath().toString());
         op.setOptionalOutputs(true);
 
         // get targetProduct: execute initialize()

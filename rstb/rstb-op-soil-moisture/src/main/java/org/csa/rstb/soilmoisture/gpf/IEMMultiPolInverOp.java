@@ -30,7 +30,7 @@ import org.esa.snap.core.gpf.annotations.TargetProduct;
 import org.esa.snap.engine_utilities.gpf.OperatorUtils;
 
 import java.awt.*;
-import java.io.File;
+import java.nio.file.Path;
 import java.io.IOException;
 import java.util.Arrays;
 import java.util.Map;
@@ -80,7 +80,7 @@ public class IEMMultiPolInverOp extends IEMInverBase {
 
     // The LUT has 4 columns: rms, RDC, sigmaHH, sigmaVV.
     @Parameter
-    private File lutFile;
+    private Path lutFile;
     @Parameter(description = "Optional rms in output", defaultValue = "false", label = "Output rms")
     private Boolean outputRMS = false;
     @Parameter(description = "RDC deviation threshold", defaultValue = "0.5", label = "RDC threshold")
@@ -378,7 +378,7 @@ public class IEMMultiPolInverOp extends IEMInverBase {
      * @param lutFilePath The full path to the LUT file.
      */
     public void setLUTFile(final String lutFilePath) {
-        lutFile = new File(lutFilePath);
+        lutFile = Path.of(lutFilePath);
     }
 
     /**

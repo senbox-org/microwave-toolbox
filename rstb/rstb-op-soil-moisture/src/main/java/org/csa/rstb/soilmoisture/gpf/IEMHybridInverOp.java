@@ -31,7 +31,7 @@ import org.esa.snap.core.util.SystemUtils;
 import org.esa.snap.engine_utilities.gpf.OperatorUtils;
 
 import java.awt.*;
-import java.io.File;
+import java.nio.file.Path;
 import java.util.Map;
 
 
@@ -78,7 +78,7 @@ public class IEMHybridInverOp extends IEMInverBase {
     Product targetProduct;
     // The LUT has 5 columns: rms, cl, RDC, sigmaHH, sigmaVV.
     @Parameter
-    private File lutFile;
+    private Path lutFile;
     @Parameter(description = "Optional rms in output", defaultValue = "false", label = "Output rms")
     private Boolean outputRMS = false;
     @Parameter(description = "Optional cl in output", defaultValue = "false", label = "Output correlation length")
@@ -460,7 +460,7 @@ public class IEMHybridInverOp extends IEMInverBase {
      * @param lutFilePath The full path to the LUT file.
      */
     public void setLUTFile(final String lutFilePath) {
-        lutFile = new File(lutFilePath);
+        lutFile = Path.of(lutFilePath);
     }
 
     /**

@@ -17,6 +17,7 @@ package org.csa.rstb.soilmoisture.gpf.support;
 
 import au.com.bytecode.opencsv.CSVReader;
 import com.bc.ceres.core.ProgressMonitor;
+import com.bc.ceres.core.runtime.internal.IOHelper;
 import net.sf.javaml.core.kdtree.KDTree;
 import org.apache.commons.lang3.StringUtils;
 import org.csa.rstb.soilmoisture.gpf.IEMHybridInverOp;
@@ -41,12 +42,12 @@ import org.esa.snap.engine_utilities.util.Settings;
 import org.esa.snap.runtime.Config;
 
 import java.awt.Rectangle;
-import java.io.File;
-import java.io.FileReader;
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.TreeMap;
 
 /**
@@ -139,7 +140,7 @@ public class IEMInverBase extends Operator {
     // This assumption is not necessary for Multi-pol to work, but it is assumed to be true anyways so
     // that the (M+1) combinations of values need to be saved only once rather than N times where N is the
     // number of LIA sections in the LUT.
-    private File lutFile = null;
+    private Path lutFile = null;
     // This is the number of rows in the LUT for one angle. To be read from metadata of LUT.
     private int NUM_ROWS_PER_ANGLE_DEGREE = 0;
     // These are the start and end angles for the LUT. To be read from metadata of LUT.
@@ -345,30 +346,30 @@ public class IEMInverBase extends Operator {
     /**
      *
      */
-    public static File initializeLUTFolder() {
-        File lutFolder;
+    public static Path initializeLUTFolder() {
+        Path lutFolder;
         try {
-            lutFolder = new File(Settings.instance().getAuxDataFolder(), "sm_luts");
-            if (!lutFolder.exists()) {
-                if (!lutFolder.mkdirs()) {
+            lutFolder = Settings.instance().getAuxDataFolder().resolve("sm_luts");
+            if (!Files.exists(lutFolder)) {
+                if (!IOHelper.createDirectories(lutFolder)) {
                     SystemUtils.LOG.severe("Unable to create folders in " + lutFolder);
                 }
             }
 
-            File[] files = lutFolder.listFiles();
-            if (files == null || files.length == 0) {
+            final Collection<Path> files = IOHelper.listFiles(lutFolder);
+            if (files == null || files.isEmpty()) {
                 installDefaultLUTs(lutFolder);
             }
         } catch (Exception e) {
-            lutFolder = new File(".");
+            lutFolder = Path.of(".");
         }
         return lutFolder;
     }
 
-    private static void installDefaultLUTs(final File lutFolder) throws IOException {
+    private static void installDefaultLUTs(final Path lutFolder) throws IOException {
         final Path moduleBasePath = ResourceInstaller.findModuleCodeBasePath(IEMInverBase.class);
         final Path sourcePath = moduleBasePath.resolve("auxdata/sm_luts/");
-        final ResourceInstaller resourceInstaller = new ResourceInstaller(sourcePath, lutFolder.toPath());
+        final ResourceInstaller resourceInstaller = new ResourceInstaller(sourcePath, lutFolder);
         resourceInstaller.install(".*", ProgressMonitor.NULL);
     }
 
@@ -440,20 +441,19 @@ public class IEMInverBase extends Operator {
      * @param srcProduct   The source product
      * @param lutInputFile The input LUT file
      */
-    protected void initBaseParams(final Product srcProduct, final File lutInputFile, final boolean outputRMS) {
+    protected void initBaseParams(final Product srcProduct, final Path lutInputFile, final boolean outputRMS) {
 
         sourceProduct = srcProduct;
         lutFile = lutInputFile == null ? populateLUTs() : lutInputFile;
         this.outputRMS = outputRMS;
     }
 
-    private File populateLUTs() {
-        File lutFolder = initializeLUTFolder();
-        final File[] files = lutFolder.listFiles(file -> file.isFile() && (file.getName().endsWith(MAT_FILE_EXTENSION) ||
-                file.getName().endsWith(CSV_FILE_EXTENSION)));
+    private Path populateLUTs() {
+        final Path lutFolder = initializeLUTFolder();
+        final Collection<Path> files = IOHelper.listFiles(lutFolder,file -> Files.isRegularFile(file) && (file.getFileName().toString().endsWith(MAT_FILE_EXTENSION) || file.getFileName().toString().endsWith(CSV_FILE_EXTENSION)));
         if (files != null) {
-            for (File file : files) {
-                String name = file.getName().toUpperCase();
+            for (Path file : files) {
+                String name = file.getFileName().toString().toUpperCase();
                 if (this instanceof IEMHybridInverOp) {
                     if (name.startsWith("IEM_"))
                         return file;
@@ -527,7 +527,7 @@ public class IEMInverBase extends Operator {
         // paramLUT contains only rms, (cl if applicable) and RDC
         paramLUT = new double[NUM_ROWS_PER_ANGLE_DEGREE][numParams];
 
-        final String filename = lutFile.getName();
+        final String filename = lutFile.getFileName().toString();
         final String fileExtension = filename.substring(filename.lastIndexOf(".") + 1);
 
         //System.out.println(fileExtension);
@@ -649,7 +649,7 @@ public class IEMInverBase extends Operator {
 
         try {
 
-            final CSVReader cvsReader = new CSVReader(new FileReader(lutFile));
+            final CSVReader cvsReader = new CSVReader(Files.newBufferedReader(lutFile));
 
             // loop through rows in first angle section
             for (int i = 0; i < NUM_ROWS_PER_ANGLE_DEGREE; i++) {
@@ -1394,16 +1394,16 @@ public class IEMInverBase extends Operator {
 
     private void getLUTMetadata() throws IOException {
 
-        String metadataFullPath = lutFile.getAbsolutePath();
-        //System.out.println("lutFile.getAbsolutePath() = " + metadataFullPath);
+        String metadataFullPath = lutFile.toAbsolutePath().toString();
+        //System.out.println("lutFile.toAbsolutePath() = " + metadataFullPath);
 
         int dotIdx = metadataFullPath.lastIndexOf(".");
         metadataFullPath = metadataFullPath.substring(0, dotIdx) + "." + HDR_FILE_EXTENSION;
         //System.out.println("metadata full path " + metadataFullPath);
 
-        final File metadataFile = new File(metadataFullPath);
+        final Path metadataFile = Path.of(metadataFullPath);
         final PropertyMap metadataPref = new DefaultPropertyMap();
-        metadataPref.load(metadataFile.toPath());
+        metadataPref.load(metadataFile);
 
         NUM_ROWS_PER_ANGLE_DEGREE = metadataPref.getPropertyInt("Number_of_rows_per_angle");
         startIntThetaDeg = metadataPref.getPropertyInt("Start_angle");
@@ -1499,14 +1499,14 @@ public class IEMInverBase extends Operator {
 
         boolean isOK = true;
 
-        lutFile = new File(csvLUTFilePath);
+        lutFile = Path.of(csvLUTFilePath);
         getLUTMetadata();
         paramLUT = new double[NUM_ROWS_PER_ANGLE_DEGREE][numParams];
         initLUTFromCSVFile();
         final double[][] csvParamLUT = paramLUT.clone();
         paramLUT = null;
 
-        lutFile = new File(matlabLUTFilePath);
+        lutFile = Path.of(matlabLUTFilePath);
         getLUTMetadata();
         paramLUT = new double[NUM_ROWS_PER_ANGLE_DEGREE][numParams];
         initLUTFromMatlabFile();

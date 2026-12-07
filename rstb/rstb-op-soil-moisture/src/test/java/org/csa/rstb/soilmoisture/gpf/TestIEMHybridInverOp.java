@@ -282,7 +282,7 @@ public class TestIEMHybridInverOp {
         final IEMHybridInverOp op = (IEMHybridInverOp) spi.createOperator();
         assertNotNull(op);
         op.setSourceProduct(sourceProduct);
-        op.setLUTFile(resourcePath.resolve("IEM_cb_nt_RDC_RSAT2_QP.mat").toFile().getAbsolutePath());
+        op.setLUTFile(resourcePath.resolve("IEM_cb_nt_RDC_RSAT2_QP.mat").toAbsolutePath().toString());
         op.setOptionalOutputs(true);
 
         // get targetProduct: execute initialize()

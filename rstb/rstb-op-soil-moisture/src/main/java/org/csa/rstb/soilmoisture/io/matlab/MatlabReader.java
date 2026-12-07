@@ -94,7 +94,7 @@ public class MatlabReader extends AbstractProductReader {
 
         product.setProductReader(this);
         product.setModified(false);
-        product.setFileLocation(inputPath.toFile());
+        product.setFileLocation(inputPath);
 
         return product;
     }

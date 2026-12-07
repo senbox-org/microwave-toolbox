@@ -16,6 +16,7 @@
 package org.csa.rstb.soilmoisture;
 
 import com.bc.ceres.core.ProgressMonitor;
+import com.bc.ceres.core.runtime.internal.IOHelper;
 import org.esa.snap.core.util.ResourceInstaller;
 import org.esa.snap.core.util.SystemUtils;
 import org.esa.snap.runtime.Activator;
@@ -23,7 +24,7 @@ import org.esa.snap.runtime.Activator;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.stream.Stream;
+import java.util.Collection;
 
 /**
  * Activator class for deploying soil moisture resources to the aux data dir
@@ -31,8 +32,11 @@ import java.util.stream.Stream;
 public class SoilMoistureActivator implements Activator {
 
     private static void fixUpPermissions(Path destPath) throws IOException {
-        final Stream<Path> files = Files.list(destPath);
-        files.forEach(path -> {
+        final Collection<Path> files = IOHelper.listFiles(destPath, Files::isDirectory);
+        if (files == null) {
+            return;
+        }
+        for (Path path : files) {
             if (Files.isDirectory(path)) {
                 try {
                     fixUpPermissions(path);
@@ -40,13 +44,13 @@ public class SoilMoistureActivator implements Activator {
                     SystemUtils.LOG.severe("Failed to fix permissions on " + path);
                 }
             }
-        });
+        }
     }
 
     @Override
     public void start() {
         Path sourceDirPath = ResourceInstaller.findModuleCodeBasePath(getClass()).resolve("auxdata/sm_luts");
-        Path auxdataDirectory = SystemUtils.getApplicationDataDir().toPath().resolve("auxdata").resolve("sm_luts");
+        Path auxdataDirectory = SystemUtils.getApplicationDataDir().resolve("auxdata").resolve("sm_luts");
         if (auxdataDirectory == null) {
             SystemUtils.LOG.severe("Failed to retrieve auxdata path");
             return;
