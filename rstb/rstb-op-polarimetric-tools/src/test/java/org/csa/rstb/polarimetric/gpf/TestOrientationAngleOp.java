@@ -23,7 +23,8 @@ import org.esa.snap.engine_utilities.util.TestUtils;
 import org.junit.Before;
 import org.junit.Test;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
@@ -63,15 +64,15 @@ public class TestOrientationAngleOp {
     @Before
     public void setUp() {
         // If any of the file does not exist: the test will be ignored
-        assumeTrue(inputPathQuad + "not found", new File(inputPathQuad).exists());
-        assumeTrue(inputQuadFullStack + "not found", new File(inputQuadFullStack).exists());
-        assumeTrue(inputC3Stack + " not found", new File(inputC3Stack).exists());
-        assumeTrue(inputT3Stack + " not found", new File(inputT3Stack).exists());
+        assumeTrue(inputPathQuad + "not found", Files.exists(Path.of(inputPathQuad)));
+        assumeTrue(inputQuadFullStack + "not found", Files.exists(Path.of(inputQuadFullStack)));
+        assumeTrue(inputC3Stack + " not found", Files.exists(Path.of(inputC3Stack)));
+        assumeTrue(inputT3Stack + " not found", Files.exists(Path.of(inputT3Stack)));
     }
 
 
     private Product runOrientation(final OrientationAngleCorrectionOp op, final String path) throws Exception {
-        final File inputFile = new File(path);
+        final Path inputFile = Path.of(path);
         final Product sourceProduct = TestUtils.readSourceProduct(inputFile);
 
         assertNotNull(op);

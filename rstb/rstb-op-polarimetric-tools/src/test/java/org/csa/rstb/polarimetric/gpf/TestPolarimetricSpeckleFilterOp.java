@@ -24,7 +24,8 @@ import org.junit.AfterClass;
 import org.junit.Before;
 import org.junit.Test;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -48,8 +49,8 @@ public class TestPolarimetricSpeckleFilterOp {
     // target product), so sharing a single read-only Product across tests is safe.
     private final static Map<String, Product> PRODUCT_CACHE = new HashMap<>();
 
-    private static Product loadCached(final File inputFile) throws Exception {
-        final String key = inputFile.getAbsolutePath();
+    private static Product loadCached(final Path inputFile) throws Exception {
+        final String key = inputFile.toAbsolutePath().toString();
         Product product = PRODUCT_CACHE.get(key);
         if (product == null) {
             product = TestUtils.readSourceProduct(inputFile);
@@ -93,19 +94,19 @@ public class TestPolarimetricSpeckleFilterOp {
     @Before
     public void setUp() {
         // If any of the file does not exist: the test will be ignored
-        assumeTrue(inputPathQuad + "not found", new File(inputPathQuad).exists());
-        assumeTrue(inputQuadFullStack + "not found", new File(inputQuadFullStack).exists());
-        assumeTrue(inputC3Stack + "not found", new File(inputC3Stack).exists());
-        assumeTrue(inputT3Stack + "not found", new File(inputT3Stack).exists());
+        assumeTrue(inputPathQuad + "not found", Files.exists(Path.of(inputPathQuad)));
+        assumeTrue(inputQuadFullStack + "not found", Files.exists(Path.of(inputQuadFullStack)));
+        assumeTrue(inputC3Stack + "not found", Files.exists(Path.of(inputC3Stack)));
+        assumeTrue(inputT3Stack + "not found", Files.exists(Path.of(inputT3Stack)));
 
-        assumeTrue(expectedBoxCar + "not found", new File(expectedBoxCar).exists());
-        assumeTrue(expectedRefinedLee + "not found", new File(expectedRefinedLee).exists());
-        assumeTrue(expectedIDAN + "not found", new File(expectedIDAN).exists());
+        assumeTrue(expectedBoxCar + "not found", Files.exists(Path.of(expectedBoxCar)));
+        assumeTrue(expectedRefinedLee + "not found", Files.exists(Path.of(expectedRefinedLee)));
+        assumeTrue(expectedIDAN + "not found", Files.exists(Path.of(expectedIDAN)));
     }
 
     private Product runFilter(final PolarimetricSpeckleFilterOp op,
                               final String filterName, final String path) throws Exception {
-        final File inputFile = new File(path);
+        final Path inputFile = Path.of(path);
         final Product sourceProduct = loadCached(inputFile);
 
         assertNotNull(op);

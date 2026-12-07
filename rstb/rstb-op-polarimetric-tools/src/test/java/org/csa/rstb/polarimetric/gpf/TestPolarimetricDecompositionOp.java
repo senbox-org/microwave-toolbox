@@ -27,7 +27,8 @@ import org.junit.AfterClass;
 import org.junit.Before;
 import org.junit.Test;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.Map;
 import java.util.Random;
@@ -54,8 +55,8 @@ public class TestPolarimetricDecompositionOp {
     // product (it constructs a new target product) and the helper does not mutate the source.
     private static final Map<String, Product> PRODUCT_CACHE = new ConcurrentHashMap<>();
 
-    private static Product loadCached(final File file) throws Exception {
-        final String key = file.getAbsolutePath();
+    private static Product loadCached(final Path file) throws Exception {
+        final String key = file.toAbsolutePath().toString();
         Product p = PRODUCT_CACHE.get(key);
         if (p == null) {
             p = TestUtils.readSourceProduct(file);
@@ -105,19 +106,19 @@ public class TestPolarimetricDecompositionOp {
     @Before
     public void setUp() {
         // If any of the file does not exist: the test will be ignored
-        assumeTrue(inputPathQuad + " not found", new File(inputPathQuad).exists());
-        assumeTrue(inputQuadFullStack + " not found", new File(inputQuadFullStack).exists());
-        assumeTrue(inputC3Stack + " not found", new File(inputC3Stack).exists());
-        assumeTrue(inputT3Stack + " not found", new File(inputT3Stack).exists());
+        assumeTrue(inputPathQuad + " not found", Files.exists(Path.of(inputPathQuad)));
+        assumeTrue(inputQuadFullStack + " not found", Files.exists(Path.of(inputQuadFullStack)));
+        assumeTrue(inputC3Stack + " not found", Files.exists(Path.of(inputC3Stack)));
+        assumeTrue(inputT3Stack + " not found", Files.exists(Path.of(inputT3Stack)));
 
-        assumeTrue(expectedSinclair + " not found", new File(expectedSinclair).exists());
-        assumeTrue(expectedPauli + " not found", new File(expectedPauli).exists());
-        assumeTrue(expectedFreeman + " not found", new File(expectedFreeman).exists());
-        assumeTrue(expectedYamaguchi + " not found", new File(expectedYamaguchi).exists());
-        assumeTrue(expectedVanZyl + " not found", new File(expectedVanZyl).exists());
-        assumeTrue(expectedCloude + " not found", new File(expectedCloude).exists());
-        assumeTrue(expectedHaAlpha + " not found", new File(expectedHaAlpha).exists());
-        assumeTrue(expectedTouzi + " not found", new File(expectedTouzi).exists());
+        assumeTrue(expectedSinclair + " not found", Files.exists(Path.of(expectedSinclair)));
+        assumeTrue(expectedPauli + " not found", Files.exists(Path.of(expectedPauli)));
+        assumeTrue(expectedFreeman + " not found", Files.exists(Path.of(expectedFreeman)));
+        assumeTrue(expectedYamaguchi + " not found", Files.exists(Path.of(expectedYamaguchi)));
+        assumeTrue(expectedVanZyl + " not found", Files.exists(Path.of(expectedVanZyl)));
+        assumeTrue(expectedCloude + " not found", Files.exists(Path.of(expectedCloude)));
+        assumeTrue(expectedHaAlpha + " not found", Files.exists(Path.of(expectedHaAlpha)));
+        assumeTrue(expectedTouzi + " not found", Files.exists(Path.of(expectedTouzi)));
     }
 
     private Product runDecomposition(final PolarimetricDecompositionOp op,
@@ -134,7 +135,7 @@ public class TestPolarimetricDecompositionOp {
 
     private Product runDecomposition(final PolarimetricDecompositionOp op,
                                      final String decompositionName, final String path) throws Exception {
-        final File inputFile = new File(path);
+        final Path inputFile = Path.of(path);
         final Product sourceProduct = loadCached(inputFile);
 
         assertNotNull(op);

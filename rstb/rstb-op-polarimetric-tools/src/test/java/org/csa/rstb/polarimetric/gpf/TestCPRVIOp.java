@@ -24,7 +24,8 @@ import org.esa.snap.engine_utilities.util.TestUtils;
 import org.junit.Before;
 import org.junit.Test;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
@@ -61,12 +62,12 @@ public class TestCPRVIOp {
     @Before
     public void setUp() {
         // If any of the file does not exist: the test will be ignored
-        assumeTrue(inputPath + "not found", new File(inputPath).exists());
+        assumeTrue(inputPath + "not found", Files.exists(Path.of(inputPath)));
     }
 
 
     private Product runCPRVIOp(final CPRVIOp op, final String path) throws Exception {
-        final File inputFile = new File(path);
+        final Path inputFile = Path.of(path);
         final Product sourceProduct = TestUtils.readSourceProduct(inputFile);
 
         assertNotNull(op);

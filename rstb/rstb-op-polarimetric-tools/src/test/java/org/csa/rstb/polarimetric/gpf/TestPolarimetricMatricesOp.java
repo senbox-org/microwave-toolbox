@@ -24,7 +24,8 @@ import org.junit.AfterClass;
 import org.junit.Before;
 import org.junit.Test;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -45,8 +46,8 @@ public class TestPolarimetricMatricesOp {
 
     private static final Map<String, Product> PRODUCT_CACHE = new ConcurrentHashMap<>();
 
-    private static Product loadCached(final File file) throws Exception {
-        final String key = file.getAbsolutePath();
+    private static Product loadCached(final Path file) throws Exception {
+        final String key = file.toAbsolutePath().toString();
         Product p = PRODUCT_CACHE.get(key);
         if (p == null) {
             p = TestUtils.readSourceProduct(file);
@@ -87,16 +88,16 @@ public class TestPolarimetricMatricesOp {
     @Before
     public void setUp() {
         // If any of the file does not exist: the test will be ignored
-        assumeTrue(quadInputPath + "not found", new File(quadInputPath).exists());
-        assumeTrue(inputQuadFullStack + "not found", new File(inputQuadFullStack).exists());
+        assumeTrue(quadInputPath + "not found", Files.exists(Path.of(quadInputPath)));
+        assumeTrue(inputQuadFullStack + "not found", Files.exists(Path.of(inputQuadFullStack)));
 
-        assumeTrue(expectedPathC3 + " not found", new File(expectedPathC3).exists());
-        assumeTrue(expectedPathT3 + " not found", new File(expectedPathT3).exists());
+        assumeTrue(expectedPathC3 + " not found", Files.exists(Path.of(expectedPathC3)));
+        assumeTrue(expectedPathT3 + " not found", Files.exists(Path.of(expectedPathT3)));
     }
 
     private Product runMatrix(final PolarimetricMatricesOp op,
                               final String decompositionName, final String path) throws Exception {
-        final File inputFile = new File(path);
+        final Path inputFile = Path.of(path);
         final Product sourceProduct = loadCached(inputFile);
 
         assertNotNull(op);
