@@ -1,7 +1,6 @@
 package org.jlinda.nest.gpf;
 
 import com.bc.ceres.core.ProgressMonitor;
-import org.apache.commons.lang3.ArrayUtils;
 import org.esa.snap.core.datamodel.Band;
 import org.esa.snap.core.datamodel.MetadataElement;
 import org.esa.snap.core.datamodel.Product;
@@ -30,20 +29,25 @@ import org.jlinda.core.SLCImage;
 import org.jlinda.core.coregistration.LUT;
 import org.jlinda.core.coregistration.SimpleLUT;
 import org.jlinda.core.coregistration.cross.CrossGeometry;
+import org.jlinda.core.coregistration.warp.WarpTableMath;
+import org.jlinda.core.coregistration.warp.WarpTablePlanner;
+import org.jlinda.core.coregistration.warp.WarpTile;
 
 import javax.media.jai.BorderExtender;
 import javax.media.jai.InterpolationTable;
 import javax.media.jai.JAI;
 import javax.media.jai.RenderedOp;
-import javax.media.jai.WarpGeneralPolynomial;
-import javax.media.jai.WarpPolynomial;
+import javax.media.jai.Warp;
+import javax.media.jai.WarpAffine;
 import java.awt.Rectangle;
-import java.awt.geom.Point2D;
+import java.awt.geom.AffineTransform;
 import java.awt.image.DataBuffer;
 import java.awt.image.RenderedImage;
 import java.awt.image.renderable.ParameterBlock;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.logging.Logger;
 
 /**
@@ -64,7 +68,8 @@ public class CrossResamplingOp extends Operator {
     @TargetProduct
     private Product targetProduct;
 
-    @Parameter(description = "The order of polynomial function", valueSet = {"1", "2", "3"}, defaultValue = "2",
+    // Kept so existing graphs still load; the source-target mapping is an exact scaling (see constructWarp)
+    @Parameter(description = "Not used: the resampling is an exact scaling by the PRF and RSR ratios", valueSet = {"1", "2", "3"}, defaultValue = "2",
             label = "Interpolation Polynomial Order")
     private int warpPolynomialOrder = 2;
 
@@ -78,6 +83,13 @@ public class CrossResamplingOp extends Operator {
 
     private InterpolationTable interpTable = null;
 
+    /** System property: {@code true} computes the warp with JAI instead of plain Java. */
+    public static final String USE_JAI_PROPERTY = WarpTablePlanner.USE_JAI_PROPERTY;
+    private boolean useJava;
+    /** The JAI warp image per source band; the plain-Java path uses only its bounds and tile grid. */
+    private final Map<Band, RenderedOp> jaiWarpImages = new ConcurrentHashMap<>();
+    private final AtomicLong javaWarpTiles = new AtomicLong();
+
     // Processing Variables
     // target
     private double targetPRF;
@@ -88,8 +100,8 @@ public class CrossResamplingOp extends Operator {
 
     private SLCImage slcMetadata = null;
 
-    private WarpPolynomial warpPolynomial;
-    private WarpPolynomial reverseWarpPolynomial;
+    /** Target-to-source warp (an exact scaling, see {@link #constructWarp()}). */
+    private Warp warp;
 
     // ERS NOMINAL PRF and RSR
     private final static double ERS_PRF_NOMINAL = 1679.902;  // [Hz]
@@ -151,6 +163,7 @@ public class CrossResamplingOp extends Operator {
 
         try {
 
+            useJava = WarpTablePlanner.enabled();
             absSrc = AbstractMetadata.getAbstractedMetadata(sourceProduct);
             slcMetadata = new SLCImage(absSrc, sourceProduct);
 
@@ -181,8 +194,7 @@ public class CrossResamplingOp extends Operator {
                 targetRSR = ERS_RSR_NOMINAL;
             }
 
-            constructPolynomial();
-            constructReversePolynomial();
+            constructWarp();
             constructInterpolationTable(interpolationMethod);
             createTargetProduct();
 
@@ -191,76 +203,25 @@ public class CrossResamplingOp extends Operator {
         }
     }
 
-    private void constructPolynomial() {
+    /**
+     * The warp from each target pixel to its source position. The target samples the same scene at another PRF
+     * (azimuth) and range sampling rate, keeping the first-line time and the first-pixel range time: target line
+     * k lies at source line k / ratioPRF and target pixel k at source pixel k / ratioRSR (ratio = target rate /
+     * source rate). JAI evaluates a warp at the pixel centre (x + 0.5) and subtracts 0.5 from the result, hence
+     * the translation 0.5 - 0.5 / ratio. The mapping is exact, so it needs no polynomial fit.
+     */
+    private void constructWarp() {
 
-        crossGeometry = new CrossGeometry();
+        crossGeometry = new CrossGeometry(sourcePRF, targetPRF, sourceRSR, targetRSR,
+                slcMetadata.getOriginalWindow());
+        final double ratioPRF = crossGeometry.getRatioPRF();
+        final double ratioRSR = crossGeometry.getRatioRSR();
 
-        crossGeometry.setPrfOriginal(sourcePRF);
-        crossGeometry.setRsrOriginal(sourceRSR);
-        crossGeometry.setPrfTarget(targetPRF);
-        crossGeometry.setRsrTarget(targetRSR);
+        warp = new WarpAffine(new AffineTransform(1.0 / ratioRSR, 0.0, 0.0, 1.0 / ratioPRF,
+                0.5 - 0.5 / ratioRSR, 0.5 - 0.5 / ratioPRF));
 
-        crossGeometry.setDataWindow(slcMetadata.getOriginalWindow());
-
-        crossGeometry.setPolyDegree(warpPolynomialOrder);
-        crossGeometry.setNormalizeFlag(false);
-
-        // use grids for computing polynomial using JAI Warp
-        crossGeometry.computeCoeffsFromCoords_JAI();
-
-        // cast coefficients to floats
-        double[] xCoeffsDouble = crossGeometry.getCoeffsRg();
-        double[] yCoeffsDouble = crossGeometry.getCoeffsAz();
-        float[] xCoeffsFloat = new float[xCoeffsDouble.length];
-        float[] yCoeffsFloat = new float[yCoeffsDouble.length];
-        for (int i = 0; i < xCoeffsFloat.length; i++) {
-            yCoeffsFloat[i] = (float) yCoeffsDouble[i];
-            xCoeffsFloat[i] = (float) xCoeffsDouble[i];
-        }
-        // show polynomials
-        logger.info("coeffsY : {}"+ ArrayUtils.toString(yCoeffsDouble));
-        logger.info("coeffsX : {}"+ ArrayUtils.toString(xCoeffsDouble));
-
-        // construct polynomial <- this is strange! Some inconsistency!!!
-        warpPolynomial = new WarpGeneralPolynomial(yCoeffsFloat, xCoeffsFloat);
-
+        logger.info("Cross resampling: target/source ratio azimuth (PRF) " + ratioPRF + ", range (RSR) " + ratioRSR);
     }
-
-    private void constructReversePolynomial() {
-
-        CrossGeometry crossReverseGeometry = new CrossGeometry();
-
-        crossReverseGeometry.setPrfOriginal(targetPRF);
-        crossReverseGeometry.setRsrOriginal(targetRSR);
-        crossReverseGeometry.setPrfTarget(sourcePRF);
-        crossReverseGeometry.setRsrTarget(sourceRSR);
-
-        crossReverseGeometry.setDataWindow(slcMetadata.getOriginalWindow());
-
-        crossReverseGeometry.setPolyDegree(warpPolynomialOrder);
-        crossReverseGeometry.setNormalizeFlag(false);
-
-        // use grids for computing polynomial using JAI Warp
-        crossReverseGeometry.computeCoeffsFromCoords_JAI();
-
-        // cast coefficients to floats
-        double[] xCoeffsDouble = crossReverseGeometry.getCoeffsRg();
-        double[] yCoeffsDouble = crossReverseGeometry.getCoeffsAz();
-        float[] xCoeffsFloat = new float[xCoeffsDouble.length];
-        float[] yCoeffsFloat = new float[yCoeffsDouble.length];
-        for (int i = 0; i < xCoeffsFloat.length; i++) {
-            yCoeffsFloat[i] = (float) yCoeffsDouble[i];
-            xCoeffsFloat[i] = (float) xCoeffsDouble[i];
-        }
-        // show polynomials
-        logger.info("coeffsY : {}"+ ArrayUtils.toString(yCoeffsDouble));
-        logger.info("coeffsX : {}"+ ArrayUtils.toString(xCoeffsDouble));
-
-        // construct polynomial
-        reverseWarpPolynomial = new WarpGeneralPolynomial(yCoeffsFloat, xCoeffsFloat);
-
-    }
-
 
     private void constructInterpolationTable(String interpolationMethod) {
 
@@ -476,30 +437,27 @@ public class CrossResamplingOp extends Operator {
         final int y0 = targetRectangle.y;
         final int w = targetRectangle.width;
         final int h = targetRectangle.height;
-        System.out.println("Target Rectangle: x0 = " + x0 + ", y0 = " + y0 + ", w = " + w + ", h = " + h);
-
-        final Rectangle sourceRectangle = getSourceRectangle(targetRectangle);
-        System.out.println("Source Rectangle: x0 = " + sourceRectangle.x + ", y0 = " + sourceRectangle.y + ", w = " + sourceRectangle.width + ", h = " + sourceRectangle.height);
-
-        System.out.println("------");
-
-
-        final BorderExtender borderExtender = BorderExtender.createInstance(BorderExtender.BORDER_ZERO);
 
         try {
 
             final Band srcBand = sourceRasterMap.get(targetBand);
 
-            final Tile sourceRaster = getSourceTile(srcBand, targetRectangle, borderExtender);
-
             if (pm.isCanceled())
                 return;
+
+            if (useJava && WarpTablePlanner.castsLikeJai(srcBand.getDataType())) {
+                computeWithJava(srcBand, targetRectangle, targetTile);
+                return;
+            }
+
+            final BorderExtender borderExtender = BorderExtender.createInstance(BorderExtender.BORDER_ZERO);
+            final Tile sourceRaster = getSourceTile(srcBand, targetRectangle, borderExtender);
 
             // get source image
             final RenderedImage srcImage = sourceRaster.getRasterDataNode().getSourceImage();
 
             // get warped image
-            final RenderedOp warpedImage = createWarpImage(warpPolynomial, srcImage);
+            final RenderedOp warpedImage = createWarpImage(warp, srcImage);
 
             // copy warped image data to target
             float[] dataArray = warpedImage.getData(targetRectangle).getSamples(x0, y0, w, h, 0, (float[]) null);
@@ -514,14 +472,33 @@ public class CrossResamplingOp extends Operator {
         }
     }
 
-    /**
-     * Create warped image.
-     *
-     * @param warp     The WARP polynomial.
-     * @param srcImage The source image.
-     * @return The warped image.
-     */
-    private RenderedOp createWarpImage(WarpPolynomial warp, final RenderedImage srcImage) {
+    /** The JAI warp with the look-up table, computed in plain Java: bit-identical, without JAI's overhead. */
+    private void computeWithJava(final Band srcBand, final Rectangle targetRectangle, final Tile targetTile) {
+        final RenderedImage srcImage = srcBand.getSourceImage();
+        final RenderedOp jaiWarpImage = jaiWarpImages.computeIfAbsent(
+                srcBand, b -> createWarpImage(warp, srcImage));
+        final Rectangle sourceBounds = new Rectangle(srcImage.getMinX(), srcImage.getMinY(),
+                                                     srcImage.getWidth(), srcImage.getHeight());
+        final WarpTile tile = WarpTablePlanner.plan(warp, jaiWarpImage, sourceBounds, interpTable,
+                targetRectangle, box -> WarpTablePlanner.castToFloat(getSourceTile(srcBand, box).getRawSamples(),
+                                                                     box.width * box.height));
+        WarpTableMath.run(tile);
+        targetTile.setRawSamples(ProductData.createInstance(tile.output()));
+        javaWarpTiles.incrementAndGet();
+    }
+
+    /** Number of tiles computed by the plain-Java path so far. */
+    public long javaWarpTiles() {
+        return javaWarpTiles.get();
+    }
+
+    @Override
+    public void dispose() {
+        jaiWarpImages.clear();
+        super.dispose();
+    }
+
+    private RenderedOp createWarpImage(final Warp warp, final RenderedImage srcImage) {
 
         // reformat source image by casting pixel values from ushort to float
         final ParameterBlock pb1 = new ParameterBlock();
@@ -539,22 +516,6 @@ public class CrossResamplingOp extends Operator {
         RenderedOp warpOutput = JAI.create("warp", pb2);
 
         return warpOutput;
-    }
-
-    private Rectangle getSourceRectangle(Rectangle rect) {
-
-        Point2D lowerLeftSrc = new Point2D.Double(rect.x, rect.y);
-        Point2D upperRightSrc = new Point2D.Double(rect.x + rect.width - 1, rect.y + rect.height - 1);
-
-        Point2D lowerLeftTgt = reverseWarpPolynomial.mapDestPoint(lowerLeftSrc);
-        Point2D upperRightTgt = reverseWarpPolynomial.mapDestPoint(upperRightSrc);
-
-        int x = (int) Math.ceil(lowerLeftTgt.getX());
-        int y = (int) Math.ceil(lowerLeftTgt.getY());
-        int w = (int) Math.ceil(upperRightTgt.getX() - lowerLeftTgt.getX() + 1);
-        int h = (int) Math.ceil(upperRightTgt.getY() - lowerLeftTgt.getY() + 1);
-
-        return new Rectangle(x, y, w, h);
     }
 
     /**

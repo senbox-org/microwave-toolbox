@@ -393,6 +393,34 @@ Read-only survey of snap-engine `master` (2e1c979ce5): data model, GPF runtime a
     3. Write `pow(x, 2)` as `x * x`.
   - **Size.** S–M, mostly mechanical.
 
+### 8.6 CPU: Cross-Correlation coarse registration without JAI (profiled 2026-12-06)
+- [ ] **Replace the JAI image chain in Cross-Correlation's coarse GCP search with plain array FFTs.**
+  - **Why.** A JFR profile of a stripmap CreateStack → Cross-Correlation (2000 GCPs) → Warp chain (S1 SM pair, 4096², 108 s) put 51% of the time in Cross-Correlation's coarse step. Most of that is JAI overhead, not arithmetic: the JAI DFT (`com.sun.media.jai.opimage.FFT.transform`) is 18% self time, and building and reading the intermediate images (`RandomIterFallback.<init>` 18%, `setPixels` 13%) is another ~31%. Fine registration, which already uses JTransforms (`CoregistrationUtils.crossCorrelateFFT`), is only 3%. Details: `E:\ESA\gpu-profiling\REPORT.md` (profiled on the 2026-11-19 install).
+  - **Where.** `sar-op-insar/.../coregistration/CrossCorrelationOp.java`: `computeCrossCorrelatedImage` wraps each imagette in a `BufferedImage`, then chains `JAIFunctions.dft` → `conjugate` → `multiplyComplex` → `upsampling` (zero padding the spectrum) → `idft` → `magnitude`, and `getSlaveGCPShift` reads the result back with `getData()` to find the peak.
+  - **Plan.**
+    1. Pin the current behaviour first: a test with known sub-pixel shifts (and the upsampling factors 2/4/8/16) that checks `getSlaveGCPShift`'s output, plus GCP positions on a small real SM pair.
+    2. Rewrite the chain on `double[]` with JTransforms `DoubleFFT_2D` (already a dependency): forward FFT of both imagettes, multiply by the conjugate, zero-pad the spectrum to the upsampled size (keep JAI's quadrant layout), inverse FFT, take the magnitude and search for the peak in one pass. Reuse the FFT plans and buffers per thread, since the window size is fixed for the run.
+    3. Check that the GCPs match the JAI version (same peaks; shifts within rounding), then re-time the chain.
+  - **Expected.** Most of the ~49% JAI share should go, so the whole chain could be roughly 1.5–1.8× faster. If the batched FFTs are still significant afterwards, they become a GPU candidate (many small FFTs per tile).
+  - **Size.** S–M.
+
+### 8.7 CPU: Warp and Cross InSAR Resampling without JAI (done 2026-12-06, branch `warp-java-cpu-path`)
+- [x] **WarpOp and CrossResamplingOp compute their look-up-table warps (CC4P, CC6P, TS6P, TS8P, TS16P) in plain Java instead of JAI.**
+  - **Why.** The GPU Warp work found JAI's warp costs ~6 µs per pixel for a 6×6 table kernel. Three things contribute: a new JAI warp op per tile (built in a `synchronized` method), whole JAI tiles computed for each target rectangle, and generic per-pixel code. The arithmetic itself is cheap. Warp was 38% of the profiled Stripmap coregistration chain.
+  - **What.** `org.jlinda.core.coregistration.warp` (jlinda-core) has three parts:
+    - `WarpTablePlanner` takes per-pixel source positions from JAI's own `Warp.warpRect`, split at the JAI image's tile columns.
+    - `WarpTableMath` mirrors `WarpGeneralOpImage` + `InterpolationTable` in the same float order.
+    - `WarpTile` holds the data.
+
+    Output is **bit-identical** to JAI for all five LUTs, warp orders 1–3, tile seams, and int16 sources (`TestWarpTablePlanner`, `TestWarpJavaPath`, `TestCrossResamplingJavaPath`). Bilinear, bicubic and sinc, demod-phase bands, and INT8/UINT32/FLOAT64 sources stay on JAI. `-Dsar.warp.useJai=true` switches back.
+  - **Measured** (`WarpJavaPathTimingLongTest`: WarpOp, 2 × 2048² complex, CC6P, 512-px tiles, 12-core desktop): 41.3 s → 0.63 s single-threaded (65×), 12.3 s → 0.23 s on 12 cores (54×).
+  - **Also.** CrossResamplingOp no longer prints three lines to stdout per tile. A target tile entirely outside JAI's output bounds now comes out as background instead of failing the operator, where JAI's `getData` throws. With an exact warp this only happens for shifts of more than a tile.
+  - **CrossResampling geometry fix (same ticket).**
+    - **Problem.** The warp was fitted in the wrong direction (source → target, where JAI needs target → source). jLinda's `[1, line, pixel]` coefficient order was also passed to JAI as `[1, x, y]`, with the azimuth model in JAI's x slot. So target x read source x·ratioPRF and target y read source y·ratioRSR: wrong axis and wrong direction. For ASAR→ERS that is ~0.37% per axis, about 18 px in range and 100 lines in azimuth over a frame. It also made about 1 in 5 full frames crash, because whole target tiles fell outside JAI's bounds.
+    - **Fix.** The warp is now the exact affine scaling: target line k = source line k / ratioPRF and target sample k = source sample k / ratioRSR, so first-line and first-sample times are kept (`TestCrossResamplingJavaPath.warpMapsTargetToSourceByTheSamplingRatios`).
+    - **Parameter.** `warpPolynomialOrder` is kept for graph compatibility but no longer used. It is removed from the UI, and the help is updated.
+  - **Next.** Re-time the SM coregistration chain (with §8.6). The GPU branch rebases onto this and wraps `WarpTile` in its `TileRequest`.
+
 ---
 
 ## 9. Validation framework (workstream)
