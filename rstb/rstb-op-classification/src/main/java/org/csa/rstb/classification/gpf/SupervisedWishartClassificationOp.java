@@ -41,7 +41,8 @@ import org.esa.snap.engine_utilities.gpf.TileIndex;
 import org.esa.snap.engine_utilities.util.ResourceUtils;
 
 import java.awt.*;
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Properties;
@@ -64,7 +65,7 @@ public final class SupervisedWishartClassificationOp extends Operator implements
     private Product targetProduct;
 
     @Parameter(description = "The training data set file", label = "Training Data Set")
-    private File trainingDataSet = null;
+    private Path trainingDataSet = null;
 
     @Parameter(description = "The sliding window size", interval = "(1, 100]", defaultValue = "5", label = "Window Size")
     private int windowSize = 5;
@@ -100,8 +101,8 @@ public final class SupervisedWishartClassificationOp extends Operator implements
     public void initialize() throws OperatorException {
 
         try {
-            if (!trainingDataSet.exists()) {
-                throw new OperatorException("Cannot find training data set file: " + trainingDataSet.getAbsolutePath());
+            if (!Files.exists(trainingDataSet)) {
+                throw new OperatorException("Cannot find training data set file: " + trainingDataSet.toAbsolutePath());
             }
 
             halfWindowSize = windowSize / 2;
@@ -156,7 +157,7 @@ public final class SupervisedWishartClassificationOp extends Operator implements
 
     private void getDualPolClusterCenters() throws IOException {
 
-        final Properties clusterCenterProperties = ResourceUtils.loadProperties(trainingDataSet.getAbsolutePath());
+        final Properties clusterCenterProperties = ResourceUtils.loadProperties(trainingDataSet.toAbsolutePath().toString());
         final int numOfClusters = Integer.parseInt(clusterCenterProperties.getProperty("number_of_clusters"));
         clusterCenters = new PolClassifierBase.ClusterInfo[numOfClusters];
         clusterToClassMap = new int[numOfClusters];
@@ -190,7 +191,7 @@ public final class SupervisedWishartClassificationOp extends Operator implements
 
     private void getQuadPolClusterCenters() throws IOException {
 
-        final Properties clusterCenterProperties = ResourceUtils.loadProperties(trainingDataSet.getAbsolutePath());
+        final Properties clusterCenterProperties = ResourceUtils.loadProperties(trainingDataSet.toAbsolutePath().toString());
         final int numOfClusters = Integer.parseInt(clusterCenterProperties.getProperty("number_of_clusters"));
         clusterCenters = new PolClassifierBase.ClusterInfo[numOfClusters];
         clusterToClassMap = new int[numOfClusters];

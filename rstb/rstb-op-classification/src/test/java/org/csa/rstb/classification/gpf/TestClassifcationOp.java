@@ -23,7 +23,8 @@ import org.esa.snap.engine_utilities.util.TestUtils;
 import org.junit.Before;
 import org.junit.Test;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assume.assumeTrue;
@@ -33,26 +34,26 @@ import static org.junit.Assume.assumeTrue;
  */
 public class TestClassifcationOp extends ProcessorTest {
 
-    private static File inputQuadFile;
-    private static File inputQuadFullStackFile;
-    private static File inputC3StackFile;
-    private static File inputT3StackFile;
+    private static Path inputQuadFile;
+    private static Path inputQuadFullStackFile;
+    private static Path inputC3StackFile;
+    private static Path inputT3StackFile;
 
     @Before
     public void setUp() throws Exception {
         try {
             // If any of the file does not exist: the test will be ignored
             inputQuadFile = TestData.inputQuad;
-            assumeTrue(inputQuadFile + " not found", inputQuadFile.exists());
+            assumeTrue(inputQuadFile + " not found", Files.exists(inputQuadFile));
 
             inputQuadFullStackFile = TestData.inputQuadFullStack;
-            assumeTrue(inputQuadFullStackFile + " not found", inputQuadFullStackFile.exists());
+            assumeTrue(inputQuadFullStackFile + " not found", Files.exists(inputQuadFullStackFile));
 
             inputC3StackFile = TestData.inputC3Stack;
-            assumeTrue(inputC3StackFile + " not found", inputC3StackFile.exists());
+            assumeTrue(inputC3StackFile + " not found", Files.exists(inputC3StackFile));
 
             inputT3StackFile = TestData.inputT3Stack;
-            assumeTrue(inputT3StackFile + " not found", inputT3StackFile.exists());
+            assumeTrue(inputT3StackFile + " not found", Files.exists(inputT3StackFile));
         } catch (Exception e) {
             TestUtils.skipTest(this, e.getMessage());
             throw e;
@@ -62,7 +63,7 @@ public class TestClassifcationOp extends ProcessorTest {
     private final static OperatorSpi spi = new PolarimetricClassificationOp.Spi();
 
     private Product runClassification(final PolarimetricClassificationOp op, final String classifier,
-                                      final File inputFile) throws Exception {
+                                      final Path inputFile) throws Exception {
         final Product sourceProduct = TestUtils.readSourceProduct(inputFile);
 
         assertNotNull(op);
