@@ -15,6 +15,7 @@
  */
 package org.csa.rstb.polarimetric.rcp.actions;
 
+import com.bc.ceres.core.runtime.internal.IOHelper;
 import org.esa.snap.core.util.SystemUtils;
 import org.esa.snap.core.util.io.SnapFileFilter;
 import org.esa.snap.rcp.SnapApp;
@@ -22,7 +23,13 @@ import org.esa.snap.rcp.util.Dialogs;
 
 import javax.swing.*;
 import java.awt.event.ActionEvent;
-import java.io.*;
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Collection;
+import java.util.function.Predicate;
 import java.util.prefs.Preferences;
 
 //@ActionID(category = "Raster", id = "LaunchPolsarProAction" )
@@ -56,35 +63,35 @@ public class LaunchPolsarProAction extends AbstractAction {
         final Preferences pref = SnapApp.getDefault().getPreferences();
 
         // find tcl wish
-        File tclFile = new File(pref.get(TCLPathStr, ""));
+        Path tclFile = Path.of(pref.get(TCLPathStr, ""));
 
-        if (!tclFile.exists()) {
+        if (!Files.exists(tclFile)) {
             tclFile = findTCLWish();
-            if (tclFile.exists())
-                pref.put(TCLPathStr, tclFile.getAbsolutePath());
+            if (Files.exists(tclFile))
+                pref.put(TCLPathStr, tclFile.toAbsolutePath().toString());
         }
 
         // find polsar pro
-        File polsarProFile = new File(pref.get(PolsarProPathStr, ""));
+        Path polsarProFile = Path.of(pref.get(PolsarProPathStr, ""));
 
-        if (!polsarProFile.exists()) {
+        if (!Files.exists(polsarProFile)) {
             polsarProFile = findPolsarPro();
         }
-        if (!polsarProFile.exists()) {
+        if (!Files.exists(polsarProFile)) {
             // ask for location
             polsarProFile = Dialogs.requestFileForOpen("PolSARPro Location", false,
                                                        new SnapFileFilter("PolSARPro TCL", new String[]{".tcl"}, "PolSARPro"),
                                                        LAST_POLSARPRO_DIR_KEY);
         }
-        if (polsarProFile.exists()) {
+        if (Files.exists(polsarProFile)) {
             externalExecute(polsarProFile, tclFile);
 
             // save location
-            pref.put(PolsarProPathStr, polsarProFile.getAbsolutePath());
+            pref.put(PolsarProPathStr, polsarProFile.toAbsolutePath().toString());
         }
     }
 
-    private static void externalExecute(final File prog, final File tclWishFile) {
+    private static void externalExecute(final Path prog, final Path tclWishFile) {
 
         final Thread worker = new Thread() {
 
@@ -92,17 +99,17 @@ public class LaunchPolsarProAction extends AbstractAction {
             public void run() {
                 try {
 
-                    if (tclWishFile.exists()) {
-                        if (prog.exists()) {
-                            String command = tclWishFile.getAbsolutePath() + ' ' + '"' + prog.getAbsolutePath() + '"';
+                    if (Files.exists(tclWishFile)) {
+                        if (Files.exists(prog)) {
+                            String command = tclWishFile.toAbsolutePath().toString() + ' ' + '"' + prog.toAbsolutePath() + '"';
                             SystemUtils.LOG.info("Launching PolSARPro: " + command);
-                            final Process proc = Runtime.getRuntime().exec(command, null, new File(prog.getParent()));
+                            final Process proc = Runtime.getRuntime().exec(command, null,prog.getParent().toFile());
 
                             outputTextBuffers(new BufferedReader(new InputStreamReader(proc.getInputStream())));
                             outputTextBuffers(new BufferedReader(new InputStreamReader(proc.getErrorStream())));
                         }
                         else {
-                            Dialogs.showError("The file: " + prog.getAbsolutePath() + " does not exist.");
+                            Dialogs.showError("The file: " + prog.toAbsolutePath() + " does not exist.");
                         }
                     }
                     else {
@@ -116,38 +123,38 @@ public class LaunchPolsarProAction extends AbstractAction {
         worker.start();
     }
 
-    private static File findTCLWish() {
-        File progFiles = new File("C:\\Program Files (x86)\\TCL\\bin");
-        if (!progFiles.exists())
-            progFiles = new File("C:\\Program Files\\TCL\\bin");
-        if (!progFiles.exists())
-            progFiles = new File("C:\\TCL\\bin");
-        if (progFiles.exists()) {
-            final File[] files = progFiles.listFiles();
+    private static Path findTCLWish() {
+        Path progFiles = Path.of("C:\\Program Files (x86)\\TCL\\bin");
+        if (!Files.exists(progFiles))
+            progFiles = Path.of("C:\\Program Files\\TCL\\bin");
+        if (!Files.exists(progFiles))
+            progFiles = Path.of("C:\\TCL\\bin");
+        if (Files.exists(progFiles)) {
+            final Collection<Path> files = IOHelper.listFiles(progFiles);
             if(files != null) {
-                for (File file : files) {
-                    final String name = file.getName().toLowerCase();
+                for (Path file : files) {
+                    final String name = file.getFileName().toString().toLowerCase();
                     if (name.equals("wish.exe")) {
                         return file;
                     }
                 }
             }
         }
-        return new File("");
+        return Path.of("");
     }
 
-    private static File findPolsarPro() {
-        File progFiles = new File("C:\\Program Files (x86)");
-        if (!progFiles.exists())
-            progFiles = new File("C:\\Program Files");
-        if (progFiles.exists()) {
-            final File[] progs = progFiles.listFiles(new PolsarFileFilter());
+    private static Path findPolsarPro() {
+        Path progFiles = Path.of("C:\\Program Files (x86)");
+        if (!Files.exists(progFiles))
+            progFiles = Path.of("C:\\Program Files");
+        if (Files.exists(progFiles)) {
+            final Collection<Path> progs = IOHelper.listFiles(progFiles,new PolsarFileFilter());
             if(progs != null) {
-                for (File prog : progs) {
-                    final File[] fileList = prog.listFiles(new PolsarFileFilter());
+                for (Path prog : progs) {
+                    final Collection<Path> fileList = IOHelper.listFiles(prog,new PolsarFileFilter());
                     if(fileList != null) {
-                        for (File file : fileList) {
-                            if (file.getName().toLowerCase().endsWith("tcl")) {
+                        for (Path file : fileList) {
+                            if (file.getFileName().toString().toLowerCase().endsWith("tcl")) {
                                 return file;
                             }
                         }
@@ -155,14 +162,14 @@ public class LaunchPolsarProAction extends AbstractAction {
                 }
             }
         }
-        return new File("");
+        return Path.of("");
     }
 
-    private static class PolsarFileFilter implements FilenameFilter {
+    private static class PolsarFileFilter implements Predicate<Path> {
 
-        public boolean accept(File dir, String name) {
+        public boolean test(Path dir) {
 
-            return name.toLowerCase().startsWith("polsar");
+            return dir.getFileName().toString().toLowerCase().startsWith("polsar");
         }
     }
 
