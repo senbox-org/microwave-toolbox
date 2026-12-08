@@ -2,6 +2,7 @@ package eu.esa.sar.iogdal.iceye;
 
 import com.bc.ceres.core.ProgressMonitor;
 
+import com.bc.ceres.core.runtime.internal.IOHelper;
 import eu.esa.sar.commons.io.JSONProductDirectory;
 import eu.esa.sar.commons.io.SARReader;
 import eu.esa.sar.commons.product.Missions;
@@ -9,6 +10,7 @@ import it.geosolutions.imageioimpl.plugins.tiff.TIFFIFD;
 import it.geosolutions.imageioimpl.plugins.tiff.TIFFImageMetadata;
 import it.geosolutions.imageioimpl.plugins.tiff.TIFFImageReader;
 
+import org.esa.snap.core.util.ImageUtils;
 import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import org.esa.snap.engine_utilities.datamodel.Unit;
 import org.esa.snap.engine_utilities.datamodel.AbstractMetadata.DopplerCentroidCoefficientList;
@@ -37,10 +39,10 @@ import org.esa.snap.core.datamodel.Product;
 import javax.imageio.ImageIO;
 import javax.imageio.ImageReader;
 import javax.imageio.stream.ImageInputStream;
-import java.io.File;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.Iterator;
 
@@ -71,10 +73,8 @@ public abstract class IceyeAMLCPXProductReader extends SARReader {
                 throw new IllegalFileFormatException("File could not be interpreted by the reader.");
             }
 
-            final File inputFile = inputPath.toFile();
-
             // Use ImageIO only for metadata extraction from TIFF tags
-            inputStream = ImageIO.createImageInputStream(inputFile);
+            inputStream = ImageUtils.getImageInputStream(inputPath);
             Iterator<ImageReader> readers = ImageIO.getImageReaders(inputStream);
             TIFFImageReader tiffReader = null;
             while (readers.hasNext()) {
@@ -127,12 +127,12 @@ public abstract class IceyeAMLCPXProductReader extends SARReader {
             imageWidth = rootIFD.getTIFFField(IceyeConstants.TIFFTagImageLength).getAsInt(0);
             String productType = (String) getFromJSON(IceyeConstants.product_type);
 
-            Product product = new Product(inputFile.getName(), productType, imageWidth, imageHeight, this);
-            product.setFileLocation(inputFile);
+            Product product = new Product(inputPath.getFileName().toString(), productType, imageWidth, imageHeight, this);
+            product.setFileLocation(inputPath);
 
             // Open via GDAL for raster data access
             ProductReader gdalReader = gdalReaderPlugIn.createReaderInstance();
-            bandProduct = gdalReader.readProductNodes(inputFile, null);
+            bandProduct = gdalReader.readProductNodes(inputPath, null);
 
             addMetadataToProduct(product);
             addBandsToProduct(product);
@@ -149,9 +149,9 @@ public abstract class IceyeAMLCPXProductReader extends SARReader {
             addDopplerCentroidCoefficients(product);
 
             product.setModified(false);
-            File qlFile = getQuicklookFile(inputFile);
+            final Path qlFile = getQuicklookFile(inputPath);
             if (qlFile != null)
-                addQuicklook(product, qlFile.getName().endsWith(IceyeConstants.qlk_png) ? IceyeConstants.Quicklook
+                addQuicklook(product, qlFile.getFileName().toString().endsWith(IceyeConstants.qlk_png) ? IceyeConstants.Quicklook
                         : IceyeConstants.Thumbnail, qlFile);
 
             return product;
@@ -163,13 +163,13 @@ public abstract class IceyeAMLCPXProductReader extends SARReader {
         return null;
     }
 
-    private File getQuicklookFile(File inputFile) {
-        File dir = inputFile.getParentFile();
-        File[] files = dir.listFiles();
-        if (files == null) return null;
+    private Path getQuicklookFile(Path inputFile) {
+        final Path dir = inputFile.getParent();
+        final Collection<Path> files = IOHelper.listFiles(dir);
+        if (files.isEmpty()) return null;
         for (String suffix : new String[] { IceyeConstants.qlk_png, IceyeConstants.thm_png }) {
-            for (File f : files) {
-                if (f.getName().toLowerCase().endsWith(suffix))
+            for (Path f : files) {
+                if (f.getFileName().toString().toLowerCase().endsWith(suffix))
                     return f;
             }
         }
@@ -264,7 +264,7 @@ public abstract class IceyeAMLCPXProductReader extends SARReader {
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.line_time_interval, 1 / prf);
         addMetaMHz(absRoot, AbstractMetadata.radar_frequency, IceyeConstants.radar_frequency);
 
-        double totalSize = product.getFileLocation().length() / (1024.0f * 1024.0f);
+        double totalSize = product.getFileLocation().toFile().length() / (1024.0f * 1024.0f);
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.TOT_SIZE, totalSize);
 
         addMetaLong(absRoot, AbstractMetadata.num_samples_per_line, IceyeConstants.num_samples_per_line);

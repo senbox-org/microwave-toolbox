@@ -23,7 +23,6 @@ import org.esa.snap.core.datamodel.Band;
 import org.esa.snap.core.datamodel.Product;
 import org.esa.snap.core.datamodel.ProductData;
 
-import java.io.File;
 import java.io.IOException;
 import java.nio.file.Path;
 
@@ -42,15 +41,14 @@ public class CosmoSkymedGDALReader extends SARReader {
     protected Product readProductNodesImpl() throws IOException {
         try {
             final Path inputPath = getPathFromInput(getInput());
-            final File inputFile = inputPath.toFile();
 
-            final File metadataFile;
-            if (inputFile.getName().toLowerCase().endsWith(".tif")) {
+            final Path metadataFile;
+            if (inputPath.getFileName().toString().toLowerCase().endsWith(".tif")) {
                 metadataFile = inputPath.getParent()
-                        .resolve(inputFile.getName().replace(".IMG.tif", ".attribs.xml"))
-                        .toFile();
+                        .resolve(inputPath.getFileName().toString().replace(".IMG.tif", ".attribs.xml"))
+                        ;
             } else {
-                metadataFile = inputFile;
+                metadataFile = inputPath;
             }
 
             dataDir = new CosmoSkymedGDALProductDirectory(metadataFile);

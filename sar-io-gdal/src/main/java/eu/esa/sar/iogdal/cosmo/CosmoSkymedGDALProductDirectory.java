@@ -15,6 +15,7 @@
  */
 package eu.esa.sar.iogdal.cosmo;
 
+import com.bc.ceres.core.runtime.internal.IOHelper;
 import eu.esa.sar.commons.io.SARReader;
 import eu.esa.sar.commons.io.XMLProductDirectory;
 import org.esa.snap.core.dataio.ProductReader;
@@ -40,11 +41,13 @@ import org.jdom2.Document;
 import org.jdom2.Element;
 
 import java.awt.*;
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.io.IOException;
 import java.io.InputStream;
 import java.text.DateFormat;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 
 /**
@@ -63,7 +66,7 @@ public class CosmoSkymedGDALProductDirectory extends XMLProductDirectory {
     private static final GTiffDriverProductReaderPlugIn gdalGTiffPlugIn = new GTiffDriverProductReaderPlugIn();
     private final List<Product> bandProducts = new ArrayList<>();
 
-    public CosmoSkymedGDALProductDirectory(final File headerFile) {
+    public CosmoSkymedGDALProductDirectory(final Path headerFile) {
         super(headerFile);
     }
 
@@ -80,8 +83,8 @@ public class CosmoSkymedGDALProductDirectory extends XMLProductDirectory {
     protected void addImageFile(final String imgPath, final MetadataElement newRoot) throws IOException {
         final String name = getBandFileNameFromImage(imgPath).toLowerCase();
         if ((name.endsWith("tif") || name.endsWith("tiff")) && !name.contains("_browse") && !name.contains(".qlk.")) {
-            final File file = getBaseDir().toPath().resolve(imgPath).toFile();
-            if (file.exists() && file.length() > 0) {
+            final Path file = getBaseDir().resolve(imgPath);
+            if (Files.exists(file) && Files.size(file) > 0) {
                 final ProductReader gdalReader = gdalGTiffPlugIn.createReaderInstance();
                 final Product bandProduct = gdalReader.readProductNodes(file, null);
                 bandProduct.setName(name);
@@ -192,7 +195,7 @@ public class CosmoSkymedGDALProductDirectory extends XMLProductDirectory {
         if (img != null) convert(img);
         if (lrhm != null) convert(lrhm);
 
-        productName = productInputFile.getName().substring(0, productInputFile.getName().lastIndexOf('.'));
+        productName = productInputFile.getFileName().toString().substring(0, productInputFile.getFileName().toString().lastIndexOf('.'));
         productType = rootElem.getAttributeString("Product Type");
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.PRODUCT, productName);
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.SPH_DESCRIPTOR, rootElem.getAttributeString("Product Type"));
@@ -282,13 +285,13 @@ public class CosmoSkymedGDALProductDirectory extends XMLProductDirectory {
         addOrbitStateVectors(absRoot, rootElem);
     }
 
-    private static void addDeliveryNote(final MetadataElement origMeta, final File folder) {
+    private static void addDeliveryNote(final MetadataElement origMeta, final Path folder) {
         try {
-            File dnFile = null;
-            final File[] files = folder.listFiles();
+            Path dnFile = null;
+            final Collection<Path> files = IOHelper.listFiles(folder);
             if (files != null) {
-                for (File f : files) {
-                    final String name = f.getName().toLowerCase();
+                for (Path f : files) {
+                    final String name = f.getFileName().toString().toLowerCase();
                     if (name.startsWith("dfdn") && name.endsWith("xml")) {
                         dnFile = f;
                         break;

@@ -25,7 +25,8 @@ import org.esa.snap.engine_utilities.gpf.TestProcessor;
 import org.junit.Before;
 import org.junit.Test;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 import static org.junit.Assume.assumeTrue;
 
@@ -34,29 +35,29 @@ import static org.junit.Assume.assumeTrue;
  */
 public class TestCosmoSkymedGDALReader extends ReaderTest {
 
-    public final static File inputSM_GeoTiff_1B_tif = new File(TestData.inputSAR + "Cosmo/STRIPMAP/HH_Level_1B_TIFF/CSG_SSAR1_DGM_B_0101_STR_012_HH_RD_F_20200921215026_20200921215032_1_F_09S_Z19_N00.IMG.tif");
-    public final static File inputSM_GeoTiff_1B_xml = new File(TestData.inputSAR + "Cosmo/STRIPMAP/HH_Level_1B_TIFF/CSG_SSAR1_DGM_B_0101_STR_012_HH_RD_F_20200921215026_20200921215032_1_F_09S_Z19_N00.attribs.xml");
-    public final static File inputSM_GeoTiff_1C_tif = new File(TestData.inputSAR + "Cosmo/STRIPMAP/HH_Level_1C_GeoTIFF/CSG_SSAR1_GEC_B_0101_STR_012_HH_RD_F_20200921215026_20200921215032_1_F_09S_Z19_N00.IMG.tif");
+    public final static Path inputSM_GeoTiff_1B_tif = Path.of(TestData.inputSAR + "Cosmo/STRIPMAP/HH_Level_1B_TIFF/CSG_SSAR1_DGM_B_0101_STR_012_HH_RD_F_20200921215026_20200921215032_1_F_09S_Z19_N00.IMG.tif");
+    public final static Path inputSM_GeoTiff_1B_xml = Path.of(TestData.inputSAR + "Cosmo/STRIPMAP/HH_Level_1B_TIFF/CSG_SSAR1_DGM_B_0101_STR_012_HH_RD_F_20200921215026_20200921215032_1_F_09S_Z19_N00.attribs.xml");
+    public final static Path inputSM_GeoTiff_1C_tif = Path.of(TestData.inputSAR + "Cosmo/STRIPMAP/HH_Level_1C_GeoTIFF/CSG_SSAR1_GEC_B_0101_STR_012_HH_RD_F_20200921215026_20200921215032_1_F_09S_Z19_N00.IMG.tif");
 
-    public final static File inputSC_GeoTiff_DGM_tif = new File(TestData.inputSAR + "Cosmo/SCANSAR-1/HH_Level_1B_TIFF/CSG_SSAR1_DGM_B_0301_SC1_001_HH_RA_F_20200923102555_20200923102610_1_F_41N_Z18_N00.IMG.tif");
-    public final static File inputSC_GeoTiff_GEC_tif = new File(TestData.inputSAR + "Cosmo/SCANSAR-1/HH_Level_1C_GeoTIFF/CSG_SSAR1_GEC_B_0301_SC1_001_HH_RA_F_20200923102555_20200923102610_1_F_41N_Z18_N00.IMG.tif");
+    public final static Path inputSC_GeoTiff_DGM_tif = Path.of(TestData.inputSAR + "Cosmo/SCANSAR-1/HH_Level_1B_TIFF/CSG_SSAR1_DGM_B_0301_SC1_001_HH_RA_F_20200923102555_20200923102610_1_F_41N_Z18_N00.IMG.tif");
+    public final static Path inputSC_GeoTiff_GEC_tif = Path.of(TestData.inputSAR + "Cosmo/SCANSAR-1/HH_Level_1C_GeoTIFF/CSG_SSAR1_GEC_B_0301_SC1_001_HH_RA_F_20200923102555_20200923102610_1_F_41N_Z18_N00.IMG.tif");
 
-    public final static File inputNG_tif = new File(TestData.inputSAR + "Cosmo/NG/GEC_B_GeoTIFF_HH/CSG_SSAR2_GEC_B_0101_STR_020_HH_RD_F_20220925165358_20220925165404_1_F_53N_Z33_N00.IMG.tif");
+    public final static Path inputNG_tif = Path.of(TestData.inputSAR + "Cosmo/NG/GEC_B_GeoTIFF_HH/CSG_SSAR2_GEC_B_0101_STR_020_HH_RD_F_20220925165358_20220925165404_1_F_53N_Z33_N00.IMG.tif");
 
     private final static String inputCosmo = SARTests.inputPathProperty + "SAR/Cosmo/";
-    private final static File[] rootPathsCosmoSkymed = SARTests.loadFilePath(inputCosmo);
+    private final static Path[] rootPathsCosmoSkymed = SARTests.loadFilePath(inputCosmo);
 
     private final String[] exceptionExemptions = {"not supported"};
 
     @Before
     public void setUp() {
         // If the file does not exist: the test will be ignored
-        assumeTrue(inputSM_GeoTiff_1B_tif + " not found", inputSM_GeoTiff_1B_tif.exists());
-        assumeTrue(inputSM_GeoTiff_1B_xml + " not found", inputSM_GeoTiff_1B_xml.exists());
-        assumeTrue(inputSM_GeoTiff_1C_tif + " not found", inputSM_GeoTiff_1C_tif.exists());
+        assumeTrue(inputSM_GeoTiff_1B_tif + " not found", Files.exists(inputSM_GeoTiff_1B_tif));
+        assumeTrue(inputSM_GeoTiff_1B_xml + " not found", Files.exists(inputSM_GeoTiff_1B_xml));
+        assumeTrue(inputSM_GeoTiff_1C_tif + " not found", Files.exists(inputSM_GeoTiff_1C_tif));
 
-        assumeTrue(inputSC_GeoTiff_DGM_tif + " not found", inputSC_GeoTiff_DGM_tif.exists());
-        assumeTrue(inputSC_GeoTiff_GEC_tif + " not found", inputSC_GeoTiff_GEC_tif.exists());
+        assumeTrue(inputSC_GeoTiff_DGM_tif + " not found", Files.exists(inputSC_GeoTiff_DGM_tif));
+        assumeTrue(inputSC_GeoTiff_GEC_tif + " not found", Files.exists(inputSC_GeoTiff_GEC_tif));
     }
 
     public TestCosmoSkymedGDALReader() {
@@ -66,7 +67,7 @@ public class TestCosmoSkymedGDALReader extends ReaderTest {
     @Test
     @STTM("SNAP-2602")
     public void testOpeningSM_GeoTiff_1B_tif() throws Exception {
-        Product prod = testReader(inputSM_GeoTiff_1B_tif.toPath());
+        Product prod = testReader(inputSM_GeoTiff_1B_tif);
 
         final ProductValidator validator = new ProductValidator(prod);
         validator.validateProduct();
@@ -78,7 +79,7 @@ public class TestCosmoSkymedGDALReader extends ReaderTest {
     @Test
     @STTM("SNAP-2602")
     public void testOpeningSM_GeoTiff_1B_xml() throws Exception {
-        Product prod = testReader(inputSM_GeoTiff_1B_xml.toPath());
+        Product prod = testReader(inputSM_GeoTiff_1B_xml);
 
         final ProductValidator validator = new ProductValidator(prod);
         validator.validateProduct();
@@ -90,7 +91,7 @@ public class TestCosmoSkymedGDALReader extends ReaderTest {
     @Test
     @STTM("SNAP-2602")
     public void testOpeningSM_GeoTiff_1C_tif() throws Exception {
-        Product prod = testReader(inputSM_GeoTiff_1C_tif.toPath());
+        Product prod = testReader(inputSM_GeoTiff_1C_tif);
 
         final ProductValidator validator = new ProductValidator(prod);
         validator.validateProduct();
@@ -102,7 +103,7 @@ public class TestCosmoSkymedGDALReader extends ReaderTest {
     @Test
     @STTM("SNAP-2602")
     public void testOpeningSC_GeoTiff_DGM_tif() throws Exception {
-        Product prod = testReader(inputSC_GeoTiff_DGM_tif.toPath());
+        Product prod = testReader(inputSC_GeoTiff_DGM_tif);
 
         final ProductValidator validator = new ProductValidator(prod);
         validator.validateProduct();
@@ -114,7 +115,7 @@ public class TestCosmoSkymedGDALReader extends ReaderTest {
     @Test
     @STTM("SNAP-2602")
     public void testOpeningSC_GeoTiff_GEC_tif() throws Exception {
-        Product prod = testReader(inputSC_GeoTiff_GEC_tif.toPath());
+        Product prod = testReader(inputSC_GeoTiff_GEC_tif);
 
         final ProductValidator validator = new ProductValidator(prod);
         validator.validateProduct();
@@ -125,9 +126,9 @@ public class TestCosmoSkymedGDALReader extends ReaderTest {
 
     @Test
     public void testOpeningNG_GeoTiff_GEC_tif() throws Exception {
-        if (!inputNG_tif.exists())
+        if (!Files.exists(inputNG_tif))
             return;
-        Product prod = testReader(inputNG_tif.toPath());
+        Product prod = testReader(inputNG_tif);
 
         final ProductValidator validator = new ProductValidator(prod);
         validator.validateProduct();

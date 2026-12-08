@@ -45,7 +45,8 @@ import ucar.nc2.NetcdfFile;
 import ucar.nc2.Variable;
 
 import java.awt.*;
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.io.IOException;
 import java.io.InputStream;
 import java.text.DateFormat;
@@ -78,7 +79,7 @@ public class BiomassProductDirectory extends XMLProductDirectory {
     private String productName = "";
     private String productType = "";
     private String annotationName = "";
-    private File netCDFLUTFile;
+    private Path netCDFLUTFile;
     private double firstSampleSlantRangeTime;
     private double lastSampleSlantRangeTime;
 
@@ -104,7 +105,7 @@ public class BiomassProductDirectory extends XMLProductDirectory {
         }
     }
 
-    public BiomassProductDirectory(final File inputFile) {
+    public BiomassProductDirectory(final Path inputFile) {
         super(inputFile);
     }
 
@@ -120,11 +121,11 @@ public class BiomassProductDirectory extends XMLProductDirectory {
                 }
             }
         }
-        return productInputFile.getName();
+        return productInputFile.getFileName().toString();
     }
 
-    private static ZipEntry findInZip(final File file, final String prefix, final String suffix, final String contains, final String exclude) {
-        try (final ZipFile productZip = new ZipFile(file, ZipFile.OPEN_READ)) {
+    private static ZipEntry findInZip(final Path file, final String prefix, final String suffix, final String contains, final String exclude) {
+        try (final ZipFile productZip = new ZipFile(file.toFile(), ZipFile.OPEN_READ)) {
 
             final Optional<? extends ZipEntry> result = productZip.stream()
                     .filter(ze -> !ze.isDirectory())
@@ -155,7 +156,7 @@ public class BiomassProductDirectory extends XMLProductDirectory {
                 data.reader = readerPlugin.createReaderInstance();
 
                 if (isCompressed()) {
-                    String zipPath = getBaseDir().getAbsolutePath().replace("\\", "/");
+                    String zipPath = getBaseDir().toAbsolutePath().toString().replace("\\", "/");
                     String entryPath = imgPath;
                     if (entryPath.startsWith(zipPath)) {
                         entryPath = entryPath.substring(zipPath.length());
@@ -183,8 +184,8 @@ public class BiomassProductDirectory extends XMLProductDirectory {
                     // Don't gate on InputStream.available(): it is allowed to return 0 for a
                     // perfectly valid file, which would silently drop the band (and the stream
                     // was leaked on the success path). Check the file directly instead.
-                    final File imgFile = productDir.getFile(imgPath);
-                    if (imgFile == null || !imgFile.exists() || imgFile.length() <= 0) {
+                    final Path imgFile = productDir.getFile(imgPath);
+                    if (imgFile == null || !Files.exists(imgFile) || Files.size(imgFile) <= 0) {
                         SystemUtils.LOG.warning("BIOMASS: measurement file missing or empty, skipping: " + imgPath);
                         return;
                     }
@@ -785,7 +786,7 @@ public class BiomassProductDirectory extends XMLProductDirectory {
         return commonMetadataAvailable;
     }
 
-    private File findNetCDFLUTFile(final String[] filenames, final String annotFolder) throws IOException {
+    private Path findNetCDFLUTFile(final String[] filenames, final String annotFolder) throws IOException {
         for (String metadataFile : filenames) {
             if (metadataFile.endsWith(".nc")) { // netcdf annotations
                 return getFile(annotFolder + '/' + metadataFile);
@@ -1161,7 +1162,7 @@ public class BiomassProductDirectory extends XMLProductDirectory {
     protected void addTiePointGrids(final Product product) {
 
         if(netCDFLUTFile != null) {
-            try (final NetcdfFile netcdfFile = NetcdfFile.open(netCDFLUTFile.getAbsolutePath())) {
+            try (final NetcdfFile netcdfFile = NetcdfFile.open(netCDFLUTFile.toAbsolutePath().toString())) {
                 final List<Variable> rasters = readNetCDFLUT(netcdfFile);
                 for(Variable variable : rasters) {
                     try {

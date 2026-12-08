@@ -46,8 +46,8 @@ import org.json.simple.parser.JSONParser;
 
 import java.awt.*;
 import java.io.BufferedReader;
-import java.io.File;
-import java.io.FileReader;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.io.IOException;
 import java.io.InputStream;
 import java.text.DateFormat;
@@ -90,7 +90,7 @@ public class Sentinel1GDALProductDirectory extends XMLProductDirectory {
         }
     }
 
-    public Sentinel1GDALProductDirectory(final File inputFile) {
+    public Sentinel1GDALProductDirectory(final Path inputFile) {
         super(inputFile);
     }
 
@@ -237,9 +237,9 @@ public class Sentinel1GDALProductDirectory extends XMLProductDirectory {
     private void addProductInfoJSON(final MetadataElement origProdRoot) throws IOException {
         if(productDir.exists("productInfo.json")) {
             try {
-                final File productInfoFile = productDir.getFile("productInfo.json");
-                if(productInfoFile.length() > 0) {
-                    final BufferedReader streamReader = new BufferedReader(new FileReader(productInfoFile.getPath()));
+                final Path productInfoFile = productDir.getFile("productInfo.json");
+                if (Files.size(productInfoFile) > 0) {
+                    final BufferedReader streamReader = Files.newBufferedReader(productInfoFile);
                     final JSONParser parser = new JSONParser();
                     final JSONObject json = (JSONObject) parser.parse(streamReader);
                     json.remove("filenameMap");

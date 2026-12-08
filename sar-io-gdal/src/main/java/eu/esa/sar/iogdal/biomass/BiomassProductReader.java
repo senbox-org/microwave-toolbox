@@ -25,7 +25,6 @@ import org.esa.snap.core.datamodel.ProductData;
 import org.esa.snap.core.datamodel.quicklooks.Quicklook;
 import org.esa.snap.core.util.SystemUtils;
 
-import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -78,14 +77,14 @@ public class BiomassProductReader extends SARReader {
             final Path inputPath = getPathFromInput(getInput());
             final boolean biopalEnabled = Boolean.getBoolean(BiomassProductReaderPlugIn.BIOPAL_READER_PROPERTY);
 
-            final File metadataFile;
+            final Path metadataFile;
             if (Files.isDirectory(inputPath)) {
-                final File found = readerPlugIn.findMetadataFile(inputPath.toAbsolutePath());
+                final Path found = readerPlugIn.findMetadataFile(inputPath.toAbsolutePath());
                 if (found != null) {
                     metadataFile = found;
                 } else if (biopalEnabled) {
                     // BioPAL output has no ESA header; the directory itself is the entry point.
-                    metadataFile = inputPath.toFile();
+                    metadataFile = inputPath;
                 } else {
                     throw new IOException("No BIOMASS product metadata file found in " + inputPath);
                 }
@@ -93,13 +92,13 @@ public class BiomassProductReader extends SARReader {
                 if (!Files.exists(inputPath)) {
                     throw new IOException(inputPath + " not found");
                 }
-                metadataFile = inputPath.toFile();
+                metadataFile = inputPath;
             }
 
             // Route to the correct directory class based on the product prefix.
             // BIO_FP = Level 2 geophysical (Forest Height / Disturbance / Ground Notch / AGB);
             // BIO_S  = Level 1 SAR (SCS, DGM, STA); anything else (only when opted in) = BioPAL.
-            final String fname = metadataFile.getName().toLowerCase();
+            final String fname = metadataFile.getFileName().toString().toLowerCase();
             if (fname.startsWith("bio_fp_")) {
                 dataDir = new BiomassL2ProductDirectory(metadataFile);
             } else if (biopalEnabled && !fname.startsWith("bio_s")) {
@@ -130,7 +129,7 @@ public class BiomassProductReader extends SARReader {
         return null;
     }
 
-    private File getQuicklookFile() {
+    private Path getQuicklookFile() {
         try {
             final String previewFolder = dataDir.getRootFolder() + "preview/";
 

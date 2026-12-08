@@ -20,10 +20,10 @@ import eu.esa.sar.commons.test.ReaderTest;
 import eu.esa.sar.commons.test.TestData;
 import org.esa.snap.core.datamodel.Product;
 import org.junit.Before;
-import org.junit.Ignore;
 import org.junit.Test;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 import static org.junit.Assume.assumeTrue;
 
@@ -35,23 +35,23 @@ import static org.junit.Assume.assumeTrue;
 public class TestBiomassProductReader extends ReaderTest {
 
     private static String pathPrefix = TestData.inputSAR;
-    public final static File input_L1B_DGM = new File(pathPrefix+"BIOMASS/L1A_and_L1B/BIO_S1_DGM__1S_20170101T060309_20170101T060330_I_G03_M03_C03_T010_F001_01_D0NNQP/bio_s1_dgm__1s_20170101t060309_20170101t060330_i_g03_m03_c03_t010_f001_01_d0nnqp.xml");
+    public final static Path input_L1B_DGM = Path.of(pathPrefix+"BIOMASS/L1A_and_L1B/BIO_S1_DGM__1S_20170101T060309_20170101T060330_I_G03_M03_C03_T010_F001_01_D0NNQP/bio_s1_dgm__1s_20170101t060309_20170101t060330_i_g03_m03_c03_t010_f001_01_d0nnqp.xml");
 
-    public final static File input_L1B_DGM_ZIP = new File(pathPrefix+"BIOMASS/L1A_and_L1B/BIO_S1_DGM__1S_20170101T060309_20170101T060330_I_G03_M03_C03_T010_F001_01_D0NNQP.zip");
-    public final static File input_L1B_DGM_Folder = new File(pathPrefix+"BIOMASS/L1A_and_L1B/BIO_S1_DGM__1S_20170101T060309_20170101T060330_I_G03_M03_C03_T010_F001_01_D0NNQP");
+    public final static Path input_L1B_DGM_ZIP = Path.of(pathPrefix+"BIOMASS/L1A_and_L1B/BIO_S1_DGM__1S_20170101T060309_20170101T060330_I_G03_M03_C03_T010_F001_01_D0NNQP.zip");
+    public final static Path input_L1B_DGM_Folder = Path.of(pathPrefix+"BIOMASS/L1A_and_L1B/BIO_S1_DGM__1S_20170101T060309_20170101T060330_I_G03_M03_C03_T010_F001_01_D0NNQP");
 
-    public final static File input_L1A_SCS = new File(pathPrefix+"BIOMASS/L1A_and_L1B/BIO_S1_SCS__1S_20170101T060309_20170101T060330_I_G03_M03_C03_T010_F001_01_D0NNPU/bio_s1_scs__1s_20170101t060309_20170101t060330_i_g03_m03_c03_t010_f001_01_d0nnpu.xml");
+    public final static Path input_L1A_SCS = Path.of(pathPrefix+"BIOMASS/L1A_and_L1B/BIO_S1_SCS__1S_20170101T060309_20170101T060330_I_G03_M03_C03_T010_F001_01_D0NNPU/bio_s1_scs__1s_20170101t060309_20170101t060330_i_g03_m03_c03_t010_f001_01_d0nnpu.xml");
 
-    public final static File input_L1C_IntPhase_SCS = new File(pathPrefix+"BIOMASS/L1C_INT_phase/BIO_S2_STA__1S_20170125T163833_20170125T163900_T_G03_M03_C03_T000_F001_01_CYW6AO/bio_s2_sta__1s_20170125t163833_20170125t163900_t_g03_m03_c03_t000_f001_01_cyw6ao.xml");
+    public final static Path input_L1C_IntPhase_SCS = Path.of(pathPrefix+"BIOMASS/L1C_INT_phase/BIO_S2_STA__1S_20170125T163833_20170125T163900_T_G03_M03_C03_T000_F001_01_CYW6AO/bio_s2_sta__1s_20170125t163833_20170125t163900_t_g03_m03_c03_t000_f001_01_cyw6ao.xml");
 
     final static ProductValidator.Options productOptions = new ProductValidator.Options();
 
     @Before
     public void setUp() {
         // If the file does not exist: the test will be ignored
-        assumeTrue(input_L1B_DGM + " not found", input_L1B_DGM.exists());
-        assumeTrue(input_L1B_DGM_ZIP + " not found", input_L1B_DGM_ZIP.exists());
-        assumeTrue(input_L1A_SCS + " not found", input_L1A_SCS.exists());
+        assumeTrue(input_L1B_DGM + " not found", Files.exists(input_L1B_DGM));
+        assumeTrue(input_L1B_DGM_ZIP + " not found", Files.exists(input_L1B_DGM_ZIP));
+        assumeTrue(input_L1A_SCS + " not found", Files.exists(input_L1A_SCS));
     }
 
     public TestBiomassProductReader() {
@@ -61,7 +61,7 @@ public class TestBiomassProductReader extends ReaderTest {
 
     @Test
     public void testOpeningFileDGM() throws Exception {
-        try(Product prod = testReader(input_L1B_DGM.toPath())) {
+        try(Product prod = testReader(input_L1B_DGM)) {
 
             final ProductValidator validator = new ProductValidator(prod, productOptions);
             validator.validateProduct();
@@ -73,7 +73,7 @@ public class TestBiomassProductReader extends ReaderTest {
 
     @Test
     public void testOpeningZipDGM() throws Exception {
-        try(Product prod = testReader(input_L1B_DGM_ZIP.toPath())) {
+        try(Product prod = testReader(input_L1B_DGM_ZIP)) {
 
             final ProductValidator validator = new ProductValidator(prod);
             validator.validateProduct();
@@ -85,7 +85,7 @@ public class TestBiomassProductReader extends ReaderTest {
 
     @Test
     public void testOpeningFolderDGM() throws Exception {
-        try(Product prod = testReader(input_L1B_DGM_Folder.toPath())) {
+        try(Product prod = testReader(input_L1B_DGM_Folder)) {
 
             final ProductValidator validator = new ProductValidator(prod);
             validator.validateProduct();
@@ -97,7 +97,7 @@ public class TestBiomassProductReader extends ReaderTest {
 
     @Test
     public void testOpeningFile_L1A_SCS() throws Exception {
-        try(Product prod = testReader(input_L1A_SCS.toPath())) {
+        try(Product prod = testReader(input_L1A_SCS)) {
 
             final ProductValidator validator = new ProductValidator(prod, productOptions);
             validator.validateProduct();
@@ -109,7 +109,7 @@ public class TestBiomassProductReader extends ReaderTest {
 
     @Test
     public void testOpeningFile_L1C_SCS() throws Exception {
-        try(Product prod = testReader(input_L1C_IntPhase_SCS.toPath())) {
+        try(Product prod = testReader(input_L1C_IntPhase_SCS)) {
 
             final ProductValidator validator = new ProductValidator(prod, productOptions);
             validator.validateProduct();

@@ -15,6 +15,7 @@
  */
 package eu.esa.sar.iogdal.biomass;
 
+import com.bc.ceres.core.runtime.internal.IOHelper;
 import eu.esa.sar.commons.io.SARFileFilter;
 import eu.esa.sar.commons.io.SARProductReaderPlugIn;
 import org.esa.snap.core.dataio.DecodeQualification;
@@ -23,9 +24,9 @@ import org.esa.snap.core.util.io.SnapFileFilter;
 import org.esa.snap.engine_utilities.gpf.ReaderUtils;
 import org.esa.snap.engine_utilities.util.ZipUtils;
 
-import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Collection;
 import java.util.Locale;
 
 /**
@@ -56,7 +57,7 @@ public class BiomassProductReaderPlugIn implements SARProductReaderPlugIn {
     static final String BIOPAL_READER_PROPERTY = "biomass.biopal.reader";
     private static final int BIOPAL_SCAN_MAX_DEPTH = 4;
 
-    private final static Class[] VALID_INPUT_TYPES = new Class[]{Path.class, File.class, String.class};
+    private final static Class[] VALID_INPUT_TYPES = new Class[]{Path.class, Path.class, String.class};
 
     private final static String ANNOTATION = "annotation";
     private final static String MEASUREMENT = "measurement";
@@ -96,10 +97,10 @@ public class BiomassProductReaderPlugIn implements SARProductReaderPlugIn {
 
     private DecodeQualification getOfficialQualification(final Path path) {
         if (Files.isDirectory(path)) {
-            final File[] files = path.toFile().listFiles();
+            final Collection<Path> files = IOHelper.listFiles(path);
             if (files == null) return DecodeQualification.UNABLE;
-            for (final File file : files) {
-                final String filename = file.getName().toLowerCase();
+            for (Path file : files) {
+                final String filename = file.getFileName().toString().toLowerCase();
                 if (hasBiomassPrefix(filename) && filename.endsWith(PRODUCT_EXT.toLowerCase())) {
                     return DecodeQualification.INTENDED;
                 }
@@ -115,7 +116,7 @@ public class BiomassProductReaderPlugIn implements SARProductReaderPlugIn {
             if (filename.endsWith(".zip") && hasBiomassPrefix(filename)) {
                 // Check each candidate prefix in the zip's entries.
                 for (final String prefix : PRODUCT_PREFIXES) {
-                    if (ZipUtils.findInZip(path.toFile(), prefix.toLowerCase(), PRODUCT_EXT.toLowerCase())) {
+                    if (ZipUtils.findInZip(path, prefix.toLowerCase(), PRODUCT_EXT.toLowerCase())) {
                         return DecodeQualification.INTENDED;
                     }
                 }
@@ -127,24 +128,21 @@ public class BiomassProductReaderPlugIn implements SARProductReaderPlugIn {
 
     /** True when the input is, or contains, a BioPAL product GeoTIFF (AGB/FH/FD). Bounded scan. */
     private static boolean looksLikeBioPAL(final Path path) {
-        final File f = path.toFile();
-        if (f.isFile()) {
-            return BiomassBioPALProductDirectory.classify(f.getName()) != null;
+        if (Files.isRegularFile(path)) {
+            return BiomassBioPALProductDirectory.classify(path.getFileName().toString()) != null;
         }
-        return f.isDirectory() && containsBioPALProduct(f, 0);
+        return Files.isDirectory(path) && containsBioPALProduct(path, 0);
     }
 
-    private static boolean containsBioPALProduct(final File dir, final int depth) {
+    private static boolean containsBioPALProduct(final Path dir, final int depth) {
         if (depth > BIOPAL_SCAN_MAX_DEPTH) return false;
-        final File[] files = dir.listFiles();
+        final Collection<Path> files = IOHelper.listFiles(dir);
         if (files == null) return false;
-        for (final File f : files) {
-            if (f.isFile() && BiomassBioPALProductDirectory.classify(f.getName()) != null) {
+        for (final Path f : files) {
+            if (Files.isRegularFile(f) && BiomassBioPALProductDirectory.classify(f.getFileName().toString()) != null) {
                 return true;
             }
-        }
-        for (final File f : files) {
-            if (f.isDirectory() && containsBioPALProduct(f, depth + 1)) {
+            if (Files.isDirectory(f) && containsBioPALProduct(f, depth + 1)) {
                 return true;
             }
         }

@@ -16,6 +16,7 @@
 package eu.esa.sar.iogdal.qps;
 
 import com.bc.ceres.core.ProgressMonitor;
+import com.bc.ceres.core.runtime.internal.IOHelper;
 import eu.esa.sar.commons.io.SARReader;
 import org.esa.snap.core.dataio.ProductReader;
 import org.esa.snap.core.dataio.ProductReaderPlugIn;
@@ -23,19 +24,17 @@ import org.esa.snap.core.datamodel.Band;
 import org.esa.snap.core.datamodel.MetadataElement;
 import org.esa.snap.core.datamodel.Product;
 import org.esa.snap.core.datamodel.ProductData;
-import org.esa.snap.core.datamodel.VirtualBand;
 import org.esa.snap.core.util.ProductUtils;
 import org.esa.snap.core.util.SystemUtils;
 import org.esa.snap.dataio.gdal.reader.plugins.GTiffDriverProductReaderPlugIn;
 import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import org.esa.snap.engine_utilities.datamodel.Unit;
-import org.esa.snap.engine_utilities.eo.Constants;
 import org.esa.snap.engine_utilities.gpf.ReaderUtils;
 
-import java.io.File;
+import java.nio.file.Files;
 import java.io.IOException;
 import java.nio.file.Path;
-import java.text.DateFormat;
+import java.util.Collection;
 
 /**
  * Product reader for iQPS QPS-SAR GeoTIFF products.
@@ -73,8 +72,8 @@ public class QPSSARProductReader extends SARReader {
                 throw new IOException("Unable to read input: " + getInput());
             }
 
-            File inputFile = inputPath.toFile();
-            String fileName = inputFile.getName().toLowerCase();
+            Path inputFile = inputPath;
+            String fileName = inputFile.getFileName().toString().toLowerCase();
 
             // If given XML or JSON metadata file, find the associated TIFF
             if (fileName.endsWith(".xml") || fileName.endsWith(".json")) {
@@ -82,7 +81,7 @@ public class QPSSARProductReader extends SARReader {
                 if (inputFile == null) {
                     throw new IOException("No GeoTIFF file found for metadata: " + inputPath);
                 }
-                fileName = inputFile.getName().toLowerCase();
+                fileName = inputFile.getFileName().toString().toLowerCase();
             }
 
             if (!fileName.endsWith(".tif") && !fileName.endsWith(".tiff")) {
@@ -101,7 +100,7 @@ public class QPSSARProductReader extends SARReader {
             final int height = bandProduct.getSceneRasterHeight();
 
             // Determine product type from filename
-            final ProductInfo info = parseProductInfo(inputFile.getName());
+            final ProductInfo info = parseProductInfo(inputFile.getFileName().toString());
 
             final Product product = new Product(info.productName, info.productType, width, height);
             product.setFileLocation(inputFile);
@@ -138,22 +137,22 @@ public class QPSSARProductReader extends SARReader {
     /**
      * Find GeoTIFF file associated with a metadata file.
      */
-    private File findTiffFile(File metadataFile) {
-        File dir = metadataFile.getParentFile();
-        String baseName = metadataFile.getName();
+    private Path findTiffFile(Path metadataFile) {
+        final Path dir = metadataFile.getParent();
+        String baseName = metadataFile.getFileName().toString();
         baseName = baseName.substring(0, baseName.lastIndexOf('.'));
 
         // Try exact base name match
         for (String ext : new String[]{".tif", ".tiff"}) {
-            File tif = new File(dir, baseName + ext);
-            if (tif.exists()) return tif;
+            final Path tif = dir.resolve(baseName + ext);
+            if (Files.exists(tif)) return tif;
         }
 
         // Try finding any QPS-SAR TIFF in same directory
-        File[] files = dir.listFiles();
+        final Collection<Path> files = IOHelper.listFiles(dir);
         if (files != null) {
-            for (File f : files) {
-                String name = f.getName().toUpperCase();
+            for (Path f : files) {
+                String name = f.getFileName().toString().toUpperCase();
                 if (QPSSARProductReaderPlugIn.isQPSSAR(name) &&
                         (name.endsWith(".TIF") || name.endsWith(".TIFF"))) {
                     return f;
@@ -266,7 +265,7 @@ public class QPSSARProductReader extends SARReader {
         extractGdalMetadata(absRoot, gdalProduct);
 
         // Look for XML sidecar metadata
-        File inputFile = product.getFileLocation();
+        final Path inputFile = product.getFileLocation();
         if (inputFile != null) {
             loadSidecarMetadata(origProdRoot, absRoot, inputFile);
         }
@@ -296,19 +295,19 @@ public class QPSSARProductReader extends SARReader {
     /**
      * Look for XML or JSON sidecar metadata files alongside the TIFF.
      */
-    private void loadSidecarMetadata(MetadataElement origProdRoot, MetadataElement absRoot, File tiffFile) {
-        String baseName = tiffFile.getName();
+    private void loadSidecarMetadata(MetadataElement origProdRoot, MetadataElement absRoot, Path tiffFile) {
+        String baseName = tiffFile.getFileName().toString();
         baseName = baseName.substring(0, baseName.lastIndexOf('.'));
-        File dir = tiffFile.getParentFile();
+        final Path dir = tiffFile.getParent();
 
         // Try XML sidecar
-        File xmlFile = new File(dir, baseName + ".xml");
-        if (xmlFile.exists()) {
+        final Path xmlFile = dir.resolve(baseName + ".xml");
+        if (Files.exists(xmlFile)) {
             try {
-                final org.jdom2.Document xmlDoc = org.esa.snap.core.dataop.downloadable.XMLSupport.LoadXML(xmlFile.getAbsolutePath());
+                final org.jdom2.Document xmlDoc = org.esa.snap.core.dataop.downloadable.XMLSupport.LoadXML(xmlFile.toAbsolutePath().toString());
                 final org.jdom2.Element rootElement = xmlDoc.getRootElement();
                 org.esa.snap.engine_utilities.datamodel.metadata.AbstractMetadataIO.AddXMLMetadata(rootElement, origProdRoot);
-                SystemUtils.LOG.info("QPS-SAR: Loaded XML metadata from " + xmlFile.getName());
+                SystemUtils.LOG.info("QPS-SAR: Loaded XML metadata from " + xmlFile.getFileName());
             } catch (Exception e) {
                 SystemUtils.LOG.fine("Unable to read XML sidecar: " + e.getMessage());
             }

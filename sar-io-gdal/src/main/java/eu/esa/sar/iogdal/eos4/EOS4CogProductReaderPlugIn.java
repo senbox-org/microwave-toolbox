@@ -15,6 +15,7 @@
  */
 package eu.esa.sar.iogdal.eos4;
 
+import com.bc.ceres.core.runtime.internal.IOHelper;
 import eu.esa.sar.commons.io.SARFileFilter;
 import eu.esa.sar.commons.io.SARProductReaderPlugIn;
 import org.esa.snap.core.dataio.DecodeQualification;
@@ -23,8 +24,9 @@ import org.esa.snap.core.util.io.SnapFileFilter;
 import org.esa.snap.engine_utilities.gpf.ReaderUtils;
 import org.esa.snap.engine_utilities.util.ZipUtils;
 
-import java.io.File;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Collection;
 import java.util.Locale;
 
 /**
@@ -42,40 +44,40 @@ public class EOS4CogProductReaderPlugIn implements SARProductReaderPlugIn {
     private static final String[] FORMAT_NAMES = {"EOS-04"};
     private static final String[] FORMAT_FILE_EXTENSIONS = {".txt", ".zip"};
     private static final String PLUGIN_DESCRIPTION = "EOS-04 / RISAT COG Products";
-    private static final Class[] VALID_INPUT_TYPES = new Class[]{Path.class, File.class, String.class};
+    private static final Class[] VALID_INPUT_TYPES = new Class[]{Path.class, Path.class, String.class};
 
     @Override
     public DecodeQualification getDecodeQualification(final Object input) {
         final Path path = ReaderUtils.getPathFromInput(input);
         if (path == null) return DecodeQualification.UNABLE;
 
-        File file = path.toFile();
+        final Path file;
 
         // Check BAND_META.txt directly
-        if (file.isFile() && file.getName().equals(BAND_HEADER_NAME)) {
-            if (isEOS04Product(file) && hasGeoTiffImagery(file.getParentFile())) {
+        if (Files.isRegularFile(path) && path.getFileName().equals(BAND_HEADER_NAME)) {
+            if (isEOS04Product(path) && hasGeoTiffImagery(path.getParent())) {
                 return DecodeQualification.INTENDED;
             }
         }
 
         // Check directory containing BAND_META.txt
-        if (file.isDirectory()) {
-            File bandMeta = new File(file, BAND_HEADER_NAME);
-            if (bandMeta.exists() && isEOS04Product(bandMeta) && hasGeoTiffImagery(file)) {
+        if (Files.isDirectory(path)) {
+            Path bandMeta = path.resolve(BAND_HEADER_NAME);
+            if (Files.exists(bandMeta) && isEOS04Product(bandMeta) && hasGeoTiffImagery(path)) {
                 return DecodeQualification.INTENDED;
             }
         }
 
         // Check ZIP files
-        if (file.isFile() && file.getName().toLowerCase().endsWith(".zip")) {
-            if (ZipUtils.findInZip(file, "", BAND_HEADER_NAME, "") != null) {
+        if (Files.isRegularFile(path) && path.getFileName().toString().toLowerCase().endsWith(".zip")) {
+            if (ZipUtils.findInZip(path, "", BAND_HEADER_NAME, "") != null) {
                 return DecodeQualification.INTENDED;
             }
         }
 
         file = findMetadataFile(path.getParent());
-        if (file != null && file.isFile() && file.getName().equals(BAND_HEADER_NAME)) {
-            if (isEOS04Product(file) && hasGeoTiffImagery(file.getParentFile())) {
+        if (file != null && Files.isRegularFile(file) && file.getFileName().equals(BAND_HEADER_NAME)) {
+            if (isEOS04Product(file) && hasGeoTiffImagery(file.getParent())) {
                 return DecodeQualification.INTENDED;
             }
         }
@@ -87,7 +89,7 @@ public class EOS4CogProductReaderPlugIn implements SARProductReaderPlugIn {
      * Check if the BAND_META.txt identifies this as an EOS-04 product.
      * EOS-04 products have SatID containing "EOS" (not "RISAT").
      */
-    private boolean isEOS04Product(File bandMetaFile) {
+    private boolean isEOS04Product(Path bandMetaFile) {
         final String satId = readSatId(bandMetaFile);
         if (satId == null) {
             // Cannot determine — don't claim (let RISAT-1 reader handle as legacy)
@@ -100,8 +102,8 @@ public class EOS4CogProductReaderPlugIn implements SARProductReaderPlugIn {
     /**
      * Read the SatID field from BAND_META.txt.
      */
-    private String readSatId(File bandMetaFile) {
-        try (java.io.BufferedReader reader = new java.io.BufferedReader(new java.io.FileReader(bandMetaFile))) {
+    private String readSatId(Path bandMetaFile) {
+        try (java.io.BufferedReader reader = Files.newBufferedReader(bandMetaFile)) {
             String line;
             while ((line = reader.readLine()) != null) {
                 if (line.startsWith("SatID=")) {
@@ -117,15 +119,15 @@ public class EOS4CogProductReaderPlugIn implements SARProductReaderPlugIn {
     /**
      * Check if the directory has GeoTIFF imagery files in scene_ subdirectories.
      */
-    private boolean hasGeoTiffImagery(File dir) {
-        File[] entries = dir.listFiles();
+    private boolean hasGeoTiffImagery(Path dir) {
+        final Collection<Path> entries = IOHelper.listFiles(dir);
         if (entries == null) return false;
-        for (File f : entries) {
-            if (f.isDirectory() && f.getName().startsWith("scene_")) {
-                File[] images = f.listFiles();
+        for (Path f : entries) {
+            if (Files.isDirectory(f) && f.getFileName().toString().startsWith("scene_")) {
+                final Collection<Path> images = IOHelper.listFiles(f);
                 if (images != null) {
-                    for (File img : images) {
-                        String name = img.getName().toLowerCase();
+                    for (Path img : images) {
+                        String name = img.getFileName().toString().toLowerCase();
                         if (name.contains("imagery") && (name.endsWith(".tif") || name.endsWith(".tiff"))) {
                             return true;
                         }

@@ -22,7 +22,6 @@ import org.esa.snap.core.dataio.ProductReader;
 import org.esa.snap.core.util.io.SnapFileFilter;
 import org.esa.snap.engine_utilities.gpf.ReaderUtils;
 
-import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Locale;
@@ -41,7 +40,7 @@ public class CosmoSkymedGDALReaderPlugIn implements SARProductReaderPlugIn {
     private final static String PLUGIN_DESCRIPTION = "Cosmo-Skymed GeoTIFF Products (GDAL)";
     private final static String[] COSMO_FILE_PREFIXES = {"csk", "csg"};
 
-    private final static Class[] VALID_INPUT_TYPES = new Class[]{Path.class, File.class, String.class};
+    private final static Class[] VALID_INPUT_TYPES = new Class[]{Path.class, Path.class, String.class};
 
     @Override
     public DecodeQualification getDecodeQualification(final Object input) {

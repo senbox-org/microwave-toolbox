@@ -2,7 +2,8 @@ package eu.esa.sar.iogdal.iceye;
 
 import static org.junit.Assume.assumeTrue;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 import eu.esa.sar.commons.test.MetadataValidator;
 import eu.esa.sar.commons.test.ProductValidator;
@@ -16,17 +17,17 @@ import org.junit.Test;
 
 public class TestIceyeAMLCPXProductReader extends ReaderTest {
 
-    final static File inputAMLtif = new File(
+    final static Path inputAMLtif = Path.of(
             SARTests.inputPathProperty + "/AML/ICEYE_TKMZR7_20240122T215606Z_3303779_X13_SLH_AML.tif");
-    final static File inputCPXtif = new File(
+    final static Path inputCPXtif = Path.of(
             SARTests.inputPathProperty + "/CPX/ICEYE_TKMZR7_20240122T215606Z_3303779_X13_SLH_CPX.tif");
-    final static File inputAMLjson = new File(
+    final static Path inputAMLjson = Path.of(
             SARTests.inputPathProperty + "/AML/ICEYE_TKMZR7_20240122T215606Z_3303779_X13_SLH_AML.json");
-    final static File inputCPXjson = new File(
+    final static Path inputCPXjson = Path.of(
             SARTests.inputPathProperty + "/CPX/ICEYE_TKMZR7_20240122T215606Z_3303779_X13_SLH_CPX.json");
 
-    private final static File[] iceyeAMLFiles = SARTests.loadFilePath(SARTests.inputPathProperty + "/AML");
-    private final static File[] iceyeCPXFiles = SARTests.loadFilePath(SARTests.inputPathProperty + "/CPX");
+    private final static Path[] iceyeAMLFiles = SARTests.loadFilePath(SARTests.inputPathProperty + "/AML");
+    private final static Path[] iceyeCPXFiles = SARTests.loadFilePath(SARTests.inputPathProperty + "/CPX");
 
     final static MetadataValidator.Options options = new MetadataValidator.Options();
 
@@ -39,18 +40,18 @@ public class TestIceyeAMLCPXProductReader extends ReaderTest {
     @Before
     public void setUp() {
         // If any of the files does not exist, all tests will be ignored
-        assumeTrue(inputAMLtif + " not found", inputAMLtif.exists());
-        assumeTrue(inputCPXtif + " not found", inputCPXtif.exists());
-        assumeTrue(inputAMLjson + " not found", inputAMLjson.exists());
-        assumeTrue(inputCPXjson + " not found", inputCPXjson.exists());
+        assumeTrue(inputAMLtif + " not found", Files.exists(inputAMLtif));
+        assumeTrue(inputCPXtif + " not found", Files.exists(inputCPXtif));
+        assumeTrue(inputAMLjson + " not found", Files.exists(inputAMLjson));
+        assumeTrue(inputCPXjson + " not found", Files.exists(inputCPXjson));
     }
 
     @Test
     public void testOpenAll() {
         TestProcessor testProcessor = new TestProcessor(100, 100, 100, 100, 1, true, false);
 
-        File file = new File(SARTests.inputPathProperty);
-        File[] folderPaths = new File[1];
+        final Path file = Path.of(SARTests.inputPathProperty);
+        final Path[] folderPaths = new Path[1];
         folderPaths[0] = file;
         System.out.println(file);
         try {
@@ -74,7 +75,7 @@ public class TestIceyeAMLCPXProductReader extends ReaderTest {
 
     @Test
     public void testOpeningAMLtif() throws Exception {
-        Product prod = testReader(inputAMLtif.toPath());
+        Product prod = testReader(inputAMLtif);
 
         final ProductValidator validator = new ProductValidator(prod);
         validator.validateProduct();
@@ -85,7 +86,7 @@ public class TestIceyeAMLCPXProductReader extends ReaderTest {
 
     @Test
     public void testOpeningCPXtif() throws Exception {
-        Product prod = testReader(inputCPXtif.toPath());
+        Product prod = testReader(inputCPXtif);
 
         final ProductValidator validator = new ProductValidator(prod);
         validator.validateProduct();
@@ -96,7 +97,7 @@ public class TestIceyeAMLCPXProductReader extends ReaderTest {
 
     @Test
     public void testOpneingAMLjson() throws Exception {
-        Product prod = testReader(inputAMLjson.toPath());
+        Product prod = testReader(inputAMLjson);
 
         final ProductValidator validator = new ProductValidator(prod);
         validator.validateProduct();
@@ -107,7 +108,7 @@ public class TestIceyeAMLCPXProductReader extends ReaderTest {
 
     @Test
     public void testOpeningCPXjson() throws Exception {
-        Product prod = testReader(inputCPXjson.toPath());
+        Product prod = testReader(inputCPXjson);
 
         options.validateSRGR = false;
 

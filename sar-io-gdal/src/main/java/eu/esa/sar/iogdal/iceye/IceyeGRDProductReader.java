@@ -35,7 +35,6 @@ import javax.imageio.ImageReader;
 import javax.imageio.stream.ImageInputStream;
 import javax.xml.parsers.DocumentBuilder;
 import javax.xml.parsers.DocumentBuilderFactory;
-import java.io.File;
 import java.io.IOException;
 import java.io.StringReader;
 import java.nio.file.Path;
@@ -131,8 +130,7 @@ public class IceyeGRDProductReader extends SARReader {
                 throw new IllegalFileFormatException("File could not be interpreted by the reader.");
             }
 
-            final File inputFile = inputPath.toFile();
-            TIFFImageMetadata tempFile = getTiffMetadata(inputFile);
+            TIFFImageMetadata tempFile = getTiffMetadata(inputPath);
             if (tempFile == null) {
                 close();
                 throw new IllegalFileFormatException("File metadata could not be interpreted by the reader.");
@@ -171,11 +169,11 @@ public class IceyeGRDProductReader extends SARReader {
             final int rasterWidth = Integer.parseInt(samplesStr);
             final int rasterHeight = Integer.parseInt(linesStr);
 
-            product = new Product(inputFile.getName().replace(".tif", ""),
+            product = new Product(inputPath.getFileName().toString().replace(".tif", ""),
                     productType,
                     rasterWidth, rasterHeight,
                     this);
-            product.setFileLocation(inputFile);
+            product.setFileLocation(inputPath);
             String description = get(IceyeConstants.PRODUCT) + " - " +
                     get(IceyeConstants.PRODUCT_TYPE) + " - " +
                     get(IceyeConstants.SPH_DESCRIPTOR) + " - " +
@@ -200,7 +198,7 @@ public class IceyeGRDProductReader extends SARReader {
 
             product.setModified(false);
             setQuicklookBandName(product);
-            addQuicklook(product, Quicklook.DEFAULT_QUICKLOOK_NAME, inputFile);
+            addQuicklook(product, Quicklook.DEFAULT_QUICKLOOK_NAME, inputPath);
 
             return product;
         } catch (Exception e) {
@@ -209,7 +207,7 @@ public class IceyeGRDProductReader extends SARReader {
         return product;
     }
 
-    private TIFFImageMetadata getTiffMetadata(File inputFile) {
+    private TIFFImageMetadata getTiffMetadata(Path inputFile) {
         TIFFImageMetadata iioMetadata = null;
 
         try (ImageInputStream iis = ImageUtils.getImageInputStream(inputFile)) {
@@ -575,7 +573,7 @@ public class IceyeGRDProductReader extends SARReader {
 
     private void addBandsToProduct() {
         try {
-            final File inputFile = getPathFromInput(getInput()).toFile();
+            final Path inputFile = getPathFromInput(getInput());
 
             ProductReader reader = geoTiffPlugIn.createReaderInstance();
             bandProduct = reader.readProductNodes(inputFile, null);

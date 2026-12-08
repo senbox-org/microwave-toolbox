@@ -16,19 +16,33 @@
 package eu.esa.sar.iogdal.alos2;
 
 import com.bc.ceres.core.ProgressMonitor;
+import com.bc.ceres.core.runtime.internal.IOHelper;
 import eu.esa.sar.commons.io.SARReader;
 import org.esa.snap.core.dataio.ProductReader;
 import org.esa.snap.core.dataio.ProductReaderPlugIn;
-import org.esa.snap.core.datamodel.*;
+import org.esa.snap.core.datamodel.Band;
+import org.esa.snap.core.datamodel.MetadataElement;
+import org.esa.snap.core.datamodel.Product;
+import org.esa.snap.core.datamodel.ProductData;
 import org.esa.snap.core.util.ProductUtils;
 import org.esa.snap.dataio.gdal.reader.plugins.GTiffDriverProductReaderPlugIn;
 import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import org.esa.snap.engine_utilities.gpf.ReaderUtils;
 
-import java.io.*;
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.text.DateFormat;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 public class Alos2GeoTiffProductReader extends SARReader {
@@ -57,18 +71,17 @@ public class Alos2GeoTiffProductReader extends SARReader {
     protected Product readProductNodesImpl() throws IOException {
 
         final Path inputPath = getPathFromInput(getInput());
-        File inputFile = inputPath.toFile();
 
-        this.metadataSummary = readSummaryFile(inputPath.getParent().resolve("summary.txt").toFile());
+        this.metadataSummary = readSummaryFile(inputPath.getParent().resolve("summary.txt"));
 
-        final List<File> imageFiles = findImageFiles(inputFile);
+        final List<Path> imageFiles = findImageFiles(inputPath);
         if (imageFiles.isEmpty()) {
             throw new IOException("Cannot find any ALOS-2 GeoTIFF image files");
         }
-        this.imageFileName = imageFiles.get(0).getName();
+        this.imageFileName = imageFiles.get(0).getFileName().toString();
 
         // Read the first image file via GDAL to get dimensions and geocoding
-        final File firstImageFile = imageFiles.get(0);
+        final Path firstImageFile = imageFiles.get(0);
         final ProductReader firstReader = gdalPlugIn.createReaderInstance();
         final Product firstGdalProduct = firstReader.readProductNodes(firstImageFile, null);
         bandProducts.add(firstGdalProduct);
@@ -97,10 +110,10 @@ public class Alos2GeoTiffProductReader extends SARReader {
         return product;
     }
 
-    private void addBands(Product product, List<File> imageFiles, Product firstGdalProduct,
+    private void addBands(Product product, List<Path> imageFiles, Product firstGdalProduct,
                           int width, int height) throws IOException {
         // First polarization
-        String polarization = extractPolarization(imageFiles.get(0).getName());
+        String polarization = extractPolarization(imageFiles.get(0).getFileName().toString());
         Band gdalBand = firstGdalProduct.getBandAt(0);
 
         Band ampBand = new Band("Amplitude_" + polarization, gdalBand.getDataType(), width, height);
@@ -114,12 +127,12 @@ public class Alos2GeoTiffProductReader extends SARReader {
 
         // Additional polarizations
         for (int i = 1; i < imageFiles.size(); i++) {
-            File imageFile = imageFiles.get(i);
+            final Path imageFile = imageFiles.get(i);
             ProductReader reader = gdalPlugIn.createReaderInstance();
             Product gdalProduct = reader.readProductNodes(imageFile, null);
             bandProducts.add(gdalProduct);
 
-            String pol = extractPolarization(imageFile.getName());
+            String pol = extractPolarization(imageFile.getFileName().toString());
             Band srcBand = gdalProduct.getBandAt(0);
 
             Band nextAmpBand = new Band("Amplitude_" + pol, srcBand.getDataType(), width, height);
@@ -133,16 +146,16 @@ public class Alos2GeoTiffProductReader extends SARReader {
         }
     }
 
-    private List<File> findImageFiles(File inputFile) {
-        if (inputFile.getName().toLowerCase().endsWith(".zip")) {
+    private List<Path> findImageFiles(Path inputFile) {
+        if (inputFile.getFileName().toString().toLowerCase().endsWith(".zip")) {
             return Collections.singletonList(inputFile);
         }
 
-        List<File> imageFiles = new ArrayList<>();
-        final File[] files = inputFile.getParentFile().listFiles();
+        List<Path> imageFiles = new ArrayList<>();
+        final Collection<Path> files = IOHelper.listFiles(inputFile.getParent());
         if (files != null) {
-            for (File f : files) {
-                String name = f.getName().toUpperCase();
+            for (Path f : files) {
+                String name = f.getFileName().toString().toUpperCase();
                 if (name.contains("ALOS2") && (name.endsWith(".TIF") || name.endsWith(".TIFF")) &&
                         name.contains("IMG-") &&
                         (name.contains("-HH-") || name.contains("-HV-") || name.contains("-VH-") || name.contains("-VV-"))) {
@@ -150,7 +163,7 @@ public class Alos2GeoTiffProductReader extends SARReader {
                 }
             }
         }
-        imageFiles.sort(Comparator.comparing(File::getName));
+        imageFiles.sort(Comparator.comparing(Path::getFileName));
         return imageFiles;
     }
 
@@ -165,9 +178,9 @@ public class Alos2GeoTiffProductReader extends SARReader {
         return "HH";
     }
 
-    private Map<String, String> readSummaryFile(File summaryFile) throws IOException {
+    private Map<String, String> readSummaryFile(Path summaryFile) throws IOException {
         Map<String, String> metadata = new HashMap<>();
-        try (BufferedReader br = new BufferedReader(new FileReader(summaryFile))) {
+        try (BufferedReader br = new BufferedReader(Files.newBufferedReader(summaryFile))) {
             String line;
             while ((line = br.readLine()) != null) {
                 String[] parts = line.split("=", 2);

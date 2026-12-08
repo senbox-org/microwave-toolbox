@@ -35,9 +35,9 @@ import ucar.nc2.Group;
 import ucar.nc2.NetcdfFile;
 import ucar.nc2.Variable;
 
-import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.file.Path;
 import java.text.DateFormat;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -105,7 +105,7 @@ public class BiomassL2ProductDirectory extends XMLProductDirectory {
         String suffix;
     }
 
-    public BiomassL2ProductDirectory(final File inputFile) {
+    public BiomassL2ProductDirectory(final Path inputFile) {
         super(inputFile);
     }
 
@@ -120,8 +120,8 @@ public class BiomassL2ProductDirectory extends XMLProductDirectory {
 
     @Override
     protected String getHeaderFileName() {
-        if (productInputFile != null && productInputFile.getName().toLowerCase().endsWith(".zip")) {
-            try (final ZipFile productZip = new ZipFile(productInputFile, ZipFile.OPEN_READ)) {
+        if (productInputFile != null && productInputFile.getFileName().toString().toLowerCase().endsWith(".zip")) {
+            try (final ZipFile productZip = new ZipFile(productInputFile.toFile(), ZipFile.OPEN_READ)) {
                 final Optional<? extends ZipEntry> match = productZip.stream()
                         .filter(ze -> !ze.isDirectory())
                         .filter(ze -> ze.getName().toLowerCase().startsWith("bio_fp_"))
@@ -136,7 +136,7 @@ public class BiomassL2ProductDirectory extends XMLProductDirectory {
                 SystemUtils.LOG.warning("unable to read BIOMASS L2 zip " + productInputFile + ": " + e.getMessage());
             }
         }
-        return productInputFile == null ? "" : productInputFile.getName();
+        return productInputFile == null ? "" : productInputFile.getFileName().toString();
     }
 
     @Override
@@ -176,7 +176,7 @@ public class BiomassL2ProductDirectory extends XMLProductDirectory {
             data.suffix = suffix;
 
             if (isCompressed()) {
-                final String zipPath = getBaseDir().getAbsolutePath().replace("\\", "/");
+                final String zipPath = getBaseDir().toAbsolutePath().toString().replace("\\", "/");
                 String entryPath = imgPath.startsWith(zipPath) ? imgPath.substring(zipPath.length()) : imgPath;
                 if (entryPath.startsWith("/")) entryPath = entryPath.substring(1);
                 final String vsizipPath = "/vsizip/" + zipPath + "/" + entryPath;
@@ -552,7 +552,7 @@ public class BiomassL2ProductDirectory extends XMLProductDirectory {
     @Override
     protected String getProductName() {
         return productName == null || productName.isEmpty()
-                ? (productInputFile == null ? "BIOMASS_L2" : productInputFile.getName())
+                ? (productInputFile == null ? "BIOMASS_L2" : productInputFile.getFileName().toString())
                 : productName;
     }
 
@@ -605,7 +605,7 @@ public class BiomassL2ProductDirectory extends XMLProductDirectory {
         if (ncName == null) {
             return;
         }
-        final File ncFile;
+        final Path ncFile;
         try {
             ncFile = getFile(annotFolder + '/' + ncName); // extracts from the zip when needed
         } catch (IOException e) {
@@ -613,7 +613,7 @@ public class BiomassL2ProductDirectory extends XMLProductDirectory {
             return;
         }
 
-        try (final NetcdfFile nc = NetcdfFile.open(ncFile.getAbsolutePath())) {
+        try (final NetcdfFile nc = NetcdfFile.open(ncFile.toAbsolutePath().toString())) {
             Variable fnfVar = null, latVar = null, lonVar = null;
             for (final Variable v : collectVariables(nc)) {
                 final String n = v.getShortName().toLowerCase();

@@ -23,7 +23,8 @@ import org.esa.snap.core.datamodel.Product;
 import org.junit.Before;
 import org.junit.Test;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 import static org.junit.Assume.assumeTrue;
 
@@ -34,19 +35,19 @@ import static org.junit.Assume.assumeTrue;
  */
 public class TestSentinel1GDALProductReader extends ReaderTest {
 
-    public final static File inputS1_COGGRD = new File(TestData.inputSAR+"S1/COG/S1A_EW_GRDM_1SSH_20220225T025010_20220225T025115_042063_0502C8_6675_COG.SAFE/manifest.safe");
-    public final static File inputS1_COGGRD_ZIP = new File(TestData.inputSAR+"S1/COG/S1A_EW_GRDM_1SSH_20220225T025010_20220225T025115_042063_0502C8_6675_COG.SAFE.zip");
-    public final static File inputGRDFolder = new File(TestData.inputSAR+"S1/COG/S1A_EW_GRDM_1SSH_20220225T025010_20220225T025115_042063_0502C8_6675_COG.SAFE");
-    public final static File inputS1_COGGRD_COMPRESSED_ZIP = new File(TestData.inputSAR+"S1/COG/S1A_IW_GRDH_1SDV_20231030T181230_20231030T181255_050998_062611_D4AC_COG.SAFE.zip");
+    public final static Path inputS1_COGGRD = Path.of(TestData.inputSAR+"S1/COG/S1A_EW_GRDM_1SSH_20220225T025010_20220225T025115_042063_0502C8_6675_COG.SAFE/manifest.safe");
+    public final static Path inputS1_COGGRD_ZIP = Path.of(TestData.inputSAR+"S1/COG/S1A_EW_GRDM_1SSH_20220225T025010_20220225T025115_042063_0502C8_6675_COG.SAFE.zip");
+    public final static Path inputGRDFolder = Path.of(TestData.inputSAR+"S1/COG/S1A_EW_GRDM_1SSH_20220225T025010_20220225T025115_042063_0502C8_6675_COG.SAFE");
+    public final static Path inputS1_COGGRD_COMPRESSED_ZIP = Path.of(TestData.inputSAR+"S1/COG/S1A_IW_GRDH_1SDV_20231030T181230_20231030T181255_050998_062611_D4AC_COG.SAFE.zip");
 
     final static ProductValidator.Options productOptions = new ProductValidator.Options();
 
     @Before
     public void setUp() {
         // If the file does not exist: the test will be ignored
-        assumeTrue(inputS1_COGGRD + " not found", inputS1_COGGRD.exists());
-        assumeTrue(inputS1_COGGRD_ZIP + " not found", inputS1_COGGRD_ZIP.exists());
-        assumeTrue(inputS1_COGGRD_COMPRESSED_ZIP + " not found", inputS1_COGGRD_COMPRESSED_ZIP.exists());
+        assumeTrue(inputS1_COGGRD + " not found", Files.exists(inputS1_COGGRD));
+        assumeTrue(inputS1_COGGRD_ZIP + " not found", Files.exists(inputS1_COGGRD_ZIP));
+        assumeTrue(inputS1_COGGRD_COMPRESSED_ZIP + " not found", Files.exists(inputS1_COGGRD_COMPRESSED_ZIP));
     }
 
     public TestSentinel1GDALProductReader() {
@@ -56,7 +57,7 @@ public class TestSentinel1GDALProductReader extends ReaderTest {
 
     @Test
     public void testOpeningFile() throws Exception {
-        try(Product prod = testReader(inputS1_COGGRD.toPath())) {
+        try(Product prod = testReader(inputS1_COGGRD)) {
 
             final ProductValidator validator = new ProductValidator(prod, productOptions);
             validator.validateProduct();
@@ -69,7 +70,7 @@ public class TestSentinel1GDALProductReader extends ReaderTest {
     @Test
     @STTM("SNAP-3717")
     public void testOpeningZip() throws Exception {
-        try(Product prod = testReader(inputS1_COGGRD_ZIP.toPath())) {
+        try(Product prod = testReader(inputS1_COGGRD_ZIP)) {
 
             final ProductValidator validator = new ProductValidator(prod);
             validator.validateProduct();
@@ -82,7 +83,7 @@ public class TestSentinel1GDALProductReader extends ReaderTest {
     @Test
     @STTM("SNAP-3588")
     public void testOpeningCompressedZip() throws Exception {
-        try(Product prod = testReader(inputS1_COGGRD_COMPRESSED_ZIP.toPath())) {
+        try(Product prod = testReader(inputS1_COGGRD_COMPRESSED_ZIP)) {
 
             final ProductValidator validator = new ProductValidator(prod);
             validator.validateProduct();
@@ -94,7 +95,7 @@ public class TestSentinel1GDALProductReader extends ReaderTest {
 
     @Test
     public void testOpeningFolder() throws Exception {
-        try(Product prod = testReader(inputGRDFolder.toPath())) {
+        try(Product prod = testReader(inputGRDFolder)) {
 
             final ProductValidator validator = new ProductValidator(prod);
             validator.validateProduct();
@@ -106,7 +107,7 @@ public class TestSentinel1GDALProductReader extends ReaderTest {
 
 //    @Test
 //    public void testOpeningIW_SLC_Zip() throws Exception {
-//        try(Product prod = testReader(inputS1_IW_SLC_ZIP.toPath())) {
+//        try(Product prod = testReader(inputS1_IW_SLC_ZIP)) {
 //
 //            final ProductValidator validator = new ProductValidator(prod);
 //            validator.validateProduct();

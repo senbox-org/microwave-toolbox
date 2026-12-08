@@ -7,7 +7,6 @@ import org.esa.snap.core.dataio.ProductReader;
 import org.esa.snap.core.util.io.SnapFileFilter;
 import org.esa.snap.engine_utilities.gpf.ReaderUtils;
 
-import java.io.File;
 import java.nio.file.Path;
 import java.util.Locale;
 
@@ -22,7 +21,7 @@ public class IceyeCOGReaderPlugIn implements SARProductReaderPlugIn {
     private static final String PRODUCT_FORMAT = "ICEYE COG";
 
     private static final String PLUGIN_DESCRIPTION = "ICEYE COG Format";
-    private static final Class[] VALID_INPUT_TYPES = new Class[]{Path.class, File.class, String.class};
+    private static final Class[] VALID_INPUT_TYPES = new Class[]{Path.class, Path.class, String.class};
 
     /**
      * Validate file extension and start

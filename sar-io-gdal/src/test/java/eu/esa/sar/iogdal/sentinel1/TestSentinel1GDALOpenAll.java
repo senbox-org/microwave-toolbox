@@ -25,7 +25,8 @@ import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 import static org.junit.Assume.assumeTrue;
 
@@ -37,19 +38,19 @@ import static org.junit.Assume.assumeTrue;
 @RunWith(LongTestRunner.class)
 public class TestSentinel1GDALOpenAll extends ReaderTest {
 
-    public final static File inputS1_COGGRD_ZIP = new File(TestData.inputSAR+"S1/COG/S1A_EW_GRDM_1SSH_20220225T025010_20220225T025115_042063_0502C8_6675_COG.SAFE.zip");
+    public final static Path inputS1_COGGRD_ZIP = Path.of(TestData.inputSAR+"S1/COG/S1A_EW_GRDM_1SSH_20220225T025010_20220225T025115_042063_0502C8_6675_COG.SAFE.zip");
 
     private final String[] productTypeExemptions = {"RAW","OCN"};
 
     private final static String inputS1 = SARTests.inputPathProperty + "/SAR/S1/";
-    private final static File[] rootPathsSentinel1 = SARTests.loadFilePath(inputS1);
+    private final static Path[] rootPathsSentinel1 = SARTests.loadFilePath(inputS1);
 
     final static ProductValidator.Options productOptions = new ProductValidator.Options();
 
     @Before
     public void setUp() {
         // If the file does not exist: the test will be ignored
-        assumeTrue(inputS1_COGGRD_ZIP + " not found", inputS1_COGGRD_ZIP.exists());
+        assumeTrue(inputS1_COGGRD_ZIP + " not found", Files.exists(inputS1_COGGRD_ZIP));
 
         productOptions.verifyBands = false;
     }

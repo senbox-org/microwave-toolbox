@@ -24,7 +24,6 @@ import org.esa.snap.core.datamodel.ProductData;
 import org.esa.snap.core.datamodel.quicklooks.Quicklook;
 import org.esa.snap.core.util.SystemUtils;
 
-import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -75,7 +74,7 @@ public class Sentinel1GDALProductReader extends SARReader {
                 throw new IOException(inputPath + " not found");
             }
 
-            File metadataFile = inputPath.toFile();
+            final Path metadataFile = inputPath;
 
             dataDir = new Sentinel1GDALProductDirectory(metadataFile);
             dataDir.readProductDirectory();
@@ -97,7 +96,7 @@ public class Sentinel1GDALProductReader extends SARReader {
         return null;
     }
 
-    private File getQuicklookFile() {
+    private Path getQuicklookFile() {
         try {
             if (dataDir.exists(dataDir.getRootFolder() + "preview/quick-look.png")) {
                 return dataDir.getFile(dataDir.getRootFolder() + "preview/quick-look.png");

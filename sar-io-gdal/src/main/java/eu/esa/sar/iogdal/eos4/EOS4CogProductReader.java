@@ -16,6 +16,7 @@
 package eu.esa.sar.iogdal.eos4;
 
 import com.bc.ceres.core.ProgressMonitor;
+import com.bc.ceres.core.runtime.internal.IOHelper;
 import eu.esa.sar.commons.io.SARReader;
 import org.esa.snap.core.dataio.ProductReader;
 import org.esa.snap.core.dataio.ProductReaderPlugIn;
@@ -29,12 +30,13 @@ import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import org.esa.snap.engine_utilities.datamodel.Unit;
 import org.esa.snap.engine_utilities.gpf.ReaderUtils;
 
-import java.io.File;
-import java.io.FileInputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.text.DateFormat;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Properties;
 
@@ -70,27 +72,26 @@ public class EOS4CogProductReader extends SARReader {
     protected Product readProductNodesImpl() throws IOException {
         try {
             final Path inputPath = getPathFromInput(getInput());
-            File inputFile = inputPath.toFile();
 
             // Find BAND_META.txt
-            File metadataFile;
-            if (inputFile.isDirectory()) {
-                metadataFile = new File(inputFile, EOS4CogProductReaderPlugIn.BAND_HEADER_NAME);
-            } else if (inputFile.getName().equals(EOS4CogProductReaderPlugIn.BAND_HEADER_NAME)) {
-                metadataFile = inputFile;
+            Path metadataFile;
+            if (Files.isDirectory(inputPath)) {
+                metadataFile = inputPath.resolve(EOS4CogProductReaderPlugIn.BAND_HEADER_NAME);
+            } else if (inputPath.getFileName().toString().equals(EOS4CogProductReaderPlugIn.BAND_HEADER_NAME)) {
+                metadataFile = inputPath;
             } else {
-                metadataFile = new File(inputFile.getParentFile(), EOS4CogProductReaderPlugIn.BAND_HEADER_NAME);
+                metadataFile = inputPath.getParent().resolve(EOS4CogProductReaderPlugIn.BAND_HEADER_NAME);
             }
 
-            if (!metadataFile.exists()) {
+            if (!Files.exists(metadataFile)) {
                 throw new IOException("BAND_META.txt not found: " + metadataFile);
             }
 
-            final File productDir = metadataFile.getParentFile();
+            final Path productDir = metadataFile.getParent();
 
             // Read BAND_META.txt as property file
             final Properties props = new Properties();
-            try (FileInputStream fis = new FileInputStream(metadataFile)) {
+            try (InputStream fis = Files.newInputStream(metadataFile)) {
                 props.load(fis);
             }
             final MetadataElement productMetadata = new MetadataElement("ProductMetadata");
@@ -173,19 +174,19 @@ public class EOS4CogProductReader extends SARReader {
         return null;
     }
 
-    private List<BandFileInfo> discoverImagery(File productDir) {
+    private List<BandFileInfo> discoverImagery(Path productDir) {
         final List<BandFileInfo> result = new ArrayList<>();
         final String[] polDirs = {"scene_HH", "scene_HV", "scene_VV", "scene_VH", "scene_RH", "scene_RV"};
 
         for (String polDir : polDirs) {
-            File dir = new File(productDir, polDir);
-            if (!dir.exists() || !dir.isDirectory()) continue;
+            final Path dir = productDir.resolve(polDir);
+            if (!Files.exists(dir) || !Files.isDirectory(dir)) continue;
 
-            File[] files = dir.listFiles();
+            final Collection<Path> files = IOHelper.listFiles(dir);
             if (files == null) continue;
 
-            for (File f : files) {
-                String name = f.getName().toLowerCase();
+            for (Path f : files) {
+                String name = f.getFileName().toString().toLowerCase();
                 if (name.contains("imagery") && (name.endsWith(".tif") || name.endsWith(".tiff"))) {
                     String pol = getPol(polDir);
                     result.add(new BandFileInfo(f, pol));
@@ -361,10 +362,10 @@ public class EOS4CogProductReader extends SARReader {
     }
 
     static class BandFileInfo {
-        final File file;
+        final Path file;
         final String pol;
 
-        BandFileInfo(File file, String pol) {
+        BandFileInfo(Path file, String pol) {
             this.file = file;
             this.pol = pol;
         }

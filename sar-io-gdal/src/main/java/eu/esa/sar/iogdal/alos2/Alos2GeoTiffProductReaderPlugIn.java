@@ -15,6 +15,7 @@
  */
 package eu.esa.sar.iogdal.alos2;
 
+import com.bc.ceres.core.runtime.internal.IOHelper;
 import org.esa.snap.core.dataio.DecodeQualification;
 import org.esa.snap.core.dataio.ProductReader;
 import org.esa.snap.core.dataio.ProductReaderPlugIn;
@@ -23,9 +24,9 @@ import org.esa.snap.core.util.io.SnapFileFilter;
 import org.esa.snap.engine_utilities.gpf.ReaderUtils;
 import org.esa.snap.engine_utilities.util.ZipUtils;
 
-import java.io.File;
-import java.nio.file.*;
-import java.util.*;
+import java.nio.file.Path;
+import java.util.Collection;
+import java.util.Locale;
 
 public class Alos2GeoTiffProductReaderPlugIn implements ProductReaderPlugIn {
     private static final String[] FORMAT_NAMES = new String[]{"ALOS-2 GeoTIFF"};
@@ -37,12 +38,12 @@ public class Alos2GeoTiffProductReaderPlugIn implements ProductReaderPlugIn {
             if (inputPath == null) {
                 return DecodeQualification.UNABLE;
             }
-            final String extension = FileUtils.getExtension(inputPath.toFile());
+            final String extension = FileUtils.getExtension(inputPath);
 
             if (extension != null && extension.toUpperCase().equals(".ZIP")) {
                 return checkZIPFile(inputPath);
             }
-            return checkFileName(inputPath.toFile());
+            return checkFileName(inputPath);
 
         } catch (Exception e) {
             e.printStackTrace();
@@ -50,14 +51,14 @@ public class Alos2GeoTiffProductReaderPlugIn implements ProductReaderPlugIn {
         }
     }
 
-    private DecodeQualification checkFileName(File inputFile) {
+    private DecodeQualification checkFileName(Path inputFile) {
         boolean hasValidImage = false;
         boolean hasMetadata = false;
 
-        final File[] files = inputFile.getParentFile() != null ? inputFile.getParentFile().listFiles() : null;
+        final Collection<Path> files = inputFile.getParent() != null ? IOHelper.listFiles(inputFile.getParent()) : null;
         if (files != null) {
-            for (File f : files) {
-                String name = f.getName().toUpperCase();
+            for (Path f : files) {
+                String name = f.getFileName().toString().toUpperCase();
                 if (name.equals("SUMMARY.TXT")) {
                     hasMetadata = true;
                 }
@@ -77,11 +78,11 @@ public class Alos2GeoTiffProductReaderPlugIn implements ProductReaderPlugIn {
     private DecodeQualification checkZIPFile(Path imageIOInputPath) {
 
         boolean hasValidImage =
-                ZipUtils.findInZip(imageIOInputPath.toFile(), "", ".TIF", "IMG-HH") != null ||
-                ZipUtils.findInZip(imageIOInputPath.toFile(), "", ".TIF", "IMG-HV") != null ||
-                ZipUtils.findInZip(imageIOInputPath.toFile(), "", ".TIF", "IMG-VV") != null ||
-                ZipUtils.findInZip(imageIOInputPath.toFile(), "", ".TIF", "IMG-VH") != null;
-        boolean hasMetadata = ZipUtils.findInZip(imageIOInputPath.toFile(), "", "SUMMARY.TXT", "") != null;
+                ZipUtils.findInZip(imageIOInputPath, "", ".TIF", "IMG-HH") != null ||
+                ZipUtils.findInZip(imageIOInputPath, "", ".TIF", "IMG-HV") != null ||
+                ZipUtils.findInZip(imageIOInputPath, "", ".TIF", "IMG-VV") != null ||
+                ZipUtils.findInZip(imageIOInputPath, "", ".TIF", "IMG-VH") != null;
+        boolean hasMetadata = ZipUtils.findInZip(imageIOInputPath, "", "SUMMARY.TXT", "") != null;
 
         if (hasMetadata && hasValidImage) {
             return DecodeQualification.INTENDED;
@@ -92,7 +93,7 @@ public class Alos2GeoTiffProductReaderPlugIn implements ProductReaderPlugIn {
 
     @Override
     public Class[] getInputTypes() {
-        return new Class[]{String.class, File.class, Path.class};
+        return new Class[]{String.class, Path.class, Path.class};
     }
 
     @Override

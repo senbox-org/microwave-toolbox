@@ -24,7 +24,8 @@ import org.junit.Assert;
 import org.junit.Before;
 import org.junit.Test;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 import static org.junit.Assume.assumeTrue;
 
@@ -35,12 +36,12 @@ import static org.junit.Assume.assumeTrue;
  */
 public class TestAlos4GeotiffProductReader extends ReaderTest {
 
-    private final static File grd = new File(TestData.inputSAR + "ALOS4/ALOS40182900250502UWDPRD0107_2.1GU-/ALOS40182900250502UWDPRD0107_2.1GU-/summary-ALOS40182900250502UWDPRD0107-2.1GU-.txt");
+    private final static Path grd = Path.of(TestData.inputSAR + "ALOS4/ALOS40182900250502UWDPRD0107_2.1GU-/ALOS40182900250502UWDPRD0107_2.1GU-/summary-ALOS40182900250502UWDPRD0107-2.1GU-.txt");
 
     @Before
     public void setUp() {
         // If the file does not exist: the test will be ignored
-        assumeTrue(grd + " not found", grd.exists());
+        assumeTrue(grd + " not found", Files.exists(grd));
     }
 
     public TestAlos4GeotiffProductReader() {

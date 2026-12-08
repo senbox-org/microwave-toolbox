@@ -23,8 +23,8 @@ import org.esa.snap.dataio.gdal.reader.plugins.GTiffDriverProductReaderPlugIn;
 import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import org.esa.snap.engine_utilities.datamodel.Unit;
 
-import java.io.File;
 import java.io.IOException;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -80,9 +80,9 @@ public class BiomassBioPALProductDirectory extends XMLProductDirectory {
         String unit;
     }
 
-    public BiomassBioPALProductDirectory(final File inputFile) {
+    public BiomassBioPALProductDirectory(final Path inputFile) {
         super(inputFile);
-        this.productName = inputFile.getName();
+        this.productName = inputFile.getFileName().toString();
     }
 
     /**
@@ -213,7 +213,7 @@ public class BiomassBioPALProductDirectory extends XMLProductDirectory {
                         "GeoTIFFs not loaded. Equi7 tile mosaicking is not yet implemented.");
                 break;
             }
-            final String name = new File(relPath).getName();
+            final String name = Path.of(relPath).getFileName().toString();
             final String[] meta = classify(name);
             if (meta == null) {
                 continue;

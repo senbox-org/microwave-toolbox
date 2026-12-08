@@ -11,7 +11,7 @@ import org.esa.snap.core.util.SystemUtils;
 import org.esa.snap.core.util.io.FileUtils;
 import org.esa.snap.engine_utilities.gpf.ReaderUtils;
 
-import java.io.File;
+import java.nio.file.Files;
 import java.io.IOException;
 import java.nio.file.Path;
 
@@ -50,21 +50,21 @@ public class IceyeCOGReader extends SARReader {
             if (inputPath == null) {
                 throw new Exception("Unable to read " + getInput());
             }
-            File inputFile = inputPath.toFile();
-            String fileName = inputFile.getName().toLowerCase();
+            Path inputFile = inputPath;
+            String fileName = inputFile.getFileName().toString().toLowerCase();
 
             if (fileName.startsWith(IceyeConstants.ICEYE_FILE_PREFIX.toLowerCase())) {
                 if (fileName.endsWith(".xml")) {
                     inputFile = FileUtils.exchangeExtension(inputFile, ".h5");
-                    if (!inputFile.exists()) {
+                    if (!Files.exists(inputFile)) {
                         inputFile = FileUtils.exchangeExtension(inputFile, ".tif");
                     }
-                    fileName = inputFile.getName().toLowerCase();
+                    fileName = inputFile.getFileName().toString().toLowerCase();
                 }
 
                 if (fileName.endsWith(".json")) {
                     inputFile = FileUtils.exchangeExtension(inputFile, ".tif");
-                    fileName = inputFile.getName().toLowerCase();
+                    fileName = inputFile.getFileName().toString().toLowerCase();
                 }
 
                 if (fileName.endsWith(".tif")) {

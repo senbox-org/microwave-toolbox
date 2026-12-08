@@ -22,7 +22,6 @@ import org.esa.snap.core.dataio.ProductReader;
 import org.esa.snap.core.util.io.SnapFileFilter;
 import org.esa.snap.engine_utilities.gpf.ReaderUtils;
 
-import java.io.File;
 import java.nio.file.Path;
 import java.util.Locale;
 
@@ -38,7 +37,7 @@ public class QPSSARProductReaderPlugIn implements SARProductReaderPlugIn {
     private static final String[] FORMAT_NAMES = {"QPS-SAR"};
     private static final String[] FORMAT_FILE_EXTENSIONS = {".tif", ".xml", ".json"};
     private static final String PLUGIN_DESCRIPTION = "iQPS QPS-SAR Products";
-    private static final Class[] VALID_INPUT_TYPES = new Class[]{Path.class, File.class, String.class};
+    private static final Class[] VALID_INPUT_TYPES = new Class[]{Path.class, Path.class, String.class};
 
     @Override
     public DecodeQualification getDecodeQualification(final Object input) {
