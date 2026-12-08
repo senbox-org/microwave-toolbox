@@ -26,7 +26,8 @@ import org.esa.snap.engine_utilities.util.TestUtils;
 import org.junit.Before;
 import org.junit.Test;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assume.assumeTrue;
@@ -36,20 +37,20 @@ import static org.junit.Assume.assumeTrue;
  */
 public class TestSentinelPODOrbitFile {
 
-    private final static File orbitFile = new File(TestData.inputSAR+"Orbits/S1A_OPER_AUX_RESORB_OPOD_20140611T152302_V20140525T151921_20140525T183641.EOF");
+    private final static Path orbitFile = Path.of(TestData.inputSAR+"Orbits/S1A_OPER_AUX_RESORB_OPOD_20140611T152302_V20140525T151921_20140525T183641.EOF");
 
-    final File sourceFile = TestData.inputS1_GRDSubset;
+    final Path sourceFile = TestData.inputS1_GRDSubset;
 
     @Before
     public void setUp() {
         // If the file does not exist: the test will be ignored
-        assumeTrue(orbitFile + "not found", orbitFile.exists());
-        assumeTrue(sourceFile + "not found", sourceFile.exists());
+        assumeTrue(orbitFile + "not found", Files.exists(orbitFile));
+        assumeTrue(sourceFile + "not found", Files.exists(sourceFile));
     }
 
     @Test
     public void testRetrieveOrbitFile() throws Exception {
-        final File sourceFile = TestData.inputS1_GRDSubset;
+        final Path sourceFile = TestData.inputS1_GRDSubset;
 
         try(final Product sourceProduct = ProductIO.readProduct(sourceFile)) {
             final MetadataElement absRoot = AbstractMetadata.getAbstractedMetadata(sourceProduct);
@@ -192,7 +193,7 @@ public class TestSentinelPODOrbitFile {
     @Test
     public void testSentinelPODOrbitFileOperations() throws Exception {
 
-        String name = orbitFile.getName();
+        String name = orbitFile.getFileName().toString();
         final ProductData.UTC utcStart = Sentinel1OrbitFileReader.getValidityStartFromFilenameUTC(name);
         assertEquals(5258.6384375, utcStart.getMJD(), 0.00001);
 

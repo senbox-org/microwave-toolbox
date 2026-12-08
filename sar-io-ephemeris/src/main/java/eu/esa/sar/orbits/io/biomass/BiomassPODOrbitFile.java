@@ -16,6 +16,7 @@
 package eu.esa.sar.orbits.io.biomass;
 
 import Jama.Matrix;
+import com.bc.ceres.core.runtime.internal.IOHelper;
 import eu.esa.sar.cloud.opendata.MaapBiomassOrbitAccess;
 import eu.esa.sar.orbits.io.BaseOrbitFile;
 import eu.esa.sar.orbits.io.OrbitFile;
@@ -28,13 +29,15 @@ import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import org.esa.snap.engine_utilities.datamodel.Orbits;
 import org.esa.snap.engine_utilities.util.Maths;
 
-import java.io.File;
-import java.io.FilenameFilter;
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.text.DateFormat;
 import java.util.ArrayList;
 import java.util.Calendar;
+import java.util.Collection;
 import java.util.List;
+import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -66,13 +69,13 @@ public class BiomassPODOrbitFile extends BaseOrbitFile implements OrbitFile {
     }
 
     @Override
-    public File retrieveOrbitFile(final String orbitType) throws Exception {
+    public Path retrieveOrbitFile(final String orbitType) throws Exception {
         final ProductData.UTC stateVectorTime = absRoot.getAttributeUTC(AbstractMetadata.STATE_VECTOR_TIME);
         final Calendar calendar = stateVectorTime.getAsCalendar();
         final int year = calendar.get(Calendar.YEAR);
         final int month = calendar.get(Calendar.MONTH) + 1;
 
-        final File localFolder = getDestFolder(year, month);
+        final Path localFolder = getDestFolder(year, month);
 
         orbitFile = findCachedOrbitFile(localFolder, stateVectorTime);
 
@@ -87,7 +90,7 @@ public class BiomassPODOrbitFile extends BaseOrbitFile implements OrbitFile {
             orbitFile = maap.download(hit, localFolder);
         }
 
-        if (orbitFile == null || !orbitFile.exists()) {
+        if (orbitFile == null || !Files.exists(orbitFile)) {
             throw new IOException("BiomassPODOrbitFile: unable to retrieve precise orbit");
         }
 
@@ -101,7 +104,7 @@ public class BiomassPODOrbitFile extends BaseOrbitFile implements OrbitFile {
         final String productSource = productAbsRoot.getAttributeString(AbstractMetadata.VECTOR_SOURCE, null);
         if (productSource == null || productSource.isEmpty()) return false;
 
-        final String baseName = stripExtension(orbitFile.getName());
+        final String baseName = stripExtension(orbitFile.getFileName().toString());
         // Match either way: VECTOR_SOURCE may carry the full filename or just the identifier.
         return productSource.contains(baseName) || baseName.contains(stripExtension(productSource));
     }
@@ -167,22 +170,21 @@ public class BiomassPODOrbitFile extends BaseOrbitFile implements OrbitFile {
                 Maths.polyVal(normalizedTime, zVelCoeff));
     }
 
-    private static File getDestFolder(final int year, final int month) {
-        final File folder = SystemUtils.getAuxDataPath()
+    private static Path getDestFolder(final int year, final int month) {
+        final Path folder = SystemUtils.getAuxDataPath()
                 .resolve("Orbits").resolve("Biomass").resolve("AUXORB")
                 .resolve(String.valueOf(year))
-                .resolve(StringUtils.padNum(month, 2, '0'))
-                .toFile();
-        folder.mkdirs();
+                .resolve(StringUtils.padNum(month, 2, '0'));
+        IOHelper.createDirectories(folder);
         return folder;
     }
 
-    private static File findCachedOrbitFile(final File folder, final ProductData.UTC stateVectorTime) {
-        if (!folder.exists()) return null;
-        final File[] files = folder.listFiles(new EofFilter());
-        if (files == null || files.length == 0) return null;
-        for (File file : files) {
-            if (isWithinRange(file.getName(), stateVectorTime)) {
+    private static Path findCachedOrbitFile(final Path folder, final ProductData.UTC stateVectorTime) {
+        if (!Files.exists(folder)) return null;
+        final Collection<Path> files = IOHelper.listFiles(folder,new EofFilter());
+        if (files == null || files.isEmpty()) return null;
+        for (Path file : files) {
+            if (isWithinRange(file.getFileName().toString(), stateVectorTime)) {
                 return file;
             }
         }
@@ -229,10 +231,10 @@ public class BiomassPODOrbitFile extends BaseOrbitFile implements OrbitFile {
         return dot > 0 ? name.substring(0, dot) : name;
     }
 
-    private static class EofFilter implements FilenameFilter {
+    private static class EofFilter implements Predicate<Path> {
         @Override
-        public boolean accept(File dir, String name) {
-            final String u = name.toUpperCase();
+        public boolean test(Path dir) {
+            final String u = dir.getFileName().toString().toUpperCase();
             return (u.endsWith(".EOF") || u.endsWith(".ZIP")) && u.startsWith("BIO_");
         }
     }

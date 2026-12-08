@@ -15,12 +15,14 @@
  */
 package eu.esa.sar.orbits.io.sentinel1;
 
+import com.bc.ceres.core.runtime.internal.IOHelper;
 import org.esa.snap.core.datamodel.ProductData;
 import org.junit.Assume;
 import org.junit.BeforeClass;
 import org.junit.Test;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.io.IOException;
 import java.net.URL;
 import java.net.URLConnection;
@@ -92,14 +94,14 @@ public class TestStepOrbitFileScraper {
         final int month = 2;
         final int day = 28;
         final ProductData.UTC stateVectorTime = ProductData.UTC.parse("2016-02-28 15:19:21.698661", Sentinel1OrbitFileReader.orbitDateFormat);
-        final File localFolder = SentinelPODOrbitFile.getDestFolder(missionPrefix, orbitType, year, month);
+        final Path localFolder = SentinelPODOrbitFile.getDestFolder(missionPrefix, orbitType, year, month);
 
         try(final OrbitFileScraper scraper = new OrbitFileScraper.Step(orbitType)) {
 
-            File orbitFile = scraper.download(localFolder, missionPrefix, orbitType,
+            final Path orbitFile = scraper.download(localFolder, missionPrefix, orbitType,
                     year, month, day, stateVectorTime);
-            assertTrue(orbitFile.exists());
-            orbitFile.delete();
+            assertTrue(Files.exists(orbitFile));
+            Files.delete(orbitFile);
         }
     }
 
@@ -111,15 +113,15 @@ public class TestStepOrbitFileScraper {
         final int month = 2;
         final int day = 28;
         final ProductData.UTC stateVectorTime = ProductData.UTC.parse("2018-02-28 15:19:21.698661", Sentinel1OrbitFileReader.orbitDateFormat);
-        final File localFolder = SentinelPODOrbitFile.getDestFolder(missionPrefix, orbitType, year, month);
+        final Path localFolder = SentinelPODOrbitFile.getDestFolder(missionPrefix, orbitType, year, month);
 
         try(final OrbitFileScraper scraper = new OrbitFileScraper.Step(SentinelPODOrbitFile.PRECISE)) {
 
-            File orbitFile = scraper.download(localFolder, missionPrefix, orbitType,
+            final Path orbitFile = scraper.download(localFolder, missionPrefix, orbitType,
                     year, month, day, stateVectorTime);
             assertNotNull(orbitFile);
-            assertTrue(orbitFile.exists());
-            orbitFile.delete();
+            assertTrue(Files.exists(orbitFile));
+            IOHelper.delete(orbitFile);
         }
     }
 }

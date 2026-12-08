@@ -24,7 +24,8 @@ import org.esa.snap.engine_utilities.util.TestUtils;
 import org.junit.Before;
 import org.junit.Test;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 import static org.junit.Assume.assumeTrue;
 
@@ -50,13 +51,13 @@ public class TestEnvisatReader {
     }
 
     private final static String inputASAR = TestData.inputSAR + "ASAR/";
-    private final static File[] rootPathsASAR = SARTests.loadFilePath(inputASAR);
+    private final static Path[] rootPathsASAR = SARTests.loadFilePath(inputASAR);
 
     @Before
     public void setUp() {
         // If any of the file does not exist: the test will be ignored
-        for(File file : rootPathsASAR) {
-            assumeTrue(file + " not found", file.exists());
+        for(Path file : rootPathsASAR) {
+            assumeTrue(file + " not found", Files.exists(file));
         }
     }
 

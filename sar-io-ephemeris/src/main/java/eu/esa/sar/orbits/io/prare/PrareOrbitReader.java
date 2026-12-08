@@ -15,6 +15,7 @@
  */
 package eu.esa.sar.orbits.io.prare;
 
+import com.bc.ceres.core.runtime.internal.IOHelper;
 import org.esa.snap.core.datamodel.ProductData;
 import org.esa.snap.core.util.SystemUtils;
 import org.esa.snap.core.util.io.FileUtils;
@@ -24,11 +25,10 @@ import org.esa.snap.engine_utilities.util.ZipUtils;
 
 import java.io.BufferedReader;
 import java.io.DataInputStream;
-import java.io.File;
-import java.io.FileInputStream;
-import java.io.FileNotFoundException;
 import java.io.IOException;
-import java.io.InputStreamReader;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Collection;
 import java.util.Date;
 
 /**
@@ -69,7 +69,7 @@ public final class PrareOrbitReader {
      * @param file The orbit file.
      * @throws IOException The exceptions.
      */
-    public void readOrbitHeader(File file) throws IOException {
+    public void readOrbitHeader(Path file) throws IOException {
 
         final BufferedReader reader = getBufferedReader(file);
 
@@ -87,38 +87,35 @@ public final class PrareOrbitReader {
      * @return The reader.
      * @throws IOException if can't be read
      */
-    private static BufferedReader getBufferedReader(final File file) throws IOException {
+    private static BufferedReader getBufferedReader(final Path file) throws IOException {
 
-        String filePath = file.getAbsolutePath();
+        String filePath = file.toAbsolutePath().toString();
         if (ZipUtils.isZipped(file)) {
             try {
                 // check if previously unzipped
-                final File tempFolder = new File(SystemUtils.getCacheDir()+"\\s1tbx\\orbits", file.getName());
-                tempFolder.mkdirs();
-                final File prevFile = new File(tempFolder, FileUtils.getFilenameWithoutExtension(file));
-                if (prevFile.exists()) {
-                    filePath = prevFile.getAbsolutePath();
+                final Path tempFolder = Path.of(SystemUtils.getCacheDir()+"\\s1tbx\\orbits").resolve(file.getFileName());
+                IOHelper.createDirectories(tempFolder);
+                final Path prevFile = tempFolder.resolve(FileUtils.getFilenameWithoutExtension(file));
+                if (Files.exists(prevFile)) {
+                    filePath = prevFile.toAbsolutePath().toString();
                 } else {
                     // open zip
-                    ZipUtils.unzip(file.toPath(), tempFolder.toPath(), false);
-                    final File[] files = tempFolder.listFiles();
-                    if(files != null && files.length > 0) {
-                        filePath = files[0].getAbsolutePath();
+                    ZipUtils.unzip(file, tempFolder, false);
+                    final Collection<Path> files = IOHelper.listFiles(tempFolder);
+                    if(files != null && !files.isEmpty()) {
+                        filePath = files.iterator().next().toAbsolutePath().toString();
                     }
                 }
             } catch (Exception e) {
-                throw new IOException(e.getMessage() + ": " + file.getAbsolutePath());
+                throw new IOException(e.getMessage() + ": " + file.toAbsolutePath());
             }
         }
 
-        FileInputStream stream;
-        try {
-            stream = new FileInputStream(filePath);
-        } catch (FileNotFoundException e) {
+        if (!Files.exists(file)) {
             throw new IOException("File not found: " + filePath);
         }
 
-        return new BufferedReader(new InputStreamReader(stream));
+        return Files.newBufferedReader(file);
     }
 
     /**
@@ -203,7 +200,7 @@ public final class PrareOrbitReader {
      * @param file The PRARE orbit file.
      * @throws IOException The exceptions.
      */
-    public void readOrbitData(File file) throws IOException {
+    public void readOrbitData(Path file) throws IOException {
 
         computeNumberOfRecords(file);
 
@@ -253,9 +250,9 @@ public final class PrareOrbitReader {
      * @param file The orbit file.
      * @throws IOException The exceptions.
      */
-    private void computeNumberOfRecords(File file) throws IOException {
+    private void computeNumberOfRecords(Path file) throws IOException {
 
-        final int fileSize = (int) file.length();
+        final int fileSize = (int) Files.size(file);
 
         final int numRecordsApprox = (fileSize - sizeOfDataSetIdentificationRecord - sizeOfDataHeaderRecord -
                 maxNumOfQualityParameterRecords * sizeOfQualityParameterRecord) / (2 * sizeOfTrajectoryRecord);
@@ -263,26 +260,26 @@ public final class PrareOrbitReader {
         final int numCharactersSkip = sizeOfDataSetIdentificationRecord + sizeOfDataHeaderRecord +
                 numRecordsApprox * sizeOfTrajectoryRecord;
 
-        final BufferedReader reader = getBufferedReader(file);
+        try(final BufferedReader reader = getBufferedReader(file)) {
 
-        reader.skip((long) numCharactersSkip);
+            reader.skip((long) numCharactersSkip);
 
-        final char[] dataRecord = new char[sizeOfTrajectoryRecord];
+            final char[] dataRecord = new char[sizeOfTrajectoryRecord];
 
-        int k = 0;
-        while (true) {
-            reader.read(dataRecord, 0, sizeOfTrajectoryRecord);
-            if (dataRecord[0] == 'S' && dataRecord[1] == 'T' && dataRecord[2] == 'T' &&
-                    dataRecord[3] == 'E' && dataRecord[4] == 'R' && dataRecord[5] == 'R') {
-                break;
+            int k = 0;
+            while (true) {
+                reader.read(dataRecord, 0, sizeOfTrajectoryRecord);
+                if (dataRecord[0] == 'S' && dataRecord[1] == 'T' && dataRecord[2] == 'T' &&
+                        dataRecord[3] == 'E' && dataRecord[4] == 'R' && dataRecord[5] == 'R') {
+                    break;
+                }
+                k++;
             }
-            k++;
+
+            numOfTrajectoryRecords = numRecordsApprox + k;
+
+            numOfQualityParameterRecords = maxNumOfQualityParameterRecords - 2 * k;
         }
-        reader.close();
-
-        numOfTrajectoryRecords = numRecordsApprox + k;
-
-        numOfQualityParameterRecords = maxNumOfQualityParameterRecords - 2 * k;
     }
 
     /**

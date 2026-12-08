@@ -18,6 +18,7 @@ package eu.esa.sar.orbits.io.sentinel1;
 import org.esa.snap.core.datamodel.ProductData;
 import org.junit.Test;
 
+import java.nio.file.Path;
 import java.text.ParseException;
 
 import static org.junit.Assert.*;
@@ -161,7 +162,7 @@ public class TestSentinel1OrbitFileReader {
     @Test
     public void testConstructorWithNonExistentFile() {
         // Constructor should not throw — reading happens later
-        Sentinel1OrbitFileReader reader = new Sentinel1OrbitFileReader(new java.io.File("nonexistent.eof"));
+        Sentinel1OrbitFileReader reader = new Sentinel1OrbitFileReader(Path.of("nonexistent.eof"));
         assertNotNull(reader);
         assertNotNull(reader.getOrbitStateVectors());
         assertEquals(0, reader.getOrbitStateVectors().size());
@@ -171,7 +172,7 @@ public class TestSentinel1OrbitFileReader {
 
     @Test
     public void testHeaderMethodsBeforeRead() {
-        Sentinel1OrbitFileReader reader = new Sentinel1OrbitFileReader(new java.io.File("test.eof"));
+        Sentinel1OrbitFileReader reader = new Sentinel1OrbitFileReader(Path.of("test.eof"));
         assertNull(reader.getMissionFromHeader());
         assertNull(reader.getFileTypeFromHeader());
         assertNull(reader.getValidityStartFromHeader());

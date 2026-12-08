@@ -22,7 +22,7 @@ import org.esa.snap.engine_utilities.datamodel.Orbits;
 import org.jdom2.Document;
 import org.jdom2.Element;
 
-import java.io.File;
+import java.nio.file.Path;
 import java.text.DateFormat;
 import java.text.ParseException;
 import java.util.ArrayList;
@@ -37,10 +37,10 @@ public class Sentinel1OrbitFileReader {
     final static DateFormat orbitDateFormat = ProductData.UTC.createDateFormat("yyyy-MM-dd HH:mm:ss");
 
     private FixedHeader fixedHeader = null;
-    private final File orbitFile;
+    private final Path orbitFile;
     private List<Orbits.OrbitVector> osvList = new ArrayList<>();
 
-    public Sentinel1OrbitFileReader(final File file) {
+    public Sentinel1OrbitFileReader(final Path file) {
         this.orbitFile = file;
     }
 
@@ -51,14 +51,14 @@ public class Sentinel1OrbitFileReader {
     public void read() throws Exception {
 
         final Document doc;
-        if (orbitFile.getName().toLowerCase().endsWith(".zip")) {
-            final ZipFile productZip = new ZipFile(orbitFile, ZipFile.OPEN_READ);
+        if (orbitFile.getFileName().toString().toLowerCase().endsWith(".zip")) {
+            final ZipFile productZip = new ZipFile(orbitFile.toFile(), ZipFile.OPEN_READ);
             final Enumeration<? extends ZipEntry> entries = productZip.entries();
             final ZipEntry zipEntry = entries.nextElement();
 
             doc = XMLSupport.LoadXML(productZip.getInputStream(zipEntry));
         } else {
-            doc = XMLSupport.LoadXML(orbitFile.getPath());
+            doc = XMLSupport.LoadXML(orbitFile.toString());
         }
 
         final Element earthExplorer = doc.getRootElement();

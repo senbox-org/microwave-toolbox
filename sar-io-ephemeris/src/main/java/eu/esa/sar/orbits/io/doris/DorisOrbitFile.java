@@ -15,6 +15,7 @@
  */
 package eu.esa.sar.orbits.io.doris;
 
+import com.bc.ceres.core.runtime.internal.IOHelper;
 import eu.esa.sar.orbits.io.BaseOrbitFile;
 import org.esa.snap.core.datamodel.MetadataElement;
 import org.esa.snap.core.datamodel.Product;
@@ -24,10 +25,12 @@ import org.esa.snap.engine_utilities.datamodel.Orbits;
 import org.esa.snap.engine_utilities.download.DownloadableArchive;
 import org.esa.snap.engine_utilities.util.Settings;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.io.IOException;
 import java.net.URL;
 import java.util.Calendar;
+import java.util.Collection;
 import java.util.Date;
 
 /**
@@ -50,7 +53,7 @@ public class DorisOrbitFile extends BaseOrbitFile {
         return new String[] { DORIS_VOR, DORIS_POR };
     }
 
-    public File retrieveOrbitFile(final String orbitType) throws Exception {
+    public Path retrieveOrbitFile(final String orbitType) throws Exception {
         // Use a private reader instance, NOT the shared singleton: EnvisatOrbitReader
         // holds per-product mutable state (_productFile, dataRecords, recordTimes).
         // Sharing one instance across the products of an InSAR stack lets concurrent
@@ -79,7 +82,7 @@ public class DorisOrbitFile extends BaseOrbitFile {
         }
         folder += month;
         orbitPath += folder;
-        final File localPath = new File(orbitPath);
+        final Path localPath = Path.of(orbitPath);
 
         // find orbit file in the folder
         final Date startDate = sourceProduct.getStartTime().getAsDate();
@@ -120,9 +123,9 @@ public class DorisOrbitFile extends BaseOrbitFile {
             return;
         }
 
-        final File localFolder = new File(Settings.getPath("OrbitFiles.dorisVOROrbitPath"));
+        final Path localFolder = Path.of(Settings.getPath("OrbitFiles.dorisVOROrbitPath"));
         final URL remotePath = new URL(Settings.getPath("OrbitFiles.dorisHTTP_vor_remotePath"));
-        final File localFile = new File(localFolder, year+".zip");
+        final Path localFile = localFolder.resolve(year+".zip");
 
         final DownloadableArchive archive = new DownloadableArchive(localFile, remotePath);
         archive.getContentFiles();
@@ -138,16 +141,16 @@ public class DorisOrbitFile extends BaseOrbitFile {
      * @return The orbit file.
      * @throws IOException
      */
-    private static File FindDorisOrbitFile(EnvisatOrbitReader dorisReader, File path, Date productDate, int absOrbit) {
+    private static Path FindDorisOrbitFile(EnvisatOrbitReader dorisReader, Path path, Date productDate, int absOrbit) {
 
-        final File[] list = path.listFiles();
+        final Collection<Path> list = IOHelper.listFiles(path);
         if (list == null) return null;
 
         // loop through all orbit files in the given folder
-        for (File f : list) {
+        for (Path f : list) {
 
-            if (f.isDirectory()) {
-                final File foundFile = FindDorisOrbitFile(dorisReader, f, productDate, absOrbit);
+            if (Files.isDirectory(f)) {
+                final Path foundFile = FindDorisOrbitFile(dorisReader, f, productDate, absOrbit);
                 if (foundFile != null) {
                     return foundFile;
                 }

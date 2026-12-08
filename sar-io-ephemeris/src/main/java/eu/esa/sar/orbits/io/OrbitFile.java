@@ -18,7 +18,7 @@ package eu.esa.sar.orbits.io;
 import org.esa.snap.core.datamodel.MetadataElement;
 import org.esa.snap.engine_utilities.datamodel.Orbits;
 
-import java.io.File;
+import java.nio.file.Path;
 
 /**
  * retrieves an orbit file
@@ -32,7 +32,7 @@ public interface OrbitFile {
      *
      * @throws Exception The exceptions.
      */
-    File retrieveOrbitFile(final String orbitType) throws Exception;
+    Path retrieveOrbitFile(final String orbitType) throws Exception;
 
     /**
      * Get orbit information for given time.
@@ -48,7 +48,7 @@ public interface OrbitFile {
      *
      * @return the new orbit file
      */
-    File getOrbitFile();
+    Path getOrbitFile();
 
     default String getVersion() { return null; }
 

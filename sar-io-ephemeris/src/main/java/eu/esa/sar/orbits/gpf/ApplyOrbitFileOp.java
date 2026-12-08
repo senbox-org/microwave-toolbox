@@ -45,7 +45,7 @@ import org.jlinda.core.Orbit;
 import org.jlinda.core.Point;
 import org.jlinda.core.SLCImage;
 
-import java.io.File;
+import java.nio.file.Path;
 
 /**
  * This operator applies orbit file to a given product.
@@ -361,8 +361,8 @@ public final class ApplyOrbitFileOp extends Operator {
         String orbType = orbitType;
         if (orbType.contains("("))
             orbType = orbitType.substring(0, orbitType.indexOf('('));
-        final File orbitFile = orbitProvider.getOrbitFile();
-        tgtAbsRoot.setAttributeString(AbstractMetadata.orbit_state_vector_file, orbType + ' ' + orbitFile.getName());
+        final Path orbitFile = orbitProvider.getOrbitFile();
+        tgtAbsRoot.setAttributeString(AbstractMetadata.orbit_state_vector_file, orbType + ' ' + orbitFile.getFileName());
     }
 
     /**

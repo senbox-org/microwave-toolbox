@@ -16,6 +16,7 @@
 package eu.esa.sar.orbits.io.sentinel1;
 
 import Jama.Matrix;
+import com.bc.ceres.core.runtime.internal.IOHelper;
 import com.google.common.cache.CacheBuilder;
 import com.google.common.cache.CacheLoader;
 import com.google.common.cache.LoadingCache;
@@ -30,11 +31,15 @@ import org.esa.snap.engine_utilities.datamodel.Orbits;
 import org.esa.snap.engine_utilities.util.Maths;
 import org.esa.snap.engine_utilities.util.Settings;
 
-import java.io.*;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Calendar;
+import java.util.Collection;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Predicate;
 
 /**
  * Sentinel POD Orbit File
@@ -56,7 +61,7 @@ public class SentinelPODOrbitFile extends BaseOrbitFile implements OrbitFile {
     private List<Orbits.OrbitVector> osvList = new ArrayList<>();
     private String fileVersion;
 
-    private static LoadingCache<File, Sentinel1OrbitFileReader> cache;
+    private static LoadingCache<Path, Sentinel1OrbitFileReader> cache;
 
     public SentinelPODOrbitFile(final MetadataElement absRoot, final int polyDegree) {
         super(absRoot);
@@ -67,7 +72,7 @@ public class SentinelPODOrbitFile extends BaseOrbitFile implements OrbitFile {
         return new String[]{PRECISE, RESTITUTED};
     }
 
-    public File retrieveOrbitFile(final String orbitType) throws Exception {
+    public Path retrieveOrbitFile(final String orbitType) throws Exception {
         final ProductData.UTC stateVectorTime = absRoot.getAttributeUTC(AbstractMetadata.STATE_VECTOR_TIME);
         final Calendar calendar = absRoot.getAttributeUTC(AbstractMetadata.STATE_VECTOR_TIME).getAsCalendar();
         int year = calendar.get(Calendar.YEAR);
@@ -75,7 +80,7 @@ public class SentinelPODOrbitFile extends BaseOrbitFile implements OrbitFile {
         final int day = calendar.get(Calendar.DAY_OF_MONTH);
         final String missionPrefix = getMissionPrefix(absRoot);
 
-        final File localFolder = getDestFolder(missionPrefix, orbitType, year, month);
+        final Path localFolder = getDestFolder(missionPrefix, orbitType, year, month);
 
         orbitFile = findOrbitFile(missionPrefix, orbitType, stateVectorTime, year, month);
 
@@ -94,15 +99,15 @@ public class SentinelPODOrbitFile extends BaseOrbitFile implements OrbitFile {
 
         if (orbitFile == null) {
             String timeStr = absRoot.getAttributeUTC(AbstractMetadata.STATE_VECTOR_TIME).format();
-            final File destFolder = getDestFolder(missionPrefix, orbitType, year, month);
+            final Path destFolder = getDestFolder(missionPrefix, orbitType, year, month);
             String msg = "No valid orbit file found for " + timeStr +
                         "\nOrbit files may be downloaded from Copernicus Dataspaces "
-                        + "\nand placed in " + destFolder.getAbsolutePath();
+                        + "\nand placed in " + destFolder.toAbsolutePath();
 
             throw new IOException(msg);
         }
 
-        if (!orbitFile.exists()) {
+        if (!Files.exists(orbitFile)) {
             throw new IOException("SentinelPODOrbitFile: Unable to find POD orbit file");
         }
 
@@ -117,7 +122,7 @@ public class SentinelPODOrbitFile extends BaseOrbitFile implements OrbitFile {
         return "S1" + mission.substring(mission.length() - 1);
     }
 
-    static File getDestFolder(final String missionPrefix, final String orbitType, final int year, final int month) {
+    static Path getDestFolder(final String missionPrefix, final String orbitType, final int year, final int month) {
         final String prefOrbitPath;
         if (orbitType.startsWith(RESTITUTED)) {
             String def = SystemUtils.getAuxDataPath().resolve("Orbits").resolve("Sentinel-1").resolve("RESORB").toString();
@@ -126,27 +131,27 @@ public class SentinelPODOrbitFile extends BaseOrbitFile implements OrbitFile {
             String def = SystemUtils.getAuxDataPath().resolve("Orbits").resolve("Sentinel-1").resolve("POEORB").toString();
             prefOrbitPath = Settings.instance().get("OrbitFiles.sentinel1POEOrbitPath", def);
         }
-        final File destFolder = new File(prefOrbitPath +
-                File.separator + missionPrefix +
-                File.separator + year +
-                File.separator + StringUtils.padNum(month, 2, '0'));
+        final Path destFolder = Path.of(prefOrbitPath +
+                IOHelper.SEPARATOR + missionPrefix +
+                IOHelper.SEPARATOR + year +
+                IOHelper.SEPARATOR + StringUtils.padNum(month, 2, '0'));
 
         if(month < 10) {
-            File oldFolder = new File(prefOrbitPath +
-                    File.separator + missionPrefix +
-                    File.separator + year +
-                    File.separator + month);
-            if(oldFolder.exists()) {
+            Path oldFolder = Path.of(prefOrbitPath +
+                    IOHelper.SEPARATOR + missionPrefix +
+                    IOHelper.SEPARATOR + year +
+                    IOHelper.SEPARATOR + month);
+            if(Files.exists(oldFolder)) {
                 // rename
-                oldFolder.renameTo(destFolder);
+                IOHelper.rename(oldFolder,destFolder);
             }
         }
-        destFolder.mkdirs();
+        IOHelper.createDirectories(destFolder);
 
         return destFolder;
     }
 
-    static File findOrbitFile(final String missionPrefix, final String orbitType,
+    static Path findOrbitFile(final String missionPrefix, final String orbitType,
                               final ProductData.UTC stateVectorTime, final int year, final int month) {
         final String prefix;
         if (orbitType.startsWith(RESTITUTED)) {
@@ -154,16 +159,16 @@ public class SentinelPODOrbitFile extends BaseOrbitFile implements OrbitFile {
         } else {
             prefix = missionPrefix + "_OPER_AUX_POEORB_OPOD_";
         }
-        final File orbitFileFolder = getDestFolder(missionPrefix, orbitType, year, month);
+        final Path orbitFileFolder = getDestFolder(missionPrefix, orbitType, year, month);
 
-        if (!orbitFileFolder.exists())
+        if (!Files.exists(orbitFileFolder))
             return null;
-        final File[] files = orbitFileFolder.listFiles(new S1OrbitFileFilter(prefix));
-        if (files == null || files.length == 0)
+        final Collection<Path> files = IOHelper.listFiles(orbitFileFolder, new S1OrbitFileFilter(prefix));
+        if (files == null || files.isEmpty())
             return null;
 
-        for (File file : files) {
-            if (Sentinel1OrbitFileReader.isWithinRange(file.getName(), stateVectorTime)) {
+        for (Path file : files) {
+            if (Sentinel1OrbitFileReader.isWithinRange(file.getFileName().toString(), stateVectorTime)) {
                 return file;
             }
         }
@@ -271,33 +276,28 @@ public class SentinelPODOrbitFile extends BaseOrbitFile implements OrbitFile {
         fileVersion = orbitFileReader.getFileVersion();
     }
 
-    private static class S1OrbitFileFilter implements FilenameFilter {
-        private final String prefix;
-
-        S1OrbitFileFilter(String prefix) {
-            this.prefix = prefix;
-        }
+    private record S1OrbitFileFilter(String prefix) implements Predicate<Path> {
 
         @Override
-        public boolean accept(File dir, String name) {
-            name = name.toUpperCase();
+        public boolean test(Path path) {
+            String name = path.getFileName().toString().toUpperCase();
             return (name.endsWith(".ZIP") || name.endsWith(".EOF")) && name.startsWith(prefix);
         }
     }
 
-    private LoadingCache<File, Sentinel1OrbitFileReader> getCache() {
+    private LoadingCache<Path, Sentinel1OrbitFileReader> getCache() {
         if(cache == null) {
             cache = createCache();
         }
         return cache;
     }
 
-    private static LoadingCache<File, Sentinel1OrbitFileReader> createCache() {
+    private static LoadingCache<Path, Sentinel1OrbitFileReader> createCache() {
         return CacheBuilder.newBuilder().maximumSize(100).initialCapacity(100)
                 .expireAfterAccess(20, TimeUnit.MINUTES)
-                .build(new CacheLoader<File, Sentinel1OrbitFileReader>() {
+                .build(new CacheLoader<>() {
                            @Override
-                           public Sentinel1OrbitFileReader load(File key) throws Exception {
+                           public Sentinel1OrbitFileReader load(Path key) throws Exception {
                                Sentinel1OrbitFileReader orbitFileReader = new Sentinel1OrbitFileReader(key);
                                orbitFileReader.read();
 

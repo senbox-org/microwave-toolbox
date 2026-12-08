@@ -397,62 +397,58 @@ public final class OrbitalDataRecordReader {
      * @return The arc number.
      * @throws IOException The exceptions.
      */
-    public static int getArcNumber(File file, Date productDate) throws Exception {
+    public static int getArcNumber(Path file, Date productDate) throws Exception {
 
-        final String fileName = file.getAbsolutePath();
+        final String fileName = file.toAbsolutePath().toString();
 
         // get reader
-        FileInputStream stream;
-        try {
-            stream = new FileInputStream(fileName);
-        } catch (FileNotFoundException e) {
+        if(!Files.exists(file)) {
             throw new IOException("File not found: " + fileName);
         }
 
-        final BufferedReader reader = new BufferedReader(new InputStreamReader(stream));
-
-        // read data from file and compare each record with product date
-        final String titleLine = "Arc# ------- Arc interval ------ -SLR-xover-altim  Repeat Ver  ---- Begin ----";
-        final SimpleDateFormat dateformat = new SimpleDateFormat("yyMMdd HH:mm");
         int arcNum = invalidArcNumber;
-        Date startDate;
-        Date endDate;
-        String line = "";
-        StringTokenizer st;
+        try (final BufferedReader reader = Files.newBufferedReader(file)) {
 
-        // get the title line
-        while ((line = reader.readLine()) != null) {
-            if (line.equals(titleLine)) {
-                break;
+            // read data from file and compare each record with product date
+            final String titleLine = "Arc# ------- Arc interval ------ -SLR-xover-altim  Repeat Ver  ---- Begin ----";
+            final SimpleDateFormat dateformat = new SimpleDateFormat("yyMMdd HH:mm");
+
+            Date startDate;
+            Date endDate;
+            String line = "";
+            StringTokenizer st;
+
+            // get the title line
+            while ((line = reader.readLine()) != null) {
+                if (line.equals(titleLine)) {
+                    break;
+                }
             }
-        }
 
-        // get the rest arc record lines
-        while ((line = reader.readLine()) != null) {
+            // get the rest arc record lines
+            while ((line = reader.readLine()) != null) {
 
-            st = new StringTokenizer(line);
+                st = new StringTokenizer(line);
 
-            // get arc number
-            final int recordArcNum = Integer.parseInt(st.nextToken());
+                // get arc number
+                final int recordArcNum = Integer.parseInt(st.nextToken());
 
-            // get start date and start time
-            startDate = dateformat.parse(st.nextToken() + " " + st.nextToken());
+                // get start date and start time
+                startDate = dateformat.parse(st.nextToken() + " " + st.nextToken());
 
-            // get a hyphen (-)
-            final String hyphen = st.nextToken();
+                // get a hyphen (-)
+                final String hyphen = st.nextToken();
 
-            // get end date and end time
-            endDate = dateformat.parse(st.nextToken() + " " + st.nextToken());
+                // get end date and end time
+                endDate = dateformat.parse(st.nextToken() + " " + st.nextToken());
 
-            if (productDate.compareTo(startDate) >= 0 && productDate.compareTo(endDate) < 0) {
-                arcNum = recordArcNum;
-                break;
+                if (productDate.compareTo(startDate) >= 0 && productDate.compareTo(endDate) < 0) {
+                    arcNum = recordArcNum;
+                    break;
+                }
             }
+
         }
-
-        reader.close();
-        stream.close();
-
         return arcNum;
     }
 

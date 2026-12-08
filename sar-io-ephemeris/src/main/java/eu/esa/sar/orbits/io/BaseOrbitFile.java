@@ -16,11 +16,13 @@
 package eu.esa.sar.orbits.io;
 
 import com.bc.ceres.core.ProgressMonitor;
+import com.bc.ceres.core.runtime.internal.IOHelper;
 import org.esa.snap.core.datamodel.MetadataElement;
 import org.esa.snap.core.dataop.downloadable.FtpDownloader;
 import org.esa.snap.engine_utilities.datamodel.Orbits;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Map;
 import java.util.Set;
 
@@ -29,7 +31,7 @@ import java.util.Set;
  */
 public abstract class BaseOrbitFile implements OrbitFile {
     protected final MetadataElement absRoot;
-    protected File orbitFile = null;
+    protected Path orbitFile = null;
 
     protected FtpDownloader ftp = null;
     protected Map<String, Long> fileSizeMap = null;
@@ -38,24 +40,24 @@ public abstract class BaseOrbitFile implements OrbitFile {
         this.absRoot = absRoot;
     }
 
-    public abstract File retrieveOrbitFile(final String orbitType) throws Exception;
+    public abstract Path retrieveOrbitFile(final String orbitType) throws Exception;
 
     public abstract Orbits.OrbitVector getOrbitData(final double utc) throws Exception;
 
-    public File getOrbitFile() {
+    public Path getOrbitFile() {
         return orbitFile;
     }
 
     protected static void getRemoteFiles(final FtpDownloader ftp, final Map<String, Long> fileSizeMap,
-                                         final String remotePath, final File localPath, final ProgressMonitor pm) {
+                                         final String remotePath, final Path localPath, final ProgressMonitor pm) {
         final Set<String> remoteFileNames = fileSizeMap.keySet();
         pm.beginTask("Downloading Orbit files from " + remotePath, remoteFileNames.size());
         for (String fileName : remoteFileNames) {
             if (pm.isCanceled()) break;
 
             final long fileSize = fileSizeMap.get(fileName);
-            final File localFile = new File(localPath, fileName);
-            if (localFile.exists() && localFile.length() == fileSize)
+            final Path localFile = localPath.resolve(fileName);
+            if (Files.exists(localFile) && IOHelper.size(localFile) == fileSize)
                 continue;
             try {
                 int attempts = 0;
@@ -65,11 +67,11 @@ public abstract class BaseOrbitFile implements OrbitFile {
                         break;
                     } else {
                         attempts++;
-                        localFile.delete();
+                        Files.delete(localFile);
                     }
                 }
             } catch (Exception e) {
-                localFile.delete();
+                IOHelper.delete(localFile);
                 System.out.println(e.getMessage());
             }
 
@@ -78,21 +80,21 @@ public abstract class BaseOrbitFile implements OrbitFile {
         pm.done();
     }
 
-    protected boolean getRemoteFile(String remoteFTP, String remotePath, File localFile) {
+    protected boolean getRemoteFile(String remoteFTP, String remotePath, Path localFile) {
         try {
             if (ftp == null) {
                 ftp = new FtpDownloader(remoteFTP);
                 fileSizeMap = FtpDownloader.readRemoteFileList(ftp, remoteFTP, remotePath);
             }
 
-            final String remoteFileName = localFile.getName();
+            final String remoteFileName = localFile.getFileName().toString();
             final Long fileSize = fileSizeMap.get(remoteFileName);
 
             final FtpDownloader.FTPError result = ftp.retrieveFile(remotePath + remoteFileName, localFile, fileSize);
             if (result == FtpDownloader.FTPError.OK) {
                 return true;
             } else {
-                localFile.delete();
+                Files.delete(localFile);
             }
 
             return false;

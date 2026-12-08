@@ -16,6 +16,7 @@
 package eu.esa.sar.orbits.io.prare;
 
 import com.bc.ceres.core.NullProgressMonitor;
+import com.bc.ceres.core.runtime.internal.IOHelper;
 import eu.esa.sar.orbits.io.BaseOrbitFile;
 import org.esa.snap.core.datamodel.MetadataElement;
 import org.esa.snap.core.datamodel.Product;
@@ -25,10 +26,12 @@ import org.esa.snap.engine_utilities.datamodel.Orbits;
 import org.esa.snap.engine_utilities.download.DownloadableArchive;
 import org.esa.snap.engine_utilities.util.Settings;
 
-import java.io.File;
 import java.io.IOException;
 import java.net.URL;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Calendar;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
@@ -52,7 +55,7 @@ public class PrareOrbitFile extends BaseOrbitFile {
         return new String[] { PRARE_PRECISE };
     }
 
-    public File retrieveOrbitFile(final String orbitType) throws Exception {
+    public Path retrieveOrbitFile(final String orbitType) throws Exception {
         prareReader = PrareOrbitReader.getInstance();
         final String mission = absRoot.getAttributeString(AbstractMetadata.MISSION);
 
@@ -77,12 +80,13 @@ public class PrareOrbitFile extends BaseOrbitFile {
         final int year = startDate.get(Calendar.YEAR);
         final int month = startDate.get(Calendar.MONTH) + 1;
         final String folder = String.valueOf(year);
-        final File localPath = new File(orbitPath + File.separator + folder);
+        final Path path = Path.of(orbitPath);
+        final Path localPath = path.resolve(folder);
 
         // find orbit file in the folder
         orbitFile = FindPrareOrbitFile(prareReader, localPath, startMJD);
         if (orbitFile == null) {
-            getRemoteFiles(new File(orbitPath), remoteHTTPFolder, year);
+            getRemoteFiles(path, remoteHTTPFolder, year);
             orbitFile = FindPrareOrbitFile(prareReader, localPath, startMJD);
 
             if (orbitFile == null) {
@@ -120,10 +124,10 @@ public class PrareOrbitFile extends BaseOrbitFile {
         return prareReader.getOrbitVector(utc);
     }
 
-    private void getRemoteFiles(final File localFolder, final String remoteHTTPFolder, final int year) throws Exception {
+    private void getRemoteFiles(final Path localFolder, final String remoteHTTPFolder, final int year) throws Exception {
 
         final URL remotePath = new URL(remoteHTTPFolder);
-        final File localFile = new File(localFolder, year+".zip");
+        final Path localFile = localFolder.resolve(year+".zip");
 
         final DownloadableArchive archive = new DownloadableArchive(localFile, remotePath);
         archive.getContentFiles();
@@ -141,7 +145,7 @@ public class PrareOrbitFile extends BaseOrbitFile {
         return "PRC_" + year + monthStr;
     }
 
-    private void getRemotePrareFiles(final String remotePath, final File localPath, final String prefix) {
+    private void getRemotePrareFiles(final String remotePath, final Path localPath, final String prefix) {
         final String prareFTP = Settings.instance().get("OrbitFiles.prareFTP");
         try {
             if (ftp == null) {
@@ -160,8 +164,8 @@ public class PrareOrbitFile extends BaseOrbitFile {
                 }
             }
 
-            if (!localPath.exists()) {
-                if(!localPath.mkdirs()) {
+            if (!Files.exists(localPath)) {
+                if(!IOHelper.createDirectories(localPath)) {
                     throw new IOException("Failed to create directory '" + localPath + "'.");
                 }
             }
@@ -182,16 +186,16 @@ public class PrareOrbitFile extends BaseOrbitFile {
      * @return The orbit file.
      * @throws IOException if can't read file
      */
-    private static File FindPrareOrbitFile(final PrareOrbitReader prareReader, final File path,
+    private static Path FindPrareOrbitFile(final PrareOrbitReader prareReader, final Path path,
                                            final double startMJD) throws IOException {
 
-        final File[] list = path.listFiles();
+        final Collection<Path> list = IOHelper.listFiles(path);
         if (list == null) return null;
 
         // loop through all orbit files in the given folder
-        for (File f : list) {
+        for (Path f : list) {
 
-            if (f.isDirectory()) {
+            if (Files.isDirectory(f)) {
                 continue;
             }
 

@@ -27,7 +27,7 @@ import org.jsoup.nodes.Element;
 import org.jsoup.select.Elements;
 
 import java.io.Closeable;
-import java.io.File;
+import java.nio.file.Path;
 import java.net.URL;
 import java.util.ArrayList;
 import java.util.List;
@@ -58,10 +58,10 @@ abstract class OrbitFileScraper implements Closeable {
 
     abstract RemoteOrbitFile[] getFileURLs(final String mission, final int year, final int month);
 
-    public File download(final File localFolder, final String missionPrefix, final String orbitType,
+    public Path download(final Path localFolder, final String missionPrefix, final String orbitType,
                          int year, int month, final int day, final ProductData.UTC stateVectorTime) throws Exception {
         scrapeOrbitFiles(localFolder, missionPrefix, year, month, stateVectorTime);
-        File orbitFile = SentinelPODOrbitFile.findOrbitFile(missionPrefix, orbitType, stateVectorTime, year, month);
+        Path orbitFile = SentinelPODOrbitFile.findOrbitFile(missionPrefix, orbitType, stateVectorTime, year, month);
         if (orbitFile == null) {
             NewDate newDate = getNeighouringMonth(year, month, day);
             scrapeOrbitFiles(localFolder, missionPrefix, newDate.year, newDate.month, stateVectorTime);
@@ -107,14 +107,14 @@ abstract class OrbitFileScraper implements Closeable {
         return new NewDate(year, month);
     }
 
-    private void scrapeOrbitFiles(final File localFolder, final String missionPrefix, int year, int month,
+    private void scrapeOrbitFiles(final Path localFolder, final String missionPrefix, int year, int month,
                                   final ProductData.UTC stateVectorTime) throws Exception {
 
         final OrbitFileScraper.RemoteOrbitFile[] orbitFiles = getFileURLs(missionPrefix, year, month);
 
         for (OrbitFileScraper.RemoteOrbitFile file : orbitFiles) {
             if (Sentinel1OrbitFileReader.isWithinRange(file.fileName, stateVectorTime)) {
-                final File localFile = new File(localFolder, file.fileName);
+                final Path localFile = localFolder.resolve(file.fileName);
                 DownloadableContentImpl.getRemoteHttpFile(new URL(file.remotePath), localFile);
                 break;
             }

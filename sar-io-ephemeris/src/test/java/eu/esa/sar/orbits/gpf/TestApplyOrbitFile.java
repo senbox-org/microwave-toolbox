@@ -23,6 +23,8 @@ import org.esa.snap.engine_utilities.util.TestUtils;
 import org.junit.Before;
 import org.junit.Test;
 
+import java.nio.file.Files;
+
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assume.assumeTrue;
@@ -39,7 +41,7 @@ public class TestApplyOrbitFile {
     public void setUp() {
         TestUtils.initTestEnvironment();
         // If any of the file does not exist: the test will be ignored
-        assumeTrue(TestData.inputS1_GRDSubset + " not found", TestData.inputS1_GRDSubset.exists());
+        assumeTrue(TestData.inputS1_GRDSubset + " not found", Files.exists(TestData.inputS1_GRDSubset));
     }
 
     @Test

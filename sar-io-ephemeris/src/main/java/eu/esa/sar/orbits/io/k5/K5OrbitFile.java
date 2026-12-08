@@ -16,6 +16,7 @@
 package eu.esa.sar.orbits.io.k5;
 
 import Jama.Matrix;
+import com.bc.ceres.core.runtime.internal.IOHelper;
 import eu.esa.sar.orbits.io.BaseOrbitFile;
 import eu.esa.sar.orbits.io.OrbitFile;
 import org.esa.snap.core.datamodel.MetadataElement;
@@ -25,13 +26,18 @@ import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import org.esa.snap.engine_utilities.datamodel.Orbits;
 import org.esa.snap.engine_utilities.util.Maths;
 
-import java.io.*;
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.text.DateFormat;
 import java.util.ArrayList;
 import java.util.Calendar;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import java.util.StringTokenizer;
+import java.util.function.Predicate;
 
 /**
  * Kompsat-5 POD Orbit File
@@ -56,7 +62,7 @@ public class K5OrbitFile extends BaseOrbitFile implements OrbitFile {
         return new String[]{PRECISE};
     }
 
-    public File retrieveOrbitFile(final String orbitType) throws Exception {
+    public Path retrieveOrbitFile(final String orbitType) throws Exception {
         final double stateVectorTime = absRoot.getAttributeUTC(AbstractMetadata.STATE_VECTOR_TIME).getMJD();
         final Calendar calendar = absRoot.getAttributeUTC(AbstractMetadata.STATE_VECTOR_TIME).getAsCalendar();
         int year = calendar.get(Calendar.YEAR);
@@ -67,10 +73,10 @@ public class K5OrbitFile extends BaseOrbitFile implements OrbitFile {
 
         if (orbitFile == null) {
             String timeStr = absRoot.getAttributeUTC(AbstractMetadata.STATE_VECTOR_TIME).format();
-            final File destFolder = getDestFolder(orbitType, year, month);
+            final Path destFolder = getDestFolder(orbitType, year, month);
             throw new IOException("No valid orbit file found for " + timeStr +
                     "\nOrbit files may be downloaded from " + remoteURL
-                    + "\nand placed in " + destFolder.getAbsolutePath());
+                    + "\nand placed in " + destFolder.toAbsolutePath());
         }
 
         // read content of the orbit file
@@ -79,26 +85,26 @@ public class K5OrbitFile extends BaseOrbitFile implements OrbitFile {
         return orbitFile;
     }
 
-    private static File getDestFolder(final String orbitType, final int year, final int month) {
+    private static Path getDestFolder(final String orbitType, final int year, final int month) {
         //final String prefOrbitPath = Settings.getPath("OrbitFiles.k5POEOrbitPath");
 
-        return SystemUtils.getAuxDataPath().resolve("Orbits").resolve("K5").resolve("POEORB").toFile();
+        return SystemUtils.getAuxDataPath().resolve("Orbits").resolve("K5").resolve("POEORB");
     }
 
-    private File findOrbitFile(final String orbitType,
+    private Path findOrbitFile(final String orbitType,
                                final double stateVectorTime, final int year, final int month) throws Exception {
         final String prefix = "LEOORB_" + year;
 
-        final File orbitFileFolder = getDestFolder(orbitType, year, month);
+        final Path orbitFileFolder = getDestFolder(orbitType, year, month);
 
-        if (!orbitFileFolder.exists()) {
-            orbitFileFolder.mkdirs();
+        if (!Files.exists(orbitFileFolder)) {
+            Files.createDirectories(orbitFileFolder);
         }
-        final File[] files = orbitFileFolder.listFiles(new K5OrbitFileFilter(prefix));
-        if (files == null || files.length == 0)
+        final Collection<Path> files = IOHelper.listFiles(orbitFileFolder,new K5OrbitFileFilter(prefix));
+        if (files == null || files.isEmpty())
             return null;
 
-        for (File file : files) {
+        for (Path file : files) {
             List<Orbits.OrbitVector> orbitVectors = readOrbitFile(file);
             if (isWithinRange(orbitVectors, stateVectorTime)) {
                 return file;
@@ -225,9 +231,9 @@ public class K5OrbitFile extends BaseOrbitFile implements OrbitFile {
                 Maths.polyVal(normalizedTime, zVelCoeff));
     }
 
-    private List<Orbits.OrbitVector> readOrbitFile(final File file) throws Exception {
+    private List<Orbits.OrbitVector> readOrbitFile(final Path file) throws Exception {
         final List<Orbits.OrbitVector> osvList = new ArrayList<>();
-        try (final BufferedReader lineReader = new BufferedReader(new FileReader(file))) {
+        try (final BufferedReader lineReader = new BufferedReader(Files.newBufferedReader(file))) {
 
             for (String line = lineReader.readLine(); line != null; line = lineReader.readLine()) {
                 if (line.startsWith("*")) {
@@ -278,7 +284,7 @@ public class K5OrbitFile extends BaseOrbitFile implements OrbitFile {
         orbitVector.zVel = Double.parseDouble(tokenizer.nextToken())/10.0;
     }
 
-    private static class K5OrbitFileFilter implements FilenameFilter {
+    private static class K5OrbitFileFilter implements Predicate<Path> {
         private final String prefix;
 
         public K5OrbitFileFilter(final String prefix) {
@@ -286,8 +292,8 @@ public class K5OrbitFile extends BaseOrbitFile implements OrbitFile {
         }
 
         @Override
-        public boolean accept(File dir, String name) {
-            name = name.toUpperCase();
+        public boolean test(Path dir) {
+            String name = dir.getFileName().toString().toUpperCase();
             return (name.endsWith(".ZIP") || name.endsWith("SP3")) && name.startsWith(prefix);
         }
     }

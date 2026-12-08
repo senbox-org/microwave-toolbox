@@ -15,6 +15,7 @@
  */
 package eu.esa.sar.orbits.io.delft;
 
+import com.bc.ceres.core.runtime.internal.IOHelper;
 import eu.esa.sar.orbits.io.BaseOrbitFile;
 import org.esa.snap.core.datamodel.MetadataElement;
 import org.esa.snap.core.datamodel.Product;
@@ -22,8 +23,9 @@ import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import org.esa.snap.engine_utilities.datamodel.Orbits;
 import org.esa.snap.engine_utilities.util.Settings;
 
-import java.io.File;
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Date;
 
 /**
@@ -45,7 +47,7 @@ public class DelftOrbitFile extends BaseOrbitFile {
         return new String[] { DELFT_PRECISE };
     }
 
-    public File retrieveOrbitFile(final String orbitType) throws Exception {
+    public Path retrieveOrbitFile(final String orbitType) throws Exception {
         delftReader = OrbitalDataRecordReader.getInstance();
         // get product start time
         final Date startDate = sourceProduct.getStartTime().getAsDate();
@@ -88,7 +90,7 @@ public class DelftOrbitFile extends BaseOrbitFile {
      * @return The orbit file.
      * @throws Exception The exceptions.
      */
-    private File FindDelftOrbitFile(final OrbitalDataRecordReader delftReader, final Date productDate)
+    private Path FindDelftOrbitFile(final OrbitalDataRecordReader delftReader, final Date productDate)
             throws Exception {
 
         final String mission = absRoot.getAttributeString(AbstractMetadata.MISSION);
@@ -110,18 +112,18 @@ public class DelftOrbitFile extends BaseOrbitFile {
                 delftFTPPath = Settings.getPath("OrbitFiles.delftFTP_ERS2_precise_remotePath");
                 break;
         }
-        final File orbitPath = new File(orbitPathStr);
+        final Path orbitPath = Path.of(orbitPathStr);
         final String delftFTP = Settings.instance().get("OrbitFiles.delftFTP");
 
-        if (!orbitPath.exists()) {
-            if(!orbitPath.mkdirs()) {
+        if (!Files.exists(orbitPath)) {
+            if(!IOHelper.createDirectories(orbitPath)) {
                 throw new IOException("Failed to create directory '" + orbitPath + "'.");
             }
         }
 
         // find arclist file, then get the arc# of the orbit file
-        final File arclistFile = new File(orbitPath, "arclist");
-        if (!arclistFile.exists()) {
+        final Path arclistFile = orbitPath.resolve("arclist");
+        if (!Files.exists(arclistFile)) {
             if (!getRemoteFile(delftFTP, delftFTPPath, arclistFile))
                 return null;
         }
@@ -136,7 +138,7 @@ public class DelftOrbitFile extends BaseOrbitFile {
                 return null;
         }
 
-        String orbitFileName = orbitPath.getAbsolutePath() + File.separator + "ODR.";
+        String orbitFileName = orbitPath.toAbsolutePath() + IOHelper.PATH_SEPARATOR + "ODR.";
         if (arcNum < 10) {
             orbitFileName += "00" + arcNum;
         } else if (arcNum < 100) {
@@ -145,14 +147,14 @@ public class DelftOrbitFile extends BaseOrbitFile {
             orbitFileName += arcNum;
         }
 
-        final File orbitFile = new File(orbitFileName);
-        if (!orbitFile.exists()) {
+        final Path orbitFile = Path.of(orbitFileName);
+        if (!Files.exists(orbitFile)) {
             if (!getRemoteFile(delftFTP, delftFTPPath, orbitFile))
                 return null;
         }
 
         // read content of the orbit file
-        delftReader.readOrbitFile(orbitFile.toPath());
+        delftReader.readOrbitFile(orbitFile);
 
         return orbitFile;
     }
