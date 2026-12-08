@@ -23,7 +23,7 @@ import org.esa.snap.core.util.io.SnapFileFilter;
 import org.esa.snap.engine_utilities.gpf.ReaderUtils;
 import org.esa.snap.engine_utilities.util.ZipUtils;
 
-import java.io.File;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Locale;
 
@@ -39,7 +39,7 @@ public class SpacetyProductReaderPlugIn implements SARProductReaderPlugIn {
     private static final String[] PRODUCT_PREFIX = new String[] {"bc","bx","manifest"};
     final static String PRODUCT_HEADER_NAME = "manifest.safe";
 
-    private static final Class[] VALID_INPUT_TYPES = new Class[]{Path.class, File.class, String.class};
+    private static final Class[] VALID_INPUT_TYPES = new Class[]{Path.class, Path.class, String.class};
 
     /**
      * Checks whether the given object is an acceptable input for this product reader and if so, the method checks if it
@@ -50,11 +50,11 @@ public class SpacetyProductReaderPlugIn implements SARProductReaderPlugIn {
      */
     @Override
     public DecodeQualification getDecodeQualification(final Object input) {
-        Path path = ReaderUtils.getPathFromInput(input);
-        if (path != null) {
-            final File metadataFile = findMetadataFile(path);
+        Path file = ReaderUtils.getPathFromInput(input);
+        if (file != null) {
+            final Path metadataFile = findMetadataFile(file);
             if (metadataFile != null) {
-                final String parentFolderName = metadataFile.getParentFile().getName().toLowerCase();
+                final String parentFolderName = metadataFile.getParent().getFileName().toString().toLowerCase();
                 for (String prefix : PRODUCT_PREFIX) {
                     if (parentFolderName.startsWith(prefix)) {
                         return DecodeQualification.INTENDED;
@@ -62,13 +62,12 @@ public class SpacetyProductReaderPlugIn implements SARProductReaderPlugIn {
                 }
             }
 
-            File file = path.toFile();
-            if(file.isFile()) {
-                final String filename = file.getName().toLowerCase();
+            if(Files.isRegularFile(file)) {
+                final String filename = file.getFileName().toString().toLowerCase();
                 if (filename.endsWith(".zip")) {
                     for(String prefix : PRODUCT_PREFIX) {
                         if(filename.startsWith(prefix) &&
-                                (ZipUtils.findInZip(path.toFile(), "", PRODUCT_HEADER_NAME, "") != null)) {
+                                (ZipUtils.findInZip(file, "", PRODUCT_HEADER_NAME, "") != null)) {
                             return DecodeQualification.INTENDED;
                         }
                     }

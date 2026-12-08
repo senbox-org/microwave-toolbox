@@ -23,6 +23,7 @@ import org.esa.snap.engine_utilities.datamodel.metadata.AbstractMetadataIO;
 import org.jdom2.Element;
 
 import java.io.*;
+import java.nio.file.Path;
 
 /**
  * This class represents a product directory.
@@ -30,7 +31,7 @@ import java.io.*;
 public class PazProductDirectory extends TerraSarXProductDirectory {
 
 
-    public PazProductDirectory(final File inputFile) {
+    public PazProductDirectory(final Path inputFile) {
         super(inputFile);
     }
 

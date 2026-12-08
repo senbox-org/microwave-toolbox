@@ -22,7 +22,6 @@ import org.esa.snap.core.util.io.SnapFileFilter;
 import org.esa.snap.engine_utilities.gpf.ReaderUtils;
 
 import javax.imageio.ImageIO;
-import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -39,7 +38,7 @@ public class ImageIOReaderPlugIn implements ProductReaderPlugIn {
     private final static String[] FORMAT_FILE_EXTENSIONS = getFormatFileExtensions();
     private final static String[] IMAGEIO_FILE_EXTENSIONS = getPrunedImageIOExtensions();
     private final static String PLUGIN_DESCRIPTION = "ImageIO Products";
-    private final Class[] VALID_INPUT_TYPES = new Class[]{Path.class, File.class, String.class};
+    private final Class[] VALID_INPUT_TYPES = new Class[]{Path.class, Path.class, String.class};
 
     private static String[] getFormatNamesList() {
         final List<String> names = new ArrayList<>(40);
@@ -222,11 +221,9 @@ public class ImageIOReaderPlugIn implements ProductReaderPlugIn {
          * @param file the file to be or not be accepted.
          * @return <code>true</code> if given file is accepted by this filter
          */
-        public boolean accept(final File file) {
+        public boolean accept(final Path file) {
             if (super.accept(file)) {
-                if (file.isDirectory() || checkExtension(file)) {
-                    return true;
-                }
+                return Files.isDirectory(file) || checkExtension(file);
             }
             return false;
         }

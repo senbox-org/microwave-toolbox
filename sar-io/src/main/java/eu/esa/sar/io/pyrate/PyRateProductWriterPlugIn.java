@@ -22,7 +22,7 @@ import org.esa.snap.core.datamodel.Product;
 import org.esa.snap.core.util.io.SnapFileFilter;
 import org.esa.snap.dataio.geotiff.GeoTiffProductWriterPlugIn;
 
-import java.io.File;
+import java.nio.file.Path;
 import java.util.Locale;
 
 /**
@@ -72,7 +72,7 @@ public class PyRateProductWriterPlugIn extends GeoTiffProductWriterPlugIn {
      * @see AbstractProductWriter#writeProductNodes
      */
     public Class[] getOutputTypes() {
-        return new Class[]{String.class, File.class};
+        return new Class[]{String.class, Path.class};
     }
 
     /**

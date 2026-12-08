@@ -18,14 +18,14 @@ package eu.esa.sar.io.gamma.header;
 import eu.esa.sar.io.gamma.GammaProductWriter;
 import org.esa.snap.core.datamodel.Product;
 
-import java.io.File;
+import java.nio.file.Path;
 
 /**
  * Writer par header
  */
 public class HeaderDiffWriter extends HeaderWriter {
 
-    public HeaderDiffWriter(final GammaProductWriter writer, final Product srcProduct, final File userOutputFile) {
+    public HeaderDiffWriter(final GammaProductWriter writer, final Product srcProduct, final Path userOutputFile) {
         super(writer, srcProduct, userOutputFile);
     }
 }

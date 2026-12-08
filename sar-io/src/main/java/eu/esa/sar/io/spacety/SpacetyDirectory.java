@@ -42,6 +42,7 @@ import org.jdom2.Element;
 import javax.imageio.stream.ImageInputStream;
 import java.awt.*;
 import java.io.*;
+import java.nio.file.Path;
 import java.text.DateFormat;
 import java.util.HashMap;
 import java.util.Map;
@@ -65,7 +66,7 @@ public class SpacetyDirectory extends XMLProductDirectory {
     private final DateFormat sentinelDateFormat = ProductData.UTC.createDateFormat("yyyy-MM-dd HH:mm:ss");
     private final static Double NoDataValue = 0.0;
 
-    public SpacetyDirectory(final File inputFile, final SARProductReaderPlugIn readerPlugIn) {
+    public SpacetyDirectory(final Path inputFile, final SARProductReaderPlugIn readerPlugIn) {
         super(inputFile);
         this.readerPlugIn = readerPlugIn;
     }
@@ -88,7 +89,7 @@ public class SpacetyDirectory extends XMLProductDirectory {
             try {
                 ImageInputStream imgStream = null;
                 if(!productDir.isCompressed()) {
-                    File file = productDir.getFile(imgPath);
+                    final Path file = productDir.getFile(imgPath);
                     imgStream = ImageUtils.getImageInputStream(file);
                 } else {
                     final InputStream inStream = getInputStream(imgPath);

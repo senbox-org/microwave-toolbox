@@ -33,7 +33,6 @@ import java.awt.*;
 import java.awt.image.Raster;
 import java.awt.image.RenderedImage;
 import java.awt.image.SampleModel;
-import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -98,10 +97,10 @@ public class SpacetyProductReader extends SARReader {
                 throw new IOException(inputPath.toString() + " not found");
             }
 
-            dataDir = new SpacetyDirectory(inputPath.toFile(), (SARProductReaderPlugIn)getReaderPlugIn());
+            dataDir = new SpacetyDirectory(inputPath, (SARProductReaderPlugIn)getReaderPlugIn());
             dataDir.readProductDirectory();
             final Product product = dataDir.createProduct();
-            product.setFileLocation(inputPath.toFile());
+            product.setFileLocation(inputPath);
             product.setProductReader(this);
 
             addCommonSARMetadata(product);
@@ -119,7 +118,7 @@ public class SpacetyProductReader extends SARReader {
         return null;
     }
 
-    private File getQuicklookFile() {
+    private Path getQuicklookFile() {
         try {
             if (dataDir.exists(dataDir.getRootFolder() + "preview/quick-look.png")) {
                 return dataDir.getFile(dataDir.getRootFolder() + "preview/quick-look.png");

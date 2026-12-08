@@ -55,7 +55,7 @@ import ucar.nc2.Group;
 import ucar.nc2.NetcdfFile;
 import ucar.nc2.Variable;
 
-import java.io.File;
+import java.nio.file.Path;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -130,11 +130,11 @@ public abstract class NisarSubReader implements CacheDataProvider {
         }
     }
 
-    protected void open(final File inputFile) throws IOException {
-        this.netcdfFile = NetcdfFile.open(inputFile.getPath());
+    protected void open(final Path inputFile) throws IOException {
+        this.netcdfFile = NetcdfFile.open(inputFile.toString());
         if (netcdfFile == null) {
             close();
-            throw new IllegalFileFormatException(inputFile.getName() +
+            throw new IllegalFileFormatException(inputFile.getFileName() +
                     " Could not be interpreted by the reader.");
         }
 
@@ -150,7 +150,7 @@ public abstract class NisarSubReader implements CacheDataProvider {
      * <p/>
      * <p>This method is called as a last step in the <code>readProductNodes(input, subsetInfo)</code> method.
      */
-    public Product readProduct(final ProductReader reader, final File inputFile) throws IOException {
+    public Product readProduct(final ProductReader reader, final Path inputFile) throws IOException {
         open(inputFile);
 
         try {
@@ -175,7 +175,7 @@ public abstract class NisarSubReader implements CacheDataProvider {
             final int rasterWidth = rasterVariables[0].getDimension(1).getLength();
             productType = getProductType(groupID);
 
-            product = new Product(inputFile.getName(),
+            product = new Product(inputFile.getFileName().toString(),
                     productType,
                     rasterWidth, rasterHeight,
                     reader);
@@ -197,7 +197,7 @@ public abstract class NisarSubReader implements CacheDataProvider {
             if (USE_PRODUCT_CACHE) {
                 productCache = new ProductCache(this);
                 CacheManager.getInstance().register(productCache);
-                SystemUtils.LOG.info("NISAR ProductCache enabled for " + inputFile.getName());
+                SystemUtils.LOG.info("NISAR ProductCache enabled for " + inputFile.getFileName());
             }
 
             // Set Stx for all bands that don't have it set yet

@@ -37,7 +37,6 @@ import java.awt.image.DataBuffer;
 import java.awt.image.Raster;
 import java.awt.image.RenderedImage;
 import java.awt.image.SampleModel;
-import java.io.File;
 import java.io.IOException;
 import java.nio.ByteOrder;
 import java.nio.file.Path;
@@ -94,10 +93,10 @@ public class TerraSarXProductReader extends SARReader {
         Product product = null;
         try {
             final Path inputPath = getPathFromInput(getInput());
-            dataDir = createProductDirectory(inputPath.toFile());
+            dataDir = createProductDirectory(inputPath);
             dataDir.readProductDirectory();
             product = dataDir.createProduct();
-            product.setFileLocation(inputPath.toFile());
+            product.setFileLocation(inputPath);
             product.setProductReader(this);
             addCommonSARMetadata(product);
 
@@ -118,7 +117,7 @@ public class TerraSarXProductReader extends SARReader {
         return product;
     }
 
-    protected TerraSarXProductDirectory createProductDirectory(final File fileFromInput) {
+    protected TerraSarXProductDirectory createProductDirectory(final Path fileFromInput) {
         return new TerraSarXProductDirectory(fileFromInput);
     }
 
@@ -137,7 +136,7 @@ public class TerraSarXProductReader extends SARReader {
         }
     }
 
-    private File getQuicklookFile(final String relativeFilePath) {
+    private Path getQuicklookFile(final String relativeFilePath) {
         try {
             if(dataDir.exists(dataDir.getRootFolder() + relativeFilePath)) {
                 return dataDir.getFile(dataDir.getRootFolder() + relativeFilePath);

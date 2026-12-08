@@ -22,7 +22,7 @@ import org.esa.snap.core.util.io.SnapFileFilter;
 import org.esa.snap.engine_utilities.gpf.ReaderUtils;
 import org.esa.snap.engine_utilities.util.ZipUtils;
 
-import java.io.File;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Locale;
 
@@ -47,7 +47,7 @@ public class SeaSatProductReaderPlugIn implements ProductReaderPlugIn {
                     return DecodeQualification.INTENDED;
                 }
                 if (filename.endsWith(".ZIP") &&
-                        ZipUtils.findInZip(path.toFile(), SeaSatConstants.PRODUCT_HEADER_PREFIX, SeaSatConstants.getIndicationKey())) {
+                        ZipUtils.findInZip(path, SeaSatConstants.PRODUCT_HEADER_PREFIX, SeaSatConstants.getIndicationKey())) {
                     return DecodeQualification.INTENDED;
                 }
             }
@@ -134,15 +134,13 @@ public class SeaSatProductReaderPlugIn implements ProductReaderPlugIn {
          * @param file the file to be or not be accepted.
          * @return <code>true</code> if given file is accepted by this filter
          */
-        public boolean accept(final File file) {
+        public boolean accept(final Path file) {
             if (super.accept(file)) {
-                final String name = file.getName().toUpperCase();
-                if (file.isDirectory() ||
+                final String name = file.getFileName().toString().toUpperCase();
+                return Files.isDirectory(file) ||
                         (name.startsWith(SeaSatConstants.PRODUCT_HEADER_PREFIX) &&
                                 ((name.endsWith(SeaSatConstants.getIndicationKey()) && !name.endsWith(".ISO.XML"))
-                                        || name.endsWith(".ZIP")))) {
-                    return true;
-                }
+                                        || name.endsWith(".ZIP")));
             }
             return false;
         }

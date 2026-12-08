@@ -24,6 +24,7 @@ import org.esa.snap.core.dataio.ProductReader;
 import org.esa.snap.core.datamodel.*;
 import org.esa.snap.core.dataop.downloadable.XMLSupport;
 import org.esa.snap.core.image.ImageManager;
+import org.esa.snap.core.util.ImageUtils;
 import org.esa.snap.core.util.ProductUtils;
 import org.esa.snap.core.util.SystemUtils;
 import org.esa.snap.dataio.geotiff.GeoTiffProductReaderPlugIn;
@@ -37,11 +38,11 @@ import org.esa.snap.engine_utilities.util.ZipUtils;
 import org.jdom2.Document;
 import org.jdom2.Element;
 
-import javax.imageio.ImageIO;
 import javax.imageio.stream.ImageInputStream;
 import javax.media.jai.ImageLayout;
 import java.awt.*;
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.io.IOException;
 import java.io.InputStream;
 import java.text.DateFormat;
@@ -52,7 +53,7 @@ import java.util.*;
  */
 public class SaocomProductDirectory extends XMLProductDirectory {
 
-    private File headerFile;
+    private Path headerFile;
     private String productName;
     private String productType;
     private String productDescription;
@@ -70,7 +71,7 @@ public class SaocomProductDirectory extends XMLProductDirectory {
     private final DateFormat standardDateFormat = ProductData.UTC.createDateFormat("yyyy-MM-dd HH:mm:ss");
     private final DateFormat dateFormat2 = ProductData.UTC.createDateFormat("dd-MMM-yyyy HH:mm:ss");
 
-    public SaocomProductDirectory(final File inputFile) {
+    public SaocomProductDirectory(final Path inputFile) {
         super(inputFile);
     }
 
@@ -83,17 +84,17 @@ public class SaocomProductDirectory extends XMLProductDirectory {
     }
 
     @Override
-    protected void createProductDir(final File inputFile) {
+    protected void createProductDir(final Path inputFile) {
         super.createProductDir(inputFile);
         headerFile = inputFile;
-        productName = headerFile.getName().replace(".xemt", "");
+        productName = headerFile.getFileName().toString().replace(".xemt", "");
 
         if (!productDir.isCompressed()) {
             final String imgFolderStr = getRelativePathToImageFolder();
-            final File imgFolder = baseDir.toPath().resolve(imgFolderStr).toFile();
-            if (!imgFolder.exists()) {
-                final File zipFile = baseDir.toPath().resolve(productName + ".zip").toFile();
-                if (zipFile.exists()) {
+            final Path imgFolder = baseDir.resolve(imgFolderStr);
+            if (!Files.exists(imgFolder)) {
+                final Path zipFile = baseDir.resolve(productName + ".zip");
+                if (Files.exists(zipFile)) {
                     dataDir = ProductUtils.getProductVirtualDir(zipFile);
                 }
             }
@@ -110,8 +111,8 @@ public class SaocomProductDirectory extends XMLProductDirectory {
     @Override
     protected String getRelativePathToImageFolder() {
         if(dataDir == null) {
-            final File dataFolder = new File(baseDir, "Data");
-            if(dataFolder.exists()) {
+            final Path dataFolder = baseDir.resolve("Data");
+            if(Files.exists(dataFolder)) {
                 return "Data/";
             }
             return productName + "/Data/";
@@ -124,7 +125,7 @@ public class SaocomProductDirectory extends XMLProductDirectory {
         if (ZipUtils.isZip(headerFile)) {
             return ""; //todo
         } else {
-            return headerFile.getName();
+            return headerFile.getFileName().toString();
         }
     }
 
@@ -163,7 +164,7 @@ public class SaocomProductDirectory extends XMLProductDirectory {
                         }
                     }
 
-                    final File metaFile = getFile(internalPath + file);
+                    final Path metaFile = getFile(internalPath + file);
                     final Document xmlDoc;
                     try (final InputStream is = ProductUtils.getProductInputStream(metaFile)) {
                         xmlDoc = XMLSupport.LoadXML(is);
@@ -433,8 +434,8 @@ public class SaocomProductDirectory extends XMLProductDirectory {
                     final String nameLower = calFile.toLowerCase();
                     if (nameLower.endsWith(".xml")) {
                         try {
-                            final File file = getFile(calPath + calFile);
-                            final Document xmlDoc = XMLSupport.LoadXML(file.getAbsolutePath());
+                            final Path file = getFile(calPath + calFile);
+                            final Document xmlDoc = XMLSupport.LoadXML(file.toAbsolutePath().toString());
                             final Element xmlRoot = xmlDoc.getRootElement();
                             final MetadataElement fileElem = new MetadataElement(calFile);
 
@@ -492,9 +493,9 @@ public class SaocomProductDirectory extends XMLProductDirectory {
     protected void addImageFile(final String imgPath, final MetadataElement newRoot) {
         if (!imgPath.toLowerCase().endsWith(".xml")) {
             try {
-                final File file = getFile(imgPath);
-                if (file.exists() && file.length() > 0) {
-                    final ImageInputStream imgStream = ImageIO.createImageInputStream(file);
+                final Path file = getFile(imgPath);
+                if (Files.exists(file) && Files.size(file) > 0) {
+                    final ImageInputStream imgStream = ImageUtils.getImageInputStream(file);
 
                     final ImageIOFile img = new ImageIOFile(imgPath, imgStream, GeoTiffUtils.getTiffIIOReader(imgStream),
                             1, 1, ProductData.TYPE_FLOAT64, productInputFile);
@@ -587,7 +588,7 @@ public class SaocomProductDirectory extends XMLProductDirectory {
             }
 
             if(product.getSceneGeoCoding() == null && (productType.equals("GEC") || productType.equals("GTC"))) {
-                final File bandFile = getFile(img.getName());
+                final Path bandFile = getFile(img.getName());
                 final ProductReader reader = geotiffPlugIn.createReaderInstance();
                 final Product bandProduct = reader.readProductNodes(bandFile, null);
                 if (bandProduct != null) {

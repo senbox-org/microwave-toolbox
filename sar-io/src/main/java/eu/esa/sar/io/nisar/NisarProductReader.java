@@ -35,8 +35,8 @@ import org.esa.snap.core.datamodel.ProductData;
 import org.esa.snap.core.util.io.FileUtils;
 import org.esa.snap.engine_utilities.gpf.ReaderUtils;
 
-import java.io.File;
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 
 public class NisarProductReader extends SARReader {
@@ -66,17 +66,17 @@ public class NisarProductReader extends SARReader {
             if(inputPath == null) {
                 throw new Exception("Unable to read " + getInput());
             }
-            File inputFile = inputPath.toFile();
-            String fileName = inputFile.getName().toLowerCase();
+            Path inputFile = inputPath;
+            String fileName = inputFile.getFileName().toString().toLowerCase();
 
             for(final String prefix : NisarXConstants.NISAR_FILE_PREFIXES) {
                 if (fileName.startsWith(prefix.toLowerCase())) {
                     if (fileName.endsWith(".xml")) {
                         inputFile = FileUtils.exchangeExtension(inputFile, ".h5");
-                        if (!inputFile.exists()) {
+                        if (!Files.exists(inputFile)) {
                             inputFile = FileUtils.exchangeExtension(inputFile, ".tif");
                         }
-                        fileName = inputFile.getName().toLowerCase();
+                        fileName = inputFile.getFileName().toString().toLowerCase();
                     }
 
                     subReader = createSubReader(fileName);

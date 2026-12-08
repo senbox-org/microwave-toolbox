@@ -32,7 +32,7 @@ import org.esa.snap.engine_utilities.eo.Constants;
 import org.esa.snap.engine_utilities.gpf.OperatorUtils;
 import org.esa.snap.engine_utilities.gpf.ReaderUtils;
 
-import java.io.File;
+import java.nio.file.Path;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -46,7 +46,7 @@ public class Sentinel1Level0Directory extends XMLProductDirectory implements Sen
     private final transient Map<String, String> imgBandMetadataMap = new HashMap<>(4);
     private String acqMode = "";
 
-    public Sentinel1Level0Directory(final File headerFile) {
+    public Sentinel1Level0Directory(final Path headerFile) {
         super(headerFile);
     }
 
@@ -481,7 +481,7 @@ public class Sentinel1Level0Directory extends XMLProductDirectory implements Sen
 
     @Override
     protected String getProductName() {
-        String name = getBaseDir().getName();
+        String name = getBaseDir().getFileName().toString();
         if (name.toUpperCase().endsWith(".SAFE"))
             return name.substring(0, name.length() - 5);
         return name;

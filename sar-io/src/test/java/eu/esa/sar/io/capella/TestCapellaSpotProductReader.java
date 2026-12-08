@@ -27,7 +27,8 @@ import org.junit.Assert;
 import org.junit.Before;
 import org.junit.Test;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 import static org.junit.Assume.assumeTrue;
 
@@ -38,9 +39,9 @@ import static org.junit.Assume.assumeTrue;
  */
 public class TestCapellaSpotProductReader extends ReaderTest {
 
-    final static File inputSpotSLCMeta = new File(TestData.inputSAR + "Capella/Spot/SLC/CAPELLA_C02_SP_SLC_HH_20201209213329_20201209213332.json");
-    final static File inputSpotSLCTif = new File(TestData.inputSAR + "Capella/Spot/SLC/CAPELLA_C02_SP_SLC_HH_20201209213329_20201209213332.tif");
-    final static File inputSpotSLCFolder = new File(TestData.inputSAR + "Capella/Spot/SLC");
+    final static Path inputSpotSLCMeta = Path.of(TestData.inputSAR + "Capella/Spot/SLC/CAPELLA_C02_SP_SLC_HH_20201209213329_20201209213332.json");
+    final static Path inputSpotSLCTif = Path.of(TestData.inputSAR + "Capella/Spot/SLC/CAPELLA_C02_SP_SLC_HH_20201209213329_20201209213332.tif");
+    final static Path inputSpotSLCFolder = Path.of(TestData.inputSAR + "Capella/Spot/SLC");
 
     final static MetadataValidator.Options options = new MetadataValidator.Options();
 
@@ -51,8 +52,8 @@ public class TestCapellaSpotProductReader extends ReaderTest {
     @Before
     public void setUp() {
         // If any of the file does not exist: the test will be ignored
-        assumeTrue(inputSpotSLCMeta + " not found", inputSpotSLCMeta.exists());
-        assumeTrue(inputSpotSLCFolder + " not found", inputSpotSLCFolder.exists());
+        assumeTrue(inputSpotSLCMeta + " not found", Files.exists(inputSpotSLCMeta));
+        assumeTrue(inputSpotSLCFolder + " not found", Files.exists(inputSpotSLCFolder));
 
         options.validateSRGR = false;
         options.validateDopplerCentroids = false;
@@ -60,7 +61,7 @@ public class TestCapellaSpotProductReader extends ReaderTest {
 
     @Test
     public void testOpeningSLCFolder() throws Exception {
-        Product prod = testReader(inputSpotSLCFolder.toPath());
+        Product prod = testReader(inputSpotSLCFolder);
 
         final ProductValidator validator = new ProductValidator(prod);
         validator.validateProduct();
@@ -71,7 +72,7 @@ public class TestCapellaSpotProductReader extends ReaderTest {
 
     @Test
     public void testOpeningSLCMetadata() throws Exception {
-        Product prod = testReader(inputSpotSLCMeta.toPath());
+        Product prod = testReader(inputSpotSLCMeta);
 
         final ProductValidator validator = new ProductValidator(prod);
         validator.validateProduct();
@@ -82,7 +83,7 @@ public class TestCapellaSpotProductReader extends ReaderTest {
 
     @Test
     public void testOpeningSLCTif() throws Exception {
-        Product prod = testReader(inputSpotSLCTif.toPath());
+        Product prod = testReader(inputSpotSLCTif);
 
         final ProductValidator validator = new ProductValidator(prod);
         validator.validateProduct();
@@ -94,7 +95,7 @@ public class TestCapellaSpotProductReader extends ReaderTest {
     @Test
     @STTM("SNAP-4017")
     public void testTimesInAbsMetadata() throws Exception {
-        Product prod = testReader((new File("src/test/resources/eu/esa/sar/io/capella/Capella_Spot_SLC_extended.json").toPath()));
+        Product prod = testReader((Path.of("src/test/resources/eu/esa/sar/io/capella/Capella_Spot_SLC_extended.json")));
         final MetadataElement absRoot = AbstractMetadata.getAbstractedMetadata(prod);
         final String firstLintTime = absRoot.getAttributeUTC(AbstractMetadata.first_line_time).toString();
         final String lastLineTime = absRoot.getAttributeUTC(AbstractMetadata.last_line_time).toString();

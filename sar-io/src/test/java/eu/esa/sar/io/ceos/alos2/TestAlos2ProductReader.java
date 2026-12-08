@@ -22,7 +22,8 @@ import org.esa.snap.engine_utilities.gpf.TestProcessor;
 import org.junit.Before;
 import org.junit.Test;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 import static org.junit.Assume.assumeTrue;
 
@@ -36,13 +37,13 @@ public class TestAlos2ProductReader extends ReaderTest {
     private String[] exceptionExemptions = {"geocoding is null", "not supported"};
 
     private final static String inputALOS2 = TestData.inputSAR + "ALOS2/";
-    private final static File[] rootPathsALOS2 = SARTests.loadFilePath(inputALOS2);
+    private final static Path[] rootPathsALOS2 = SARTests.loadFilePath(inputALOS2);
 
     @Before
     public void setUp() {
         // If the file does not exist: the test will be ignored
-        for (File file : rootPathsALOS2) {
-            assumeTrue(file + " not found", file.exists());
+        for (Path file : rootPathsALOS2) {
+            assumeTrue(file + " not found", Files.exists(file));
         }
     }
 

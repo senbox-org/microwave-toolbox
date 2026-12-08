@@ -16,27 +16,34 @@
 package eu.esa.sar.io.gamma;
 
 import com.bc.ceres.core.ProgressMonitor;
+import com.bc.ceres.core.runtime.internal.IOHelper;
 import com.bc.ceres.multilevel.MultiLevelImage;
-import org.esa.snap.dataio.FileImageOutputStreamExtImpl;
+import org.esa.snap.dataio.NIOFileImageOutputStream;
 import eu.esa.sar.io.gamma.header.GammaConstants;
 import eu.esa.sar.io.gamma.header.HeaderDEMWriter;
 import eu.esa.sar.io.gamma.header.HeaderDiffWriter;
 import eu.esa.sar.io.gamma.header.HeaderWriter;
 import org.esa.snap.core.dataio.AbstractProductWriter;
 import org.esa.snap.core.dataio.ProductWriterPlugIn;
-import org.esa.snap.core.datamodel.*;
+import org.esa.snap.core.datamodel.Band;
+import org.esa.snap.core.datamodel.FilterBand;
+import org.esa.snap.core.datamodel.Product;
+import org.esa.snap.core.datamodel.ProductData;
+import org.esa.snap.core.datamodel.ProductNode;
+import org.esa.snap.core.datamodel.RasterDataNode;
+import org.esa.snap.core.datamodel.VirtualBand;
 import org.esa.snap.core.gpf.Tile;
 import org.esa.snap.core.gpf.internal.TileImpl;
 import org.esa.snap.core.util.Guardian;
 import org.esa.snap.engine_utilities.datamodel.Unit;
 
 import javax.imageio.stream.ImageOutputStream;
-import java.awt.*;
+import java.awt.Rectangle;
 import java.awt.image.Raster;
-import java.io.File;
 import java.io.IOException;
-import java.io.RandomAccessFile;
 import java.nio.ByteOrder;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -45,8 +52,8 @@ import java.util.Map;
  */
 public class GammaProductWriter extends AbstractProductWriter {
 
-    private File outputDir;
-    private File outputFile;
+    private Path outputDir;
+    private Path outputFile;
     private Product srcProduct;
     private Map<Band, ImageOutputStream> bandOutputStreams;
     private HeaderWriter headerWriter;
@@ -67,21 +74,21 @@ public class GammaProductWriter extends AbstractProductWriter {
         final Object output = getOutput();
         outputFile = null;
         if (output instanceof String) {
-            outputFile = new File((String) output);
-        } else if (output instanceof File) {
-            outputFile = (File) output;
+            outputFile = Path.of((String) output);
+        } else if (output instanceof Path) {
+            outputFile = (Path) output;
         }
-        outputDir = outputFile.getParentFile();
-        if (!outputDir.exists()) {
-            outputDir.mkdirs();
+        outputDir = outputFile.getParent();
+        if (!Files.exists(outputDir)) {
+            IOHelper.createDirectories(outputDir);
         }
 
         srcProduct = getSourceProduct();
         srcProduct.setProductWriter(this);
 
-        if (outputFile.getName().toLowerCase().contains("dem")) {
+        if (outputFile.getFileName().toString().toLowerCase().contains("dem")) {
             headerWriter = new HeaderDEMWriter(this, srcProduct, outputFile);
-        } else if (outputFile.getName().toLowerCase().contains("diff")) {
+        } else if (outputFile.getFileName().toString().toLowerCase().contains("diff")) {
             headerWriter = new HeaderDiffWriter(this, srcProduct, outputFile);
         } else {
             headerWriter = new HeaderWriter(this, srcProduct, outputFile);
@@ -90,7 +97,7 @@ public class GammaProductWriter extends AbstractProductWriter {
     }
 
     private ImageOutputStream createImageOutputStream(final Band band) throws IOException {
-        final ImageOutputStream out = new FileImageOutputStreamExtImpl(getValidImageFile(band));
+        final ImageOutputStream out = new NIOFileImageOutputStream(getValidImageFile(band));
         out.setByteOrder(ByteOrder.BIG_ENDIAN);
         return out;
     }
@@ -218,8 +225,8 @@ public class GammaProductWriter extends AbstractProductWriter {
     public void deleteOutput() throws IOException {
         flush();
         close();
-        if (outputFile != null && outputFile.exists() && outputFile.isFile()) {
-            outputFile.delete();
+        if (outputFile != null && Files.exists(outputFile) && Files.isRegularFile(outputFile)) {
+            Files.delete(outputFile);
         }
     }
 
@@ -268,12 +275,12 @@ public class GammaProductWriter extends AbstractProductWriter {
         if (!(node instanceof Band)) {
             return true;
         }
-        final File imageFile = getImageFile((Band) node);
-        return !(imageFile != null && imageFile.exists());
+        final Path imageFile = getImageFile((Band) node);
+        return !(imageFile != null && Files.exists(imageFile));
     }
 
-    private File getImageFile(final Band band) {
-        //return new File(outputDir, createImageFilename(band));
+    private Path getImageFile(final Band band) {
+        //return outputDir.resolve(createImageFilename(band)));
         String filename = band.getName();
         if (!filename.contains(".")) {
             //System.out.println("baseFileName = " + headerWriter.getBaseFileName());
@@ -283,7 +290,7 @@ public class GammaProductWriter extends AbstractProductWriter {
             filename = filename.substring(2);
         }
         //System.out.println("getImageFile: band = " + band.getName() + " outputDir = " + outputDir.getName() + " filename = " + filename);
-        return new File(outputDir, filename);
+        return outputDir.resolve(filename);
     }
 
     /**
@@ -291,10 +298,10 @@ public class GammaProductWriter extends AbstractProductWriter {
      * right size. Also ensures a recreate if the file not exists or the file have a different file size. A new envi
      * header file was written every call.
      */
-    private File getValidImageFile(final Band band) throws IOException {
-        final File file = getImageFile(band);
-        if (file.exists()) {
-            if (file.length() != getImageFileSize(band)) {
+    private Path getValidImageFile(final Band band) throws IOException {
+        final Path file = getImageFile(band);
+        if (Files.exists(file)) {
+            if (Files.size(file) != getImageFileSize(band)) {
                 createPhysicalFile(file, getImageFileSize(band));
             }
         } else {
@@ -313,16 +320,14 @@ public class GammaProductWriter extends AbstractProductWriter {
                 (long) band.getRasterHeight() * numInterleaved;
     }
 
-    private static void createPhysicalFile(final File file, final long fileSize) throws IOException {
-        final File parentDir = file.getParentFile();
+    private static void createPhysicalFile(final Path file, final long fileSize) throws IOException {
+        final Path parentDir = file.getParent();
         if (parentDir != null) {
-            if (!parentDir.exists() && !parentDir.mkdirs()) {
+            if (!Files.exists(parentDir) && !IOHelper.createDirectories(parentDir)) {
                 throw new IOException("Unable to create folders in " + parentDir);
             }
         }
-        final RandomAccessFile randomAccessFile = new RandomAccessFile(file, "rw");
-        randomAccessFile.setLength(fileSize);
-        randomAccessFile.close();
+        IOHelper.createFile(file, fileSize);
     }
 
     private static boolean isComplex(final RasterDataNode band) {

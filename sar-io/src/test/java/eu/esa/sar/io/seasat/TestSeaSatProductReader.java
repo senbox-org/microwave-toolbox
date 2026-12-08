@@ -23,7 +23,8 @@ import org.esa.snap.core.datamodel.Product;
 import org.junit.Before;
 import org.junit.Test;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 import static org.junit.Assume.assumeTrue;
 
@@ -34,15 +35,15 @@ import static org.junit.Assume.assumeTrue;
  */
 public class TestSeaSatProductReader extends ReaderTest {
 
-    private final static File metadataFile = new File(SARTests.inputPathProperty + "SAR/Seasat/SS_00263_STD_F0886_tif/SS_00263_STD_F0886.xml");
-    private final static File zipFile = new File(SARTests.inputPathProperty + "SAR/Seasat/SS_00263_STD_F0886_tif.zip");
+    private final static Path metadataFile = Path.of(SARTests.inputPathProperty + "SAR/Seasat/SS_00263_STD_F0886_tif/SS_00263_STD_F0886.xml");
+    private final static Path zipFile = Path.of(SARTests.inputPathProperty + "SAR/Seasat/SS_00263_STD_F0886_tif.zip");
 
     final static MetadataValidator.Options options = new MetadataValidator.Options();
 
     @Before
     public void setUp() {
         // If the file does not exist: the test will be ignored
-        assumeTrue(metadataFile + " not found", metadataFile.exists());
+        assumeTrue(metadataFile + " not found", Files.exists(metadataFile));
 
         options.validateSRGR = false;
     }
@@ -53,7 +54,7 @@ public class TestSeaSatProductReader extends ReaderTest {
 
     @Test
     public void testOpenMetadata() throws Exception {
-        Product prod = testReader(metadataFile.toPath());
+        Product prod = testReader(metadataFile);
 
         final ProductValidator validator = new ProductValidator(prod);
         validator.validateProduct();
@@ -64,8 +65,8 @@ public class TestSeaSatProductReader extends ReaderTest {
 
     @Test
     public void testOpenZip() throws Exception {
-        assumeTrue(zipFile + " not found", zipFile.exists());
-        Product prod = testReader(zipFile.toPath());
+        assumeTrue(zipFile + " not found", Files.exists(zipFile));
+        Product prod = testReader(zipFile);
 
         final ProductValidator validator = new ProductValidator(prod);
         validator.validateProduct();

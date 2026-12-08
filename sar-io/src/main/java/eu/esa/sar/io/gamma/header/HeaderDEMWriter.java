@@ -24,8 +24,9 @@ import org.opengis.referencing.crs.CoordinateReferenceSystem;
 import uk.me.jstott.jcoord.LatLng;
 import uk.me.jstott.jcoord.UTMRef;
 
-import java.io.File;
-import java.io.FileOutputStream;
+import java.io.OutputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.io.IOException;
 import java.io.PrintStream;
 
@@ -37,7 +38,7 @@ public class HeaderDEMWriter extends HeaderWriter {
     private double cornerNorth, cornerEast;
     private String easting, northing, centralMeridian, latitudeOfOrigin, scaleFactor;
 
-    public HeaderDEMWriter(final GammaProductWriter writer, final Product srcProduct, final File userOutputFile) {
+    public HeaderDEMWriter(final GammaProductWriter writer, final Product srcProduct, final Path userOutputFile) {
         super(writer, srcProduct, userOutputFile);
     }
 
@@ -45,7 +46,7 @@ public class HeaderDEMWriter extends HeaderWriter {
     public void writeParFile() throws IOException {
         final String oldEOL = System.getProperty("line.separator");
         System.setProperty("line.separator", "\n");
-        final FileOutputStream out = new FileOutputStream(outputFile);
+        final OutputStream out = Files.newOutputStream(outputFile);
         try (final PrintStream p = new PrintStream(out)) {
 
             p.println(GammaConstants.HEADER_KEY_NAME + sep + srcProduct.getName());

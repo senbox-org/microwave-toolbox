@@ -21,7 +21,8 @@ import eu.esa.sar.commons.test.TestData;
 import org.esa.snap.core.datamodel.Product;
 import org.junit.Test;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 
 /**
@@ -29,9 +30,9 @@ import java.io.File;
  */
 public class TestIceyeReader extends ReaderTest {
 
-    final static File SL_SLC_ImageFile = new File(TestData.inputSAR + "Iceye/SLC/ICEYE_SLC_GRD_Example_Spotlight_SAR_Imagery/ICEYE_SLC_Data_Jurong_Island_Singapore_SL_092019/ICEYE_SLC_SL_10402_20190920T075151.h5");
+    final static Path SL_SLC_ImageFile = Path.of(TestData.inputSAR + "Iceye/SLC/ICEYE_SLC_GRD_Example_Spotlight_SAR_Imagery/ICEYE_SLC_Data_Jurong_Island_Singapore_SL_092019/ICEYE_SLC_SL_10402_20190920T075151.h5");
 
-    final static File SL_SLC_MetadataFile = new File(TestData.inputSAR + "Iceye/SLC/ICEYE_SLC_GRD_Example_Spotlight_SAR_Imagery/ICEYE_SLC_Data_Jurong_Island_Singapore_SL_092019/ICEYE_SLC_SL_10402_20190920T075151.xml");
+    final static Path SL_SLC_MetadataFile = Path.of(TestData.inputSAR + "Iceye/SLC/ICEYE_SLC_GRD_Example_Spotlight_SAR_Imagery/ICEYE_SLC_Data_Jurong_Island_Singapore_SL_092019/ICEYE_SLC_SL_10402_20190920T075151.xml");
 
     public TestIceyeReader() {
         super(new IceyeProductReaderPlugIn());
@@ -39,8 +40,8 @@ public class TestIceyeReader extends ReaderTest {
 
     @Test
     public void testReadSL_meta_SLC() throws Exception {
-        if(SL_SLC_MetadataFile.exists()) {
-            Product prod = testReader(SL_SLC_MetadataFile.toPath());
+        if(Files.exists(SL_SLC_MetadataFile)) {
+            Product prod = testReader(SL_SLC_MetadataFile);
 
             final ProductValidator validator = new ProductValidator(prod);
             validator.validateProduct();
@@ -52,8 +53,8 @@ public class TestIceyeReader extends ReaderTest {
 
     @Test
     public void testReadSL_SLC() throws Exception {
-        if(SL_SLC_ImageFile.exists()) {
-            Product prod = testReader(SL_SLC_ImageFile.toPath());
+        if(Files.exists(SL_SLC_ImageFile)) {
+            Product prod = testReader(SL_SLC_ImageFile);
 
             final ProductValidator validator = new ProductValidator(prod);
             validator.validateProduct();

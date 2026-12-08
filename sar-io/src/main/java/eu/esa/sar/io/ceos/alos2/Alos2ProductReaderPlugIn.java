@@ -52,7 +52,7 @@ public class Alos2ProductReaderPlugIn extends CEOSProductReaderPlugIn {
                 }
             }
         }
-        if (name.endsWith(".ZIP") && (ZipUtils.findInZip(path.toFile(), "vol-alos2", ""))) {
+        if (name.endsWith(".ZIP") && (ZipUtils.findInZip(path, "vol-alos2", ""))) {
             return DecodeQualification.INTENDED;
         }
         return DecodeQualification.UNABLE;

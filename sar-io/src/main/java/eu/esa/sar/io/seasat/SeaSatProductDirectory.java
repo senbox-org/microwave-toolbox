@@ -32,7 +32,7 @@ import org.esa.snap.engine_utilities.util.ZipUtils;
 
 import javax.imageio.stream.ImageInputStream;
 import java.awt.*;
-import java.io.File;
+import java.nio.file.Path;
 import java.io.IOException;
 import java.io.InputStream;
 import java.text.DateFormat;
@@ -45,11 +45,11 @@ public class SeaSatProductDirectory extends XMLProductDirectory {
 
     private String productType = "SeaSat";
     private String productDescription = "SeaSat Product";
-    private File imageFile;
+    private Path imageFile;
 
     private final DateFormat standardDateFormat = ProductData.UTC.createDateFormat("yyyy-MM-dd HH:mm:ss");
 
-    public SeaSatProductDirectory(final File headerFile) {
+    public SeaSatProductDirectory(final Path headerFile) {
         super(headerFile);
     }
 
@@ -66,7 +66,7 @@ public class SeaSatProductDirectory extends XMLProductDirectory {
 
             }
         }
-        return productInputFile.getName();
+        return productInputFile.getFileName().toString();
     }
 
     protected void addImageFile(final String imgPath, final MetadataElement newRoot) throws IOException {

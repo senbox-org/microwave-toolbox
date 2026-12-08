@@ -22,7 +22,7 @@ import org.esa.snap.core.util.io.FileUtils;
 import org.esa.snap.core.util.io.SnapFileFilter;
 import org.esa.snap.engine_utilities.gpf.ReaderUtils;
 
-import java.io.File;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Locale;
 
@@ -34,7 +34,7 @@ public class UAVSARReaderPlugIn implements ProductReaderPlugIn {
     private final static String[] FORMAT_NAMES = {"UAVSAR"};
     private final static String[] FORMAT_FILE_EXTENSIONS = {"mlc", "grd", "slc", "dat"};
     private final static String PLUGIN_DESCRIPTION = "UAVSAR";
-    private final Class[] VALID_INPUT_TYPES = new Class[]{Path.class, File.class, String.class};
+    private final Class[] VALID_INPUT_TYPES = new Class[]{Path.class, Path.class, String.class};
 
     /**
      * Checks whether the given object is an acceptable input for this product reader and if so, the method checks if it
@@ -52,7 +52,7 @@ public class UAVSARReaderPlugIn implements ProductReaderPlugIn {
                 ext = ext.toLowerCase();
                 for (String uavExt : FORMAT_FILE_EXTENSIONS) {
                     if (ext.endsWith(uavExt)) {
-                        if (UAVSARReader.findAnnotationFile(path.toFile()) != null)
+                        if (UAVSARReader.findAnnotationFile(path) != null)
                             return DecodeQualification.INTENDED;
                     }
                 }
@@ -136,11 +136,9 @@ public class UAVSARReaderPlugIn implements ProductReaderPlugIn {
          * @return <code>true</code> if given file is accepted by this filter
          */
         @Override
-        public boolean accept(final File file) {
+        public boolean accept(final Path file) {
             if (super.accept(file)) {
-                if (file.isDirectory() || UAVSARReader.findAnnotationFile(file) != null) {
-                    return true;
-                }
+                return Files.isDirectory(file) || UAVSARReader.findAnnotationFile(file) != null;
             }
             return false;
         }

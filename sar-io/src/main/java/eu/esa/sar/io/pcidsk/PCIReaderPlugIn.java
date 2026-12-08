@@ -21,7 +21,6 @@ import org.esa.snap.core.dataio.ProductReaderPlugIn;
 import org.esa.snap.core.util.io.SnapFileFilter;
 import org.esa.snap.engine_utilities.gpf.ReaderUtils;
 
-import java.io.File;
 import java.nio.file.Path;
 import java.util.Locale;
 
@@ -33,7 +32,7 @@ public class PCIReaderPlugIn implements ProductReaderPlugIn {
     private final static String[] FORMAT_NAMES = {"PCIDSK"};
     private final static String[] FORMAT_FILE_EXTENSIONS = {"pix"};
     private final static String PLUGIN_DESCRIPTION = "PCIDSK Databases";
-    private final Class[] VALID_INPUT_TYPES = new Class[]{Path.class, File.class, String.class};
+    private final Class[] VALID_INPUT_TYPES = new Class[]{Path.class, Path.class, String.class};
 
     /**
      * Checks whether the given object is an acceptable input for this product reader and if so, the method checks if it
@@ -131,8 +130,8 @@ public class PCIReaderPlugIn implements ProductReaderPlugIn {
          * @return <code>true</code> if given file is accepted by this filter
          */
         @Override
-        public boolean accept(final File file) {
-            final String name = file.getName().toLowerCase();
+        public boolean accept(final Path file) {
+            final String name = file.getFileName().toString().toLowerCase();
             for (String ext : FORMAT_FILE_EXTENSIONS) {
                 if (name.endsWith(ext)) {
                     return true;

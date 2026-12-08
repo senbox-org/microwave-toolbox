@@ -21,7 +21,7 @@ import org.esa.snap.core.dataio.ProductReaderPlugIn;
 import org.esa.snap.core.util.io.SnapFileFilter;
 import org.esa.snap.engine_utilities.gpf.ReaderUtils;
 
-import java.io.File;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Locale;
 
@@ -33,7 +33,7 @@ public class NetCDFReaderPlugIn implements ProductReaderPlugIn {
     protected String[] FORMAT_NAMES = NetcdfConstants.NETCDF_FORMAT_NAMES;
     protected String[] FORMAT_FILE_EXTENSIONS = NetcdfConstants.NETCDF_FORMAT_FILE_EXTENSIONS;
     protected String PLUGIN_DESCRIPTION = NetcdfConstants.NETCDF_PLUGIN_DESCRIPTION;
-    private final Class[] VALID_INPUT_TYPES = new Class[]{Path.class, File.class, String.class};
+    private final Class[] VALID_INPUT_TYPES = new Class[]{Path.class, Path.class, String.class};
 
     /**
      * Checks whether the given object is an acceptable input for this product reader and if so, the method checks if it
@@ -139,11 +139,9 @@ public class NetCDFReaderPlugIn implements ProductReaderPlugIn {
          * @param file the file to be or not be accepted.
          * @return <code>true</code> if given file is accepted by this filter
          */
-        public boolean accept(final File file) {
+        public boolean accept(final Path file) {
             if (super.accept(file)) {
-                if (file.isDirectory() || checkExtension(file)) {
-                    return true;
-                }
+                return Files.isDirectory(file) || checkExtension(file);
             }
             return false;
         }

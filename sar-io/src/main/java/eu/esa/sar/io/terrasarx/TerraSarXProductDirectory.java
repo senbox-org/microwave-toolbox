@@ -17,6 +17,7 @@ package eu.esa.sar.io.terrasarx;
 
 import Jama.Matrix;
 import com.bc.ceres.core.ProgressMonitor;
+import com.bc.ceres.core.runtime.internal.IOHelper;
 import eu.esa.sar.commons.io.ImageIOFile;
 import eu.esa.sar.commons.io.SARReader;
 import eu.esa.sar.commons.io.XMLProductDirectory;
@@ -51,13 +52,19 @@ import org.jdom2.Element;
 
 import javax.imageio.stream.ImageInputStream;
 import java.awt.Dimension;
-import java.io.File;
-import java.io.FileFilter;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.text.DateFormat;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 /**
  * This class represents a product directory.
@@ -68,7 +75,7 @@ public class TerraSarXProductDirectory extends XMLProductDirectory {
     private static final String TERRA_SAR_X = "TerraSAR-X";
     private static final String TAN_DEM_X = "TanDEM-X";
 
-    private final File headerFile;
+    private final Path headerFile;
     private String productName = null;
     private String productType = null;
     private String productDescription = "";
@@ -78,7 +85,7 @@ public class TerraSarXProductDirectory extends XMLProductDirectory {
     private final double[] slantRangeCorners = new double[4];
     private final double[] incidenceCorners = new double[4];
 
-    private final List<File> cosarFileList = new ArrayList<>(1);
+    private final List<Path> cosarFileList = new ArrayList<>(1);
     private final Map<String, ImageInputStream> cosarBandMap = new HashMap<>(1);
 
     private final DateFormat standardDateFormat = ProductData.UTC.createDateFormat("yyyy-MM-dd HH:mm:ss");
@@ -88,7 +95,7 @@ public class TerraSarXProductDirectory extends XMLProductDirectory {
     private String secondaryProductName = null;
     private boolean isTanDEMX = false;
 
-    public TerraSarXProductDirectory(final File inputFile) {
+    public TerraSarXProductDirectory(final Path inputFile) {
         super(inputFile);
         headerFile = inputFile;
     }
@@ -111,9 +118,9 @@ public class TerraSarXProductDirectory extends XMLProductDirectory {
             } catch (IOException e) {
                 SystemUtils.LOG.warning("Unable to find header file in ZIP: " + e.getMessage());
             }
-            return headerFile.getName().replace(".zip", ".xml");
+            return headerFile.getFileName().toString().replace(".zip", ".xml");
         } else {
-            return headerFile.getName();
+            return headerFile.getFileName().toString();
         }
     }
 
@@ -252,17 +259,12 @@ public class TerraSarXProductDirectory extends XMLProductDirectory {
     private String findHeaderFile(final String headerPath, final String productName) throws IOException {
         try {
             // test file
-            File headerFile = getFile(headerPath);
+            final Path headerFile = getFile(headerPath);
         } catch (FileNotFoundException e) {
-            File productFolder = getFile(productName);
-            File[] files = productFolder.listFiles(new FileFilter() {
-                @Override
-                public boolean accept(File pathname) {
-                    return pathname.getName().toLowerCase().endsWith(".xml");
-                }
-            });
-            if (files != null && files.length > 0) {
-                return productName + '/' + files[0].getName();
+            final Path productFolder = getFile(productName);
+            final Collection<Path> files = IOHelper.listFiles(productFolder, pathname ->  pathname.getFileName().toString().toLowerCase().endsWith(".xml"));
+            if (files != null && !files.isEmpty()) {
+                return productName + '/' + files.iterator().next().getFileName();
             }
         }
         return headerPath;
@@ -491,8 +493,8 @@ public class TerraSarXProductDirectory extends XMLProductDirectory {
             final MetadataElement targetSecondaryMetadataRoot = AbstractMetadata.getSecondaryMetadata(root);
 
             // copy Abstracted Metadata
-            for (File cosFile : cosarFileList) {
-                final String fileName = cosFile.getName().toUpperCase();
+            for (Path cosFile : cosarFileList) {
+                final String fileName = cosFile.getFileName().toString().toUpperCase();
                 if (fileName.contains("_SRA_"))
                     continue;
                 AbstractMetadata.setAttribute(absRoot, AbstractMetadata.coregistered_stack, 1);
@@ -654,7 +656,7 @@ public class TerraSarXProductDirectory extends XMLProductDirectory {
     private static final GeoTiffProductReaderPlugIn geoTiffPlugIn = new GeoTiffProductReaderPlugIn();
     protected void addImageFile(final String imgPath, final MetadataElement newRoot) throws IOException {
         if (imgPath.toUpperCase().endsWith("COS")) {
-            final File file = getBaseDir().toPath().resolve(imgPath).toFile();
+            final Path file = getBaseDir().resolve(imgPath);
 
             cosarFileList.add(file);
             setSLC(true);
@@ -671,7 +673,7 @@ public class TerraSarXProductDirectory extends XMLProductDirectory {
 
                     if (bandProduct == null && !isCompressed() && (productType.contains("EEC")) || productType.contains("GEC")) {
                         final ProductReader geoTiffReader = geoTiffPlugIn.createReaderInstance();
-                        bandProduct = geoTiffReader.readProductNodes(new File(getBaseDir(), imgPath), null);
+                        bandProduct = geoTiffReader.readProductNodes(getBaseDir().resolve(imgPath), null);
                     }
 
                     final ImageIOFile img = new ImageIOFile(name, imgStream, GeoTiffUtils.getTiffIIOReader(imgStream),
@@ -693,10 +695,9 @@ public class TerraSarXProductDirectory extends XMLProductDirectory {
 
     private void addShiftFile(final Product product, final String fileName) {
         try {
-            final File level1ProductDir = getBaseDir();
-            final File shiftFile = new File(level1ProductDir,
-                    "COMMON_AUXRASTER" + File.separator + fileName);
-            if (shiftFile.exists()) {
+            final Path level1ProductDir = getBaseDir();
+            final Path shiftFile = level1ProductDir.resolve("COMMON_AUXRASTER" + IOHelper.PATH_SEPARATOR + fileName);
+            if (Files.exists(shiftFile)) {
                 final SunRasterReader sunRasterReader = new SunRasterReader();
                 final Product shiftProduct = sunRasterReader.readProductNodes(shiftFile, null);
                 final Band band = shiftProduct.getBandAt(0);
@@ -723,15 +724,15 @@ public class TerraSarXProductDirectory extends XMLProductDirectory {
             return;
         }
 
-        File level1ProductDir = getBaseDir();
+        Path level1ProductDir = getBaseDir();
         if (getHeaderFileName().startsWith("TDM")) {
             // Using the reference product is important here.
             // The secondary product is coregistered to the reference without its geocoding being updated afterwards.
             // Its geocoding is unusable because of this.
-            level1ProductDir = new File(getBaseDir(), referenceProductName);
+            level1ProductDir = getBaseDir().resolve(referenceProductName);
         }
-        File georefFile = new File(level1ProductDir, "ANNOTATION" + File.separator + "GEOREF.xml");
-        if (georefFile.exists()) {
+        final Path georefFile = level1ProductDir.resolve("ANNOTATION" + IOHelper.SEPARATOR + "GEOREF.xml");
+        if (Files.exists(georefFile)) {
             try {
                 readGeoRef(product, georefFile);
                 return;
@@ -780,8 +781,8 @@ public class TerraSarXProductDirectory extends XMLProductDirectory {
         }
     }
 
-    private static void readGeoRef(final Product product, final File georefFile) throws IOException {
-        final Document xmlDoc = XMLSupport.LoadXML(georefFile.getAbsolutePath());
+    private static void readGeoRef(final Product product, final Path georefFile) throws IOException {
+        final Document xmlDoc = XMLSupport.LoadXML(georefFile.toAbsolutePath().toString());
         final Element root = xmlDoc.getRootElement();
         final Element geoGrid = root.getChild("geolocationGrid");
 
@@ -1108,13 +1109,13 @@ public class TerraSarXProductDirectory extends XMLProductDirectory {
             String extraInfo = "";         // if pols not unique add the extra info
             final String mission = getMission();
 
-            for (final File file : cosarFileList) {
+            for (final Path file : cosarFileList) {
 
-                final String fileName = file.getName().toUpperCase();
+                final String fileName = file.getFileName().toString().toUpperCase();
                 final String pol = SARReader.findPolarizationInBandName(fileName);
 
                 if (mission.contains("TDM")) {
-                    final String level1ProductDirName = file.getParentFile().getParentFile().getName();
+                    final String level1ProductDirName = file.getParent().getParent().getFileName().toString();
                     if (level1ProductDirName.equals(referenceProductName)) {
                         extraInfo = StackUtils.REF;
                     } else if (level1ProductDirName.equals(secondaryProductName)) {
@@ -1175,8 +1176,8 @@ public class TerraSarXProductDirectory extends XMLProductDirectory {
 
     private boolean arePolarizationsUnique() {
         final List<String> pols = new ArrayList<>();
-        for (final File file : cosarFileList) {
-            pols.add(SARReader.findPolarizationInBandName(file.getName()));
+        for (final Path file : cosarFileList) {
+            pols.add(SARReader.findPolarizationInBandName(file.getFileName().toString()));
         }
         for (int i = 0; i < pols.size(); ++i) {
             for (int j = i + 1; j < pols.size(); ++j) {

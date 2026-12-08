@@ -22,7 +22,8 @@ import org.esa.snap.engine_utilities.gpf.InputProductValidator;
 import org.junit.Before;
 import org.junit.Test;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 import static org.junit.Assume.assumeTrue;
 
@@ -31,9 +32,9 @@ import static org.junit.Assume.assumeTrue;
  */
 public class TestS1OCNInputProductValidator extends ReaderTest {
 
-    public final static File inputS1_IW_OCN = new File(TestData.inputSAR+"S1/OCN/S1A_IW_OCN__2SDV_20170317T221705_20170317T221730_015738_019E85_FACA.zip");
-    public final static File inputS1_WV_OCN = new File(TestData.inputSAR+"S1/OCN/S1A_WV_OCN__2SSV_20150630T131602_20150630T133818_006603_008CD6_19BF.zip");
-    public final static File inputS1_WV_SLC = new File(TestData.inputSAR+"S1/OCN/S1A_WV_SLC__1SSV_20240818T071513_20240818T071530_055264_06BCBE_F4BF.SAFE.zip");
+    public final static Path inputS1_IW_OCN = Path.of(TestData.inputSAR+"S1/OCN/S1A_IW_OCN__2SDV_20170317T221705_20170317T221730_015738_019E85_FACA.zip");
+    public final static Path inputS1_WV_OCN = Path.of(TestData.inputSAR+"S1/OCN/S1A_WV_OCN__2SSV_20150630T131602_20150630T133818_006603_008CD6_19BF.zip");
+    public final static Path inputS1_WV_SLC = Path.of(TestData.inputSAR+"S1/OCN/S1A_WV_SLC__1SSV_20240818T071513_20240818T071530_055264_06BCBE_F4BF.SAFE.zip");
 
     public TestS1OCNInputProductValidator() {
         super(new Sentinel1ProductReaderPlugIn());
@@ -42,14 +43,14 @@ public class TestS1OCNInputProductValidator extends ReaderTest {
     @Before
     public void setUp() {
         // If any of the file does not exist: the test will be ignored
-        assumeTrue(inputS1_IW_OCN + " not found", inputS1_IW_OCN.exists());
-        assumeTrue(inputS1_WV_OCN + " not found", inputS1_WV_OCN.exists());
-        assumeTrue(inputS1_WV_SLC + " not found", inputS1_WV_SLC.exists());
+        assumeTrue(inputS1_IW_OCN + " not found", Files.exists(inputS1_IW_OCN));
+        assumeTrue(inputS1_WV_OCN + " not found", Files.exists(inputS1_WV_OCN));
+        assumeTrue(inputS1_WV_SLC + " not found", Files.exists(inputS1_WV_SLC));
     }
 
     @Test
     public void TestSentinel1_IW_OCNProduct() throws Exception {
-        try(final Product sourceProduct = testReader(inputS1_IW_OCN.toPath())) {
+        try(final Product sourceProduct = testReader(inputS1_IW_OCN)) {
             if (sourceProduct != null) {
                 final InputProductValidator validator = new InputProductValidator(sourceProduct);
 
@@ -63,7 +64,7 @@ public class TestS1OCNInputProductValidator extends ReaderTest {
 
     @Test
     public void TestSentinel1_WV_OCNProduct() throws Exception {
-        final Product sourceProduct = testReader(inputS1_WV_OCN.toPath());
+        final Product sourceProduct = testReader(inputS1_WV_OCN);
         if(sourceProduct != null) {
             final InputProductValidator validator = new InputProductValidator(sourceProduct);
 
@@ -76,7 +77,7 @@ public class TestS1OCNInputProductValidator extends ReaderTest {
 
     @Test
     public void TestSentinel1_WV_SLCProduct() throws Exception {
-        final Product sourceProduct = testReader(inputS1_WV_SLC.toPath());
+        final Product sourceProduct = testReader(inputS1_WV_SLC);
         if(sourceProduct != null) {
             final InputProductValidator validator = new InputProductValidator(sourceProduct);
 

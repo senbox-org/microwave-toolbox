@@ -22,7 +22,8 @@ import org.esa.snap.core.datamodel.Product;
 import org.junit.Before;
 import org.junit.Test;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 import static org.junit.Assume.assumeTrue;
 
@@ -33,11 +34,11 @@ import static org.junit.Assume.assumeTrue;
  */
 public class TestPazProductReader extends ReaderTest {
 
-    private final static File inputMGDMetaXML = new File(SARTests.inputPathProperty + "SAR/PAZ/NewDelhi/PAZ1_SAR__MGD_RE___SC_S_SRA_20180616T004650_20180616T004712/PAZ1_SAR__MGD_RE___SC_S_SRA_20180616T004650_20180616T004712.xml");
-    private final static File inputMGDFolder = new File(SARTests.inputPathProperty + "SAR/PAZ/NewDelhi/PAZ1_SAR__MGD_RE___SC_S_SRA_20180616T004650_20180616T004712");
+    private final static Path inputMGDMetaXML = Path.of(SARTests.inputPathProperty + "SAR/PAZ/NewDelhi/PAZ1_SAR__MGD_RE___SC_S_SRA_20180616T004650_20180616T004712/PAZ1_SAR__MGD_RE___SC_S_SRA_20180616T004650_20180616T004712.xml");
+    private final static Path inputMGDFolder = Path.of(SARTests.inputPathProperty + "SAR/PAZ/NewDelhi/PAZ1_SAR__MGD_RE___SC_S_SRA_20180616T004650_20180616T004712");
 
-    private final static File inputSSCMetaXML = new File(SARTests.inputPathProperty + "SAR/PAZ/Mojave Interferometric pair/PAZ1_SAR__SSC______SM_S_SRA_20180520T014220_20180520T014228/PAZ1_SAR__SSC______SM_S_SRA_20180520T014220_20180520T014228.xml");
-    private final static File inputSSCFolder = new File(SARTests.inputPathProperty + "SAR/PAZ/Mojave Interferometric pair/PAZ1_SAR__SSC______SM_S_SRA_20180520T014220_20180520T014228");
+    private final static Path inputSSCMetaXML = Path.of(SARTests.inputPathProperty + "SAR/PAZ/Mojave Interferometric pair/PAZ1_SAR__SSC______SM_S_SRA_20180520T014220_20180520T014228/PAZ1_SAR__SSC______SM_S_SRA_20180520T014220_20180520T014228.xml");
+    private final static Path inputSSCFolder = Path.of(SARTests.inputPathProperty + "SAR/PAZ/Mojave Interferometric pair/PAZ1_SAR__SSC______SM_S_SRA_20180520T014220_20180520T014228");
 
     public TestPazProductReader() {
         super(new PazProductReaderPlugIn());
@@ -46,15 +47,15 @@ public class TestPazProductReader extends ReaderTest {
     @Before
     public void setUp() {
         // If any of the file does not exist: the test will be ignored
-        assumeTrue(inputMGDMetaXML + " not found", inputMGDMetaXML.exists());
-        assumeTrue(inputMGDFolder + " not found", inputMGDFolder.exists());
-        assumeTrue(inputSSCMetaXML + " not found", inputSSCMetaXML.exists());
-        assumeTrue(inputSSCFolder + " not found", inputSSCFolder.exists());
+        assumeTrue(inputMGDMetaXML + " not found", Files.exists(inputMGDMetaXML));
+        assumeTrue(inputMGDFolder + " not found", Files.exists(inputMGDFolder));
+        assumeTrue(inputSSCMetaXML + " not found", Files.exists(inputSSCMetaXML));
+        assumeTrue(inputSSCFolder + " not found", Files.exists(inputSSCFolder));
     }
 
     @Test
     public void testOpeningMGDMetadata() throws Exception {
-        Product prod = testReader(inputMGDMetaXML.toPath());
+        Product prod = testReader(inputMGDMetaXML);
 
         final ProductValidator validator = new ProductValidator(prod);
         validator.validateProduct();
@@ -65,7 +66,7 @@ public class TestPazProductReader extends ReaderTest {
 
     @Test
     public void testOpeningSSCMetadata() throws Exception {
-        Product prod = testReader(inputSSCMetaXML.toPath());
+        Product prod = testReader(inputSSCMetaXML);
 
         final ProductValidator validator = new ProductValidator(prod);
         validator.validateProduct();

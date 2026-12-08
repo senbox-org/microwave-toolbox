@@ -24,7 +24,8 @@ import org.esa.snap.engine_utilities.gpf.TestProcessor;
 import org.junit.Before;
 import org.junit.Test;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 import static org.junit.Assume.assumeTrue;
 
@@ -35,15 +36,15 @@ import static org.junit.Assume.assumeTrue;
  */
 public class TestTanDEMXProductReader extends ReaderTest {
 
-    private final static File metadataFile = new File(TestData.inputSAR + "TanDEM-X/HintonTDX_20110829/TDM1_SAR__COS_BIST_SM_S_SRA_20110829T013013_20110829T013021.xml");
+    private final static Path metadataFile = Path.of(TestData.inputSAR + "TanDEM-X/HintonTDX_20110829/TDM1_SAR__COS_BIST_SM_S_SRA_20110829T013013_20110829T013021.xml");
     private final static String inputTanDEMX = TestData.inputSAR + "TanDEM-X/";
-    private final static File[] rootPathsTanDEMX = SARTests.loadFilePath(inputTanDEMX);
+    private final static Path[] rootPathsTanDEMX = SARTests.loadFilePath(inputTanDEMX);
 
     @Before
     public void setUp() {
         // If the file does not exist: the test will be ignored
-        for (File file : rootPathsTanDEMX) {
-            assumeTrue(file + " not found", file.exists());
+        for (Path file : rootPathsTanDEMX) {
+            assumeTrue(file + " not found", Files.exists(file));
         }
     }
 
@@ -53,7 +54,7 @@ public class TestTanDEMXProductReader extends ReaderTest {
 
     @Test
     public void testOpenMetadata() throws Exception {
-        Product prod = testReader(metadataFile.toPath());
+        Product prod = testReader(metadataFile);
 
         final ProductValidator validator = new ProductValidator(prod);
         validator.validateProduct();

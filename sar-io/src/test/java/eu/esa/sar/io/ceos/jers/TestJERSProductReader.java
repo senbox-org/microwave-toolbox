@@ -21,7 +21,8 @@ import org.esa.snap.engine_utilities.gpf.TestProcessor;
 import org.junit.Before;
 import org.junit.Test;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 import static org.junit.Assume.assumeTrue;
 
@@ -33,13 +34,13 @@ import static org.junit.Assume.assumeTrue;
 public class TestJERSProductReader extends ReaderTest {
 
     public final static String inputJERS = SARTests.inputPathProperty + "SAR/JERS/";
-    public final static File[] rootPathsJERS = SARTests.loadFilePath(inputJERS);
+    public final static Path[] rootPathsJERS = SARTests.loadFilePath(inputJERS);
 
     @Before
     public void setUp() {
         // If the file does not exist: the test will be ignored
-        for (File file : rootPathsJERS) {
-            assumeTrue(file + " not found", file.exists());
+        for (Path file : rootPathsJERS) {
+            assumeTrue(file + " not found", Files.exists(file));
         }
     }
 

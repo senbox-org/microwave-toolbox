@@ -28,7 +28,7 @@ import org.esa.snap.engine_utilities.gpf.ReaderUtils;
 import org.jdom2.Document;
 import org.jdom2.Element;
 
-import java.io.File;
+import java.nio.file.Path;
 import java.io.IOException;
 import java.io.InputStream;
 
@@ -39,7 +39,7 @@ public class Sentinel1ETADDirectory extends XMLProductDirectory implements Senti
 
     private Sentinel1ETADNetCDFReader etadReader = null;
 
-    public Sentinel1ETADDirectory(final File inputFile) {
+    public Sentinel1ETADDirectory(final Path inputFile) {
         super(inputFile);
     }
 
@@ -65,7 +65,7 @@ public class Sentinel1ETADDirectory extends XMLProductDirectory implements Senti
             if (etadReader == null) {
                 etadReader = new Sentinel1ETADNetCDFReader();
             }
-            File file = getBaseDir().toPath().resolve(imgPath).toFile();
+            Path file = getBaseDir().resolve(imgPath);
             if(isCompressed()) {
                 file = getFile(imgPath);
             }

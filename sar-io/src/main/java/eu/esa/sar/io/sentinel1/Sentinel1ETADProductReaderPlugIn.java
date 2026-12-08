@@ -23,7 +23,6 @@ import org.esa.snap.core.util.io.SnapFileFilter;
 import org.esa.snap.engine_utilities.gpf.ReaderUtils;
 import org.esa.snap.engine_utilities.util.ZipUtils;
 
-import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Locale;
@@ -42,7 +41,7 @@ public class Sentinel1ETADProductReaderPlugIn implements SARProductReaderPlugIn 
     final static String PRODUCT_EXT = ".SAFE";
     final static String IDENTIFIER = "_ETA_";
 
-    private final static Class[] VALID_INPUT_TYPES = new Class[]{Path.class, File.class, String.class};
+    private final static Class[] VALID_INPUT_TYPES = new Class[]{Path.class, Path.class, String.class};
 
     /**
      * Checks whether the given object is an acceptable input for this product reader and if so, the method checks if it
@@ -70,7 +69,7 @@ public class Sentinel1ETADProductReaderPlugIn implements SARProductReaderPlugIn 
                     }
                 }
                 if (filename.endsWith(".zip") && filename.startsWith("s1") && filename.contains(IDENTIFIER.toLowerCase()) &&
-                        (ZipUtils.findInZip(path.toFile(), "s1", PRODUCT_HEADER_NAME))) {
+                        (ZipUtils.findInZip(path, "s1", PRODUCT_HEADER_NAME))) {
                     return DecodeQualification.INTENDED;
                 }
             }

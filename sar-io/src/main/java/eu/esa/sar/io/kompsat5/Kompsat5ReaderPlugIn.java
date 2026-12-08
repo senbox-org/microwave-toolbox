@@ -15,13 +15,14 @@
  */
 package eu.esa.sar.io.kompsat5;
 
+import com.bc.ceres.core.runtime.internal.IOHelper;
 import eu.esa.sar.io.netcdf.NetCDFReaderPlugIn;
 import org.esa.snap.core.dataio.DecodeQualification;
 import org.esa.snap.core.dataio.ProductReader;
 
-import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Collection;
 
 /**
  * The ReaderPlugIn for CosmoSkymed products.
@@ -39,18 +40,18 @@ public class Kompsat5ReaderPlugIn extends NetCDFReaderPlugIn {
         PLUGIN_DESCRIPTION = KOMPSAT5_PLUGIN_DESCRIPTION;
     }
 
-    public static File findMetadataFile(final File folder) {
-        if(folder.isDirectory()) {
-            final File[] fileList = folder.listFiles();
+    public static Path findMetadataFile(final Path folder) {
+        if(Files.isDirectory(folder)) {
+            final Collection<Path> fileList = IOHelper.listFiles(folder);
             if(fileList != null) {
-                for(File f : fileList) {
-                    if(isValidProductName(f.getName())) {
+                for(Path f : fileList) {
+                    if(isValidProductName(f.getFileName().toString())) {
                         return f;
                     }
                 }
             }
         } else {
-            if(isValidProductName(folder.getName())) {
+            if(isValidProductName(folder.getFileName().toString())) {
                 return folder;
             }
         }
@@ -66,7 +67,7 @@ public class Kompsat5ReaderPlugIn extends NetCDFReaderPlugIn {
     protected DecodeQualification checkProductQualification(final Path path) {
         final String fileName = path.getFileName().toString().toLowerCase();
         if(Files.isDirectory(path)) {
-            final File metadataFile = findMetadataFile(path.toFile());
+            final Path metadataFile = findMetadataFile(path);
             if (metadataFile != null) {
                 return DecodeQualification.INTENDED;
             }

@@ -15,7 +15,6 @@
  */
 package eu.esa.sar.io.terrasarx;
 
-import java.io.File;
 import java.nio.file.Path;
 
 /**
@@ -29,7 +28,7 @@ class TerraSarXConstants {
     private final static String PLUGIN_DESCRIPTION = "TerraSarX Products";      /*I18N*/
     final static String[] HEADER_PREFIX = {"TSX1", "TSX2", "TDX1", "TDX2", "TDM1", "TDM2"};
 
-    final static Class[] VALID_INPUT_TYPES = new Class[]{Path.class, File.class, String.class};
+    final static Class[] VALID_INPUT_TYPES = new Class[]{Path.class, Path.class, String.class};
 
     public static String getPluginDescription() {
         return PLUGIN_DESCRIPTION;

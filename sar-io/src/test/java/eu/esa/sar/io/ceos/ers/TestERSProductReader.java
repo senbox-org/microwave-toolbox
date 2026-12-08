@@ -22,7 +22,8 @@ import org.esa.snap.core.datamodel.Product;
 import org.junit.Before;
 import org.junit.Test;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 import static org.junit.Assume.assumeTrue;
 
@@ -33,16 +34,16 @@ import static org.junit.Assume.assumeTrue;
  */
 public class TestERSProductReader extends ReaderTest {
 
-    final static File ers1_ceos_vmp_slc = new File(TestData.inputSAR +
+    final static Path ers1_ceos_vmp_slc = Path.of(TestData.inputSAR +
             "ERS/ERS_Tandem_Etna/ERS1_SLCI_VMP_CEOS_01081995_orbit 21159 frame 0747_IPAF/SCENE1/VDF_DAT.001");
-    final static File ers2_ceos_pri = new File(TestData.inputSAR +
+    final static Path ers2_ceos_pri = Path.of(TestData.inputSAR +
             "ERS/ERS2.SAR.PRI_29JAN1996_orbit04055_frame2714/SCENE1/VDF_DAT.001");
 
     @Before
     public void setUp() {
         // If the file does not exist: the test will be ignored
-        assumeTrue(ers1_ceos_vmp_slc + " not found", ers1_ceos_vmp_slc.exists());
-        assumeTrue(ers2_ceos_pri + " not found", ers2_ceos_pri.exists());
+        assumeTrue(ers1_ceos_vmp_slc + " not found", Files.exists(ers1_ceos_vmp_slc));
+        assumeTrue(ers2_ceos_pri + " not found", Files.exists(ers2_ceos_pri));
     }
 
     public TestERSProductReader() {
@@ -51,7 +52,7 @@ public class TestERSProductReader extends ReaderTest {
 
     @Test
     public void testERS1_CEOS_VMP_SLC() throws Exception {
-        Product prod = testReader(ers1_ceos_vmp_slc.toPath());
+        Product prod = testReader(ers1_ceos_vmp_slc);
 
         final ProductValidator validator = new ProductValidator(prod);
         validator.validateProduct();
@@ -62,7 +63,7 @@ public class TestERSProductReader extends ReaderTest {
 
     @Test
     public void testERS2_CEOS_PRI() throws Exception {
-        Product prod = testReader(ers2_ceos_pri.toPath());
+        Product prod = testReader(ers2_ceos_pri);
 
         final ProductValidator validator = new ProductValidator(prod);
         validator.validateProduct();

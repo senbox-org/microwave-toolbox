@@ -2,24 +2,22 @@ package eu.esa.sar.io.pyrate;
 
 
 import com.bc.ceres.core.ProgressMonitor;
+import com.bc.ceres.core.runtime.internal.IOHelper;
 import eu.esa.sar.io.pyrate.pyrateheader.PyRateHeaderWriter;
-import org.apache.commons.io.FileUtils;
 import org.esa.snap.core.dataio.ProductIO;
 import org.esa.snap.core.dataio.ProductWriter;
 import org.esa.snap.core.dataio.ProductWriterPlugIn;
-
 import org.esa.snap.core.datamodel.Band;
 import org.esa.snap.core.datamodel.Product;
 import org.esa.snap.core.datamodel.ProductData;
-
 import org.esa.snap.core.util.ProductUtils;
-
 import org.esa.snap.dataio.geotiff.GeoTiffProductWriter;
 import org.esa.snap.dataio.geotiff.GeoTiffProductWriterPlugIn;
 import org.esa.snap.engine_utilities.datamodel.Unit;
 
-import java.io.File;
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.text.ParseException;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoField;
@@ -30,7 +28,7 @@ import java.util.Locale;
 
 public class PyRateProductWriter extends GeoTiffProductWriter {
 
-    private File processingLocation;
+    private Path processingLocation;
 
     private HashMap<String, ProductWriter> bandProductWriterHashMap = new HashMap<>();
 
@@ -50,34 +48,30 @@ public class PyRateProductWriter extends GeoTiffProductWriter {
     @Override
     protected void writeProductNodesImpl() throws IOException {
 
-        if (getOutput() instanceof String) {
-            processingLocation = new File((String) getOutput()).getParentFile();
-        } else {
-            processingLocation = ((File) getOutput()).getParentFile();
-        }
+        processingLocation = ProductUtils.getProductPath(getOutput());
 
         // Set up PyRATE output directory in our processing directory.
-        new File(processingLocation, "pyrateOutputs").mkdirs();
-        File geoTiffFolder = new File(processingLocation, "geoTiffs");
-        File headerFileFolder = new File(processingLocation, "headers");
-        geoTiffFolder.mkdirs();
-        headerFileFolder.mkdirs();
+        IOHelper.createDirectories(processingLocation.resolve("pyrateOutputs"));
+        final Path geoTiffFolder = processingLocation.resolve("geoTiffs");
+        final Path headerFileFolder = processingLocation.resolve("headers");
+        IOHelper.createDirectories(geoTiffFolder);
+        IOHelper.createDirectories(headerFileFolder);
 
         // Set up config builder object
         PyRateConfigurationFileBuilder configBuilder = new PyRateConfigurationFileBuilder();
 
-        configBuilder.coherenceFileList = new File(processingLocation, "coherenceFiles.txt").getName();
-        configBuilder.interferogramFileList = new File(processingLocation, "ifgFiles.txt").getName();
-        configBuilder.outputDirectory = new File(processingLocation, "pyrateOutputs").getName();
+        configBuilder.coherenceFileList = processingLocation.resolve("coherenceFiles.txt").getFileName().toString();
+        configBuilder.interferogramFileList = processingLocation.resolve("ifgFiles.txt").getFileName().toString();
+        configBuilder.outputDirectory = processingLocation.resolve("pyrateOutputs").getFileName().toString();
 
         String mainFileContents = configBuilder.createMainConfigFileContents();
-        FileUtils.write(new File(processingLocation, "input_parameters.conf"), mainFileContents);
+        Files.write(processingLocation.resolve("input_parameters.conf"), mainFileContents.getBytes());
 
         PyRateHeaderWriter gammaHeaderWriter = new PyRateHeaderWriter(getSourceProduct());
 
         // Write the header files.
         try {
-            gammaHeaderWriter.writeHeaderFiles(headerFileFolder, new File(processingLocation, configBuilder.headerFileList));
+            gammaHeaderWriter.writeHeaderFiles(headerFileFolder, processingLocation.resolve(configBuilder.headerFileList));
         } catch (ParseException | IOException e) {
             throw new RuntimeException(e);
         }
@@ -86,11 +80,11 @@ public class PyRateProductWriter extends GeoTiffProductWriter {
 
         // Create empty GeoTIFF files for writing to in write raster data.
         for (Band b: getBandsToExport(getSourceProduct())){
-            File outputGeoTiff;
+            final Path outputGeoTiff;
             if(!b.getName().equals("elevation")){
-                outputGeoTiff = new File(geoTiffFolder, createPyRateFileName(b.getName(), b.getUnit(), bannedDates ) + ".tif" );
+                outputGeoTiff = geoTiffFolder.resolve(createPyRateFileName(b.getName(), b.getUnit(), bannedDates ) + ".tif" );
             }else{
-                outputGeoTiff = new File(processingLocation, "DEM.tif");
+                outputGeoTiff = processingLocation.resolve("DEM.tif");
             }
             bandProductWriterHashMap.put(b.getName(), new GeoTiffProductWriterPlugIn().createWriterInstance() );
             Product singleBandProduct = new Product(b.getName(), getSourceProduct().getProductType(), getSourceProduct().getSceneRasterWidth(), getSourceProduct().getSceneRasterHeight());
@@ -117,12 +111,12 @@ public class PyRateProductWriter extends GeoTiffProductWriter {
 
         // Write file containing list of interferogam and coherence bands.
         try {
-            FileUtils.write(new File(processingLocation, configBuilder.coherenceFileList), coherenceFiles);
+            Files.write(processingLocation.resolve(configBuilder.coherenceFileList), coherenceFiles.getBytes());
         } catch (IOException e) {
             throw new RuntimeException(e);
         }
         try {
-            FileUtils.write(new File(processingLocation, configBuilder.interferogramFileList), interferogramFileList);
+            Files.write(processingLocation.resolve(configBuilder.interferogramFileList), interferogramFileList.getBytes());
         } catch (IOException e) {
             throw new RuntimeException(e);
         }
@@ -175,16 +169,16 @@ public class PyRateProductWriter extends GeoTiffProductWriter {
                 if (pyRateName.equals(BANNED)){
                     continue;
                 }
-                String fileName = new File(new File(processingLocation, "geoTiffs"), pyRateName).getAbsolutePath();
+                String fileName = processingLocation.resolve("geoTiffs").resolve(pyRateName).toAbsolutePath().toString();
                 productSingleBand.setName(pyRateName);
 
                 if(format.equals("GeoTIFF")){
                     fileName += ".tif";
                 }else{
-                    PyRateHeaderWriter.adjustGammaHeader(productSingleBand, new File(new File(processingLocation, "geoTiffs"), productSingleBand.getName() + ".par"));
-                    new File(processingLocation, productSingleBand.getName() + ".rslc").delete();
+                    PyRateHeaderWriter.adjustGammaHeader(productSingleBand, processingLocation.resolve("geoTiffs").resolve(productSingleBand.getName() + ".par"));
+                    Files.delete(processingLocation.resolve(productSingleBand.getName() + ".rslc"));
                 }
-                fileNames += "\n" + new File(fileName).getParentFile().getName() + "/" + new File(fileName).getName();
+                fileNames += "\n" + Path.of(fileName).getParent().getFileName() + "/" + Path.of(fileName).getFileName();
                 x++;
             }
         }
@@ -197,12 +191,12 @@ public class PyRateProductWriter extends GeoTiffProductWriter {
         productSingleBand.setSceneGeoCoding(product.getSceneGeoCoding());
         Band elevationBand = product.getBand("elevation");
         ProductUtils.copyBand("elevation", product, productSingleBand, true);
-        String fileName = new File(processingLocation, name).getAbsolutePath();
+        String fileName = processingLocation.resolve(name).toAbsolutePath().toString();
         //ProductIO.writeProduct(productSingleBand, fileName, format);
         if(format.equals("Gamma")){
             // Default GAMMA format writing doesn't add everything we need. Add the additional needed files.
-            //PyRateHeaderWriter.adjustGammaHeader(productSingleBand, new File(processingLocation, "DEM.par"));
-            //new File(processingLocation, "elevation.rslc").delete();
+            //PyRateHeaderWriter.adjustGammaHeader(productSingleBand, processingLocation.resolve("DEM.par"));
+            //Files.delete(processingLocation.resolve("elevation.rslc"));
         }
     }
 

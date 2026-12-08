@@ -27,10 +27,11 @@ import org.opengis.referencing.crs.CoordinateReferenceSystem;
 
 import javax.imageio.stream.ImageInputStream;
 import javax.media.jai.ImageLayout;
-import java.awt.*;
-import java.io.File;
+import java.awt.Dimension;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.text.DateFormat;
 import java.util.Map;
 
@@ -50,10 +51,10 @@ public class StriXGRDProductDirectory extends XMLProductDirectory {
     private static final GeoTiffProductReaderPlugIn geoTiffPlugIn = new GeoTiffProductReaderPlugIn();
     private final DateFormat standardDateFormat = ProductData.UTC.createDateFormat("yyyy-MM-dd HH:mm:ss");
 
-    public StriXGRDProductDirectory(final File inputFile) {
+    public StriXGRDProductDirectory(final Path inputFile) {
         super(inputFile);
 
-        productName = inputFile.getName().replace(".xml", "");
+        productName = inputFile.getFileName().toString().replace(".xml", "");
     }
 
     @Override
@@ -199,8 +200,8 @@ public class StriXGRDProductDirectory extends XMLProductDirectory {
         if ((name.endsWith("tif")) && name.startsWith(imageName) && !name.contains("preview")) {
             try {
                 if(!productDir.isCompressed()) {
-                    final File file = getBaseDir().toPath().resolve(imgPath).toFile();
-                    if (file.exists() && file.length() > 0) {
+                    final Path file = getBaseDir().resolve(imgPath);
+                    if (Files.exists(file) && Files.size(file) > 0) {
                         final ProductReader geoTiffReader = geoTiffPlugIn.createReaderInstance();
                         bandProduct = geoTiffReader.readProductNodes(file, null);
                         bandProduct.setName(name);

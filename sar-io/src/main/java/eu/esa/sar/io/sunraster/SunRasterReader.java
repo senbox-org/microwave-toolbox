@@ -20,9 +20,9 @@ import eu.esa.sar.commons.io.SARReader;
 import org.esa.snap.core.datamodel.Band;
 import org.esa.snap.core.datamodel.Product;
 import org.esa.snap.core.datamodel.ProductData;
+import org.esa.snap.core.util.ImageUtils;
 import org.esa.snap.engine_utilities.datamodel.Unit;
 
-import javax.imageio.stream.FileImageInputStream;
 import javax.imageio.stream.ImageInputStream;
 import java.io.IOException;
 import java.nio.ByteOrder;
@@ -46,7 +46,7 @@ public class SunRasterReader extends SARReader {
 
     protected Product readProductNodesImpl() throws IOException {
         final Path inputPath = getPathFromInput(getInput());
-        inStream = new FileImageInputStream(inputPath.toFile());
+        inStream = ImageUtils.getImageInputStream(inputPath);
         inStream.setByteOrder(ByteOrder.LITTLE_ENDIAN);
 
         readHeader();
@@ -54,7 +54,7 @@ public class SunRasterReader extends SARReader {
         final Product product = new Product(inputPath.getFileName().toString(), "SunRaster",
                 width, height);
         product.setProductReader(this);
-        product.setFileLocation(inputPath.toFile());
+        product.setFileLocation(inputPath);
 
         final Band band = new Band("data", ProductData.TYPE_FLOAT32, width, height);
         band.setUnit(Unit.AMPLITUDE);

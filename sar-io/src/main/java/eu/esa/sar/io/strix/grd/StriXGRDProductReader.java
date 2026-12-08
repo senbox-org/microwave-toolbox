@@ -8,7 +8,6 @@ import org.esa.snap.core.datamodel.Band;
 import org.esa.snap.core.datamodel.Product;
 import org.esa.snap.core.datamodel.ProductData;
 
-import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Path;
@@ -58,7 +57,7 @@ public class StriXGRDProductReader extends SARReader {
             }
 
             final Path path = getPathFromInput(input);
-            File metadataFile = readerPlugIn.findMetadataFile(path);
+            final Path metadataFile = readerPlugIn.findMetadataFile(path);
 
             dataDir = new StriXGRDProductDirectory(metadataFile);
             dataDir.readProductDirectory();

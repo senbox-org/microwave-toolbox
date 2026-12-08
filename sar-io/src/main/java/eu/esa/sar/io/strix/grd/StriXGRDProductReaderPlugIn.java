@@ -9,7 +9,6 @@ import org.esa.snap.core.util.io.SnapFileFilter;
 import org.esa.snap.engine_utilities.gpf.ReaderUtils;
 import org.esa.snap.engine_utilities.util.ZipUtils;
 
-import java.io.File;
 import java.nio.file.Path;
 import java.util.Locale;
 
@@ -26,7 +25,7 @@ public class StriXGRDProductReaderPlugIn implements SARProductReaderPlugIn {
     private static final String METADATA_EXT = ".xml";
     private static final String IMAGE_GEOTIFF_EXT = ".tif";
 
-    private final Class[] VALID_INPUT_TYPES = new Class[]{Path.class, File.class, String.class};
+    private final Class[] VALID_INPUT_TYPES = new Class[]{Path.class, Path.class, String.class};
 
     /**
      * Checks whether the given object is an acceptable input for this product reader and if so, the method checks if it

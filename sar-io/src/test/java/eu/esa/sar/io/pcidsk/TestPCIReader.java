@@ -22,7 +22,8 @@ import org.esa.snap.core.datamodel.Product;
 import org.junit.Before;
 import org.junit.Test;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 import static org.junit.Assume.assumeTrue;
 
@@ -33,13 +34,13 @@ import static org.junit.Assume.assumeTrue;
  */
 public class TestPCIReader extends ReaderTest {
 
-    private final static File file = new File(SARTests.inputPathProperty + "SAR/pcidsk/kompsat2_pcidsk_msc.pix");
+    private final static Path file = Path.of(SARTests.inputPathProperty + "SAR/pcidsk/kompsat2_pcidsk_msc.pix");
 
     final static ProductValidator.Options productOptions = new ProductValidator.Options();
 
     @Before
     public void setup() {
-        assumeTrue(file + " not found", file.exists());
+        assumeTrue(file + " not found", Files.exists(file));
         productOptions.verifyTimes = false;
         productOptions.verifyBands = false;
     }
@@ -51,7 +52,7 @@ public class TestPCIReader extends ReaderTest {
     @Test
     public void testOpeningFile() throws Exception {
         verifyTime = false;
-        Product prod = testReader(file.toPath());
+        Product prod = testReader(file);
 
         ProductValidator validator = new ProductValidator(prod, productOptions);
         validator.validateProduct();

@@ -15,7 +15,6 @@
  */
 package eu.esa.sar.io.risat1;
 
-import java.io.File;
 import java.nio.file.Path;
 
 /**
@@ -30,7 +29,7 @@ public class Risat1Constants {
 
     private final static String INDICATION_KEY = "txt";
 
-    final static Class[] VALID_INPUT_TYPES = new Class[]{Path.class, File.class, String.class};
+    final static Class[] VALID_INPUT_TYPES = new Class[]{Path.class, Path.class, String.class};
 
     public static String getPluginDescription() {
         return PLUGIN_DESCRIPTION;

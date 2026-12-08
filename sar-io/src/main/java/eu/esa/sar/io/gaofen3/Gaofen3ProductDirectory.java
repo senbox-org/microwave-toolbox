@@ -13,41 +13,54 @@
  */
 package eu.esa.sar.io.gaofen3;
 
+import com.bc.ceres.core.runtime.internal.IOHelper;
 import eu.esa.sar.commons.OrbitStateVectors;
 import eu.esa.sar.commons.SARGeocoding;
 import eu.esa.sar.commons.io.ImageIOFile;
-import eu.esa.sar.commons.io.XMLProductDirectory;
 import eu.esa.sar.commons.io.SARReader;
+import eu.esa.sar.commons.io.XMLProductDirectory;
 import eu.esa.sar.io.geotiffxml.GeoTiffUtils;
 import org.esa.snap.core.dataio.ProductReader;
-import org.esa.snap.core.datamodel.*;
+import org.esa.snap.core.datamodel.Band;
+import org.esa.snap.core.datamodel.GeoPos;
+import org.esa.snap.core.datamodel.MetadataAttribute;
+import org.esa.snap.core.datamodel.MetadataElement;
+import org.esa.snap.core.datamodel.PixelPos;
+import org.esa.snap.core.datamodel.Product;
+import org.esa.snap.core.datamodel.ProductData;
+import org.esa.snap.core.datamodel.TiePointGrid;
 import org.esa.snap.core.dataop.downloadable.XMLSupport;
+import org.esa.snap.core.util.ImageUtils;
 import org.esa.snap.core.util.SystemUtils;
 import org.esa.snap.dataio.geotiff.GeoTiffProductReaderPlugIn;
-import org.esa.snap.engine_utilities.datamodel.*;
+import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
+import org.esa.snap.engine_utilities.datamodel.OrbitStateVector;
+import org.esa.snap.engine_utilities.datamodel.Orbits;
+import org.esa.snap.engine_utilities.datamodel.PosVector;
+import org.esa.snap.engine_utilities.datamodel.Unit;
 import org.esa.snap.engine_utilities.eo.Constants;
 import org.esa.snap.engine_utilities.eo.GeoUtils;
 import org.esa.snap.engine_utilities.gpf.OperatorUtils;
 import org.esa.snap.engine_utilities.gpf.ReaderUtils;
-
+import org.jblas.DoubleMatrix;
+import org.jblas.Solve;
 import org.jdom2.Element;
 import org.jlinda.core.Orbit;
 import org.jlinda.core.Point;
 import org.jlinda.core.utils.DateUtils;
 
-import org.jblas.DoubleMatrix;
-import org.jblas.Solve;
-
-import javax.imageio.stream.FileImageInputStream;
 import javax.imageio.stream.ImageInputStream;
-import java.awt.*;
-import java.io.File;
+import java.awt.Dimension;
 import java.io.IOException;
-import java.io.FileNotFoundException;
 import java.io.InputStream;
+import java.nio.file.Path;
 import java.text.DateFormat;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Scanner;
 
 
 /**
@@ -69,18 +82,18 @@ public class Gaofen3ProductDirectory extends XMLProductDirectory  {
     private static final GeoTiffProductReaderPlugIn geoTiffPlugIn = new GeoTiffProductReaderPlugIn();
     private final DateFormat standardDateFormat = ProductData.UTC.createDateFormat("yyyy-MM-dd HH:mm:ss");
 
-    public Gaofen3ProductDirectory(final File inputFile) {
+    public Gaofen3ProductDirectory(final Path inputFile) {
         super(inputFile);
-        productName = inputFile.getName().replace(".meta.xml", "");
+        productName = inputFile.getFileName().toString().replace(".meta.xml", "");
 
         //SystemUtils.LOG.info("Reading GF3 product: " + productName);
 
         // Read RPCs, use first file found and assume it is applicable to all bands:
-        final File folder =  new File(inputFile.getParent());
-        final File[] fileList = folder.listFiles();
+        final Path folder =  inputFile.getParent();
+        final Collection<Path> fileList = IOHelper.listFiles(folder);
         if (fileList != null) {
-            for (File f : fileList) {
-                if (f.getName().endsWith(".rpc")) {
+            for (Path f : fileList) {
+                if (f.getFileName().toString().endsWith(".rpc")) {
                     readRpcParameters(f);
                     break;
                 }
@@ -88,7 +101,7 @@ public class Gaofen3ProductDirectory extends XMLProductDirectory  {
         }
 
         // Read incidence angles:
-        final String incFile = inputFile.getName().replace(".meta.xml", ".incidence.xml");
+        final String incFile = inputFile.getFileName().toString().replace(".meta.xml", ".incidence.xml");
         if(exists(incFile)) {
             try (final InputStream is = getInputStream(incFile)) {
                 xmlDoc = XMLSupport.LoadXML(is);
@@ -634,7 +647,7 @@ public class Gaofen3ProductDirectory extends XMLProductDirectory  {
         return calConstMap.get(pol);
     }
 
-    protected void readRpcParameters(File rpcFile){
+    protected void readRpcParameters(Path rpcFile){
         try {
             Scanner myReader = new Scanner(rpcFile);
             String[] keys = {
@@ -670,7 +683,7 @@ public class Gaofen3ProductDirectory extends XMLProductDirectory  {
                 }
             }
             myReader.close();
-        } catch (FileNotFoundException e) {
+        } catch (IOException e) {
             SystemUtils.LOG.warning("Unable to read RPC parameters: " + e.getMessage());
         }
     }
@@ -681,8 +694,8 @@ public class Gaofen3ProductDirectory extends XMLProductDirectory  {
             try {
                 ImageInputStream imgStream = null;
                 if(!productDir.isCompressed()) {
-                    File file = productDir.getFile(imgPath);
-                    imgStream = new FileImageInputStream(file);
+                    final Path file = productDir.getFile(imgPath);
+                    imgStream = ImageUtils.getImageInputStream(file);
                 } else {
                     final Dimension bandDimensions = new Dimension(width, height);
                     final InputStream inStream = getInputStream(imgPath);

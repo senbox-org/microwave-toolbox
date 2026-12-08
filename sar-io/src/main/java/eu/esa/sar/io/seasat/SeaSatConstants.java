@@ -15,7 +15,6 @@
  */
 package eu.esa.sar.io.seasat;
 
-import java.io.File;
 import java.nio.file.Path;
 
 /**
@@ -31,7 +30,7 @@ public class SeaSatConstants {
 
     private final static String INDICATION_KEY = "XML";
 
-    final static Class[] VALID_INPUT_TYPES = new Class[]{Path.class, File.class, String.class};
+    final static Class[] VALID_INPUT_TYPES = new Class[]{Path.class, Path.class, String.class};
 
     public static String getIndicationKey() {
         return INDICATION_KEY;

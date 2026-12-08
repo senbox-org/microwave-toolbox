@@ -20,7 +20,7 @@ import org.jdom2.Attribute;
 import org.jdom2.Document;
 import org.jdom2.Element;
 
-import java.io.File;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.StringTokenizer;
@@ -30,7 +30,7 @@ import java.util.StringTokenizer;
  */
 public class TAXIParameterFileReader {
 
-    private final File file;
+    private final Path file;
 
     public String timeutc;
     public int naz, nrg, naz_ml, nrg_ml;
@@ -38,14 +38,14 @@ public class TAXIParameterFileReader {
     public double sensorVelocity, radarFrequency, waveLength;
     public double[] slantRange, kt, v, DopplerCentroid;
 
-    public TAXIParameterFileReader(final File file) {
+    public TAXIParameterFileReader(final Path file) {
         this.file = file;
     }
 
     public void readParameterFile() throws Exception {
 
         try {
-            final Document xmlDoc = XMLSupport.LoadXML(file.getAbsolutePath());
+            final Document xmlDoc = XMLSupport.LoadXML(file.toAbsolutePath().toString());
             final Element xmlRoot = xmlDoc.getRootElement();
 
             final Element object = xmlRoot.getChild("object");

@@ -29,7 +29,6 @@ import java.awt.*;
 import java.awt.image.Raster;
 import java.awt.image.RenderedImage;
 import java.awt.image.SampleModel;
-import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Path;
@@ -82,7 +81,7 @@ public class Gaofen3ProductReader extends SARReader {
         }
 
         final Path path = getPathFromInput(input);
-        File metadataFile = readerPlugIn.findMetadataFile(path);
+        final Path metadataFile = readerPlugIn.findMetadataFile(path);
 
         dataDir = new Gaofen3ProductDirectory(metadataFile);
         dataDir.readProductDirectory();

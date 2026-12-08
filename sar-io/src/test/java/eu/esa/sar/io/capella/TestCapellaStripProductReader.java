@@ -28,7 +28,8 @@ import org.junit.Test;
 
 import java.awt.*;
 import java.awt.image.Raster;
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 import static org.junit.Assume.assumeTrue;
 
@@ -39,13 +40,13 @@ import static org.junit.Assume.assumeTrue;
  */
 public class TestCapellaStripProductReader extends ReaderTest {
 
-    final static File inputSMGEOMeta = new File(TestData.inputSAR + "Capella/Strip/GEO/CAPELLA_C02_SM_GEO_HH_20201118185123_20201118185127.json");
-    final static File inputSMGEOTif = new File(TestData.inputSAR + "Capella/Strip/GEO/CAPELLA_C02_SM_GEO_HH_20201118185123_20201118185127.tif");
-    final static File inputSMGEOFolder = new File(TestData.inputSAR + "Capella/Strip/GEO");
+    final static Path inputSMGEOMeta = Path.of(TestData.inputSAR + "Capella/Strip/GEO/CAPELLA_C02_SM_GEO_HH_20201118185123_20201118185127.json");
+    final static Path inputSMGEOTif = Path.of(TestData.inputSAR + "Capella/Strip/GEO/CAPELLA_C02_SM_GEO_HH_20201118185123_20201118185127.tif");
+    final static Path inputSMGEOFolder = Path.of(TestData.inputSAR + "Capella/Strip/GEO");
 
-    final static File inputSMSLCMeta = new File(TestData.inputSAR + "Capella/Strip/SLC/CAPELLA_C02_SM_SLC_HH_20201118185123_20201118185127.json");
-    final static File inputSMSLCTif = new File(TestData.inputSAR + "Capella/Strip/SLC/CAPELLA_C02_SM_SLC_HH_20201118185123_20201118185127.tif");
-    final static File inputSMSLCFolder = new File(TestData.inputSAR + "Capella/Strip/SLC");
+    final static Path inputSMSLCMeta = Path.of(TestData.inputSAR + "Capella/Strip/SLC/CAPELLA_C02_SM_SLC_HH_20201118185123_20201118185127.json");
+    final static Path inputSMSLCTif = Path.of(TestData.inputSAR + "Capella/Strip/SLC/CAPELLA_C02_SM_SLC_HH_20201118185123_20201118185127.tif");
+    final static Path inputSMSLCFolder = Path.of(TestData.inputSAR + "Capella/Strip/SLC");
 
     final static MetadataValidator.Options options = new MetadataValidator.Options();
 
@@ -56,10 +57,10 @@ public class TestCapellaStripProductReader extends ReaderTest {
     @Before
     public void setUp() {
         // If any of the file does not exist: the test will be ignored
-        assumeTrue(inputSMGEOMeta + " not found", inputSMGEOMeta.exists());
-        assumeTrue(inputSMGEOFolder + " not found", inputSMGEOFolder.exists());
-        assumeTrue(inputSMSLCMeta + " not found", inputSMSLCMeta.exists());
-        assumeTrue(inputSMSLCFolder + " not found", inputSMSLCFolder.exists());
+        assumeTrue(inputSMGEOMeta + " not found", Files.exists(inputSMGEOMeta));
+        assumeTrue(inputSMGEOFolder + " not found", Files.exists(inputSMGEOFolder));
+        assumeTrue(inputSMSLCMeta + " not found", Files.exists(inputSMSLCMeta));
+        assumeTrue(inputSMSLCFolder + " not found", Files.exists(inputSMSLCFolder));
 
         options.validateSRGR = false;
         options.validateDopplerCentroids = false;
@@ -67,7 +68,7 @@ public class TestCapellaStripProductReader extends ReaderTest {
 
     @Test
     public void testOpeningGEOFolder() throws Exception {
-        Product prod = testReader(inputSMGEOFolder.toPath());
+        Product prod = testReader(inputSMGEOFolder);
 
         final ProductValidator validator = new ProductValidator(prod);
         validator.validateProduct();
@@ -78,7 +79,7 @@ public class TestCapellaStripProductReader extends ReaderTest {
 
     @Test
     public void testOpeningGEOMetadata() throws Exception {
-        Product prod = testReader(inputSMGEOMeta.toPath());
+        Product prod = testReader(inputSMGEOMeta);
 
         final ProductValidator validator = new ProductValidator(prod);
         validator.validateProduct();
@@ -89,7 +90,7 @@ public class TestCapellaStripProductReader extends ReaderTest {
 
     @Test
     public void testOpeningGEOTif() throws Exception {
-        Product prod = testReader(inputSMGEOTif.toPath());
+        Product prod = testReader(inputSMGEOTif);
 
         final ProductValidator validator = new ProductValidator(prod);
         validator.validateProduct();
@@ -100,7 +101,7 @@ public class TestCapellaStripProductReader extends ReaderTest {
 
     @Test
     public void testOpeningSLCFolder() throws Exception {
-        Product prod = testReader(inputSMSLCFolder.toPath());
+        Product prod = testReader(inputSMSLCFolder);
 
         final ProductValidator validator = new ProductValidator(prod);
         validator.validateProduct();
@@ -111,7 +112,7 @@ public class TestCapellaStripProductReader extends ReaderTest {
 
     @Test
     public void testOpeningSLCMetadata() throws Exception {
-        Product prod = testReader(inputSMSLCMeta.toPath());
+        Product prod = testReader(inputSMSLCMeta);
 
         final ProductValidator validator = new ProductValidator(prod);
         validator.validateProduct();
@@ -122,7 +123,7 @@ public class TestCapellaStripProductReader extends ReaderTest {
 
     @Test
     public void testOpeningSLCTif() throws Exception {
-        Product prod = testReader(inputSMSLCTif.toPath());
+        Product prod = testReader(inputSMSLCTif);
 
         final ProductValidator validator = new ProductValidator(prod);
         validator.validateProduct();
@@ -143,7 +144,7 @@ public class TestCapellaStripProductReader extends ReaderTest {
                 -0.06789326f, -0.13804519f, 0.020992436f, 0.26041248f, 0.15305877f
         };
 
-        Product prod = testReader(inputSMSLCTif.toPath());
+        Product prod = testReader(inputSMSLCTif);
         final Band band = prod.getBand("i_HH");
         final MultiLevelImage image = band.getSourceImage();
         final Raster raster = image.getData(new Rectangle(0, 0, 5, 5));

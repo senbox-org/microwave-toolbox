@@ -47,7 +47,7 @@ public class Alos4ProductReaderPlugIn extends CEOSProductReaderPlugIn {
                 }
             }
         }
-        if (name.endsWith(".ZIP") && (ZipUtils.findInZip(path.toFile(), "vol-alos4", ""))) {
+        if (name.endsWith(".ZIP") && (ZipUtils.findInZip(path, "vol-alos4", ""))) {
             return DecodeQualification.INTENDED;
         }
         return DecodeQualification.UNABLE;

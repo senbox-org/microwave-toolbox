@@ -15,12 +15,13 @@
  */
 package eu.esa.sar.io.spacety;
 
+import com.bc.ceres.core.runtime.internal.UrlHelper;
 import eu.esa.sar.io.AbstractProductReaderPlugInTest;
 import org.esa.snap.core.dataio.ProductReader;
 import org.junit.Test;
 
-import java.io.File;
-import java.net.URISyntaxException;
+import java.net.URL;
+import java.nio.file.Path;
 
 import static eu.esa.sar.io.spacety.TestSpacetyProductReader.*;
 import static org.junit.Assert.assertArrayEquals;
@@ -51,9 +52,13 @@ public class TestSpacetyProductReaderPlugIn extends AbstractProductReaderPlugInT
     }
 
     @Test
-    public void testDecodeWithS2Data() throws URISyntaxException {
-        File dir = new File(getClass().getResource("S2A_MSIL1C_20170719T103021_N0205_R108_T33UUA_20170719T103023.SAFE").toURI());
-        File manifestFile = new File(getClass().getResource("S2A_MSIL1C_20170719T103021_N0205_R108_T33UUA_20170719T103023.SAFE/manifest.safe").toURI());
+    public void testDecodeWithS2Data() {
+        final URL dirUrl = getClass().getResource("S2A_MSIL1C_20170719T103021_N0205_R108_T33UUA_20170719T103023.SAFE");
+        assertNotNull(dirUrl);
+        final Path dir = UrlHelper.urlToFile(dirUrl);
+        final URL manifestFileUrl = getClass().getResource("S2A_MSIL1C_20170719T103021_N0205_R108_T33UUA_20170719T103023.SAFE/manifest.safe");
+        assertNotNull(manifestFileUrl);
+        final Path manifestFile = UrlHelper.urlToFile(manifestFileUrl);
 
         isInValidDecodeQualification(dir);
         isInValidDecodeQualification(manifestFile);

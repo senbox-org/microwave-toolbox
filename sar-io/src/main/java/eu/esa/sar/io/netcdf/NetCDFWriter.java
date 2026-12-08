@@ -16,6 +16,7 @@
 package eu.esa.sar.io.netcdf;
 
 import com.bc.ceres.core.ProgressMonitor;
+import com.bc.ceres.core.runtime.internal.IOHelper;
 import org.esa.snap.core.dataio.AbstractProductWriter;
 import org.esa.snap.core.dataio.ProductWriterPlugIn;
 import org.esa.snap.core.datamodel.Band;
@@ -28,6 +29,7 @@ import org.esa.snap.core.datamodel.ProductNode;
 import org.esa.snap.core.datamodel.TiePointGeoCoding;
 import org.esa.snap.core.datamodel.TiePointGrid;
 import org.esa.snap.core.datamodel.VirtualBand;
+import org.esa.snap.core.util.ProductUtils;
 import org.esa.snap.core.util.StringUtils;
 import org.esa.snap.core.util.io.FileUtils;
 import ucar.ma2.Array;
@@ -40,14 +42,18 @@ import ucar.nc2.Dimension;
 import ucar.nc2.Group;
 import ucar.nc2.NetcdfFileWriter;
 
-import java.io.File;
 import java.io.IOException;
-import java.util.*;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 
 
 public class NetCDFWriter extends AbstractProductWriter {
 
-    private File outputFile = null;
+    private Path outputFile = null;
     private NetcdfFileWriter netCDFWriteable = null;
 
     /**
@@ -100,19 +106,14 @@ public class NetCDFWriter extends AbstractProductWriter {
     protected void writeProductNodesImpl() throws IOException {
         outputFile = null;
 
-        final File file;
-        if (getOutput() instanceof String) {
-            file = new File((String) getOutput());
-        } else {
-            file = (File) getOutput();
-        }
+        final Path file = ProductUtils.getProductPath(getOutput());
 
         outputFile = FileUtils.ensureExtension(file, NetcdfConstants.NETCDF_FORMAT_FILE_EXTENSIONS[0]);
         deleteOutput();
 
         final Product product = getSourceProduct();
 
-        netCDFWriteable = NetcdfFileWriter.createNew(outputFile.getAbsolutePath(), true);
+        netCDFWriteable = NetcdfFileWriter.createNew(outputFile.toAbsolutePath().toString(), true);
 
         netCDFWriteable.addDimension(NetcdfConstants.LON_VAR_NAMES[0], product.getSceneRasterWidth());
         netCDFWriteable.addDimension(NetcdfConstants.LAT_VAR_NAMES[0], product.getSceneRasterHeight());
@@ -232,8 +233,8 @@ public class NetCDFWriter extends AbstractProductWriter {
      * Deletes the physically representation of the given product from the hard disk.
      */
     public void deleteOutput() {
-        if (outputFile != null && outputFile.isFile()) {
-            outputFile.delete();
+        if (outputFile != null && Files.isRegularFile(outputFile)) {
+            IOHelper.delete(outputFile);
         }
     }
 

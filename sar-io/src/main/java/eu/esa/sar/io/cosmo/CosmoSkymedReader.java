@@ -16,6 +16,7 @@
 package eu.esa.sar.io.cosmo;
 
 import com.bc.ceres.core.ProgressMonitor;
+import com.bc.ceres.core.runtime.internal.IOHelper;
 import eu.esa.sar.commons.io.AbstractProductDirectory;
 import eu.esa.sar.commons.io.SARReader;
 import org.esa.snap.core.dataio.ProductReaderPlugIn;
@@ -29,10 +30,10 @@ import org.esa.snap.engine_utilities.datamodel.metadata.AbstractMetadataIO;
 import org.jdom2.Document;
 import org.jdom2.Element;
 
-import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Path;
+import java.util.Collection;
 
 /**
  * The product reader for CosmoSkymed products.
@@ -116,13 +117,13 @@ public class CosmoSkymedReader extends SARReader {
                                     int destOffsetY, int destWidth, int destHeight, ProductData destBuffer,
                                     ProgressMonitor pm) throws IOException;
 
-        default void addDeliveryNote(final MetadataElement origMeta, final File folder) {
+        default void addDeliveryNote(final MetadataElement origMeta, final Path folder) {
             try {
-                File dnFile = null;
-                final File[] files = folder.listFiles();
+                Path dnFile = null;
+                final Collection<Path> files = IOHelper.listFiles(folder);
                 if(files != null) {
-                    for (File f : files) {
-                        final String name = f.getName().toLowerCase();
+                    for (Path f : files) {
+                        final String name = f.getFileName().toString().toLowerCase();
                         if (name.startsWith("dfdn") && name.endsWith("xml")) {
                             dnFile = f;
                             break;

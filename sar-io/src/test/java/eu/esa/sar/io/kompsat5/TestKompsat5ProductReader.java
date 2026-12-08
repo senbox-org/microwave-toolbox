@@ -22,7 +22,8 @@ import org.esa.snap.core.datamodel.Product;
 import org.junit.Before;
 import org.junit.Test;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 import static org.junit.Assume.assumeTrue;
 
@@ -33,14 +34,14 @@ import static org.junit.Assume.assumeTrue;
  */
 public class TestKompsat5ProductReader extends ReaderTest {
 
-    private static final File inputHDF_GTCFolder = new File(SARTests.inputPathProperty + "/SAR/K5/HDF/K5_20170125111222_000000_18823_A_UH28_HH_GTC_B_L1D");
-    private final static File inputHDF_GTCMetaXML = new File(SARTests.inputPathProperty + "/SAR/K5/HDF/K5_20170125111222_000000_18823_A_UH28_HH_GTC_B_L1D/K5_20170125111222_000000_18823_A_UH28_HH_GTC_B_L1D_Aux.xml");
+    private static final Path inputHDF_GTCFolder = Path.of(SARTests.inputPathProperty + "/SAR/K5/HDF/K5_20170125111222_000000_18823_A_UH28_HH_GTC_B_L1D");
+    private final static Path inputHDF_GTCMetaXML = Path.of(SARTests.inputPathProperty + "/SAR/K5/HDF/K5_20170125111222_000000_18823_A_UH28_HH_GTC_B_L1D/K5_20170125111222_000000_18823_A_UH28_HH_GTC_B_L1D_Aux.xml");
 
-    private static final File inputHDF_SCSFolder = new File(SARTests.inputPathProperty + "/SAR/K5/HDF/K5_20170125111222_000000_18823_A_UH28_HH_SCS_B_L1A");
-    private final static File inputHDF_SCSMetaXML = new File(SARTests.inputPathProperty + "/SAR/K5/HDF/K5_20170125111222_000000_18823_A_UH28_HH_SCS_B_L1A/K5_20170125111222_000000_18823_A_UH28_HH_SCS_B_L1A_Aux.xml");
+    private static final Path inputHDF_SCSFolder = Path.of(SARTests.inputPathProperty + "/SAR/K5/HDF/K5_20170125111222_000000_18823_A_UH28_HH_SCS_B_L1A");
+    private final static Path inputHDF_SCSMetaXML = Path.of(SARTests.inputPathProperty + "/SAR/K5/HDF/K5_20170125111222_000000_18823_A_UH28_HH_SCS_B_L1A/K5_20170125111222_000000_18823_A_UH28_HH_SCS_B_L1A_Aux.xml");
 
-    private final static File inputGeoTiffFolder = new File(SARTests.inputPathProperty + "/SAR/K5/GeoTiff/K5_20190215223304_000000_30122_A_UH27_HH_GEC_B_L1C");
-    private final static File inputGeoTiffMetaXML = new File(SARTests.inputPathProperty + "/SAR/K5/GeoTiff/K5_20190215223304_000000_30122_A_UH27_HH_GEC_B_L1C/K5_20190215223304_000000_30122_A_UH27_HH_GEC_B_L1C_Aux.xml");
+    private final static Path inputGeoTiffFolder = Path.of(SARTests.inputPathProperty + "/SAR/K5/GeoTiff/K5_20190215223304_000000_30122_A_UH27_HH_GEC_B_L1C");
+    private final static Path inputGeoTiffMetaXML = Path.of(SARTests.inputPathProperty + "/SAR/K5/GeoTiff/K5_20190215223304_000000_30122_A_UH27_HH_GEC_B_L1C/K5_20190215223304_000000_30122_A_UH27_HH_GEC_B_L1C_Aux.xml");
 
     public TestKompsat5ProductReader() {
         super(new Kompsat5ReaderPlugIn());
@@ -49,14 +50,14 @@ public class TestKompsat5ProductReader extends ReaderTest {
     @Before
     public void setUp() {
         // If any of the file does not exist: the test will be ignored
-        assumeTrue(inputHDF_GTCMetaXML + " not found", inputHDF_GTCMetaXML.exists());
-        assumeTrue(inputHDF_SCSMetaXML + " not found", inputHDF_SCSMetaXML.exists());
-        assumeTrue(inputGeoTiffMetaXML + " not found", inputGeoTiffMetaXML.exists());
+        assumeTrue(inputHDF_GTCMetaXML + " not found", Files.exists(inputHDF_GTCMetaXML));
+        assumeTrue(inputHDF_SCSMetaXML + " not found", Files.exists(inputHDF_SCSMetaXML));
+        assumeTrue(inputGeoTiffMetaXML + " not found", Files.exists(inputGeoTiffMetaXML));
     }
 
     @Test
     public void testOpeningHDF_GTCFolder() throws Exception {
-        Product prod = testReader(inputHDF_GTCFolder.toPath());
+        Product prod = testReader(inputHDF_GTCFolder);
 
         final ProductValidator validator = new ProductValidator(prod);
         validator.validateProduct();
@@ -67,7 +68,7 @@ public class TestKompsat5ProductReader extends ReaderTest {
 
     @Test
     public void testOpeningHDF_GTCMetadata() throws Exception {
-        Product prod = testReader(inputHDF_GTCMetaXML.toPath());
+        Product prod = testReader(inputHDF_GTCMetaXML);
 
         final ProductValidator validator = new ProductValidator(prod);
         validator.validateProduct();
@@ -78,7 +79,7 @@ public class TestKompsat5ProductReader extends ReaderTest {
 
     @Test
     public void testOpeningHDF_SCSFolder() throws Exception {
-        Product prod = testReader(inputHDF_SCSFolder.toPath());
+        Product prod = testReader(inputHDF_SCSFolder);
 
         final ProductValidator validator = new ProductValidator(prod);
         validator.validateProduct();
@@ -89,7 +90,7 @@ public class TestKompsat5ProductReader extends ReaderTest {
 
     @Test
     public void testOpeningHDF_SCSMetadata() throws Exception {
-        Product prod = testReader(inputHDF_SCSMetaXML.toPath());
+        Product prod = testReader(inputHDF_SCSMetaXML);
 
         final ProductValidator validator = new ProductValidator(prod);
         validator.validateProduct();
@@ -100,7 +101,7 @@ public class TestKompsat5ProductReader extends ReaderTest {
 
     @Test
     public void testOpeningGeoTiffFolder() throws Exception {
-        Product prod = testReader(inputGeoTiffFolder.toPath());
+        Product prod = testReader(inputGeoTiffFolder);
 
         final ProductValidator validator = new ProductValidator(prod);
         validator.validateProduct();
@@ -111,7 +112,7 @@ public class TestKompsat5ProductReader extends ReaderTest {
 
     @Test
     public void testOpeningGeotiffMetadata() throws Exception {
-        Product prod = testReader(inputGeoTiffMetaXML.toPath());
+        Product prod = testReader(inputGeoTiffMetaXML);
 
         final ProductValidator validator = new ProductValidator(prod);
         validator.validateProduct();

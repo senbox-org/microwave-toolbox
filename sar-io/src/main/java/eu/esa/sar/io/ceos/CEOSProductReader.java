@@ -92,7 +92,7 @@ public abstract class CEOSProductReader extends SARReader {
             dataDir = createProductDirectory(productDir);
             dataDir.readProductDirectory();
             product = dataDir.createProduct();
-            product.setFileLocation(inputPath.toFile());
+            product.setFileLocation(inputPath);
 
             setQuicklookBandName(product);
             addQuicklooks(product, productDir);

@@ -85,10 +85,10 @@ public class Sentinel1ETADProductReader extends SARReader {
                 throw new IOException(inputPath + " not found");
             }
 
-            dataDir = new Sentinel1ETADDirectory(inputPath.toFile());
+            dataDir = new Sentinel1ETADDirectory(inputPath);
             dataDir.readProductDirectory();
             final Product product = dataDir.createProduct();
-            product.setFileLocation(inputPath.toFile());
+            product.setFileLocation(inputPath);
             product.setProductReader(this);
             addCommonSARMetadata(product);
 

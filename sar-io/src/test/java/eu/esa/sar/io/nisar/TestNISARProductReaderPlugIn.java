@@ -23,7 +23,8 @@ import org.esa.snap.core.dataio.ProductReader;
 import org.esa.snap.core.util.SystemUtils;
 import org.junit.Test;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
@@ -54,24 +55,24 @@ public class TestNISARProductReaderPlugIn {
 
     @Test
     public void testDecodeQualificationRoot() {
-        isInValidDecodeQualification(new File("/"));
-        isInValidDecodeQualification(new File("c:\\"));
-        isInValidDecodeQualification(new File("z:\\"));
+        isInValidDecodeQualification(Path.of("/"));
+        isInValidDecodeQualification(Path.of("c:\\"));
+        isInValidDecodeQualification(Path.of("z:\\"));
     }
 
-    protected void isValidDecodeQualification(final File file) {
-        if(!file.exists()) {
+    protected void isValidDecodeQualification(final Path file) {
+        if(!Files.exists(file)) {
             SystemUtils.LOG.warning(plugin +": isValidDecodeQualification file " + file + " not found");
             return;
         }
         DecodeQualification decodeQualification = plugin.getDecodeQualification(file);
-        assertEquals(file.getPath() + " DecodeQualification="+decodeQualification,
+        assertEquals(file + " DecodeQualification="+decodeQualification,
                 DecodeQualification.INTENDED, decodeQualification);
     }
 
-    protected void isInValidDecodeQualification(final File file) {
+    protected void isInValidDecodeQualification(final Path file) {
         DecodeQualification decodeQualification = plugin.getDecodeQualification(file);
-        assertEquals(file.getPath() + " DecodeQualification="+decodeQualification,
+        assertEquals(file.toString() + " DecodeQualification="+decodeQualification,
                 DecodeQualification.UNABLE, decodeQualification);
     }
 

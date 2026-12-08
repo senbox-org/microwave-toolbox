@@ -12,8 +12,8 @@ import org.esa.snap.core.util.SystemUtils;
 import org.esa.snap.core.util.io.FileUtils;
 import org.esa.snap.engine_utilities.gpf.ReaderUtils;
 
-import java.io.File;
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 
 /**
@@ -51,15 +51,15 @@ public class IceyeProductReader extends SARReader {
             if (inputPath == null) {
                 throw new Exception("Unable to read " + getInput());
             }
-            File inputFile = inputPath.toFile();
-            String fileName = inputFile.getName().toLowerCase();
+            Path inputFile = inputPath;
+            String fileName = inputFile.getFileName().toString().toLowerCase();
 
             if (fileName.startsWith(IceyeConstants.ICEYE_FILE_PREFIX.toLowerCase())) {
                 if (fileName.endsWith(".xml")) {
-                    final File h5File = FileUtils.exchangeExtension(inputFile, ".h5");
-                    if (h5File.exists()) {
+                    final Path h5File = FileUtils.exchangeExtension(inputFile, ".h5");
+                    if (Files.exists(h5File)) {
                         inputFile = h5File;
-                        fileName = inputFile.getName().toLowerCase();
+                        fileName = inputFile.getFileName().toString().toLowerCase();
                     }
                 }
 

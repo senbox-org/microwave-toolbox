@@ -22,7 +22,8 @@ import org.esa.snap.engine_utilities.gpf.InputProductValidator;
 import org.junit.Before;
 import org.junit.Test;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 import static org.junit.Assume.assumeTrue;
 
@@ -31,9 +32,9 @@ import static org.junit.Assume.assumeTrue;
  */
 public class TestSentinel1ETADProductReader extends ReaderTest {
 
-    public final static File inputS1ETAD_IW = new File(TestData.inputSAR+"S1/ETAD/IW-Philippines/S1A_IW_ETA__AXSV_20200124T095712_20200124T095837_030941_038D5C_270C.SAFE/manifest.safe");
-    public final static File inputS1ETAD_SM = new File(TestData.inputSAR+"S1/ETAD/SM-Nigeria/S1A_S6_ETA__AXDV_20190810T044708_20190810T044822_028502_0338D0_985E.SAFE/manifest.safe");
-    public final static File inputS1ETAD_SM_ZIP = new File(TestData.inputSAR+"S1/ETAD/S1A_S6_ETA__AXDV_20190810T044708_20190810T044822_028502_0338D0_985E.SAFE.zip");
+    public final static Path inputS1ETAD_IW = Path.of(TestData.inputSAR+"S1/ETAD/IW-Philippines/S1A_IW_ETA__AXSV_20200124T095712_20200124T095837_030941_038D5C_270C.SAFE/manifest.safe");
+    public final static Path inputS1ETAD_SM = Path.of(TestData.inputSAR+"S1/ETAD/SM-Nigeria/S1A_S6_ETA__AXDV_20190810T044708_20190810T044822_028502_0338D0_985E.SAFE/manifest.safe");
+    public final static Path inputS1ETAD_SM_ZIP = Path.of(TestData.inputSAR+"S1/ETAD/S1A_S6_ETA__AXDV_20190810T044708_20190810T044822_028502_0338D0_985E.SAFE.zip");
 
     public TestSentinel1ETADProductReader() {
         super(new Sentinel1ETADProductReaderPlugIn());
@@ -42,14 +43,14 @@ public class TestSentinel1ETADProductReader extends ReaderTest {
     @Before
     public void setUp() {
         // If any of the file does not exist: the test will be ignored
-        assumeTrue(inputS1ETAD_IW + " not found", inputS1ETAD_IW.exists());
-        assumeTrue(inputS1ETAD_SM + " not found", inputS1ETAD_SM.exists());
-        assumeTrue(inputS1ETAD_SM_ZIP + " not found", inputS1ETAD_SM_ZIP.exists());
+        assumeTrue(inputS1ETAD_IW + " not found", Files.exists(inputS1ETAD_IW));
+        assumeTrue(inputS1ETAD_SM + " not found", Files.exists(inputS1ETAD_SM));
+        assumeTrue(inputS1ETAD_SM_ZIP + " not found", Files.exists(inputS1ETAD_SM_ZIP));
     }
 
     @Test
     public void TestS1ETAD_SM() throws Exception {
-        try(final Product sourceProduct = testReader(inputS1ETAD_SM.toPath())) {
+        try(final Product sourceProduct = testReader(inputS1ETAD_SM)) {
             if (sourceProduct != null) {
                 final InputProductValidator validator = new InputProductValidator(sourceProduct);
 
@@ -63,7 +64,7 @@ public class TestSentinel1ETADProductReader extends ReaderTest {
 
     @Test
     public void TestS1ETAD_SM_ZIP() throws Exception {
-        try(final Product sourceProduct = testReader(inputS1ETAD_SM_ZIP.toPath())) {
+        try(final Product sourceProduct = testReader(inputS1ETAD_SM_ZIP)) {
             if (sourceProduct != null) {
                 final InputProductValidator validator = new InputProductValidator(sourceProduct);
 
@@ -77,7 +78,7 @@ public class TestSentinel1ETADProductReader extends ReaderTest {
 
     @Test
     public void TestS1ETAD_IW() throws Exception {
-        try(final Product sourceProduct = testReader(inputS1ETAD_IW.toPath())) {
+        try(final Product sourceProduct = testReader(inputS1ETAD_IW)) {
             if (sourceProduct != null) {
                 final InputProductValidator validator = new InputProductValidator(sourceProduct);
 

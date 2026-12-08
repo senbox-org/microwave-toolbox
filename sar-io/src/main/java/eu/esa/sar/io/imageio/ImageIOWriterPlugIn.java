@@ -23,7 +23,7 @@ import org.esa.snap.core.datamodel.Product;
 import org.esa.snap.core.util.io.SnapFileFilter;
 
 import javax.imageio.ImageIO;
-import java.io.File;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -75,7 +75,7 @@ public class ImageIOWriterPlugIn implements ProductWriterPlugIn {
     public Class[] getOutputTypes() {
         return new Class[]{
                 String.class,
-                File.class,
+                Path.class,
 //            ImageOutputStream.class
         };
     }

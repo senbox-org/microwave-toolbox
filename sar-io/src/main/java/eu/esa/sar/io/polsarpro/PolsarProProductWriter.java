@@ -15,7 +15,8 @@
  */
 package eu.esa.sar.io.polsarpro;
 
-import org.esa.snap.dataio.FileImageOutputStreamExtImpl;
+import com.bc.ceres.core.runtime.internal.IOHelper;
+import org.esa.snap.dataio.NIOFileImageOutputStream;
 import eu.esa.sar.commons.polsar.PolBandUtils;
 import org.esa.snap.core.dataio.ProductWriterPlugIn;
 import org.esa.snap.core.dataio.dimap.EnviHeader;
@@ -28,11 +29,12 @@ import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import org.esa.snap.engine_utilities.datamodel.metadata.AbstractMetadataIO;
 
 import javax.imageio.stream.ImageOutputStream;
-import java.io.File;
-import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.io.PrintStream;
 import java.nio.ByteOrder;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 /**
  * The product writer for PolSARPro products.
@@ -64,7 +66,7 @@ public class PolsarProProductWriter extends EnviProductWriter {
         writeConfigFile(getSourceProduct(), getOutputDir());
 
         final MetadataElement absRoot = AbstractMetadata.getAbstractedMetadata(getSourceProduct());
-        AbstractMetadataIO.saveExternalMetadata(getSourceProduct(), absRoot, new File(getOutputDir(), "metadata.xml"));
+        AbstractMetadataIO.saveExternalMetadata(getSourceProduct(), absRoot, getOutputDir().resolve("metadata.xml"));
     }
 
     protected void writeEnviHeader(Band band) throws IOException {
@@ -75,7 +77,7 @@ public class PolsarProProductWriter extends EnviProductWriter {
     }
 
     protected ImageOutputStream createImageOutputStream(Band band) throws IOException {
-        final ImageOutputStream out = new FileImageOutputStreamExtImpl(getValidImageFile(band));
+        final ImageOutputStream out = new NIOFileImageOutputStream(getValidImageFile(band));
         out.setByteOrder(ByteOrder.LITTLE_ENDIAN);
         return out;
     }
@@ -88,7 +90,7 @@ public class PolsarProProductWriter extends EnviProductWriter {
      *
      * @param outputFileLocation the dimap header file location.
      */
-    protected void initDirs(final File outputFileLocation) {
+    protected void initDirs(final Path outputFileLocation) {
         super.initDirs(outputFileLocation);
 
         final PolBandUtils.MATRIX matrixType = PolBandUtils.getSourceProductType(getSourceProduct());
@@ -103,11 +105,11 @@ public class PolsarProProductWriter extends EnviProductWriter {
             folder = "T4";
         }
         if (!folder.isEmpty()) {
-            outputDir = new File(outputDir, folder);
-            if (!outputDir.exists() && !outputDir.mkdirs()) {
+            outputDir = outputDir.resolve(folder);
+            if (!Files.exists(outputDir) && !IOHelper.createDirectories(outputDir)) {
                 SystemUtils.LOG.severe("Unable to create folders in " + outputDir);
             }
-            outputFile = new File(outputDir, outputFile.getName());
+            outputFile = outputDir.resolve(outputFile.getFileName());
         }
     }
 
@@ -122,11 +124,11 @@ public class PolsarProProductWriter extends EnviProductWriter {
         return band.getName() + BIN_EXTENSION + EnviHeader.FILE_EXTENSION;
     }
 
-    private static void writeConfigFile(final Product srcProduct, final File folder) {
+    private static void writeConfigFile(final Product srcProduct, final Path folder) {
         PrintStream p = null;
         try {
-            final File file = new File(folder, "config.txt");
-            final FileOutputStream out = new FileOutputStream(file);
+            final Path file = folder.resolve("config.txt");
+            final OutputStream out = Files.newOutputStream(file);
             p = new PrintStream(out);
 
             p.println("Nrow");

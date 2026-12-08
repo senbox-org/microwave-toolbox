@@ -58,6 +58,6 @@ public class GeoTiffXMLProductWriter extends GeoTiffProductWriter {
         final MetadataElement absRoot = AbstractMetadata.getAbstractedMetadata(getSourceProduct());
         final Path path = ReaderUtils.getPathFromInput(getOutput());
         final Path xmlFile = path.getParent().resolve(FileUtils.getFilenameWithoutExtension(path.getFileName().toString()) + ".xml");
-        AbstractMetadataIO.saveExternalMetadata(getSourceProduct(), absRoot, xmlFile.toFile());
+        AbstractMetadataIO.saveExternalMetadata(getSourceProduct(), absRoot, xmlFile);
     }
 }

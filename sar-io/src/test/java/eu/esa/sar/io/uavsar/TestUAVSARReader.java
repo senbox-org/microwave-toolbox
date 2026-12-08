@@ -8,13 +8,14 @@ import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 import static org.junit.Assert.assertSame;
 
 public class TestUAVSARReader {
 
-    private final static File inputFile = new File(TestData.inputSAR + "UAVSAR/UA_HaitiQ_05701_10011_008_100127_L090_CX_01/HaitiQ_05701_10011_008_100127_L090HHHH_CX_01.mlc");
+    private final static Path inputFile = Path.of(TestData.inputSAR + "UAVSAR/UA_HaitiQ_05701_10011_008_100127_L090_CX_01/HaitiQ_05701_10011_008_100127_L090HHHH_CX_01.mlc");
 
     private UAVSARReaderPlugIn readerPlugin;
     private ProductReader reader;
@@ -38,7 +39,7 @@ public class TestUAVSARReader {
      */
     @Test
     public void testOpen() throws Exception {
-        if (!inputFile.exists()) return;
+        if (!Files.exists(inputFile)) return;
 
         assertSame(readerPlugin.getDecodeQualification(inputFile), DecodeQualification.INTENDED);
 

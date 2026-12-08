@@ -24,7 +24,7 @@ import org.esa.snap.core.util.SystemUtils;
 import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import org.esa.snap.engine_utilities.gpf.ReaderUtils;
 
-import java.io.File;
+import java.nio.file.Path;
 import java.io.IOException;
 
 /**
@@ -34,7 +34,7 @@ public class Sentinel1Level2Directory extends XMLProductDirectory implements Sen
 
     private Sentinel1OCNReader OCNReader = null;
 
-    public Sentinel1Level2Directory(final File inputFile) {
+    public Sentinel1Level2Directory(final Path inputFile) {
         super(inputFile);
     }
 
@@ -60,7 +60,7 @@ public class Sentinel1Level2Directory extends XMLProductDirectory implements Sen
             if (OCNReader == null) {
                 OCNReader = new Sentinel1OCNReader(this);
             }
-            File file = new File(getBaseDir(), imgPath);
+            Path file = getBaseDir().resolve(imgPath);
             if(isCompressed()) {
                 file = getFile(imgPath);
             }

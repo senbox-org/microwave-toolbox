@@ -48,7 +48,7 @@ import ucar.ma2.InvalidRangeException;
 import ucar.nc2.NetcdfFile;
 import ucar.nc2.Variable;
 
-import java.io.File;
+import java.nio.file.Path;
 import java.io.IOException;
 import java.text.DateFormat;
 import java.util.ArrayList;
@@ -81,11 +81,11 @@ public class K5HDF implements K5Format {
 
     }
 
-    public Product open(final File inputFile) throws IOException {
+    public Product open(final Path inputFile) throws IOException {
         final NetcdfFile netcdfFile = NetcdfFileOpener.open(inputFile);
         if (netcdfFile == null) {
             close();
-            throw new IllegalFileFormatException(inputFile.getName() +
+            throw new IllegalFileFormatException(inputFile.getFileName() +
                     " Could not be interpreted by the reader.");
         }
 
@@ -107,12 +107,12 @@ public class K5HDF implements K5Format {
 
         // set product name
         final String productName;
-        if (inputFile.getName().toUpperCase().endsWith(".H5")) {
-            productName = inputFile.getName().toUpperCase().replace(".H5", "");
-        } else if (inputFile.getName().toUpperCase().endsWith("_AUX.XML")) {
-            productName = inputFile.getName().toUpperCase().replace("_AUX.XML", "");
+        if (inputFile.getFileName().toString().toUpperCase().endsWith(".H5")) {
+            productName = inputFile.getFileName().toString().toUpperCase().replace(".H5", "");
+        } else if (inputFile.getFileName().toString().toUpperCase().endsWith("_AUX.XML")) {
+            productName = inputFile.getFileName().toString().toUpperCase().replace("_AUX.XML", "");
         } else {
-            productName = inputFile.getName();
+            productName = inputFile.getFileName().toString();
         }
 
         int productWidth = 0;

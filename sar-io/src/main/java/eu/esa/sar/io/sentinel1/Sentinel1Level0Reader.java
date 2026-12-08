@@ -15,12 +15,12 @@
  */
 package eu.esa.sar.io.sentinel1;
 
-import org.esa.snap.dataio.FileImageInputStreamExtImpl;
 import eu.esa.sar.io.binary.BinaryFileReader;
 import eu.esa.sar.io.binary.IllegalBinaryFormatException;
 import org.esa.snap.core.datamodel.MetadataAttribute;
 import org.esa.snap.core.datamodel.MetadataElement;
 import org.esa.snap.core.datamodel.ProductData;
+import org.esa.snap.core.util.ImageUtils;
 import org.w3c.dom.Document;
 import org.w3c.dom.NamedNodeMap;
 import org.w3c.dom.NodeList;
@@ -30,10 +30,12 @@ import javax.imageio.stream.ImageInputStream;
 import javax.xml.parsers.DocumentBuilder;
 import javax.xml.parsers.DocumentBuilderFactory;
 import javax.xml.parsers.ParserConfigurationException;
-import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
 import java.math.BigInteger;
 import java.nio.ByteOrder;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -140,7 +142,7 @@ public class Sentinel1Level0Reader {
 
     private ArrayList<DataComponent> dataComponents = new ArrayList<>();
 
-    public Sentinel1Level0Reader(final File baseDir, final MetadataElement originalProductMetadata) {
+    public Sentinel1Level0Reader(final Path baseDir, final MetadataElement originalProductMetadata) {
 
         readXMLSchema(buildSchemaFilename(baseDir, ANNOT_SCHEMA_FILENAME), ANNOT_RECORD_NAME, annotElemList);
         readXMLSchema(buildSchemaFilename(baseDir, INDEX_SCHEMA_FILENAME), INDEX_RECORD_NAME, indexElemList);
@@ -209,14 +211,14 @@ public class Sentinel1Level0Reader {
 
     }
 
-    private long createBinaryReader(final File baseDir, final String binDataFilename, MetadataElement metadataElement) {
+    private long createBinaryReader(final Path baseDir, final String binDataFilename, MetadataElement metadataElement) {
 
-        final File binDataFile = new File(baseDir.getAbsolutePath() + binDataFilename);
+        final Path binDataFile = Path.of(baseDir.toAbsolutePath() + binDataFilename);
 
         long numRecs = 0;
 
         try {
-            ImageInputStream imageInputStream = FileImageInputStreamExtImpl.createInputStream(binDataFile);
+            ImageInputStream imageInputStream = ImageUtils.getImageInputStream(binDataFile);
 
             final BinaryFileReader binaryReader = new BinaryFileReader(imageInputStream);
 
@@ -225,7 +227,7 @@ public class Sentinel1Level0Reader {
 
             DataComponent dataComponent = null;
 
-            final long filesize = binDataFile.length(); // bytes
+            final long filesize = Files.size(binDataFile); // bytes
 
             if (binDataFilename.contains(ANNOT_PREFIX)) {
 
@@ -248,19 +250,19 @@ public class Sentinel1Level0Reader {
         return numRecs;
     }
 
-    private String buildSchemaFilename(final File baseDir, final String schemaName) {
+    private String buildSchemaFilename(final Path baseDir, final String schemaName) {
 
-        return baseDir.getAbsolutePath() + File.separator + SUPPORT_FOLDER_NAME + File.separator + schemaName;
+        return baseDir.toAbsolutePath().resolve(SUPPORT_FOLDER_NAME).resolve(schemaName).toString();
     }
 
     private void readXMLSchema(final String filename, final String recordName, ArrayList<DataElement> elemList) {
 
-        final File xmlFile = new File(filename);
+        final Path xmlFile = Path.of(filename);
 
-        try {
+        try (InputStream inputStream = Files.newInputStream(xmlFile)) {
             DocumentBuilderFactory documentFactory = DocumentBuilderFactory.newInstance();
             DocumentBuilder documentBuilder = documentFactory.newDocumentBuilder();
-            Document doc = documentBuilder.parse(xmlFile);
+            Document doc = documentBuilder.parse(inputStream);
 
             if (doc == null) {
 

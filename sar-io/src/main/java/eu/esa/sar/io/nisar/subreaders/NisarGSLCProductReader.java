@@ -27,6 +27,8 @@ import ucar.nc2.Attribute;
 import ucar.nc2.Group;
 import ucar.nc2.Variable;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -125,12 +127,12 @@ public class NisarGSLCProductReader extends NisarSubReader {
         // Strategy 2: name-based fallback. NISAR file naming includes the product type
         // as a fixed token (e.g. NISAR_L2_PR_GSLC_… ↔ NISAR_L1_PR_RSLC_…).
         if (product != null && product.getFileLocation() != null) {
-            final java.io.File self = product.getFileLocation();
-            final String name = self.getName();
+            final Path self = product.getFileLocation();
+            final String name = self.getFileName().toString();
             String candidate = name.replace("_L2_", "_L1_").replace("_GSLC_", "_RSLC_");
             if (!candidate.equals(name)) {
-                final java.io.File sibling = new java.io.File(self.getParentFile(), candidate);
-                if (sibling.isFile()) return sibling.getAbsolutePath();
+                final Path sibling = self.getParent().resolveSibling(candidate);
+                if (Files.isRegularFile(sibling)) return sibling.toAbsolutePath().toString();
             }
         }
         return null;

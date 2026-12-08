@@ -26,7 +26,6 @@ import ucar.ma2.Array;
 import ucar.nc2.NetcdfFile;
 import ucar.nc2.Variable;
 
-import java.io.File;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.text.DateFormat;
@@ -185,13 +184,13 @@ public class IceyeSLCProductReader extends SARReader {
         try {
 
             final Path inputPath = ReaderUtils.getPathFromInput(getInput());
-            final File inputFile = inputPath.toFile();
+            final Path inputFile = inputPath;
             initReader();
 
             final NetcdfFile tempNetcdfFile = NetcdfFileOpener.open(inputFile);
             if (tempNetcdfFile == null) {
                 close();
-                throw new IllegalFileFormatException(inputFile.getName() +
+                throw new IllegalFileFormatException(inputFile.getFileName().toString() +
                         " Could not be interpreted by the reader.");
             }
             if (tempNetcdfFile.getRootGroup().getVariables().isEmpty()) {
@@ -205,7 +204,7 @@ public class IceyeSLCProductReader extends SARReader {
             final int rasterWidth = this.netcdfFile.getRootGroup().findVariable(IceyeConstants.NUM_SAMPLES_PER_LINE).readScalarInt();
             final int rasterHeight = this.netcdfFile.getRootGroup().findVariable(IceyeConstants.NUM_OUTPUT_LINES).readScalarInt();
 
-            product = new Product(inputFile.getName(),
+            product = new Product(inputFile.getFileName().toString(),
                     productType,
                     rasterWidth, rasterHeight,
                     this);

@@ -23,7 +23,7 @@ import org.junit.Assert;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
-import java.io.File;
+import java.nio.file.Path;
 
 
 /**
@@ -33,7 +33,7 @@ import java.io.File;
 public class TestIceyeOpenAll extends ReaderTest {
 
     private final static String inputIceyeFolder = SARTests.inputPathProperty + "SAR/Iceye/";
-    private final static File[] iceyeSLCFiles = SARTests.loadFilePath(inputIceyeFolder + "SLC");
+    private final static Path[] iceyeSLCFiles = SARTests.loadFilePath(inputIceyeFolder + "SLC");
 
     private final String[] exceptionExemptions = {"not supported"};
 
@@ -50,7 +50,7 @@ public class TestIceyeOpenAll extends ReaderTest {
     public void testOpenAll() throws Exception {
         TestProcessor testProcessor = new TestProcessor(100, 100, 100, 100, 100, true, false);
 
-        File[] folderPaths = new File[] {new File(inputIceyeFolder)};
+        final Path[] folderPaths = new Path[] {Path.of(inputIceyeFolder)};
         try {
             testProcessor.recurseReadFolder(this, folderPaths, readerPlugIn, reader, null, exceptionExemptions);
         } catch (Exception e) {

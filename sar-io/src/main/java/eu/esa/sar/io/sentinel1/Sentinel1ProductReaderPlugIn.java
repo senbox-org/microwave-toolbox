@@ -15,6 +15,7 @@
  */
 package eu.esa.sar.io.sentinel1;
 
+import com.bc.ceres.core.runtime.internal.IOHelper;
 import eu.esa.sar.commons.io.SARFileFilter;
 import eu.esa.sar.commons.io.SARProductReaderPlugIn;
 import org.esa.snap.core.dataio.DecodeQualification;
@@ -23,10 +24,10 @@ import org.esa.snap.core.util.io.SnapFileFilter;
 import org.esa.snap.engine_utilities.gpf.ReaderUtils;
 import org.esa.snap.engine_utilities.util.ZipUtils;
 
-import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Collection;
 import java.util.Locale;
 
 /**
@@ -42,7 +43,7 @@ public class Sentinel1ProductReaderPlugIn implements SARProductReaderPlugIn {
     final static String PRODUCT_HEADER_NAME = "manifest.safe";
     final static String PRODUCT_EXT = ".SAFE";
 
-    private final static Class[] VALID_INPUT_TYPES = new Class[]{Path.class, File.class, String.class};
+    private final static Class[] VALID_INPUT_TYPES = new Class[]{Path.class, Path.class, String.class};
 
     private final static String ANNOTATION = "annotation";
     private final static String MEASUREMENT = "measurement";
@@ -78,8 +79,8 @@ public class Sentinel1ProductReaderPlugIn implements SARProductReaderPlugIn {
                     }
                 }
                 if (filename.endsWith(".zip") && filename.startsWith("s1") && !filename.contains("_eta_") &&
-                        (ZipUtils.findInZip(path.toFile(), "s1", PRODUCT_HEADER_NAME) ||
-                                ZipUtils.findInZip(path.toFile(), "rs2", PRODUCT_HEADER_NAME)) &&
+                        (ZipUtils.findInZip(path, "s1", PRODUCT_HEADER_NAME) ||
+                                ZipUtils.findInZip(path, "rs2", PRODUCT_HEADER_NAME)) &&
                         !isCOG(path)) {
                     return DecodeQualification.INTENDED;
                 }
@@ -104,31 +105,31 @@ public class Sentinel1ProductReaderPlugIn implements SARProductReaderPlugIn {
 
     static boolean isLevel1(final Path path) {
         if (ZipUtils.isZip(path)) {
-            if(ZipUtils.findInZip(path.toFile(), "s1", ".tiff")) {
+            if(ZipUtils.findInZip(path, "s1", ".tiff")) {
                 return true;
             }
             final String name = path.getFileName().toString().toUpperCase();
             return name.contains("_1AS") || name.contains("_1AD") || name.contains("_1SS") || name.contains("_1SD");
         } else {
-            final File annotationFolder = path.getParent().resolve(ANNOTATION).toFile();
-            return annotationFolder.exists() && checkFolder(annotationFolder, ".xml");
+            final Path annotationFolder = path.getParent().resolve(ANNOTATION);
+            return Files.exists(annotationFolder) && checkFolder(annotationFolder, ".xml");
         }
     }
 
     static boolean isLevel2(final Path path) {
         if (ZipUtils.isZip(path)) {
-            return ZipUtils.findInZip(path.toFile(), "s1", ".nc");
+            return ZipUtils.findInZip(path, "s1", ".nc");
         } else {
-            final File measurementFolder = path.getParent().resolve(MEASUREMENT).toFile();
-            return measurementFolder.exists() && checkFolder(measurementFolder, ".nc");
+            final Path measurementFolder = path.getParent().resolve(MEASUREMENT);
+            return Files.exists(measurementFolder) && checkFolder(measurementFolder, ".nc");
         }
     }
 
     static boolean isLevel0(final Path path) {
         if (ZipUtils.isZip(path)) {
-            return ZipUtils.findInZip(path.toFile(), "s1", ".dat");
+            return ZipUtils.findInZip(path, "s1", ".dat");
         } else {
-            return checkFolder(path.getParent().toFile(), ".dat");
+            return checkFolder(path.getParent(), ".dat");
         }
     }
 
@@ -141,16 +142,16 @@ public class Sentinel1ProductReaderPlugIn implements SARProductReaderPlugIn {
             return false;
         }
         if (ZipUtils.isZip(path)) {
-            return ZipUtils.findInZip(path.toFile(), "s1", "cog.tiff");
+            return ZipUtils.findInZip(path, "s1", "cog.tiff");
         } else {
-            final File measurementFolder = path.getParent().resolve(MEASUREMENT).toFile();
-            return measurementFolder.exists() && checkFolder(measurementFolder, "cog.tiff");
+            final Path measurementFolder = path.getParent().resolve(MEASUREMENT);
+            return Files.exists(measurementFolder) && checkFolder(measurementFolder, "cog.tiff");
         }
     }
 
     static void validateInput(final Path path) throws IOException {
         if (ZipUtils.isZip(path)) {
-            if(!ZipUtils.findInZip(path.toFile(), "s1", ".tiff")) {
+            if(!ZipUtils.findInZip(path, "s1", ".tiff")) {
                 throw new IOException("measurement folder is missing in product");
             }
         } else {
@@ -160,12 +161,12 @@ public class Sentinel1ProductReaderPlugIn implements SARProductReaderPlugIn {
         }
     }
 
-    private static boolean checkFolder(final File folder, final String extension) {
-        final File[] files = folder.listFiles();
+    private static boolean checkFolder(final Path folder, final String extension) {
+        final Collection<Path> files = IOHelper.listFiles(folder);
         if (files != null) {
-            for (File f : files) {
-                final String name = f.getName().toLowerCase();
-                if (f.isFile()) {
+            for (Path f : files) {
+                final String name = f.getFileName().toString().toLowerCase();
+                if (Files.isRegularFile(f)) {
                     for(String prefix : annotation_prefixes) {
                         if(name.startsWith(prefix) && (extension == null || name.endsWith(extension))) {
                             return true;

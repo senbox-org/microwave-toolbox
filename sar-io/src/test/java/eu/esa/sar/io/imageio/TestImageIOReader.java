@@ -23,7 +23,8 @@ import org.junit.Before;
 import org.junit.Test;
 
 import javax.imageio.ImageIO;
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assume.assumeTrue;
@@ -46,7 +47,7 @@ public class TestImageIOReader {
     @Before
     public void setUp() {
         // If the file does not exist: the test will be ignored
-        assumeTrue(filePath + "not found", new File(filePath).exists());
+        assumeTrue(filePath + "not found", Files.exists(Path.of(filePath)));
     }
 
     public TestImageIOReader() {
@@ -73,7 +74,7 @@ public class TestImageIOReader {
 
     @Test
     public void testOpen() throws Exception {
-        File file = new File(filePath);
+        final Path file = Path.of(filePath);
 
         Product product = reader.readProductNodes(file, null);
         assertNotNull(product);

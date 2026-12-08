@@ -26,7 +26,8 @@ import org.junit.Before;
 import org.junit.Ignore;
 import org.junit.Test;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assume.assumeTrue;
@@ -38,38 +39,38 @@ import static org.junit.Assume.assumeTrue;
  */
 public class TestSentinel1ProductReader extends ReaderTest {
 
-    public final static File inputS1_AnnotGRD = new File(TestData.inputSAR+"S1/S1A_IW_GRDH_1ADV_20140819T224528_20140819T224546_002015_001F3B_979A.SAFE");
-    public final static File inputS1_AnnotGRDZip = new File(TestData.inputSAR+"S1/S1A_IW_GRDH_1ADV_20140819T224528_20140819T224546_002015_001F3B_979A.zip");
-    public final static File inputS1_meta1GRD = new File(TestData.inputSAR+"S1/bandless1/manifest.safe");
-    public final static File inputS1_meta2GRD = new File(TestData.inputSAR+"S1/bandless2/manifest.safe");
+    public final static Path inputS1_AnnotGRD = Path.of(TestData.inputSAR+"S1/S1A_IW_GRDH_1ADV_20140819T224528_20140819T224546_002015_001F3B_979A.SAFE");
+    public final static Path inputS1_AnnotGRDZip = Path.of(TestData.inputSAR+"S1/S1A_IW_GRDH_1ADV_20140819T224528_20140819T224546_002015_001F3B_979A.zip");
+    public final static Path inputS1_meta1GRD = Path.of(TestData.inputSAR+"S1/bandless1/manifest.safe");
+    public final static Path inputS1_meta2GRD = Path.of(TestData.inputSAR+"S1/bandless2/manifest.safe");
 
-    public final static File inputGRDFolder = new File(TestData.inputSAR + "S1/AWS/S1A_IW_GRDH_1SDV_20180719T002854_20180719T002919_022856_027A78_042A");
+    public final static Path inputGRDFolder = Path.of(TestData.inputSAR + "S1/AWS/S1A_IW_GRDH_1SDV_20180719T002854_20180719T002919_022856_027A78_042A");
 
-    public final static File inputS1_IW_SLC_ZIP = new File(TestData.inputSAR+"S1/SLC/Etna-DLR/S1A_IW_SLC__1SDV_20140809T165546_20140809T165613_001866_001C20_088B.zip");
-    public final static File inputS1_WV_SLC = new File(TestData.inputSAR+"S1/OCN/S1A_WV_SLC__1SSV_20240818T071513_20240818T071530_055264_06BCBE_F4BF.SAFE.zip");
-    public final static File inputS1_WV_OCN = new File(TestData.inputSAR+"S1/OCN/S1A_WV_OCN__2SSV_20250103T190852_20250103T191037_057284_070C30_961F.SAFE.zip");
+    public final static Path inputS1_IW_SLC_ZIP = Path.of(TestData.inputSAR+"S1/SLC/Etna-DLR/S1A_IW_SLC__1SDV_20140809T165546_20140809T165613_001866_001C20_088B.zip");
+    public final static Path inputS1_WV_SLC = Path.of(TestData.inputSAR+"S1/OCN/S1A_WV_SLC__1SSV_20240818T071513_20240818T071530_055264_06BCBE_F4BF.SAFE.zip");
+    public final static Path inputS1_WV_OCN = Path.of(TestData.inputSAR+"S1/OCN/S1A_WV_OCN__2SSV_20250103T190852_20250103T191037_057284_070C30_961F.SAFE.zip");
 
     private final String[] productTypeExemptions = {"RAW","OCN"};
 
     private final static String inputS1 = SARTests.inputPathProperty + "/SAR/S1/";
-    private final static File[] rootPathsSentinel1 = SARTests.loadFilePath(inputS1);
+    private final static Path[] rootPathsSentinel1 = SARTests.loadFilePath(inputS1);
 
-    private final static File inputS1_GRDFile = TestData.inputS1_GRD;
+    private final static Path inputS1_GRDFile = TestData.inputS1_GRD;
 
     final static ProductValidator.Options productOptions = new ProductValidator.Options();
 
     @Before
     public void setUp() {
         // If the file does not exist: the test will be ignored
-        assumeTrue(inputS1_GRDFile + " not found", inputS1_GRDFile.exists());
-        assumeTrue(inputS1_AnnotGRD + " not found", inputS1_AnnotGRD.exists());
-        assumeTrue(inputS1_meta1GRD + " not found", inputS1_meta1GRD.exists());
-        assumeTrue(inputS1_meta2GRD + " not found", inputS1_meta2GRD.exists());
-        assumeTrue(inputS1_AnnotGRDZip + " not found", inputS1_AnnotGRDZip.exists());
-        assumeTrue(inputGRDFolder + " not found", inputGRDFolder.exists());
+        assumeTrue(inputS1_GRDFile + " not found", Files.exists(inputS1_GRDFile));
+        assumeTrue(inputS1_AnnotGRD + " not found", Files.exists(inputS1_AnnotGRD));
+        assumeTrue(inputS1_meta1GRD + " not found", Files.exists(inputS1_meta1GRD));
+        assumeTrue(inputS1_meta2GRD + " not found", Files.exists(inputS1_meta2GRD));
+        assumeTrue(inputS1_AnnotGRDZip + " not found", Files.exists(inputS1_AnnotGRDZip));
+        assumeTrue(inputGRDFolder + " not found", Files.exists(inputGRDFolder));
 
-        for (File file : rootPathsSentinel1) {
-            assumeTrue(file + " not found", file.exists());
+        for (Path file : rootPathsSentinel1) {
+            assumeTrue(file + " not found", Files.exists(file));
         }
 
         productOptions.verifyBands = false;
@@ -93,7 +94,7 @@ public class TestSentinel1ProductReader extends ReaderTest {
 
     @Test
     public void testOpeningBandlessMetadataFile1() throws Exception {
-        try(Product prod = testReader(inputS1_meta1GRD.toPath())) {
+        try(Product prod = testReader(inputS1_meta1GRD)) {
 
             final ProductValidator validator = new ProductValidator(prod, productOptions);
             validator.validateProduct();
@@ -104,7 +105,7 @@ public class TestSentinel1ProductReader extends ReaderTest {
 
     @Test
     public void testOpeningBandlessMetadataFile2() throws Exception {
-        try(Product prod = testReader(inputS1_meta2GRD.toPath())) {
+        try(Product prod = testReader(inputS1_meta2GRD)) {
 
             final ProductValidator validator = new ProductValidator(prod, productOptions);
             validator.validateProduct();
@@ -115,7 +116,7 @@ public class TestSentinel1ProductReader extends ReaderTest {
 
     @Test
     public void testOpeningAnnotationGRDFolder() throws Exception {
-        Product prod = testReader(inputS1_AnnotGRD.toPath());
+        Product prod = testReader(inputS1_AnnotGRD);
 
         final ProductValidator validator = new ProductValidator(prod, productOptions);
         validator.validateProduct();
@@ -125,7 +126,7 @@ public class TestSentinel1ProductReader extends ReaderTest {
 
     @Test
     public void testOpeningAnnotationZipProduct() throws Exception {
-        Product prod = testReader(inputS1_AnnotGRDZip.toPath());
+        Product prod = testReader(inputS1_AnnotGRDZip);
 
         final ProductValidator validator = new ProductValidator(prod, productOptions);
         validator.validateProduct();
@@ -135,7 +136,7 @@ public class TestSentinel1ProductReader extends ReaderTest {
 
     @Test
     public void testOpeningGRDZip() throws Exception {
-        Product prod = testReader(inputS1_GRDFile.toPath());
+        Product prod = testReader(inputS1_GRDFile);
 
         final ProductValidator validator = new ProductValidator(prod);
         validator.validateProduct();
@@ -146,7 +147,7 @@ public class TestSentinel1ProductReader extends ReaderTest {
 
     @Test
     public void testOpeningGRDFolder() throws Exception {
-        Product prod = testReader(inputGRDFolder.toPath());
+        Product prod = testReader(inputGRDFolder);
 
         final ProductValidator validator = new ProductValidator(prod);
         validator.validateProduct();
@@ -157,7 +158,7 @@ public class TestSentinel1ProductReader extends ReaderTest {
 
     @Test
     public void testOpeningWV_SLC_ZIP() throws Exception {
-        Product prod = testReader(inputS1_WV_SLC.toPath());
+        Product prod = testReader(inputS1_WV_SLC);
 
         final ProductValidator validator = new ProductValidator(prod);
         validator.validateProduct();
@@ -169,7 +170,7 @@ public class TestSentinel1ProductReader extends ReaderTest {
     @Test
     @STTM("SNAP-3851")
     public void testOpeningWV_OCN_ZIP() throws Exception {
-        Product prod = testReader(inputS1_WV_OCN.toPath());
+        Product prod = testReader(inputS1_WV_OCN);
 
         final ProductValidator validator = new ProductValidator(prod);
         assertTrue(prod.containsBand("oswCartSpecRe_WV1_IMG001_VV"));
@@ -180,7 +181,7 @@ public class TestSentinel1ProductReader extends ReaderTest {
 
     @Test
     public void testOpeningIW_SLC_Zip() throws Exception {
-        try(Product prod = testReader(inputS1_IW_SLC_ZIP.toPath())) {
+        try(Product prod = testReader(inputS1_IW_SLC_ZIP)) {
 
             final ProductValidator validator = new ProductValidator(prod);
             validator.validateProduct();

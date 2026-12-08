@@ -15,7 +15,6 @@
  */
 package eu.esa.sar.io.paz;
 
-import java.io.File;
 import java.nio.file.Path;
 
 /**
@@ -29,7 +28,7 @@ class PazConstants {
     private final static String PLUGIN_DESCRIPTION = "PAZ Products";
     final static String[] HEADER_PREFIX = {"PAZ"};
 
-    final static Class[] VALID_INPUT_TYPES = new Class[]{Path.class, File.class, String.class};
+    final static Class[] VALID_INPUT_TYPES = new Class[]{Path.class, Path.class, String.class};
 
     public static String getPluginDescription() {
         return PLUGIN_DESCRIPTION;

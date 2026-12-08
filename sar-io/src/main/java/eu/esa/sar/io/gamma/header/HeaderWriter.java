@@ -30,8 +30,9 @@ import org.esa.snap.engine_utilities.datamodel.OrbitStateVector;
 import org.esa.snap.engine_utilities.eo.Constants;
 import org.esa.snap.engine_utilities.eo.GeoUtils;
 
-import java.io.File;
-import java.io.FileOutputStream;
+import java.io.OutputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.io.IOException;
 import java.io.PrintStream;
 import java.util.Calendar;
@@ -41,7 +42,7 @@ import java.util.Calendar;
  */
 public class HeaderWriter {
 
-    protected final File outputFile;
+    protected final Path outputFile;
     protected final Product srcProduct;
     protected final MetadataElement absRoot;
     protected String baseFileName;
@@ -54,7 +55,7 @@ public class HeaderWriter {
     protected final static String tab = "\t";
     private final static double daysToSeconds = 12 * 60 * 60;
 
-    public HeaderWriter(final GammaProductWriter writer, final Product srcProduct, final File userOutputFile) {
+    public HeaderWriter(final GammaProductWriter writer, final Product srcProduct, final Path userOutputFile) {
         this.writer = writer;
         this.srcProduct = srcProduct;
         this.isComplex = false;
@@ -90,7 +91,7 @@ public class HeaderWriter {
     public void writeParFile() throws IOException {
         final String oldEOL = System.getProperty("line.separator");
         System.setProperty("line.separator", "\n");
-        final FileOutputStream out = new FileOutputStream(outputFile);
+        final OutputStream out = Files.newOutputStream(outputFile);
         try (final PrintStream p = new PrintStream(out)) {
 
             p.println(GammaConstants.HEADER_KEY_NAME + sep + srcProduct.getName());
@@ -267,7 +268,7 @@ public class HeaderWriter {
         }
     }
 
-    private File createParFile(final File file) {
+    private Path createParFile(final Path file) {
         String name = FileUtils.getFilenameWithoutExtension(file);
         String ext = FileUtils.getExtension(name);
         String newExt = GammaConstants.PAR_EXTENSION;
@@ -282,6 +283,6 @@ public class HeaderWriter {
         }
         name += newExt;
 
-        return new File(file.getParent(), name);
+        return file.getParent().resolve(name);
     }
 }

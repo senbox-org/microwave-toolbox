@@ -15,7 +15,6 @@
  */
 package eu.esa.sar.io.ceos;
 
-import java.io.File;
 import java.nio.file.Path;
 
 /**
@@ -23,7 +22,7 @@ import java.nio.file.Path;
  */
 public interface CEOSConstants {
 
-    Class[] VALID_INPUT_TYPES = {Path.class, File.class, String.class};
+    Class[] VALID_INPUT_TYPES = {Path.class, Path.class, String.class};
 
     String[] getVolumeFilePrefix();
 

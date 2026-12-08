@@ -10,7 +10,8 @@ import org.esa.snap.core.datamodel.Product;
 import org.junit.Before;
 import org.junit.Test;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 import static org.junit.Assume.assumeTrue;
 
@@ -20,8 +21,8 @@ import static org.junit.Assume.assumeTrue;
  */
 public class TestStriXProductReader extends ReaderTest {
 
-    final static File inputSMSLCMeta = new File(SARTests.inputPathProperty + "/SAR/Synspective/SLC/StrixA/STRIX-A_SM_SLC_CEOS_202111_044_2021-11-11T133724Z/VOL-STRIXA111111222222-211111-SMLSLCD");
-    final static File inputSMSLCFolder = new File(SARTests.inputPathProperty + "/SAR/Synspective/SLC/StrixA/STRIX-A_SM_SLC_CEOS_202111_044_2021-11-11T133724Z");
+    final static Path inputSMSLCMeta = Path.of(SARTests.inputPathProperty + "/SAR/Synspective/SLC/StrixA/STRIX-A_SM_SLC_CEOS_202111_044_2021-11-11T133724Z/VOL-STRIXA111111222222-211111-SMLSLCD");
+    final static Path inputSMSLCFolder = Path.of(SARTests.inputPathProperty + "/SAR/Synspective/SLC/StrixA/STRIX-A_SM_SLC_CEOS_202111_044_2021-11-11T133724Z");
 
     final static MetadataValidator.Options options = new MetadataValidator.Options();
 
@@ -32,8 +33,8 @@ public class TestStriXProductReader extends ReaderTest {
     @Before
     public void setUp() {
         // If any of the file does not exist: the test will be ignored
-        assumeTrue(inputSMSLCMeta + " not found", inputSMSLCMeta.exists());
-        assumeTrue(inputSMSLCFolder + " not found", inputSMSLCFolder.exists());
+        assumeTrue(inputSMSLCMeta + " not found", Files.exists(inputSMSLCMeta));
+        assumeTrue(inputSMSLCFolder + " not found", Files.exists(inputSMSLCFolder));
 
         options.validateOrbitStateVectors = false;
         options.validateSRGR = false;
@@ -42,7 +43,7 @@ public class TestStriXProductReader extends ReaderTest {
 
     @Test
     public void testOpeningSM_SLC_Folder() throws Exception {
-        Product prod = testReader(inputSMSLCFolder.toPath());
+        Product prod = testReader(inputSMSLCFolder);
 
         final ProductValidator validator = new ProductValidator(prod);
         validator.validateProduct();
@@ -53,7 +54,7 @@ public class TestStriXProductReader extends ReaderTest {
 
     @Test
     public void testOpeningSM_SLC_Metadata() throws Exception {
-        Product prod = testReader(inputSMSLCMeta.toPath());
+        Product prod = testReader(inputSMSLCMeta);
 
         final ProductValidator validator = new ProductValidator(prod);
         validator.validateProduct();

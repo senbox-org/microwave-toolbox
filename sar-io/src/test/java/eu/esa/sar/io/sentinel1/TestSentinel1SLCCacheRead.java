@@ -23,7 +23,8 @@ import org.esa.snap.core.datamodel.Product;
 import org.esa.snap.core.datamodel.ProductData;
 import org.junit.Test;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertNotNull;
@@ -36,12 +37,12 @@ import static org.junit.Assume.assumeTrue;
  */
 public class TestSentinel1SLCCacheRead {
 
-    private final static File slcFile = new File(TestData.inputSAR +
+    private final static Path slcFile = Path.of(TestData.inputSAR +
             "S1/SLC/S1A_IW_SLC__1SDV_20240504T180410_20240504T180437_053725_0686E4_637E.SAFE.zip");
 
     @Test
     public void testCachedRead_matchesUncached_forStripedSLC() throws Exception {
-        assumeTrue(slcFile + " not found", slcFile.exists());
+        assumeTrue(slcFile + " not found", Files.exists(slcFile));
 
         // region kept within a single full-width cache tile row-band (tileHeight=512)
         final int x = 1000, y = 600, w = 64, h = 64;

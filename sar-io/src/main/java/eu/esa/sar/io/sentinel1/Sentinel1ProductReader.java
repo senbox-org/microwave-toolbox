@@ -35,7 +35,7 @@ import java.awt.image.DataBuffer;
 import java.awt.image.Raster;
 import java.awt.image.RenderedImage;
 import java.awt.image.SampleModel;
-import java.io.File;
+import java.nio.file.Path;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -100,11 +100,11 @@ public class Sentinel1ProductReader extends SARReader {
             }
 
             if (Sentinel1ProductReaderPlugIn.isLevel2(inputPath)) {
-                dataDir = new Sentinel1Level2Directory(inputPath.toFile());
+                dataDir = new Sentinel1Level2Directory(inputPath);
             } else if (Sentinel1ProductReaderPlugIn.isLevel1(inputPath)) {
-                dataDir = new Sentinel1Level1Directory(inputPath.toFile());
+                dataDir = new Sentinel1Level1Directory(inputPath);
             } else if (Sentinel1ProductReaderPlugIn.isLevel0(inputPath)) {
-                dataDir = new Sentinel1Level0Directory(inputPath.toFile());
+                dataDir = new Sentinel1Level0Directory(inputPath);
             }
             if (dataDir == null) {
                 // Throws for a malformed product; if it doesn't, the level could not be
@@ -114,7 +114,7 @@ public class Sentinel1ProductReader extends SARReader {
             }
             dataDir.readProductDirectory();
             final Product product = dataDir.createProduct();
-            product.setFileLocation(inputPath.toFile());
+            product.setFileLocation(inputPath);
             product.setProductReader(this);
             if (dataDir instanceof Sentinel1Level2Directory) {
                 ((Sentinel1Level2Directory) dataDir).addGeoCodingToBands(product);
@@ -157,7 +157,7 @@ public class Sentinel1ProductReader extends SARReader {
         }
     }
 
-    private File getQuicklookFile() {
+    private Path getQuicklookFile() {
         if (dataDir instanceof Sentinel1Level1Directory) {
             Sentinel1Level1Directory level1Directory = (Sentinel1Level1Directory) dataDir;
             try {

@@ -16,20 +16,28 @@
 package eu.esa.sar.io.uavsar;
 
 import com.bc.ceres.core.ProgressMonitor;
-import org.esa.snap.dataio.FileImageInputStreamExtImpl;
+import com.bc.ceres.core.runtime.internal.IOHelper;
 import eu.esa.sar.commons.io.SARReader;
 import org.esa.snap.core.dataio.ProductReaderPlugIn;
-import org.esa.snap.core.datamodel.*;
+import org.esa.snap.core.datamodel.Band;
+import org.esa.snap.core.datamodel.MetadataAttribute;
+import org.esa.snap.core.datamodel.MetadataElement;
+import org.esa.snap.core.datamodel.Product;
+import org.esa.snap.core.datamodel.ProductData;
+import org.esa.snap.core.util.ImageUtils;
 import org.esa.snap.core.util.io.FileUtils;
 import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import org.esa.snap.engine_utilities.datamodel.Unit;
 import org.esa.snap.engine_utilities.gpf.ReaderUtils;
 
 import javax.imageio.stream.ImageInputStream;
-import java.io.*;
+import java.io.BufferedReader;
+import java.io.IOException;
 import java.nio.ByteOrder;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.text.DateFormat;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.StringTokenizer;
@@ -68,14 +76,14 @@ public class UAVSARReader extends SARReader {
         super(readerPlugIn);
     }
 
-    static File findAnnotationFile(final File uavDatafile) {
+    static Path findAnnotationFile(final Path uavDatafile) {
 
-        final File parentDir = uavDatafile.getParentFile();
-        final File[] listFiles = parentDir.listFiles();
+        final Path parentDir = uavDatafile.getParent();
+        final Collection<Path> listFiles = IOHelper.listFiles(parentDir);
         if (listFiles == null)
             return null;
-        for (File f : listFiles) {
-            final String ext = FileUtils.getExtension(f.toPath().getFileName().toString());
+        for (Path f : listFiles) {
+            final String ext = FileUtils.getExtension(f.getFileName().toString());
             if (ext != null && ext.equalsIgnoreCase(".ann")) {
                 return f;
             }
@@ -95,9 +103,9 @@ public class UAVSARReader extends SARReader {
     protected Product readProductNodesImpl() throws IOException {
 
         final Path inputPath = getPathFromInput(getInput());
-        final File inputFile = inputPath.toFile();
+        final Path inputFile = inputPath;
 
-        final File annFile = findAnnotationFile(inputFile);
+        final Path annFile = findAnnotationFile(inputFile);
         final MetadataElement annElem = readAnnotation(annFile);
 
         getProductType(inputPath.getFileName().toString());
@@ -107,7 +115,7 @@ public class UAVSARReader extends SARReader {
                 productTypeStr,
                 rasterWidth, rasterHeight);
 
-        addBands(inputFile.getParentFile(), product);
+        addBands(inputFile.getParent(), product);
         addMetaData(product, annElem);
 
         final MetadataElement absRoot = AbstractMetadata.getAbstractedMetadata(product);
@@ -121,15 +129,15 @@ public class UAVSARReader extends SARReader {
         return product;
     }
 
-    private void addBands(final File folder, final Product product) throws IOException {
-        final File[] listFiles = folder.listFiles();
+    private void addBands(final Path folder, final Product product) throws IOException {
+        final Collection<Path> listFiles = IOHelper.listFiles(folder);
         if (listFiles == null)
             return;
 
-        for (File f : listFiles) {
-            final String name = f.getName().toUpperCase();
+        for (Path f : listFiles) {
+            final String name = f.getFileName().toString().toUpperCase();
             if (name.endsWith(productTypeStr)) {
-                final ImageInputStream imageInputStream = FileImageInputStreamExtImpl.createInputStream(f);
+                final ImageInputStream imageInputStream = ImageUtils.getImageInputStream(f);
                 imageInputStream.setByteOrder(byteOrder);
 
                 String bandName = "Amplitude";
@@ -238,16 +246,13 @@ public class UAVSARReader extends SARReader {
         }
     }
 
-    protected static MetadataElement readAnnotation(final File annFile) throws IOException {
+    protected static MetadataElement readAnnotation(final Path annFile) throws IOException {
 
         final MetadataElement annElem = new MetadataElement("Annotation");
 
-        try {
-            final FileInputStream fstream = new FileInputStream(annFile);
-            final DataInputStream in = new DataInputStream(fstream);
-            final BufferedReader br = new BufferedReader(new InputStreamReader(in));
+        try (final BufferedReader br = Files.newBufferedReader(annFile)){
             String strLine;
-            //Read File Line By Line
+            //Read Path Line By Line
             while ((strLine = br.readLine()) != null) {
                 int commentIndex = strLine.indexOf(';');
                 final int exclaimIndex = strLine.indexOf('!');
@@ -289,7 +294,6 @@ public class UAVSARReader extends SARReader {
                 if (!value.isEmpty())
                     attrib.getData().setElems(value);
             }
-            in.close();
             return annElem;
         } catch (Exception e) {//Catch exception if any
             throw new IOException("Unable to read annotation: " + e.getMessage());

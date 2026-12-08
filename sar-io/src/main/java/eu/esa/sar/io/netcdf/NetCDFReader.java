@@ -76,7 +76,7 @@ public class NetCDFReader extends SARReader {
         final Path inputPath = getPathFromInput(getInput());
         initReader();
 
-        netcdfFile = NetcdfFile.open(inputPath.toFile().getAbsolutePath());
+        netcdfFile = NetcdfFile.open(inputPath.toAbsolutePath().toString());
         if (netcdfFile == null) {
             close();
             throw new IllegalFileFormatException(inputPath.getFileName().toString() +
@@ -103,7 +103,7 @@ public class NetCDFReader extends SARReader {
                 rasterDim.getDimX().getLength(),
                 rasterDim.getDimY().getLength(),
                 this);
-        product.setFileLocation(inputPath.toFile());
+        product.setFileLocation(inputPath);
         product.setDescription(NetCDFUtils.getProductDescription(globalAttributes));
         product.setStartTime(NetCDFUtils.getSceneRasterStartTime(globalAttributes));
         product.setEndTime(NetCDFUtils.getSceneRasterStopTime(globalAttributes));

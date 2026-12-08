@@ -19,7 +19,7 @@ import eu.esa.sar.io.terrasarx.TerraSarXProductDirectory;
 import eu.esa.sar.io.terrasarx.TerraSarXProductReader;
 import org.esa.snap.core.dataio.ProductReaderPlugIn;
 
-import java.io.File;
+import java.nio.file.Path;
 
 /**
  * The product reader for PAZ products.
@@ -38,7 +38,7 @@ public class PazProductReader extends TerraSarXProductReader {
 
 
     @Override
-    protected TerraSarXProductDirectory createProductDirectory(final File fileFromInput) {
+    protected TerraSarXProductDirectory createProductDirectory(final Path fileFromInput) {
         return new PazProductDirectory(fileFromInput);
     }
 }

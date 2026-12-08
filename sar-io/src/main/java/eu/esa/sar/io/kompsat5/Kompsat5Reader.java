@@ -16,6 +16,7 @@
 package eu.esa.sar.io.kompsat5;
 
 import com.bc.ceres.core.ProgressMonitor;
+import com.bc.ceres.core.runtime.internal.IOHelper;
 import eu.esa.sar.commons.io.AbstractProductDirectory;
 import eu.esa.sar.commons.io.SARReader;
 import org.esa.snap.core.datamodel.Band;
@@ -23,9 +24,10 @@ import org.esa.snap.core.datamodel.Product;
 import org.esa.snap.core.datamodel.ProductData;
 import org.esa.snap.core.datamodel.quicklooks.Quicklook;
 
-import java.io.File;
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Collection;
 
 /**
  */
@@ -49,17 +51,17 @@ public class Kompsat5Reader extends SARReader {
         this.readerPlugIn = readerPlugIn;
     }
 
-    private static Formats determineFormat(final File inputFile) {
-        final String name = inputFile.getName().toLowerCase();
+    private static Formats determineFormat(final Path inputFile) {
+        final String name = inputFile.getFileName().toString().toLowerCase();
         if (name.endsWith(".h5"))
             return Formats.HDF;
         if(name.endsWith(".tif"))
             return Formats.GEOTIFF;
 
-        final File[] files = inputFile.getParentFile().listFiles();
+        final Collection<Path> files = IOHelper.listFiles(inputFile.getParent());
         if(files != null) {
-            for(File file : files) {
-                String filename = file.getName().toLowerCase();
+            for(Path file : files) {
+                String filename = file.getFileName().toString().toLowerCase();
                 if(filename.endsWith(".h5"))
                     return Formats.HDF;
                 if(filename.endsWith(".tif"))
@@ -69,17 +71,17 @@ public class Kompsat5Reader extends SARReader {
         return Formats.GEOTIFF;
     }
 
-    private static File findProductFile(final Formats format, final File inputFile) {
-        final String name = inputFile.getName().toLowerCase();
+    private static Path findProductFile(final Formats format, final Path inputFile) {
+        final String name = inputFile.getFileName().toString().toLowerCase();
         if (format.equals(Formats.HDF) && name.endsWith(".h5"))
             return inputFile;
         if(format.equals(Formats.GEOTIFF) && name.endsWith(".tif"))
             return inputFile;
 
-        final File[] files = inputFile.getParentFile().listFiles();
+        final Collection<Path> files = IOHelper.listFiles(inputFile.getParent());
         if(files != null) {
-            for(File file : files) {
-                String filename = file.getName().toLowerCase();
+            for(Path file : files) {
+                String filename = file.getFileName().toString().toLowerCase();
                 if(format.equals(Formats.HDF) && filename.endsWith(".h5"))
                     return file;
                 if(format.equals(Formats.GEOTIFF) && filename.endsWith(".tif"))
@@ -100,10 +102,9 @@ public class Kompsat5Reader extends SARReader {
     @Override
     protected Product readProductNodesImpl() throws IOException {
         try {
-            Path inputPath = getPathFromInput(getInput());
-            File inputFile = inputPath.toFile();
+            Path inputFile = getPathFromInput(getInput());
 
-            if(inputFile.isDirectory()) {
+            if(Files.isDirectory(inputFile)) {
                 inputFile = readerPlugIn.findMetadataFile(inputFile);
             }
 
@@ -142,12 +143,12 @@ public class Kompsat5Reader extends SARReader {
         super.close();
     }
 
-    private static File getQuicklookFile(final Product product) {
-        final File folder = product.getFileLocation().getParentFile();
-        final File[] files = folder.listFiles();
+    private static Path getQuicklookFile(final Product product) {
+        final Path folder = product.getFileLocation().getParent();
+        final Collection<Path> files = IOHelper.listFiles(folder);
         if(files != null) {
-            for (File file : files) {
-                String name = file.getName().toLowerCase();
+            for (Path file : files) {
+                String name = file.getFileName().toString().toLowerCase();
                 if (name.startsWith("k5_") && name.endsWith("ql.png")) {
                     return file;
                 }

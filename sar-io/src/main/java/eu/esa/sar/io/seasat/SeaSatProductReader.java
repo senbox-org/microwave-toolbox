@@ -34,7 +34,6 @@ import java.awt.image.DataBuffer;
 import java.awt.image.Raster;
 import java.awt.image.RenderedImage;
 import java.awt.image.SampleModel;
-import java.io.File;
 import java.io.IOException;
 import java.nio.file.Path;
 
@@ -88,14 +87,14 @@ public class SeaSatProductReader extends SARReader {
 
         try {
             final Path inputPath = getPathFromInput(getInput());
-            dataDir = createDirectory(inputPath.toFile());
+            dataDir = createDirectory(inputPath);
             dataDir.readProductDirectory();
             final Product product = dataDir.createProduct();
 
             final MetadataElement absMeta = AbstractMetadata.getAbstractedMetadata(product);
 
             product.getGcpGroup();
-            product.setFileLocation(inputPath.toFile());
+            product.setFileLocation(inputPath);
             product.setProductReader(this);
 
             setQuicklookBandName(product);
@@ -108,11 +107,11 @@ public class SeaSatProductReader extends SARReader {
         return null;
     }
 
-    protected SeaSatProductDirectory createDirectory(final File fileFromInput) {
+    protected SeaSatProductDirectory createDirectory(final Path fileFromInput) {
         return new SeaSatProductDirectory(fileFromInput);
     }
 
-    private File getQuicklookFile() {
+    private Path getQuicklookFile() {
         try {
             final String[] files = dataDir.listFiles(dataDir.getRootFolder());
             for(String file : files) {

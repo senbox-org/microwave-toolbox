@@ -26,7 +26,8 @@ import org.junit.Assert;
 import org.junit.Before;
 import org.junit.Test;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 import static org.junit.Assume.assumeTrue;
 
@@ -37,17 +38,17 @@ import static org.junit.Assume.assumeTrue;
  */
 public class TestAlos4ProductReader extends ReaderTest {
 
-    private final static File slc = new File(TestData.inputSAR + "ALOS4/ALOS40182900250502UWDPRD0107_1.1__-/ALOS40182900250502UWDPRD0107_1.1__-/VOL-ALOS40182900250502UWDPRD0107-1.1__-");
+    private final static Path slc = Path.of(TestData.inputSAR + "ALOS4/ALOS40182900250502UWDPRD0107_1.1__-/ALOS40182900250502UWDPRD0107_1.1__-/VOL-ALOS40182900250502UWDPRD0107-1.1__-");
 
     private String[] exceptionExemptions = {"geocoding is null", "not supported"};
 
     private final static String inputALOS4 = TestData.inputSAR + "ALOS4/";
-    private final static File[] rootPathsALOS4 = SARTests.loadFilePath(inputALOS4);
+    private final static Path[] rootPathsALOS4 = SARTests.loadFilePath(inputALOS4);
 
     @Before
     public void setUp() {
         // If the file does not exist: the test will be ignored
-        assumeTrue(slc + " not found", slc.exists());
+        assumeTrue(slc + " not found", Files.exists(slc));
     }
 
     public TestAlos4ProductReader() {

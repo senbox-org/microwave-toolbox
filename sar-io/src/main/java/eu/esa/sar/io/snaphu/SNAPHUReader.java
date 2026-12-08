@@ -20,15 +20,14 @@ import org.esa.snap.core.dataio.ProductReaderPlugIn;
 import org.esa.snap.core.datamodel.Band;
 import org.esa.snap.core.datamodel.Product;
 import org.esa.snap.core.datamodel.ProductData;
+import org.esa.snap.core.util.ImageUtils;
 import org.esa.snap.dataio.envi.EnviConstants;
 import org.esa.snap.dataio.envi.EnviProductReader;
 import org.esa.snap.dataio.envi.Header;
 import org.esa.snap.engine_utilities.gpf.ReaderUtils;
 
-import javax.imageio.stream.FileImageInputStream;
 import javax.imageio.stream.ImageInputStream;
 import java.io.BufferedReader;
-import java.io.File;
 import java.io.IOException;
 import java.nio.file.Path;
 
@@ -46,8 +45,7 @@ public class SNAPHUReader extends EnviProductReader {
     }
 
     protected Product readProductNodesImpl() throws IOException {
-        final Path inputPath = ReaderUtils.getPathFromInput(getInput());
-        final File inputFile = inputPath.toFile();
+        final Path inputFile = ReaderUtils.getPathFromInput(getInput());
 
         try (BufferedReader headerReader = getHeaderReader(inputFile)) {
             header = new Header(headerReader);
@@ -66,10 +64,10 @@ public class SNAPHUReader extends EnviProductReader {
         }
     }
 
-    private Product createComplexProduct(final File inputFile, final Header header, final int bandType) throws IOException {
+    private Product createComplexProduct(final Path inputFile, final Header header, final int bandType) throws IOException {
         final int width = header.getNumSamples();
         final int height = header.getNumLines();
-        final Product product = new Product(inputFile.getName(), "RAT", width, height);
+        final Product product = new Product(inputFile.getFileName().toString(), "RAT", width, height);
         product.setProductReader(this);
         product.setFileLocation(inputFile);
         product.setDescription(header.getDescription());
@@ -89,8 +87,8 @@ public class SNAPHUReader extends EnviProductReader {
         ReaderUtils.createVirtualIntensityBand(product, tgtBandI, tgtBandQ, "_band");
 
         isComplex = true;
-        String ratFilePath = inputFile.getPath().substring(0, inputFile.getPath().length()-4);
-        inStream = new FileImageInputStream(new File(ratFilePath));
+        String ratFilePath = inputFile.toString().substring(0, inputFile.toString().length()-4);
+        inStream = ImageUtils.getImageInputStream(Path.of(ratFilePath));
         inStream.setByteOrder(header.getJavaByteOrder());
 
         return product;

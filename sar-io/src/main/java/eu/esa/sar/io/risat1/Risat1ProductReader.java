@@ -31,7 +31,6 @@ import java.awt.image.DataBuffer;
 import java.awt.image.Raster;
 import java.awt.image.RenderedImage;
 import java.awt.image.SampleModel;
-import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -99,7 +98,7 @@ public class Risat1ProductReader extends SARReader {
             if(Files.isDirectory(inputPath)) {
                 inputPath = inputPath.resolve(Risat1Constants.BAND_HEADER_NAME);
             }
-            dataDir = createDirectory(inputPath.toFile());
+            dataDir = createDirectory(inputPath);
             dataDir.readProductDirectory();
             final Product product = dataDir.createProduct();
 
@@ -108,7 +107,7 @@ public class Risat1ProductReader extends SARReader {
             isAntennaPointingRight = absMeta.getAttributeString(AbstractMetadata.antenna_pointing).equals("right");
 
             product.getGcpGroup();
-            product.setFileLocation(inputPath.toFile());
+            product.setFileLocation(inputPath);
             product.setProductReader(this);
 
             setQuicklookBandName(product);
@@ -121,11 +120,11 @@ public class Risat1ProductReader extends SARReader {
         return null;
     }
 
-    protected Risat1ProductDirectory createDirectory(final File fileFromInput) {
+    protected Risat1ProductDirectory createDirectory(final Path fileFromInput) {
         return new Risat1ProductDirectory(fileFromInput);
     }
 
-    private File getQuicklookFile() {
+    private Path getQuicklookFile() {
         try {
             if(dataDir.exists(dataDir.getRootFolder() + "BrowseImage.tif")) {
                 return dataDir.getFile(dataDir.getRootFolder() + "BrowseImage.tif");

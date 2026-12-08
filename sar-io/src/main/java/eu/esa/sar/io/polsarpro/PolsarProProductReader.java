@@ -16,12 +16,14 @@
 package eu.esa.sar.io.polsarpro;
 
 import com.bc.ceres.core.ProgressMonitor;
+import com.bc.ceres.core.runtime.internal.IOHelper;
 import org.esa.snap.core.dataio.ProductReaderPlugIn;
 import org.esa.snap.core.datamodel.Band;
 import org.esa.snap.core.datamodel.MetadataElement;
 import org.esa.snap.core.datamodel.Product;
 import org.esa.snap.core.datamodel.ProductData;
 import org.esa.snap.core.datamodel.ProductNode;
+import org.esa.snap.core.util.ImageUtils;
 import org.esa.snap.core.util.StringUtils;
 import org.esa.snap.dataio.envi.EnviConstants;
 import org.esa.snap.dataio.envi.EnviProductReader;
@@ -31,13 +33,13 @@ import org.esa.snap.engine_utilities.datamodel.metadata.AbstractMetadataIO;
 import org.esa.snap.engine_utilities.gpf.ReaderUtils;
 import org.esa.snap.engine_utilities.util.ResourceUtils;
 
-import javax.imageio.stream.FileImageInputStream;
 import javax.imageio.stream.ImageInputStream;
 import java.io.BufferedReader;
-import java.io.File;
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 
@@ -51,28 +53,27 @@ public class PolsarProProductReader extends EnviProductReader {
 
     @Override
     protected Product readProductNodesImpl() throws IOException {
-        final Path inputPath = ReaderUtils.getPathFromInput(getInput());
-        final File inputFile = inputPath.toFile();
-        final File folder = inputPath.getParent().toFile();
-        final File[] fileList = folder.listFiles();
+        final Path inputFile = ReaderUtils.getPathFromInput(getInput());
+        final Path folder = inputFile.getParent();
+        final Collection<Path> fileList = IOHelper.listFiles(folder);
 
         if(fileList == null) {
             throw new IOException("no files found in "+folder.toString());
         }
 
-        final List<Header> headerList = new ArrayList<>(fileList.length);
-        final HashMap<Header, File> headerFileMap = new HashMap<>(fileList.length);
+        final List<Header> headerList = new ArrayList<>(fileList.size());
+        final HashMap<Header, Path> headerFileMap = new HashMap<>(fileList.size());
         Header mainHeader = null;
-        File mainHeaderFile = null;
+        Path mainHeaderFile = null;
 
         ResourceUtils.sortFileList(fileList);
 
-        for (File file : fileList) {
-            if (file.isDirectory())
+        for (Path file : fileList) {
+            if (Files.isDirectory(file))
                 continue;
-            if (file.getName().toLowerCase().endsWith("hdr")) {
-                final File imgFile = getEnviImageFile(file);
-                if (!imgFile.exists())
+            if (file.getFileName().toString().toLowerCase().endsWith("hdr")) {
+                final Path imgFile = getEnviImageFile(file);
+                if (!Files.exists(imgFile))
                     continue;
 
                 try (BufferedReader headerReader = getHeaderReader(file)) {
@@ -97,14 +98,14 @@ public class PolsarProProductReader extends EnviProductReader {
         }
 
         String productName;
-        if (inputFile.isDirectory()) {
-            productName = inputFile.getName();
+        if (Files.isDirectory(inputFile)) {
+            productName = inputFile.getFileName().toString();
             if (productName.equalsIgnoreCase("T3") || productName.equalsIgnoreCase("C3") ||
                     productName.equalsIgnoreCase("T4") || productName.equalsIgnoreCase("C4")) {
-                productName = inputFile.getParentFile().getName() + '_' + productName;
+                productName = inputFile.getParent().getFileName().toString() + '_' + productName;
             }
         } else {
-            final String headerFileName = mainHeaderFile.getName();
+            final String headerFileName = mainHeaderFile.getFileName().toString();
             productName = headerFileName.substring(0, headerFileName.indexOf('.'));
         }
 
@@ -138,7 +139,7 @@ public class PolsarProProductReader extends EnviProductReader {
         return product;
     }
 
-    private void initComplexBands(final Product product, final File inputFile, final Header header,
+    private void initComplexBands(final Product product, final Path inputFile, final Header header,
                                          final int bandType) throws IOException {
         final Double dataIgnoreValue = header.getDataIgnoreValue();
         final int width = header.getNumSamples();
@@ -170,8 +171,8 @@ public class PolsarProProductReader extends EnviProductReader {
             BandInfo bandInfo = new BandInfo();
             bandInfo.isComplex = true;
             bandInfo.header = header;
-            final File bandFile = new File(inputFile.getParentFile(), bandName);
-            bandInfo.inStream = new FileImageInputStream(bandFile);
+            final Path bandFile = inputFile.getParent().resolve(bandName);
+            bandInfo.inStream = ImageUtils.getImageInputStream(bandFile);
             bandInfo.inStream.setByteOrder(header.getJavaByteOrder());
 
             bandInfoMap.put(iBand, bandInfo);
@@ -179,7 +180,7 @@ public class PolsarProProductReader extends EnviProductReader {
         }
     }
 
-    private static void addMetadata(final Product product, final File inputFile) throws IOException {
+    private static void addMetadata(final Product product, final Path inputFile) throws IOException {
         if (!AbstractMetadata.hasAbstractedMetadata(product)) {
             final MetadataElement root = product.getMetadataRoot();
             final MetadataElement absRoot = AbstractMetadata.addAbstractedMetadataHeader(root);

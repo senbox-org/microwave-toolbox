@@ -15,7 +15,6 @@
  */
 package eu.esa.sar.io.pyrate.pyrateheader;
 
-import org.apache.commons.io.FileUtils;
 import org.esa.snap.core.datamodel.GeoPos;
 import org.esa.snap.core.datamodel.MetadataElement;
 import org.esa.snap.core.datamodel.PixelPos;
@@ -25,8 +24,10 @@ import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import org.esa.snap.engine_utilities.eo.GeoUtils;
 import org.esa.snap.engine_utilities.gpf.StackUtils;
 
-import java.io.File;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.text.DateFormat;
 import java.text.ParseException;
 import java.text.SimpleDateFormat;
@@ -57,8 +58,8 @@ public class PyRateHeaderWriter {
 
     // PyRate expects a couple extra pieces of metadata in the GAMMA headers. This method adjusts and adds these
     // missing fields.
-    public static void adjustGammaHeader(Product product, File gammaHeader) throws IOException {
-        String contents = FileUtils.readFileToString(gammaHeader, "utf-8");
+    public static void adjustGammaHeader(Product product, Path gammaHeader) throws IOException {
+        String contents = Files.readString(gammaHeader, StandardCharsets.UTF_8);
 
 
         GeoPos geoPosUpperLeft = product.getSceneGeoCoding().getGeoPos( new PixelPos(0, 0), null);
@@ -69,7 +70,7 @@ public class PyRateHeaderWriter {
         contents += "\npost_lat:\t" + geoPosLowerRight.lat + " decimal degrees";
         contents += "\npost_lon:\t" + geoPosLowerRight.lon + " decimal degrees";
         contents += "\nellipsoid_name:\t WGS84";
-        FileUtils.write(gammaHeader, contents);
+        Files.writeString(gammaHeader, contents);
     }
 
     private Date parseDate(String utcDateString) throws ParseException {
@@ -124,9 +125,9 @@ public class PyRateHeaderWriter {
 
     // Write out the individual image metadata files as PyRate compatible metadata files,
     // store the file location in
-    public File writeHeaderFiles(File destinationFolder, File headerListFile) throws ParseException, IOException {
+    public Path writeHeaderFiles(Path destinationFolder, Path headerListFile) throws ParseException, IOException {
         if(headerListFile == null){
-            headerListFile = new File(destinationFolder.getParentFile(), "headers.txt");
+            headerListFile = destinationFolder.getParent().resolve("headers.txt");
         }
         StringBuilder allHeaderFiles = new StringBuilder();
         ArrayList<MetadataElement> acceptableMetadataElements = new ArrayList<>();
@@ -182,11 +183,11 @@ public class PyRateHeaderWriter {
             String contents = convertMetadataRootToPyRateGamma(root);
             String fileNameDate = bandNameDateToPyRateDate(root.getAttributeString("first_line_time").split(" ")[0].replace("-", ""), false);
             String fileName = fileNameDate + ".par";
-            FileUtils.write(new File(destinationFolder, fileName), contents);
-            allHeaderFiles.append(destinationFolder.getName() + "/" + fileName + "\n");
+            Files.writeString(destinationFolder.resolve(fileName), contents);
+            allHeaderFiles.append(destinationFolder.getFileName() + "/" + fileName + "\n");
 
         }
-        FileUtils.write(headerListFile, allHeaderFiles.toString());
+        Files.writeString(headerListFile, allHeaderFiles.toString());
         return headerListFile;
 
 

@@ -26,7 +26,7 @@ import org.esa.snap.core.datamodel.ProductData;
 import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import org.esa.snap.engine_utilities.datamodel.metadata.AbstractMetadataIO;
 
-import java.io.File;
+import java.nio.file.Path;
 import java.io.IOException;
 import java.util.HashMap;
 import java.util.Map;
@@ -61,13 +61,13 @@ public class ImageIOReader extends SARReader {
      */
     @Override
     protected Product readProductNodesImpl() throws IOException {
-        final File inputFile = getPathFromInput(getInput()).toFile();
+        final Path inputFile = getPathFromInput(getInput());
 
         imgIOFile = new ImageIOFile(inputFile, ImageIOFile.getIIOReader(inputFile), inputFile);
 
         productType = imgIOFile.getReader().getFormatName();
 
-        final Product product = new Product(inputFile.getName(),
+        final Product product = new Product(inputFile.getFileName().toString(),
                 productType,
                 imgIOFile.getSceneWidth(), imgIOFile.getSceneHeight());
         product.setFileLocation(inputFile);
@@ -109,12 +109,12 @@ public class ImageIOReader extends SARReader {
         imgIOFile.close();
     }
 
-    private void addMetaData(final Product product, final File inputFile) throws IOException {
+    private void addMetaData(final Product product, final Path inputFile) throws IOException {
         final MetadataElement root = product.getMetadataRoot();
 
         final MetadataElement absRoot = AbstractMetadata.addAbstractedMetadataHeader(root);
 
-        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.PRODUCT, inputFile.getName());
+        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.PRODUCT, inputFile.getFileName().toString());
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.PRODUCT_TYPE, productType);
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.num_samples_per_line, imgIOFile.getSceneWidth());
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.num_output_lines, imgIOFile.getSceneHeight());

@@ -32,7 +32,7 @@ import ucar.nc2.Dimension;
 import ucar.nc2.NetcdfFile;
 import ucar.nc2.Variable;
 
-import java.io.File;
+import java.nio.file.Path;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -105,7 +105,7 @@ public class Sentinel1ETADNetCDFReader {
         }
     }
 
-    public void addImageFile(final File file, final String name) throws IOException {
+    public void addImageFile(final Path file, final String name) throws IOException {
 
         // The image file here is the MDS .nc file.
         String imgNum = name.substring(name.lastIndexOf("-")+1);

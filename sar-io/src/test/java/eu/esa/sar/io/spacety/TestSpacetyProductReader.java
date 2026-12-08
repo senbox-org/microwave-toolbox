@@ -23,7 +23,8 @@ import org.junit.Before;
 import org.junit.Ignore;
 import org.junit.Test;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 import static org.junit.Assume.assumeTrue;
 
@@ -34,43 +35,43 @@ import static org.junit.Assume.assumeTrue;
  */
 public class TestSpacetyProductReader extends ReaderTest {
 
-    final static File slc_sp1 = new File(SARTests.inputPathProperty +
+    final static Path slc_sp1 = Path.of(SARTests.inputPathProperty +
             "/SAR/Spacety/SLC/BC1_SP_SLC_1SSV_20210405T201755_000480_0001E0");
-    final static File slc_sp1_zip = new File(SARTests.inputPathProperty +
+    final static Path slc_sp1_zip = Path.of(SARTests.inputPathProperty +
             "/SAR/Spacety/SLC/BC1_SP_SLC_1SSV_20210405T201755_000480_0001E0.zip");
 
-    final static File slc_sm1 = new File(SARTests.inputPathProperty +
+    final static Path slc_sm1 = Path.of(SARTests.inputPathProperty +
             "/SAR/Spacety/SLC/BC1_SM_SLC_1SSV_20210324T214340_000394_00018A");
-    final static File slc_sm1_zip = new File(SARTests.inputPathProperty +
+    final static Path slc_sm1_zip = Path.of(SARTests.inputPathProperty +
             "/SAR/Spacety/SLC/BC1_SM_SLC_1SSV_20210324T214340_000394_00018A.zip");
-    final static File slc_sm2 = new File(SARTests.inputPathProperty +
+    final static Path slc_sm2 = Path.of(SARTests.inputPathProperty +
             "/SAR/Spacety/SLC/BC1_SM_SLC_1SSV_20210327T145357_000411_00019B");
-    final static File slc_sm2_zip = new File(SARTests.inputPathProperty +
+    final static Path slc_sm2_zip = Path.of(SARTests.inputPathProperty +
             "/SAR/Spacety/SLC/BC1_SM_SLC_1SSV_20210327T145357_000411_00019B.zip");
 
-    final static File l2_sm_zip = new File(SARTests.inputPathProperty +
+    final static Path l2_sm_zip = Path.of(SARTests.inputPathProperty +
             "/SAR/Spacety/Level2/BC1_SM_ORG_2SSV_20210606T100859_000963_0003C3.zip");
-    final static File l2_sp_zip = new File(SARTests.inputPathProperty +
+    final static Path l2_sp_zip = Path.of(SARTests.inputPathProperty +
             "/SAR/Spacety/Level2/BC1_SP_ORG_2SSV_20210521T082626_000804_000324.zip");
 
-    final static File slc_ns1 = new File(SARTests.inputPathProperty +
+    final static Path slc_ns1 = Path.of(SARTests.inputPathProperty +
             "/SAR/Spacety/SLC/BC1_NS_SLC_1SSV_20210326T012419_000395_00018B");
-    final static File slc_ns1_zip = new File(SARTests.inputPathProperty +
+    final static Path slc_ns1_zip = Path.of(SARTests.inputPathProperty +
             "/SAR/Spacety/SLC/BC1_NS_SLC_1SSV_20210326T012419_000395_00018B.zip");
 
     @Before
     public void setUp() {
         // If the file does not exist: the test will be ignored
-        assumeTrue(slc_sp1 + " not found", slc_sp1.exists());
-        assumeTrue(slc_sp1_zip + " not found", slc_sp1_zip.exists());
-        assumeTrue(slc_sm1 + " not found", slc_sm1.exists());
-        assumeTrue(slc_sm2 + " not found", slc_sm2.exists());
+        assumeTrue(slc_sp1 + " not found", Files.exists(slc_sp1));
+        assumeTrue(slc_sp1_zip + " not found", Files.exists(slc_sp1_zip));
+        assumeTrue(slc_sm1 + " not found", Files.exists(slc_sm1));
+        assumeTrue(slc_sm2 + " not found", Files.exists(slc_sm2));
 
-        assumeTrue(l2_sm_zip + " not found", l2_sm_zip.exists());
-        assumeTrue(l2_sp_zip + " not found", l2_sp_zip.exists());
+        assumeTrue(l2_sm_zip + " not found", Files.exists(l2_sm_zip));
+        assumeTrue(l2_sp_zip + " not found", Files.exists(l2_sp_zip));
 
-        assumeTrue(slc_ns1 + " not found", slc_ns1.exists());
-        assumeTrue(slc_ns1_zip + " not found", slc_ns1_zip.exists());
+        assumeTrue(slc_ns1 + " not found", Files.exists(slc_ns1));
+        assumeTrue(slc_ns1_zip + " not found", Files.exists(slc_ns1_zip));
     }
 
     public TestSpacetyProductReader() {
@@ -81,7 +82,7 @@ public class TestSpacetyProductReader extends ReaderTest {
 
     @Test
     public void testOpeningMetadataFile_SP1() throws Exception {
-        try(Product prod = testReader(slc_sp1.toPath().resolve("manifest.safe"))) {
+        try(Product prod = testReader(slc_sp1.resolve("manifest.safe"))) {
 
             final ProductValidator validator = new ProductValidator(prod);
             validator.validateProduct();
@@ -93,7 +94,7 @@ public class TestSpacetyProductReader extends ReaderTest {
 
     @Test
     public void testOpeningFolder_SP1() throws Exception {
-        try(Product prod = testReader(slc_sp1.toPath())) {
+        try(Product prod = testReader(slc_sp1)) {
 
             final ProductValidator validator = new ProductValidator(prod);
             validator.validateProduct();
@@ -107,7 +108,7 @@ public class TestSpacetyProductReader extends ReaderTest {
 
     @Test
     public void testOpeningMetadataFile_SM1() throws Exception {
-        try(Product prod = testReader(slc_sm1.toPath().resolve("manifest.safe"))) {
+        try(Product prod = testReader(slc_sm1.resolve("manifest.safe"))) {
 
             final ProductValidator validator = new ProductValidator(prod);
             validator.validateProduct();
@@ -119,7 +120,7 @@ public class TestSpacetyProductReader extends ReaderTest {
 
     @Test
     public void testOpeningFolder_SM1() throws Exception {
-        try(Product prod = testReader(slc_sm1.toPath())) {
+        try(Product prod = testReader(slc_sm1)) {
 
             final ProductValidator validator = new ProductValidator(prod);
             validator.validateProduct();
@@ -131,7 +132,7 @@ public class TestSpacetyProductReader extends ReaderTest {
 
     @Test
     public void testOpeningMetadataFile_SM2() throws Exception {
-        try(Product prod = testReader(slc_sm2.toPath().resolve("manifest.safe"))) {
+        try(Product prod = testReader(slc_sm2.resolve("manifest.safe"))) {
 
             final ProductValidator validator = new ProductValidator(prod);
             validator.validateProduct();
@@ -143,7 +144,7 @@ public class TestSpacetyProductReader extends ReaderTest {
 
     @Test
     public void testOpeningFolder_SM2() throws Exception {
-        try(Product prod = testReader(slc_sm2.toPath())) {
+        try(Product prod = testReader(slc_sm2)) {
 
             final ProductValidator validator = new ProductValidator(prod);
             validator.validateProduct();
@@ -157,7 +158,7 @@ public class TestSpacetyProductReader extends ReaderTest {
 
     @Test
     public void testOpeningMetadataFile_NS1() throws Exception {
-        try(Product prod = testReader(slc_ns1.toPath().resolve("manifest.safe"))) {
+        try(Product prod = testReader(slc_ns1.resolve("manifest.safe"))) {
 
             final ProductValidator validator = new ProductValidator(prod);
             validator.validateProduct();
@@ -169,7 +170,7 @@ public class TestSpacetyProductReader extends ReaderTest {
 
     @Test
     public void testOpeningFolder_NS1() throws Exception {
-        try(Product prod = testReader(slc_ns1.toPath())) {
+        try(Product prod = testReader(slc_ns1)) {
 
             final ProductValidator validator = new ProductValidator(prod);
             validator.validateProduct();
@@ -184,7 +185,7 @@ public class TestSpacetyProductReader extends ReaderTest {
     @Test
     @Ignore("no geocoding")
     public void testOpeningL2_SM() throws Exception {
-        try(Product prod = testReader(l2_sm_zip.toPath())) {
+        try(Product prod = testReader(l2_sm_zip)) {
 
             final ProductValidator validator = new ProductValidator(prod);
             validator.validateProduct();
@@ -197,7 +198,7 @@ public class TestSpacetyProductReader extends ReaderTest {
     @Test
     @Ignore("no geocoding")
     public void testOpeningL2_SP() throws Exception {
-        try(Product prod = testReader(l2_sp_zip.toPath())) {
+        try(Product prod = testReader(l2_sp_zip)) {
 
             final ProductValidator validator = new ProductValidator(prod);
             validator.validateProduct();

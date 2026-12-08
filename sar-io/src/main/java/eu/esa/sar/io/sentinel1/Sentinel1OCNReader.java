@@ -30,7 +30,7 @@ import ucar.nc2.NetcdfFile;
 import ucar.nc2.Structure;
 import ucar.nc2.Variable;
 
-import java.io.File;
+import java.nio.file.Path;
 import java.io.IOException;
 import java.util.*;
 
@@ -98,11 +98,11 @@ public class Sentinel1OCNReader {
         }
     }
 
-    public void addImageFile(final File file, final String name) throws IOException {
+    public void addImageFile(final Path file, final String name) throws IOException {
         // The image file here is the MDS .nc file.
         String imgNum = name.substring(name.lastIndexOf("-")+1);
 
-        final NetcdfFile netcdfFile = NetcdfFile.open(file.getPath());
+        final NetcdfFile netcdfFile = NetcdfFile.open(file.toString());
         bandNCFileMap.put(imgNum, new NCFileData(name, netcdfFile));
     }
 

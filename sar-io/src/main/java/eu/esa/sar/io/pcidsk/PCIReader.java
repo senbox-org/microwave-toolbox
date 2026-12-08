@@ -16,13 +16,13 @@
 package eu.esa.sar.io.pcidsk;
 
 import com.bc.ceres.core.ProgressMonitor;
-import org.esa.snap.dataio.FileImageInputStreamExtImpl;
 import eu.esa.sar.commons.io.SARReader;
 import eu.esa.sar.io.binary.BinaryDBReader;
 import eu.esa.sar.io.binary.BinaryFileReader;
 import eu.esa.sar.io.binary.BinaryRecord;
 import org.esa.snap.core.dataio.ProductReaderPlugIn;
 import org.esa.snap.core.datamodel.*;
+import org.esa.snap.core.util.ImageUtils;
 import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import org.esa.snap.engine_utilities.datamodel.Unit;
 import org.jdom2.Document;
@@ -94,7 +94,7 @@ public class PCIReader extends SARReader {
 
         final Path inputPath = getPathFromInput(getInput());
 
-        imageInputStream = FileImageInputStreamExtImpl.createInputStream(inputPath.toFile());
+        imageInputStream = ImageUtils.getImageInputStream(inputPath);
         final BinaryFileReader binaryReader = new BinaryFileReader(imageInputStream);
         final BinaryRecord fileHeaderRecord = new BinaryRecord(binaryReader, -1, fileHeaderXML, "fileHeader.xml");
 
@@ -181,7 +181,7 @@ public class PCIReader extends SARReader {
         product.setDescription("PCIDSK");
         product.setProductReader(this);
         product.setModified(false);
-        product.setFileLocation(inputPath.toFile());
+        product.setFileLocation(inputPath);
 
         return product;
     }

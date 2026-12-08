@@ -15,13 +15,15 @@
  */
 package eu.esa.sar.io.TAXI;
 
+import com.bc.ceres.core.runtime.internal.IOHelper;
 import eu.esa.sar.commons.test.ReaderTest;
 import eu.esa.sar.commons.test.TestData;
 import eu.esa.sar.io.terrasarx.TerraSarXProductReaderPlugIn;
 import org.junit.Before;
 import org.junit.Test;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 import static org.junit.Assume.assumeTrue;
 
@@ -30,12 +32,12 @@ import static org.junit.Assume.assumeTrue;
  */
 public class TestTaxiParameterFileReader extends ReaderTest {
 
-    public final static File inputParameterFile = new File(TestData.inputSAR+"TAXI"+File.separator+"pp_m20140809_s20140821_s1a-slc-vv_SS1_with_comments.xml");
+    public final static Path inputParameterFile = Path.of(TestData.inputSAR+"TAXI"+ IOHelper.SEPARATOR+"pp_m20140809_s20140821_s1a-slc-vv_SS1_with_comments.xml");
 
     @Before
     public void setUp() {
         // If the file does not exist: the test will be ignored
-        assumeTrue(inputParameterFile + "not found", inputParameterFile.exists());
+        assumeTrue(inputParameterFile + "not found", Files.exists(inputParameterFile));
     }
 
     public TestTaxiParameterFileReader() {

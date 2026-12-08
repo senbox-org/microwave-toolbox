@@ -15,7 +15,6 @@
  */
 package eu.esa.sar.io.saocom;
 
-import java.io.File;
 import java.nio.file.Path;
 
 /**
@@ -29,7 +28,7 @@ class SaocomConstants {
     private final static String[] FORMAT_FILE_EXTENSIONS = new String[]{METADATA_EXT};
     private final static String PLUGIN_DESCRIPTION = "SAOCOM Products";      /*I18N*/
 
-    final static Class[] VALID_INPUT_TYPES = new Class[]{Path.class, File.class, String.class};
+    final static Class[] VALID_INPUT_TYPES = new Class[]{Path.class, Path.class, String.class};
 
     private SaocomConstants() {}
 

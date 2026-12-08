@@ -15,6 +15,7 @@
  */
 package eu.esa.sar.io.risat1;
 
+import com.bc.ceres.core.runtime.internal.IOHelper;
 import org.esa.snap.core.dataio.DecodeQualification;
 import org.esa.snap.core.dataio.ProductReader;
 import org.esa.snap.core.dataio.ProductReaderPlugIn;
@@ -22,8 +23,9 @@ import org.esa.snap.core.util.io.SnapFileFilter;
 import org.esa.snap.engine_utilities.gpf.ReaderUtils;
 import org.esa.snap.engine_utilities.util.ZipUtils;
 
-import java.io.File;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Collection;
 import java.util.Locale;
 
 /**
@@ -39,9 +41,9 @@ public class Risat1ProductReaderPlugIn implements ProductReaderPlugIn {
      * @return true if this product reader can decode the given input, otherwise false.
      */
     public DecodeQualification getDecodeQualification(final Object input) {
-        final Path path = ReaderUtils.getPathFromInput(input);
-        if (path != null) {
-            final File metadataFile = findMetadataFile(path.toFile());
+        final Path file = ReaderUtils.getPathFromInput(input);
+        if (file != null) {
+            final Path metadataFile = findMetadataFile(file);
             if (metadataFile != null) {
                 // Only claim if SatID is RISAT-1 (or absent for legacy products)
                 final String satId = readSatId(metadataFile);
@@ -50,9 +52,8 @@ public class Risat1ProductReaderPlugIn implements ProductReaderPlugIn {
                 }
                 return DecodeQualification.UNABLE;
             }
-            File file = path.toFile();
-            if(file.isFile()) {
-                final String filename = file.getName().toLowerCase();
+            if(Files.isRegularFile(file)) {
+                final String filename = file.getFileName().toString().toLowerCase();
                 if (filename.endsWith(".zip") && ZipUtils.findInZip(file, "", Risat1Constants.BAND_HEADER_NAME, "") != null) {
                     return DecodeQualification.INTENDED;
                 }
@@ -66,8 +67,8 @@ public class Risat1ProductReaderPlugIn implements ProductReaderPlugIn {
      * Read the SatID field from BAND_META.txt to determine the mission.
      * Returns null if the field is not found or the file cannot be read.
      */
-    static String readSatId(final File bandMetaFile) {
-        try (java.io.BufferedReader reader = new java.io.BufferedReader(new java.io.FileReader(bandMetaFile))) {
+    static String readSatId(final Path bandMetaFile) {
+        try (java.io.BufferedReader reader = Files.newBufferedReader(bandMetaFile)) {
             String line;
             while ((line = reader.readLine()) != null) {
                 if (line.startsWith("SatID=")) {
@@ -80,19 +81,19 @@ public class Risat1ProductReaderPlugIn implements ProductReaderPlugIn {
         return null;
     }
 
-    private static File findMetadataFile(final File folder) {
-        if (folder.isDirectory()) {
-            final File[] fileList = folder.listFiles();
-            File bandMetaFile = null;
+    private static Path findMetadataFile(final Path folder) {
+        if (Files.isDirectory(folder)) {
+            final Collection<Path> fileList = IOHelper.listFiles(folder);
+            Path bandMetaFile = null;
             if (fileList != null) {
-                for (File f : fileList) {
-                    if (f.getName().equals(Risat1Constants.BAND_HEADER_NAME)) {
+                for (Path f : fileList) {
+                    if (f.getFileName().toString().equals(Risat1Constants.BAND_HEADER_NAME)) {
                         bandMetaFile = f;
                         break;
                     }
                     // don't search deeper
-//                    if (f.isDirectory()) {
-//                        final File foundFile = findMetadataFile(f);
+//                    if (Files.isDirectory(f)) {
+//                        final Path foundFile = findMetadataFile(f);
 //                        if (foundFile != null) {
 //                            return foundFile;
 //                        }
@@ -101,7 +102,7 @@ public class Risat1ProductReaderPlugIn implements ProductReaderPlugIn {
             }
             return bandMetaFile;
         } else {
-            return findMetadataFile(folder.getParentFile());
+            return findMetadataFile(folder.getParent());
         }
     }
 
@@ -182,13 +183,11 @@ public class Risat1ProductReaderPlugIn implements ProductReaderPlugIn {
          * @param file the file to be or not be accepted.
          * @return <code>true</code> if given file is accepted by this filter
          */
-        public boolean accept(final File file) {
+        public boolean accept(final Path file) {
             if (super.accept(file)) {
-                final String name = file.getName().toUpperCase();
-                if (file.isDirectory() ||
-                        (name.startsWith(Risat1Constants.BAND_HEADER_NAME.toUpperCase()))) {
-                    return true;
-                }
+                final String name = file.getFileName().toString().toUpperCase();
+                return Files.isDirectory(file) ||
+                        (name.startsWith(Risat1Constants.BAND_HEADER_NAME.toUpperCase()));
             }
             return false;
         }

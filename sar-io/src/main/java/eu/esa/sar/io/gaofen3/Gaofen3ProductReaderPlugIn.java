@@ -21,7 +21,6 @@ import org.esa.snap.core.util.io.SnapFileFilter;
 import org.esa.snap.engine_utilities.gpf.ReaderUtils;
 import org.esa.snap.engine_utilities.util.ZipUtils;
 
-import java.io.File;
 import java.nio.file.Path;
 import java.util.Locale;
 
@@ -36,7 +35,7 @@ public class Gaofen3ProductReaderPlugIn implements SARProductReaderPlugIn {
     private static final String RPC_EXT = ".rpc";
 
     private static final String PLUGIN_DESCRIPTION = "Gaofen-3/3B/3C Product Format";
-    private static final Class[] VALID_INPUT_TYPES = new Class[]{Path.class, File.class, String.class};
+    private static final Class[] VALID_INPUT_TYPES = new Class[]{Path.class, Path.class, String.class};
 
     /**
      * Checks whether the given object is an acceptable input for this product reader and if so, the method checks if it

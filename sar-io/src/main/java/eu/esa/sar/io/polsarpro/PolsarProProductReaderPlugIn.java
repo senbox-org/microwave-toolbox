@@ -15,11 +15,13 @@
  */
 package eu.esa.sar.io.polsarpro;
 
+import com.bc.ceres.core.runtime.internal.IOHelper;
 import org.esa.snap.core.dataio.DecodeQualification;
 import org.esa.snap.core.dataio.ProductReader;
 import org.esa.snap.dataio.envi.EnviProductReaderPlugIn;
 
-import java.io.File;
+import java.nio.file.Path;
+import java.util.Collection;
 import java.util.Locale;
 
 public class PolsarProProductReaderPlugIn extends EnviProductReaderPlugIn {
@@ -43,17 +45,16 @@ public class PolsarProProductReaderPlugIn extends EnviProductReaderPlugIn {
 
     @Override
     public DecodeQualification getDecodeQualification(Object input) {
-        if (input instanceof File) {
-            final File selectedFile = (File) input;
-            final String fname = selectedFile.getName().toLowerCase();
+        if (input instanceof Path selectedFile) {
+            final String fname = selectedFile.getFileName().toString().toLowerCase();
             if (fname.equals("config.txt") || fname.endsWith("bin.hdr")) {
-                final File folder = selectedFile.getParentFile();
-                final File[] files = folder.listFiles();
+                final Path folder = selectedFile.getParent();
+                final Collection<Path> files = IOHelper.listFiles(folder);
                 if (files != null) {
                     boolean hasConfigFile = false;
                     boolean hasHeaderFile = false;
-                    for (File file : files) {
-                        final String name = file.getName().toLowerCase();
+                    for (Path file : files) {
+                        final String name = file.getFileName().toString().toLowerCase();
                         if (name.equals("config.txt")) {
                             hasConfigFile = true;
                         } else if (name.endsWith("bin.hdr")) {

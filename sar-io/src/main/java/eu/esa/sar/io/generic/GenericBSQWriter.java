@@ -24,14 +24,15 @@ import org.esa.snap.core.datamodel.ProductData;
 import org.esa.snap.core.datamodel.ProductNode;
 import org.esa.snap.core.datamodel.VirtualBand;
 import org.esa.snap.core.util.Guardian;
+import org.esa.snap.core.util.ImageUtils;
+import org.esa.snap.core.util.ProductUtils;
 import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import org.esa.snap.engine_utilities.datamodel.metadata.AbstractMetadataIO;
 
-import javax.imageio.stream.FileImageOutputStream;
 import javax.imageio.stream.ImageOutputStream;
-import java.io.File;
 import java.io.IOException;
 import java.nio.ByteOrder;
+import java.nio.file.Path;
 
 
 public class GenericBSQWriter extends AbstractProductWriter {
@@ -63,14 +64,9 @@ public class GenericBSQWriter extends AbstractProductWriter {
     protected void writeProductNodesImpl() throws IOException {
 
 //        _outputStream = null;
-        final File file;
-        if (getOutput() instanceof String) {
-            file = new File((String) getOutput());
-        } else {
-            file = (File) getOutput();
-        }
+        final Path file = ProductUtils.getProductPath(getOutput());
 
-        _outputStream = new FileImageOutputStream(file);
+        _outputStream = ImageUtils.getImageOutputStream(file);
         // Default to nativeOrder
         _outputStream.setByteOrder(ByteOrder.nativeOrder());
 

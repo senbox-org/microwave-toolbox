@@ -16,6 +16,7 @@
 package eu.esa.sar.io.imageio;
 
 import com.bc.ceres.core.ProgressMonitor;
+import com.bc.ceres.core.runtime.internal.IOHelper;
 import org.esa.snap.core.dataio.AbstractProductWriter;
 import org.esa.snap.core.dataio.ProductWriterPlugIn;
 import org.esa.snap.core.datamodel.Band;
@@ -23,6 +24,7 @@ import org.esa.snap.core.datamodel.MetadataElement;
 import org.esa.snap.core.datamodel.ProductData;
 import org.esa.snap.core.datamodel.ProductNode;
 import org.esa.snap.core.datamodel.VirtualBand;
+import org.esa.snap.core.util.io.FileUtils;
 import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import org.esa.snap.engine_utilities.datamodel.metadata.AbstractMetadataIO;
 import org.esa.snap.engine_utilities.gpf.ReaderUtils;
@@ -34,7 +36,7 @@ import javax.imageio.ImageWriter;
 import javax.imageio.stream.ImageOutputStream;
 import javax.media.jai.PlanarImage;
 import javax.media.jai.RasterFactory;
-import java.awt.*;
+import java.awt.Point;
 import java.awt.image.BufferedImage;
 import java.awt.image.ColorModel;
 import java.awt.image.DataBuffer;
@@ -42,15 +44,16 @@ import java.awt.image.DataBufferInt;
 import java.awt.image.RenderedImage;
 import java.awt.image.SampleModel;
 import java.awt.image.WritableRaster;
-import java.io.File;
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Hashtable;
 import java.util.Iterator;
 
 
 public class ImageIOWriter extends AbstractProductWriter {
 
-    private File file;
+    private Path file;
     private ImageOutputStream _outputStream;
     private ImageWriter writer;
     private String format = "";
@@ -84,17 +87,17 @@ public class ImageIOWriter extends AbstractProductWriter {
     protected void writeProductNodesImpl() throws IOException {
         _outputStream = null;
 
-        file = ReaderUtils.getPathFromInput(getOutput()).toFile();
+        file = ReaderUtils.getPathFromInput(getOutput());
         // ensure extension //todo this should not be done here
-        if (!file.getName().toLowerCase().endsWith(format.toLowerCase())) {
-            file = new File(file.getAbsolutePath() + '.' + format.toLowerCase());
+        if (!file.getFileName().toString().toLowerCase().endsWith(format.toLowerCase())) {
+            file = FileUtils.exchangeExtension(file, format.toLowerCase());
         }
 
         final Iterator<ImageWriter> writerList = ImageIO.getImageWritersBySuffix(format);
         writer = writerList.next();
 
-        if(!file.getParentFile().exists()) {
-            file.getParentFile().mkdirs();
+        if(!Files.exists(file.getParent())) {
+            IOHelper.createDirectories(file.getParent());
         }
         _outputStream = ImageIO.createImageOutputStream(file);
         writer.setOutput(_outputStream);
@@ -141,7 +144,7 @@ public class ImageIOWriter extends AbstractProductWriter {
                                                             sourceBand.getRasterWidth(), sourceBand.getRasterHeight());
                     //writer.write(img);
                     //writer.write(null, new IIOImage(img, null, null), param);
-                    //ImageIO.write(img, format, file);         */
+                    //ImageUtils.writeImage(img, format, file);         */
 
                 writer.write(null, new IIOImage(sourceBand.getSourceImage(), null, null), param);
             }

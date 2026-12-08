@@ -34,7 +34,7 @@ import org.esa.snap.engine_utilities.gpf.ReaderUtils;
 
 import javax.imageio.stream.ImageInputStream;
 import java.awt.*;
-import java.io.File;
+import java.nio.file.Path;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -62,7 +62,7 @@ public class Risat1ProductDirectory extends PropertyMapProductDirectory {
     private static final RisatCeosProductReaderPlugIn ceosPlugIn = new RisatCeosProductReaderPlugIn();
     private List<Product> bandProductList = new ArrayList<>();
 
-    public Risat1ProductDirectory(final File headerFile) {
+    public Risat1ProductDirectory(final Path headerFile) {
         super(headerFile);
     }
 
@@ -92,7 +92,7 @@ public class Risat1ProductDirectory extends PropertyMapProductDirectory {
 
                 if (!isCompressed()) {
                     final ProductReader geoTiffReader = geoTiffPlugIn.createReaderInstance();
-                    Product bProduct = geoTiffReader.readProductNodes(new File(getBaseDir(), imgPath), null);
+                    Product bProduct = geoTiffReader.readProductNodes(getBaseDir().resolve(imgPath), null);
                     bandProductList.add(bProduct);
                 }
 
@@ -109,7 +109,7 @@ public class Risat1ProductDirectory extends PropertyMapProductDirectory {
             }
         } else if (name.endsWith(".001") && name.contains("vdf_")) {
             final ProductReader ceosReader = ceosPlugIn.createReaderInstance();
-            Product bProduct = ceosReader.readProductNodes(new File(getBaseDir(), imgPath), null);
+            Product bProduct = ceosReader.readProductNodes(getBaseDir().resolve(imgPath), null);
             int idx = imgPath.indexOf("scene_") + 6;
             String pol = imgPath.substring(idx, idx + 2);
             bProduct.setName(bProduct.getName() + "_" + pol);
@@ -616,8 +616,8 @@ public class Risat1ProductDirectory extends PropertyMapProductDirectory {
         slantRangeGrid.setUnit(Unit.NANOSECONDS);
     }
 
-    private Angles readGridFile(final File file) throws Exception {
-        final List<String> fileContent = new ArrayList<>(Files.readAllLines(file.toPath(), StandardCharsets.UTF_8));
+    private Angles readGridFile(final Path file) throws Exception {
+        final List<String> fileContent = new ArrayList<>(Files.readAllLines(file, StandardCharsets.UTF_8));
         final Angles angles = new Angles();
 
         for (final String line : fileContent) {

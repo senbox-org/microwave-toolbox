@@ -8,7 +8,7 @@ import org.esa.snap.core.dataio.ProductReader;
 import org.esa.snap.core.util.io.SnapFileFilter;
 import org.esa.snap.engine_utilities.gpf.ReaderUtils;
 
-import java.io.File;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Locale;
 
@@ -23,7 +23,7 @@ public class IceyeProductReaderPlugIn implements SARProductReaderPlugIn {
     private static final String PRODUCT_FORMAT = "ICEYE";
 
     private static final String PLUGIN_DESCRIPTION = "ICEYE Product Format";
-    private static final Class[] VALID_INPUT_TYPES = new Class[]{Path.class, File.class, String.class};
+    private static final Class[] VALID_INPUT_TYPES = new Class[]{Path.class, Path.class, String.class};
 
     /**
      * Validate file extension and start
@@ -39,10 +39,10 @@ public class IceyeProductReaderPlugIn implements SARProductReaderPlugIn {
             }
             // For XML files, only claim if a matching .h5 file exists
             if (fileName.endsWith(".XML")) {
-                final File xmlFile = path.toFile();
-                final File h5File = new File(xmlFile.getParent(),
-                        xmlFile.getName().substring(0, xmlFile.getName().lastIndexOf('.')) + ".h5");
-                if (h5File.exists()) {
+                final Path xmlFile = path;
+                final Path h5File = xmlFile.getParent().resolve(
+                        xmlFile.getFileName().toString().substring(0, xmlFile.getFileName().toString().lastIndexOf('.')) + ".h5");
+                if (Files.exists(h5File)) {
                     return DecodeQualification.INTENDED;
                 }
             }

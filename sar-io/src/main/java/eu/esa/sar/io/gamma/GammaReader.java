@@ -16,6 +16,7 @@
 package eu.esa.sar.io.gamma;
 
 import com.bc.ceres.core.ProgressMonitor;
+import com.bc.ceres.core.runtime.internal.IOHelper;
 import eu.esa.sar.commons.io.SARReader;
 import eu.esa.sar.io.gamma.header.Header;
 import org.esa.snap.core.dataio.ProductReaderPlugIn;
@@ -31,11 +32,11 @@ import org.esa.snap.engine_utilities.gpf.ReaderUtils;
 
 import javax.imageio.stream.ImageInputStream;
 import java.io.BufferedReader;
-import java.io.File;
 import java.io.IOException;
-import java.nio.file.Path;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -55,10 +56,9 @@ public class GammaReader extends SARReader {
     }
 
     protected Product readProductNodesImpl() throws IOException {
-        final Path inputParPath = getPathFromInput(getInput());
-        final File inputParFile = inputParPath.toFile();
+        final Path inputParFile = getPathFromInput(getInput());
 
-        try (BufferedReader headerReader = Files.newBufferedReader(inputParPath)) {
+        try (BufferedReader headerReader = Files.newBufferedReader(inputParFile)) {
             header = new Header(headerReader);
             isComplex = isComplex(inputParFile);
             isCoregistered = isCoregistered(inputParFile);
@@ -72,28 +72,28 @@ public class GammaReader extends SARReader {
             product.getMetadataRoot().addElement(header.getAsMetadata());
 
             final int dataType = getDataType();
-            final File[] imageFiles = findImageFiles(inputParFile);
+            final Path[] imageFiles = findImageFiles(inputParFile);
 
-            for (File imgFile : imageFiles) {
+            for (Path imgFile : imageFiles) {
                 final ImageInputStream inStream = ImageUtils.getImageInputStream(imgFile);
                 inStream.setByteOrder(header.getJavaByteOrder());
 
                 if (isComplex) {
-                    final Band tgtBandI = new Band("i_" + imgFile.getName(), dataType, header.getNumSamples(), header.getNumLines());
+                    final Band tgtBandI = new Band("i_" + imgFile.getFileName(), dataType, header.getNumSamples(), header.getNumLines());
                     tgtBandI.setUnit("real");
                     product.addBand(tgtBandI);
 
-                    final Band tgtBandQ = new Band("q_" + imgFile.getName(), dataType, header.getNumSamples(), header.getNumLines());
+                    final Band tgtBandQ = new Band("q_" + imgFile.getFileName(), dataType, header.getNumSamples(), header.getNumLines());
                     tgtBandQ.setUnit("imaginary");
                     product.addBand(tgtBandQ);
 
                     bandImageInputStreamMap.put(tgtBandI, inStream);
                     bandImageInputStreamMap.put(tgtBandQ, inStream);
 
-                    ReaderUtils.createVirtualIntensityBand(product, tgtBandI, tgtBandQ, imgFile.getName());
-                    ReaderUtils.createVirtualPhaseBand(product, tgtBandI, tgtBandQ, "_" + imgFile.getName());
+                    ReaderUtils.createVirtualIntensityBand(product, tgtBandI, tgtBandQ, imgFile.getFileName().toString());
+                    ReaderUtils.createVirtualPhaseBand(product, tgtBandI, tgtBandQ, "_" + imgFile.getFileName());
                 } else {
-                    final Band tgtBand = new Band(imgFile.getName(), dataType, header.getNumSamples(), header.getNumLines());
+                    final Band tgtBand = new Band(imgFile.getFileName().toString(), dataType, header.getNumSamples(), header.getNumLines());
                     product.addBand(tgtBand);
 
                     bandImageInputStreamMap.put(tgtBand, inStream);
@@ -108,15 +108,15 @@ public class GammaReader extends SARReader {
         }
     }
 
-    private boolean isComplex(final File file) {
-        String name = file.getName().toLowerCase();
+    private boolean isComplex(final Path file) {
+        String name = file.getFileName().toString().toLowerCase();
         name = FileUtils.getFilenameWithoutExtension(name);
         String ext = FileUtils.getExtension(name);
         return ext != null && (ext.endsWith("slc") || ext.endsWith("diff"));
     }
 
-    private boolean isCoregistered(final File file) {
-        String name = file.getName().toLowerCase();
+    private boolean isCoregistered(final Path file) {
+        String name = file.getFileName().toString().toLowerCase();
         name = FileUtils.getFilenameWithoutExtension(name);
         String ext = FileUtils.getExtension(name);
         return ext != null && ext.endsWith("rslc");
@@ -132,22 +132,22 @@ public class GammaReader extends SARReader {
         return ProductData.TYPE_FLOAT32;
     }
 
-    private File[] findImageFiles(final File parFile) {
-        final File[] files = parFile.getParentFile().listFiles();
+    private Path[] findImageFiles(final Path parFile) {
+        final Collection<Path> files = IOHelper.listFiles(parFile.getParent());
         final String baseName = FileUtils.getFilenameWithoutExtension(parFile);
-        final List<File> fileList = new ArrayList<>();
+        final List<Path> fileList = new ArrayList<>();
         if (files != null) {
-            for (File file : files) {
-                if (file.getName().startsWith(baseName) && !file.getName().equals(parFile.getName())) {
+            for (Path file : files) {
+                if (file.getFileName().startsWith(baseName) && !file.getFileName().equals(parFile.getFileName())) {
                     fileList.add(file);
                 }
             }
         }
-        return fileList.toArray(new File[0]);
+        return fileList.toArray(new Path[0]);
     }
 
-    private File getImageFile(final File parFile) {
-        return new File(parFile.getParentFile(), FileUtils.getFilenameWithoutExtension(parFile));
+    private Path getImageFile(final Path parFile) {
+        return parFile.getParent().resolve(FileUtils.getFilenameWithoutExtension(parFile));
     }
 
     private void addGeoCoding(final Product product) {

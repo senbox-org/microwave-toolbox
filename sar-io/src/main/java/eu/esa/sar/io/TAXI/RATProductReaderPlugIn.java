@@ -21,7 +21,7 @@ import org.esa.snap.core.dataio.ProductReaderPlugIn;
 import org.esa.snap.core.util.io.SnapFileFilter;
 import org.esa.snap.engine_utilities.gpf.ReaderUtils;
 
-import java.io.File;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Locale;
 
@@ -63,7 +63,7 @@ public class RATProductReaderPlugIn implements ProductReaderPlugIn {
      * @return an array containing valid input types, never <code>null</code>
      */
     public Class[] getInputTypes() {
-        return new Class[]{File.class};
+        return new Class[]{Path.class};
     }
 
     /**
@@ -130,12 +130,10 @@ public class RATProductReaderPlugIn implements ProductReaderPlugIn {
          * @param file the file to be or not be accepted.
          * @return <code>true</code> if given file is accepted by this filter
          */
-        public boolean accept(final File file) {
+        public boolean accept(final Path file) {
             if (super.accept(file)) {
-                final String name = file.getName().toLowerCase();
-                if (file.isDirectory() || name.endsWith(EXT)) {
-                    return true;
-                }
+                final String name = file.getFileName().toString().toLowerCase();
+                return  (Files.isDirectory(file) || name.endsWith(EXT));
             }
             return false;
         }

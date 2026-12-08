@@ -117,7 +117,7 @@ public class CosmoSkymedNetCDFReader implements CosmoSkymedReader.CosmoReader {
 
         product = new Product(inputPath.getFileName().toString(),
                 productType, rasterWidth, rasterHeight, reader);
-        product.setFileLocation(inputPath.toFile());
+        product.setFileLocation(inputPath);
 
         addMetadataToProduct();
         addBandsToProduct(rasterVariables);
@@ -188,7 +188,7 @@ public class CosmoSkymedNetCDFReader implements CosmoSkymedReader.CosmoReader {
         NetCDFUtils.addAttributes(origMetadataRoot, NetcdfConstants.GLOBAL_ATTRIBUTES_NAME,
                 netcdfFile.getGlobalAttributes());
 
-        addDeliveryNote(origMetadataRoot, product.getFileLocation().getParentFile());
+        addDeliveryNote(origMetadataRoot, product.getFileLocation().getParent());
 
         for (final Variable variable : variableMap.getAll()) {
             NetCDFUtils.addAttributes(origMetadataRoot, variable.getShortName(), variable.getAttributes());
@@ -677,7 +677,7 @@ public class CosmoSkymedNetCDFReader implements CosmoSkymedReader.CosmoReader {
         }
 
         // Fallback: extract from filename
-        final String fileName = product.getFileLocation() != null ? product.getFileLocation().getName().toUpperCase() : "";
+        final String fileName = product.getFileLocation() != null ? product.getFileLocation().getFileName().toString().toUpperCase() : "";
         if (fileName.contains("_HH_")) return "HH";
         if (fileName.contains("_HV_")) return "HV";
         if (fileName.contains("_VH_")) return "VH";

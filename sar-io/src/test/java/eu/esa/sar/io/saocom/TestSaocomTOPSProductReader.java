@@ -22,7 +22,8 @@ import org.esa.snap.core.datamodel.Product;
 import org.junit.Before;
 import org.junit.Test;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 import static org.junit.Assume.assumeTrue;
 
@@ -34,23 +35,23 @@ import static org.junit.Assume.assumeTrue;
 public class TestSaocomTOPSProductReader extends ReaderTest {
 
     //GEC
-    private final static File TS_GEC_QP_MetadataFile = new File(SARTests.inputPathProperty + "/SAR/SAOCOM/TOPSAR/GEC/41363-EOL1CSARSAO1A387058/S1A_OPER_SAR_EOSSP__CORE_L1C_OLF_20191228T014911.xemt");
+    private final static Path TS_GEC_QP_MetadataFile = Path.of(SARTests.inputPathProperty + "/SAR/SAOCOM/TOPSAR/GEC/41363-EOL1CSARSAO1A387058/S1A_OPER_SAR_EOSSP__CORE_L1C_OLF_20191228T014911.xemt");
 
     //DI
-    private final static File TS_DI_QP_MetadataFile = new File(SARTests.inputPathProperty + "/SAR/SAOCOM/TOPSAR/DI/42029-EOL1BSARSAO1A390515/S1A_OPER_SAR_EOSSP__CORE_L1B_OLF_20191228T014903.xemt");
+    private final static Path TS_DI_QP_MetadataFile = Path.of(SARTests.inputPathProperty + "/SAR/SAOCOM/TOPSAR/DI/42029-EOL1BSARSAO1A390515/S1A_OPER_SAR_EOSSP__CORE_L1B_OLF_20191228T014903.xemt");
 
     //SLC
-    private final static File TS_SLC_QP_MetadataFile = new File(SARTests.inputPathProperty + "/SAR/SAOCOM/TOPSAR/SLC/41365-EOL1ASARSAO1A387069/S1A_OPER_SAR_EOSSP__CORE_L1A_OLF_20191228T014855.xemt");
+    private final static Path TS_SLC_QP_MetadataFile = Path.of(SARTests.inputPathProperty + "/SAR/SAOCOM/TOPSAR/SLC/41365-EOL1ASARSAO1A387069/S1A_OPER_SAR_EOSSP__CORE_L1A_OLF_20191228T014855.xemt");
 
 
     @Before
     public void setUp() {
         // If the file does not exist: the test will be ignored
-        assumeTrue(TS_GEC_QP_MetadataFile + " not found", TS_GEC_QP_MetadataFile.exists());
+        assumeTrue(TS_GEC_QP_MetadataFile + " not found", Files.exists(TS_GEC_QP_MetadataFile));
 
-        assumeTrue(TS_DI_QP_MetadataFile + " not found", TS_DI_QP_MetadataFile.exists());
+        assumeTrue(TS_DI_QP_MetadataFile + " not found", Files.exists(TS_DI_QP_MetadataFile));
 
-        assumeTrue(TS_SLC_QP_MetadataFile + " not found", TS_SLC_QP_MetadataFile.exists());
+        assumeTrue(TS_SLC_QP_MetadataFile + " not found", Files.exists(TS_SLC_QP_MetadataFile));
     }
 
     public TestSaocomTOPSProductReader() {
@@ -59,7 +60,7 @@ public class TestSaocomTOPSProductReader extends ReaderTest {
 
     @Test
     public void testReadTS_GEC_QP_Metadata2() throws Exception {
-        Product prod = testReader(TS_GEC_QP_MetadataFile.toPath());
+        Product prod = testReader(TS_GEC_QP_MetadataFile);
 
         final ProductValidator validator = new ProductValidator(prod);
         validator.validateProduct();
@@ -70,7 +71,7 @@ public class TestSaocomTOPSProductReader extends ReaderTest {
 
     @Test
     public void testReadTS_DI_QP_FolderMetadata() throws Exception {
-        Product prod = testReader(TS_DI_QP_MetadataFile.toPath());
+        Product prod = testReader(TS_DI_QP_MetadataFile);
 
         final ProductValidator validator = new ProductValidator(prod);
         validator.validateProduct();
@@ -81,7 +82,7 @@ public class TestSaocomTOPSProductReader extends ReaderTest {
 
     @Test
     public void testReadTS_SLC_QP_FolderMetadata() throws Exception {
-        Product prod = testReader(TS_SLC_QP_MetadataFile.toPath());
+        Product prod = testReader(TS_SLC_QP_MetadataFile);
 
         final ProductValidator validator = new ProductValidator(prod);
         validator.validateProduct();

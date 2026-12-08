@@ -16,6 +16,7 @@
 package eu.esa.sar.io.kompsat5;
 
 import com.bc.ceres.core.ProgressMonitor;
+import com.bc.ceres.core.runtime.internal.IOHelper;
 import org.esa.snap.core.datamodel.Band;
 import org.esa.snap.core.datamodel.Product;
 import org.esa.snap.core.datamodel.ProductData;
@@ -27,16 +28,17 @@ import org.esa.snap.engine_utilities.datamodel.metadata.AbstractMetadataIO;
 import org.jdom2.Document;
 import org.jdom2.Element;
 
-import java.io.File;
+import java.nio.file.Path;
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.Collection;
 
 /**
  * Created by luis on 12/08/2016.
  */
 public interface K5Format {
 
-    Product open(final File inputFile) throws IOException;
+    Product open(final Path inputFile) throws IOException;
 
     void close() throws IOException;
 
@@ -47,12 +49,12 @@ public interface K5Format {
 
     default void addAuxXML(final Product product) {
         try {
-            final File folder = product.getFileLocation().getParentFile();
-            File dnFile = null;
-            final File[] files = folder.listFiles();
+            final Path folder = product.getFileLocation().getParent();
+            Path dnFile = null;
+            final Collection<Path> files = IOHelper.listFiles(folder);
             if (files != null) {
-                for (File f : files) {
-                    final String name = f.getName().toLowerCase();
+                for (Path f : files) {
+                    final String name = f.getFileName().toString().toLowerCase();
                     if (name.endsWith("_aux.xml")) {
                         dnFile = f;
                         break;

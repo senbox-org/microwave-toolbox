@@ -22,7 +22,8 @@ import org.esa.snap.core.datamodel.Product;
 import org.junit.Before;
 import org.junit.Test;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 import static org.junit.Assume.assumeTrue;
 
@@ -33,8 +34,8 @@ import static org.junit.Assume.assumeTrue;
  */
 public class TestRisat1ProductReader extends ReaderTest {
 
-    private final static File inputCEOSFolder = new File(TestData.inputSAR  + "RISAT1/FRS-1/9441sd1_s33_GroundRange");
-    private final static File inputCEOSMetaXML = new File(TestData.inputSAR + "RISAT1/FRS-1/9441sd1_s33_GroundRange/BAND_META.txt");
+    private final static Path inputCEOSFolder = Path.of(TestData.inputSAR  + "RISAT1/FRS-1/9441sd1_s33_GroundRange");
+    private final static Path inputCEOSMetaXML = Path.of(TestData.inputSAR + "RISAT1/FRS-1/9441sd1_s33_GroundRange/BAND_META.txt");
 
     public TestRisat1ProductReader() {
         super(new Risat1ProductReaderPlugIn());
@@ -43,13 +44,13 @@ public class TestRisat1ProductReader extends ReaderTest {
     @Before
     public void setUp() {
         // If any of the file does not exist: the test will be ignored
-        assumeTrue(inputCEOSFolder + " not found", inputCEOSFolder.exists());
-        assumeTrue(inputCEOSMetaXML + " not found", inputCEOSMetaXML.exists());
+        assumeTrue(inputCEOSFolder + " not found", Files.exists(inputCEOSFolder));
+        assumeTrue(inputCEOSMetaXML + " not found", Files.exists(inputCEOSMetaXML));
     }
 
     @Test
     public void testOpeningCEOSFolder() throws Exception {
-        Product prod = testReader(inputCEOSFolder.toPath());
+        Product prod = testReader(inputCEOSFolder);
 
         final ProductValidator validator = new ProductValidator(prod);
         validator.validateProduct();
@@ -60,7 +61,7 @@ public class TestRisat1ProductReader extends ReaderTest {
 
     @Test
     public void testOpeningCEOSMetadata() throws Exception {
-        Product prod = testReader(inputCEOSMetaXML.toPath());
+        Product prod = testReader(inputCEOSMetaXML);
 
         final ProductValidator validator = new ProductValidator(prod);
         validator.validateProduct();

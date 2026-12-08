@@ -21,7 +21,7 @@ import org.esa.snap.core.dataio.ProductReaderPlugIn;
 import org.esa.snap.core.util.io.SnapFileFilter;
 import org.esa.snap.engine_utilities.gpf.ReaderUtils;
 
-import java.io.File;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Locale;
 
@@ -128,10 +128,10 @@ public class TerraSarXProductReaderPlugIn implements ProductReaderPlugIn {
          * @param file the file to be or not be accepted.
          * @return <code>true</code> if given file is accepted by this filter
          */
-        public boolean accept(final File file) {
+        public boolean accept(final Path file) {
             if (super.accept(file)) {
-                final String name = file.getName().toUpperCase();
-                if (file.isDirectory())
+                final String name = file.getFileName().toString().toUpperCase();
+                if (Files.isDirectory(file))
                     return true;
                 for (String header : TerraSarXConstants.HEADER_PREFIX) {
                     if (name.startsWith(header) && name.toLowerCase().endsWith(TerraSarXConstants.METADATA_EXT)) {

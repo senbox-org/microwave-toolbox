@@ -20,7 +20,13 @@ import eu.esa.sar.commons.io.JSONProductDirectory;
 import eu.esa.sar.commons.io.SARReader;
 import eu.esa.sar.io.geotiffxml.GeoTiffUtils;
 import org.esa.snap.core.dataio.ProductReader;
-import org.esa.snap.core.datamodel.*;
+import org.esa.snap.core.datamodel.Band;
+import org.esa.snap.core.datamodel.CrsGeoCoding;
+import org.esa.snap.core.datamodel.MetadataAttribute;
+import org.esa.snap.core.datamodel.MetadataElement;
+import org.esa.snap.core.datamodel.Product;
+import org.esa.snap.core.datamodel.ProductData;
+import org.esa.snap.core.datamodel.TiePointGrid;
 import org.esa.snap.core.util.ImageUtils;
 import org.esa.snap.core.util.ProductUtils;
 import org.esa.snap.core.util.SystemUtils;
@@ -34,10 +40,11 @@ import org.geotools.referencing.CRS;
 import org.opengis.referencing.crs.CoordinateReferenceSystem;
 
 import javax.imageio.stream.ImageInputStream;
-import java.awt.*;
-import java.io.File;
+import java.awt.Dimension;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.text.DateFormat;
 import java.util.Map;
 
@@ -58,10 +65,10 @@ public class CapellaProductDirectory extends JSONProductDirectory {
     private static final GeoTiffProductReaderPlugIn geoTiffPlugIn = new GeoTiffProductReaderPlugIn();
     private final DateFormat standardDateFormat = ProductData.UTC.createDateFormat("yyyy-MM-dd HH:mm:ss");
 
-    public CapellaProductDirectory(final File inputFile) {
+    public CapellaProductDirectory(final Path inputFile) {
         super(inputFile);
 
-        productName = inputFile.getName().replace("_extended.json", "");
+        productName = inputFile.getFileName().toString().replace("_extended.json", "");
     }
 
     @Override
@@ -199,8 +206,8 @@ public class CapellaProductDirectory extends JSONProductDirectory {
             try {
                 ImageInputStream imgStream = null;
                 if(!productDir.isCompressed()) {
-                    File file = productDir.getFile(imgPath);
-                    if (file.exists() && file.length() > 0) {
+                    final Path file = productDir.getFile(imgPath);
+                    if (Files.exists(file) && Files.size(file) > 0) {
                         imgStream = ImageUtils.getImageInputStream(file);
                     }
                 } else {

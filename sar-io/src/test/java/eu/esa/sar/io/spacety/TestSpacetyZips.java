@@ -25,7 +25,8 @@ import org.junit.Ignore;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 import static org.junit.Assume.assumeTrue;
 
@@ -38,31 +39,31 @@ import static org.junit.Assume.assumeTrue;
 @Ignore
 public class TestSpacetyZips extends ReaderTest {
 
-    final static File slc_sp1_zip = new File(SARTests.inputPathProperty +
+    final static Path slc_sp1_zip = Path.of(SARTests.inputPathProperty +
             "/SAR/Spacety/SLC/BC1_SP_SLC_1SSV_20210405T201755_000480_0001E0.zip");
 
-    final static File slc_sm1_zip = new File(SARTests.inputPathProperty +
+    final static Path slc_sm1_zip = Path.of(SARTests.inputPathProperty +
             "/SAR/Spacety/SLC/BC1_SM_SLC_1SSV_20210324T214340_000394_00018A.zip");
-    final static File slc_sm2_zip = new File(SARTests.inputPathProperty +
+    final static Path slc_sm2_zip = Path.of(SARTests.inputPathProperty +
             "/SAR/Spacety/SLC/BC1_SM_SLC_1SSV_20210327T145357_000411_00019B.zip");
 
-    final static File l2_sm_zip = new File(SARTests.inputPathProperty +
+    final static Path l2_sm_zip = Path.of(SARTests.inputPathProperty +
             "/SAR/Spacety/Level2/BC1_SM_ORG_2SSV_20210606T100859_000963_0003C3.zip");
-    final static File l2_sp_zip = new File(SARTests.inputPathProperty +
+    final static Path l2_sp_zip = Path.of(SARTests.inputPathProperty +
             "/SAR/Spacety/Level2/BC1_SP_ORG_2SSV_20210521T082626_000804_000324.zip");
 
-    final static File slc_ns1_zip = new File(SARTests.inputPathProperty +
+    final static Path slc_ns1_zip = Path.of(SARTests.inputPathProperty +
             "/SAR/Spacety/SLC/BC1_NS_SLC_1SSV_20210326T012419_000395_00018B.zip");
 
     @Before
     public void setUp() {
         // If the file does not exist: the test will be ignored
-        assumeTrue(slc_sp1_zip + " not found", slc_sp1_zip.exists());
+        assumeTrue(slc_sp1_zip + " not found", Files.exists(slc_sp1_zip));
 
-        assumeTrue(l2_sm_zip + " not found", l2_sm_zip.exists());
-        assumeTrue(l2_sp_zip + " not found", l2_sp_zip.exists());
+        assumeTrue(l2_sm_zip + " not found", Files.exists(l2_sm_zip));
+        assumeTrue(l2_sp_zip + " not found", Files.exists(l2_sp_zip));
 
-        assumeTrue(slc_ns1_zip + " not found", slc_ns1_zip.exists());
+        assumeTrue(slc_ns1_zip + " not found", Files.exists(slc_ns1_zip));
     }
 
     public TestSpacetyZips() {
@@ -71,7 +72,7 @@ public class TestSpacetyZips extends ReaderTest {
 
     @Test
     public void testOpeningZip_SP1() throws Exception {
-        try(Product prod = testReader(slc_sp1_zip.toPath())) {
+        try(Product prod = testReader(slc_sp1_zip)) {
 
             final ProductValidator validator = new ProductValidator(prod);
             validator.validateProduct();
@@ -83,7 +84,7 @@ public class TestSpacetyZips extends ReaderTest {
 
     @Test
     public void testOpeningZip_SM1() throws Exception {
-        try(Product prod = testReader(slc_sm1_zip.toPath())) {
+        try(Product prod = testReader(slc_sm1_zip)) {
 
             final ProductValidator validator = new ProductValidator(prod);
             validator.validateProduct();
@@ -95,7 +96,7 @@ public class TestSpacetyZips extends ReaderTest {
 
     @Test
     public void testOpeningZip_SM2() throws Exception {
-        try(Product prod = testReader(slc_sm2_zip.toPath())) {
+        try(Product prod = testReader(slc_sm2_zip)) {
 
             final ProductValidator validator = new ProductValidator(prod);
             validator.validateProduct();
@@ -107,7 +108,7 @@ public class TestSpacetyZips extends ReaderTest {
 
     @Test
     public void testOpeningZip_NS1() throws Exception {
-        try(Product prod = testReader(slc_ns1_zip.toPath())) {
+        try(Product prod = testReader(slc_ns1_zip)) {
 
             final ProductValidator validator = new ProductValidator(prod);
             validator.validateProduct();

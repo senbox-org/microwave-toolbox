@@ -49,6 +49,8 @@ import javax.imageio.stream.FileCacheImageInputStream;
 import javax.imageio.stream.ImageInputStream;
 import java.awt.Dimension;
 import java.io.*;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.text.DateFormat;
 import java.util.HashMap;
 import java.util.Map;
@@ -67,7 +69,7 @@ public class Sentinel1Level1Directory extends XMLProductDirectory implements Sen
 
     private final static Double NoDataValue = 0.0;//-9999.0;
 
-    public Sentinel1Level1Directory(final File inputFile) {
+    public Sentinel1Level1Directory(final Path inputFile) {
         super(inputFile);
     }
 
@@ -105,7 +107,7 @@ public class Sentinel1Level1Directory extends XMLProductDirectory implements Sen
         final long maxMemory = Runtime.getRuntime().maxMemory() / 1024 / 1024;
         if(isSLC && maxMemory < 8192L) {
             SystemUtils.LOG.info("Less than 8K RAM. Using FileCacheImageInputStream");
-            return new FileCacheImageInputStream(inStream, ImageIOFile.createCacheDir());
+            return new FileCacheImageInputStream(inStream, ImageIOFile.createCacheDir().toFile());
         }
         return ImageIOFile.createImageInputStream(inStream, bandDimensions);
     }
@@ -234,9 +236,9 @@ public class Sentinel1Level1Directory extends XMLProductDirectory implements Sen
     private void addProductInfoJSON(final MetadataElement origProdRoot) throws IOException {
         if(productDir.exists("productInfo.json")) {
             try {
-                final File productInfoFile = productDir.getFile("productInfo.json");
-                if(productInfoFile.length() > 0) {
-                    final BufferedReader streamReader = new BufferedReader(new FileReader(productInfoFile.getPath()));
+                final Path productInfoFile = productDir.getFile("productInfo.json");
+                if (Files.size(productInfoFile) > 0) {
+                    final BufferedReader streamReader = Files.newBufferedReader(productInfoFile);
                     final JSONParser parser = new JSONParser();
                     final JSONObject json = (JSONObject) parser.parse(streamReader);
                     json.remove("filenameMap");

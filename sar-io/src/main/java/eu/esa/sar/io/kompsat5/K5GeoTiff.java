@@ -16,6 +16,7 @@
 package eu.esa.sar.io.kompsat5;
 
 import com.bc.ceres.core.ProgressMonitor;
+import com.bc.ceres.core.runtime.internal.IOHelper;
 import eu.esa.sar.commons.io.SARReader;
 import org.esa.snap.core.dataio.ProductIO;
 import org.esa.snap.core.dataio.ProductReader;
@@ -33,11 +34,12 @@ import org.esa.snap.engine_utilities.gpf.ReaderUtils;
 import org.jdom2.Document;
 import org.jdom2.Element;
 
-import java.io.File;
+import java.nio.file.Path;
 import java.io.IOException;
 import java.io.InputStream;
 import java.text.DateFormat;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 
@@ -59,7 +61,7 @@ public class K5GeoTiff implements K5Format {
         geoTiffReader = ProductIO.getProductReader("GeoTiff");
     }
 
-    public Product open(final File inputFile) throws IOException {
+    public Product open(final Path inputFile) throws IOException {
         // change addExtraBands to setProduct
 //      addExtraBands(inputFile, product);
         setProduct(inputFile);
@@ -78,12 +80,12 @@ public class K5GeoTiff implements K5Format {
     }
 
     // change method : addExtraBands to setProduct
-    private void setProduct(final File inputFile) throws IOException {
+    private void setProduct(final Path inputFile) throws IOException {
         final HashMap<String, Band[]> polarizationGroupedBands = new HashMap<>();
-        final File[] files = inputFile.getParentFile().listFiles();
+        final Collection<Path> files = IOHelper.listFiles(inputFile.getParent());
         if (files != null) {
-            for (final File file : files) {
-                final String name = file.getName().toUpperCase();
+            for (final Path file : files) {
+                final String name = file.getFileName().toString().toUpperCase();
                 if (name.contains("I_SCS") || name.contains("I_01_SCS")) {
                     final String polarization = getPolarization(name);
                     product = geoTiffReader.readProductNodes(file, null);
@@ -97,8 +99,8 @@ public class K5GeoTiff implements K5Format {
                     bandI.setNoDataValue(0);
                     bandI.setUnit(Unit.REAL);
 
-                    for (File f : files) {
-                        final String fname = f.getName().toUpperCase();
+                    for (Path f : files) {
+                        final String fname = f.getFileName().toString().toUpperCase();
                         if (fname.contains("Q_SCS") || fname.contains("Q_01_SCS")) {
                             final Product productQ = ProductIO.readProduct(f, "GeoTiff");
                             final Band bandQ = productQ.getBandAt(0);
@@ -139,12 +141,12 @@ public class K5GeoTiff implements K5Format {
         try {
             //addAuxXML(product);
 
-            final File folder = product.getFileLocation().getParentFile();
-            File dnFile = null;
-            final File[] files = folder.listFiles();
+            final Path folder = product.getFileLocation().getParent();
+            Path dnFile = null;
+            final Collection<Path> files = IOHelper.listFiles(folder);
             if (files != null) {
-                for (File f : files) {
-                    final String name = f.getName().toLowerCase();
+                for (Path f : files) {
+                    final String name = f.getFileName().toString().toLowerCase();
                     if (name.endsWith("_aux.xml")) {
                         dnFile = f;
                         break;
