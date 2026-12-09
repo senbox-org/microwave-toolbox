@@ -16,11 +16,15 @@
 package eu.esa.sar.calibration.gpf.calibrators;
 
 import com.bc.ceres.core.ProgressMonitor;
-import org.apache.commons.math3.util.FastMath;
 import eu.esa.sar.calibration.gpf.support.BaseCalibrator;
 import eu.esa.sar.calibration.gpf.support.Calibrator;
+import org.apache.commons.math3.util.FastMath;
 import org.esa.snap.core.dataio.ProductIO;
-import org.esa.snap.core.datamodel.*;
+import org.esa.snap.core.datamodel.Band;
+import org.esa.snap.core.datamodel.MetadataElement;
+import org.esa.snap.core.datamodel.Product;
+import org.esa.snap.core.datamodel.ProductData;
+import org.esa.snap.core.datamodel.TiePointGrid;
 import org.esa.snap.core.gpf.Operator;
 import org.esa.snap.core.gpf.OperatorException;
 import org.esa.snap.core.gpf.Tile;
@@ -32,8 +36,9 @@ import org.esa.snap.engine_utilities.gpf.ReaderUtils;
 import org.esa.snap.engine_utilities.gpf.TileIndex;
 import org.esa.snap.engine_utilities.util.Maths;
 
-import java.awt.*;
-import java.io.File;
+import java.awt.Rectangle;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.text.DateFormat;
 import java.util.HashMap;
 import java.util.Map;
@@ -80,7 +85,7 @@ public class TerraSARXCalibrator extends BaseCalibrator implements Calibrator {
     /**
      * Set external auxiliary file.
      */
-    public void setExternalAuxFile(File file) throws OperatorException {
+    public void setExternalAuxFile(Path file) throws OperatorException {
         if (file != null) {
             throw new OperatorException("TerraSARXCalibrator: No external auxiliary file should be selected for TerraSAR-X product");
         }
@@ -312,10 +317,10 @@ public class TerraSARXCalibrator extends BaseCalibrator implements Calibrator {
                 return;
             }
 
-            File sourceGIMFile =
-                    new File(sourceProduct.getFileLocation().getParentFile(), "AUXRASTER" + File.separator + "GIM.tif");
+            final Path sourceGIMFile =
+                    sourceProduct.getFileLocation().getParent().resolve("AUXRASTER").resolve("GIM.tif");
 
-            if (sourceGIMFile.exists()) {
+            if (Files.exists(sourceGIMFile)) {
                 sourceGIMProduct = ProductIO.readProduct(sourceGIMFile);
             } else {
                 useIncidenceAngleFromGIM = false;

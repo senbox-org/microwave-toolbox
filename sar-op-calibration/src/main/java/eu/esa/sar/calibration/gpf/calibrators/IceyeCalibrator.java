@@ -31,7 +31,7 @@ import org.esa.snap.engine_utilities.gpf.OperatorUtils;
 import org.esa.snap.engine_utilities.gpf.TileIndex;
 
 import java.awt.*;
-import java.io.File;
+import java.nio.file.Path;
 
 /**
  * Calibration for ICEYE products.
@@ -62,7 +62,7 @@ public class IceyeCalibrator extends BaseCalibrator implements Calibrator {
     /**
      * Set external auxiliary file.
      */
-    public void setExternalAuxFile(File file) throws OperatorException {
+    public void setExternalAuxFile(Path file) throws OperatorException {
         if (file != null) {
             throw new OperatorException("No external auxiliary file should be selected for ICEYE product");
         }

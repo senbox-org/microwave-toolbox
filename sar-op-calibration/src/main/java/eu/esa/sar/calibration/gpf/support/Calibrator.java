@@ -22,7 +22,7 @@ import org.esa.snap.core.gpf.OperatorException;
 import org.esa.snap.core.gpf.Tile;
 import org.esa.snap.engine_utilities.datamodel.Unit;
 
-import java.io.File;
+import java.nio.file.Path;
 
 /**
  * The abstract base class for all calibration operators intended to be extended by clients.
@@ -61,7 +61,7 @@ public interface Calibrator {
 
     void setIncidenceAngleForSigma0(final String incidenceAngleForSigma0);
 
-    void setExternalAuxFile(final File file);
+    void setExternalAuxFile(final Path file);
 
     void setAuxFileFlag(final String auxFile);
 

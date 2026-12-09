@@ -26,7 +26,8 @@ import org.junit.AfterClass;
 import org.junit.Before;
 import org.junit.Test;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -43,9 +44,9 @@ public class TestCalibrationCSK extends ProcessorTest {
 
     private final static OperatorSpi spi = new CalibrationOp.Spi();
 
-    private final static File inputCSK_SCS = new File(TestData.inputSAR
+    private final static Path inputCSK_SCS = Path.of(TestData.inputSAR
             + "Cosmo/STRIPMAP/HH_Level_1A_hdf5/CSG_SSAR1_SCS_B_0101_STR_012_HH_RD_F_20200921215026_20200921215032_1_F_09S_Z19_N00.h5");
-    private final static File inputCSK_DGM = new File(TestData.inputSAR
+    private final static Path inputCSK_DGM = Path.of(TestData.inputSAR
             + "Cosmo/STRIPMAP/HH_Level_1B_hdf5/CSG_SSAR1_DGM_B_0101_STR_012_HH_RD_F_20200921215026_20200921215032_1_F_09S_Z19_N00.h5");
 
     /**
@@ -55,8 +56,8 @@ public class TestCalibrationCSK extends ProcessorTest {
      */
     private static final Map<String, Product> PRODUCT_CACHE = new ConcurrentHashMap<>();
 
-    private static Product loadCached(final File file) throws Exception {
-        final String key = file.getAbsolutePath();
+    private static Product loadCached(final Path file) throws Exception {
+        final String key = file.toAbsolutePath().toString();
         Product p = PRODUCT_CACHE.get(key);
         if (p == null) {
             p = TestUtils.readSourceProduct(file);
@@ -77,8 +78,8 @@ public class TestCalibrationCSK extends ProcessorTest {
 
     @Before
     public void setUp() {
-        assumeTrue(inputCSK_SCS + " not found", inputCSK_SCS.exists());
-        assumeTrue(inputCSK_DGM + " not found", inputCSK_DGM.exists());
+        assumeTrue(inputCSK_SCS + " not found", Files.exists(inputCSK_SCS));
+        assumeTrue(inputCSK_DGM + " not found", Files.exists(inputCSK_DGM));
     }
 
     @Test

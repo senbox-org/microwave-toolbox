@@ -31,7 +31,7 @@ import org.esa.snap.engine_utilities.gpf.OperatorUtils;
 import org.esa.snap.engine_utilities.gpf.TileIndex;
 
 import java.awt.*;
-import java.io.File;
+import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -98,7 +98,7 @@ public class SaocomCalibrator extends BaseCalibrator implements Calibrator {
         return SUPPORTED_MISSIONS;
     }
 
-    public void setExternalAuxFile(File file) throws OperatorException {
+    public void setExternalAuxFile(Path file) throws OperatorException {
         if (file != null) {
             throw new OperatorException("No external auxiliary file should be selected for SAOCOM product");
         }

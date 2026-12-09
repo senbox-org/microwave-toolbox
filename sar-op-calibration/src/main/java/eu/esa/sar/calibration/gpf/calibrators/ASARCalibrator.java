@@ -16,6 +16,7 @@
 package eu.esa.sar.calibration.gpf.calibrators;
 
 import com.bc.ceres.core.ProgressMonitor;
+import com.bc.ceres.core.runtime.internal.IOHelper;
 import org.apache.commons.math3.util.FastMath;
 import eu.esa.sar.calibration.gpf.CalibrationOp;
 import eu.esa.sar.calibration.gpf.support.BaseCalibrator;
@@ -39,11 +40,12 @@ import org.esa.snap.engine_utilities.util.Maths;
 import org.esa.snap.engine_utilities.util.Settings;
 
 import java.awt.*;
-import java.io.File;
+import java.nio.file.Files;
 import java.io.IOException;
 import java.net.URL;
 import java.nio.file.Path;
 import java.text.SimpleDateFormat;
+import java.util.Collection;
 import java.util.Date;
 
 /**
@@ -53,7 +55,7 @@ public class ASARCalibrator extends BaseCalibrator implements Calibrator {
 
     private static final String[] SUPPORTED_MISSIONS = new String[] {"ENVISAT"};
 
-    private File externalAuxFile = null;
+    private Path externalAuxFile = null;
 
     private String auxFile = null;
     private String productType = null;
@@ -123,7 +125,7 @@ public class ASARCalibrator extends BaseCalibrator implements Calibrator {
      * Set external auxiliary file.
      */
     @Override
-    public void setExternalAuxFile(File file) {
+    public void setExternalAuxFile(Path file) {
         externalAuxFile = file;
     }
 
@@ -315,22 +317,22 @@ public class ASARCalibrator extends BaseCalibrator implements Calibrator {
     private Path getOldXCAFilePath() throws Exception {
         oldXCAFileName = absRoot.getAttributeString(AbstractMetadata.external_calibration_file);
 
-        final File localFolder = SystemUtils.getAuxDataPath().resolve("AuxCal").resolve("ENVISAT").toFile();
+        final Path localFolder = SystemUtils.getAuxDataPath().resolve("AuxCal").resolve("ENVISAT");
         final URL remotePath = new URL(Settings.instance().get("AuxCal.ENVISAT.remotePath", "http://step.esa.int/auxdata/auxcal/ENVISAT/"));
 
-        File xcaFile = new File(localFolder, oldXCAFileName);
-        if(xcaFile.exists()) {  // unzipped
-            return xcaFile.toPath();
+        Path xcaFile = localFolder.resolve(oldXCAFileName);
+        if(Files.exists(xcaFile)) {  // unzipped
+            return xcaFile;
         } else {
-            xcaFile = new File(localFolder, oldXCAFileName + ".zip");
-            if(xcaFile.exists()) {  // zipped
-                return xcaFile.toPath();
+            xcaFile = localFolder.resolve(oldXCAFileName + ".zip");
+            if(Files.exists(xcaFile)) {  // zipped
+                return xcaFile;
             } else {
-                final File localFile = new File(localFolder, "ENVISAT_XCA.zip");
+                final Path localFile = localFolder.resolve("ENVISAT_XCA.zip");
                 final DownloadableArchive archive = new DownloadableArchive(localFile, remotePath);
                 archive.getContentFiles();
             }
-            return xcaFile.toPath();
+            return xcaFile;
         }
     }
 
@@ -446,11 +448,11 @@ public class ASARCalibrator extends BaseCalibrator implements Calibrator {
      * @return Return true if the file exists, false otherwise.
      */
     private boolean isFileExisting(final String filePath) {
-        File file = null;
+        Path file;
         final String[] exts = new String[]{"", ".gz", ".zip"};
         for (String ext : exts) {
-            file = new File(filePath + ext);
-            if (file.exists()) {
+            file = Path.of(filePath + ext);
+            if (Files.exists(file)) {
                 return true;
             }
         }
@@ -460,13 +462,13 @@ public class ASARCalibrator extends BaseCalibrator implements Calibrator {
     private void getNewXCAFile() throws Exception {
 
         if (auxFile != null && auxFile.contains(CalibrationOp.EXTERNAL_AUX)) {
-            if (externalAuxFile != null && externalAuxFile.exists()) {
+            if (externalAuxFile != null && Files.exists(externalAuxFile)) {
 
-                if (!externalAuxFile.getName().contains("ASA_XCA")) {
+                if (!externalAuxFile.getFileName().toString().contains("ASA_XCA")) {
                     throw new OperatorException("Invalid XCA file for ASAR product");
                 }
-                newXCAFileName = externalAuxFile.getName();
-                newXCAFilePath = externalAuxFile.getAbsolutePath();
+                newXCAFileName = externalAuxFile.getFileName().toString();
+                newXCAFilePath = externalAuxFile.toAbsolutePath().toString();
 
             } else {
                 throw new OperatorException("No external auxiliary file is specified.");
@@ -477,18 +479,18 @@ public class ASARCalibrator extends BaseCalibrator implements Calibrator {
             final Date startDate = sourceProduct.getStartTime().getAsDate();
             final Date endDate = sourceProduct.getEndTime().getAsDate();
 
-            final File localFolder = SystemUtils.getAuxDataPath().resolve("AuxCal").resolve("ENVISAT").toFile();
+            final Path localFolder = SystemUtils.getAuxDataPath().resolve("AuxCal").resolve("ENVISAT");
 
             newXCAFileName = findXCAFile(localFolder, startDate, endDate);
             if(newXCAFileName == null) {
                 final URL remotePath = new URL(Settings.getPath("AuxCal.ENVISAT.remotePath"));
-                final File localFile = new File(localFolder, "ENVISAT_XCA.zip");
+                final Path localFile = localFolder.resolve("ENVISAT_XCA.zip");
                 final DownloadableArchive archive = new DownloadableArchive(localFile, remotePath);
                 archive.getContentFiles();
 
                 newXCAFileName = findXCAFile(localFolder, startDate, endDate);
             }
-            newXCAFilePath = localFolder.toString() + File.separator + newXCAFileName;
+            newXCAFilePath = localFolder + IOHelper.SEPARATOR + newXCAFileName;
         }
     }
 
@@ -501,10 +503,10 @@ public class ASARCalibrator extends BaseCalibrator implements Calibrator {
      * @return The name of the XCA file found.
      * @throws Exception The exceptions.
      */
-    private static String findXCAFile(final File xcaFileDir, final Date productStartDate,
+    private static String findXCAFile(final Path xcaFileDir, final Date productStartDate,
                                       final Date productEndDate) throws Exception {
 
-        final File[] list = xcaFileDir.listFiles();
+        final Collection<Path> list = IOHelper.listFiles(xcaFileDir);
         if (list == null) {
             return null;
         }
@@ -513,9 +515,9 @@ public class ASARCalibrator extends BaseCalibrator implements Calibrator {
         Date latestCreationDate = dateformat.parse("19000101_000000");
         String xcaFileName = null;
 
-        for (File f : list) {
+        for (Path f : list) {
 
-            final String fileName = f.getName();
+            final String fileName = f.getFileName().toString();
             if (fileName.length() < 61 || !fileName.substring(0, 10).equals("ASA_XCA_AX")) {
                 continue;
             }

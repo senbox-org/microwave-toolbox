@@ -26,6 +26,8 @@ import org.junit.Ignore;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
+import java.nio.file.Files;
+
 import static org.junit.Assume.assumeTrue;
 
 /**
@@ -50,12 +52,12 @@ public class TestCalibrationOpenAll extends ProcessorTest {
         testProcessor = SARTests.createTestProcessor();
 
         // If any of the file does not exist: the test will be ignored
-        assumeTrue(TestData.inputASAR_WSM + "not found", TestData.inputASAR_WSM.exists());
-        assumeTrue(TestData.inputASAR_IMS + "not found", TestData.inputASAR_IMS.exists());
-        assumeTrue(TestData.inputERS_IMP + "not found", TestData.inputERS_IMP.exists());
-        assumeTrue(TestData.inputERS_IMS + "not found", TestData.inputERS_IMS.exists());
-        assumeTrue(TestData.inputS1_GRD + "not found", TestData.inputS1_GRD.exists());
-        assumeTrue(TestData.inputS1_StripmapSLC + "not found", TestData.inputS1_StripmapSLC.exists());
+        assumeTrue(TestData.inputASAR_WSM + "not found", Files.exists(TestData.inputASAR_WSM));
+        assumeTrue(TestData.inputASAR_IMS + "not found", Files.exists(TestData.inputASAR_IMS));
+        assumeTrue(TestData.inputERS_IMP + "not found", Files.exists(TestData.inputERS_IMP));
+        assumeTrue(TestData.inputERS_IMS + "not found", Files.exists(TestData.inputERS_IMS));
+        assumeTrue(TestData.inputS1_GRD + "not found", Files.exists(TestData.inputS1_GRD));
+        assumeTrue(TestData.inputS1_StripmapSLC + "not found", Files.exists(TestData.inputS1_StripmapSLC));
     }
 
     @Test

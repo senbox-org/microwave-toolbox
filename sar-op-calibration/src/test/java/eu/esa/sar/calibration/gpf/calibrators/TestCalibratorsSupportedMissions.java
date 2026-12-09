@@ -22,6 +22,7 @@ import org.esa.snap.engine_utilities.util.TestUtils;
 import org.junit.BeforeClass;
 import org.junit.Test;
 
+import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.Set;
@@ -164,7 +165,7 @@ public class TestCalibratorsSupportedMissions {
         };
         for (Calibrator cal : rejectsAuxFile) {
             try {
-                cal.setExternalAuxFile(new java.io.File("dummy.xml"));
+                cal.setExternalAuxFile(Path.of("dummy.xml"));
                 fail(cal.getClass().getSimpleName()
                         + ".setExternalAuxFile should reject non-null aux file");
             } catch (OperatorException expected) {

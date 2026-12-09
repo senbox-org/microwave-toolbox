@@ -15,6 +15,7 @@
 package eu.esa.sar.calibration.gpf.calibrators;
 
 import com.bc.ceres.core.ProgressMonitor;
+import com.bc.ceres.core.runtime.internal.IOHelper;
 import org.apache.commons.math3.util.FastMath;
 import eu.esa.sar.calibration.gpf.support.BaseCalibrator;
 import eu.esa.sar.calibration.gpf.support.Calibrator;
@@ -31,8 +32,9 @@ import org.esa.snap.engine_utilities.gpf.OperatorUtils;
 import org.esa.snap.engine_utilities.gpf.TileIndex;
 
 import java.awt.*;
-import java.io.File;
+import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 
 /**
@@ -79,7 +81,7 @@ public class Kompsat5Calibrator extends BaseCalibrator implements Calibrator {
     /**
      * Set external auxiliary file.
      */
-    public void setExternalAuxFile(File file) throws OperatorException {
+    public void setExternalAuxFile(Path file) throws OperatorException {
         if (file != null) {
             throw new OperatorException("No external auxiliary file should be selected for Kompsat-5 product");
         }
@@ -143,10 +145,10 @@ public class Kompsat5Calibrator extends BaseCalibrator implements Calibrator {
             // not use GIM in h5 format
             // get GIM file from source path
             if (sourceProduct.getFileLocation() != null) {
-                final File[] files = sourceProduct.getFileLocation().getParentFile().listFiles();
+                final Collection<Path> files = IOHelper.listFiles(sourceProduct.getFileLocation().getParent());
                 if (files != null) {
-                    for (File file : files) {
-                        final String fname = file.getName().toUpperCase();
+                    for (Path file : files) {
+                        final String fname = file.getFileName().toString().toUpperCase();
                         if (fname.contains("GIM") && (fname.endsWith("TIF"))) {
                             productGIM = ProductIO.readProduct(file, "GeoTiff");
                             gimBand = productGIM.getBandAt(0);

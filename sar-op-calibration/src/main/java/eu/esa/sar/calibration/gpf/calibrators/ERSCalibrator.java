@@ -57,7 +57,8 @@ import java.awt.image.SampleModel;
 import java.awt.image.WritableRaster;
 import java.awt.image.renderable.ParameterBlock;
 import java.io.BufferedReader;
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -195,7 +196,7 @@ public final class ERSCalibrator extends BaseCalibrator implements Calibrator {
      * Set external auxiliary file.
      */
     @Override
-    public void setExternalAuxFile(final File file) throws OperatorException {
+    public void setExternalAuxFile(final Path file) throws OperatorException {
         if (file != null) {
             throw new OperatorException("No external auxiliary file should be selected for ERS product");
         }
@@ -833,12 +834,12 @@ public final class ERSCalibrator extends BaseCalibrator implements Calibrator {
             } else { // PGS (CEOS or ENVISAT)
 
                 try {
-                    final File localFolder = SystemUtils.getAuxDataPath().resolve("AuxCal").resolve("ERS").toFile();
+                    final Path localFolder = SystemUtils.getAuxDataPath().resolve("AuxCal").resolve("ERS");
                     final URL remotePath = new URL(Settings.instance().get("AuxCal.ERS.remotePath","http://step.esa.int/auxdata/auxcal/ERS/"));
 
-                    final File xcaFile = new File(localFolder, "ER1_XCA_AXNXXX20050321_000000_19910101_000000_20100101_000000.zip");
-                    if(!xcaFile.exists()) {
-                        final File localFile = new File(localFolder, "ERS_XCA.zip");
+                    final Path xcaFile = localFolder.resolve("ER1_XCA_AXNXXX20050321_000000_19910101_000000_20100101_000000.zip");
+                    if(!Files.exists(xcaFile)) {
+                        final Path localFile = localFolder.resolve("ERS_XCA.zip");
                         final DownloadableArchive archive = new DownloadableArchive(localFile, remotePath);
                         archive.getContentFiles();
                     }
@@ -861,12 +862,12 @@ public final class ERSCalibrator extends BaseCalibrator implements Calibrator {
             } else { // PGS (CEOS or ENVISAT)
 
                 try {
-                    final File localFolder = SystemUtils.getAuxDataPath().resolve("AuxCal").resolve("ERS").toFile();
+                    final Path localFolder = SystemUtils.getAuxDataPath().resolve("AuxCal").resolve("ERS");
                     final URL remotePath = new URL(Settings.instance().get("AuxCal.ERS.remotePath","http://step.esa.int/auxdata/auxcal/ERS/"));
 
-                    final File xcaFile = new File(localFolder, "ER2_XCA_AXNXXX20050321_000000_19950101_000000_20100101_000000.zip");
-                    if(!xcaFile.exists()) {
-                        final File localFile = new File(localFolder, "ERS_XCA.zip");
+                    final Path xcaFile = localFolder.resolve("ER2_XCA_AXNXXX20050321_000000_19950101_000000_20100101_000000.zip");
+                    if(!Files.exists(xcaFile)) {
+                        final Path localFile = localFolder.resolve("ERS_XCA.zip");
                         final DownloadableArchive archive = new DownloadableArchive(localFile, remotePath);
                         archive.getContentFiles();
                     }
@@ -1014,7 +1015,7 @@ public final class ERSCalibrator extends BaseCalibrator implements Calibrator {
      * @param file The auxiliary data file.
      * @throws OperatorException The exceptions.
      */
-    private void getAntennaPatternGainFromAuxData(final File file) throws OperatorException {
+    private void getAntennaPatternGainFromAuxData(final Path file) throws OperatorException {
 
         // Note: ERS-1/2 predate swath-selection, in the Envisat-world all ERS image-data is IS2 VV.
         //       See Andrea and Marcus' email dated Nov. 5, 2008.

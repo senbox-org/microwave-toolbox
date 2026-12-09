@@ -29,7 +29,8 @@ import org.esa.snap.engine_utilities.util.TestUtils;
 import org.junit.Before;
 import org.junit.Test;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.io.IOException;
 
 import static org.junit.Assert.assertEquals;
@@ -42,14 +43,14 @@ import static org.junit.Assume.assumeTrue;
  */
 public class TestRemoveThermalNoiseOp extends ProcessorTest {
 
-    private final static File inputFile1 = TestData.inputS1_GRD;
-    private final static File inputFile2 = TestData.inputS1_StripmapSLC;
+    private final static Path inputFile1 = TestData.inputS1_GRD;
+    private final static Path inputFile2 = TestData.inputS1_StripmapSLC;
 
     @Before
     public void setUp() {
         // If any of the file does not exist: the test will be ignored
-        assumeTrue(inputFile1 + "not found", inputFile1.exists());
-        assumeTrue(inputFile2 + "not found", inputFile2.exists());
+        assumeTrue(inputFile1 + "not found", Files.exists(inputFile1));
+        assumeTrue(inputFile2 + "not found", Files.exists(inputFile2));
     }
 
     private final static OperatorSpi spi = new Sentinel1RemoveThermalNoiseOp.Spi();
@@ -126,7 +127,7 @@ public class TestRemoveThermalNoiseOp extends ProcessorTest {
         TestUtils.createBand(srcProduct, "i_IW1_VH", ProductData.TYPE_INT16, Unit.REAL, w, h, true);
         TestUtils.createBand(srcProduct, "q_IW1_VH", ProductData.TYPE_INT16, Unit.IMAGINARY, w, h, true);
 
-        AbstractMetadataIO.Load(srcProduct, srcProduct.getMetadataRoot(), new File("src/test/resources/metadata.xml"));
+        AbstractMetadataIO.Load(srcProduct, srcProduct.getMetadataRoot(), Path.of("src/test/resources/metadata.xml"));
 
         return srcProduct;
     }

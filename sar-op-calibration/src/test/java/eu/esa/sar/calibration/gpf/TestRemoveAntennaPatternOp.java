@@ -25,7 +25,8 @@ import org.esa.snap.engine_utilities.util.TestUtils;
 import org.junit.Before;
 import org.junit.Test;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assume.assumeTrue;
@@ -35,16 +36,16 @@ import static org.junit.Assume.assumeTrue;
  */
 public class TestRemoveAntennaPatternOp extends ProcessorTest {
 
-    private final static File inputFile1 = TestData.inputASAR_WSM;
-    private final static File inputFile2 = TestData.inputERS_IMP;
-    private final static File inputFile3 = TestData.inputERS_IMS;
+    private final static Path inputFile1 = TestData.inputASAR_WSM;
+    private final static Path inputFile2 = TestData.inputERS_IMP;
+    private final static Path inputFile3 = TestData.inputERS_IMS;
 
     @Before
     public void setUp() {
         // If any of the file does not exist: the test will be ignored
-        assumeTrue(inputFile1 + "not found", inputFile1.exists());
-        assumeTrue(inputFile2 + "not found", inputFile2.exists());
-        assumeTrue(inputFile3 + "not found", inputFile3.exists());
+        assumeTrue(inputFile1 + "not found", Files.exists(inputFile1));
+        assumeTrue(inputFile2 + "not found", Files.exists(inputFile2));
+        assumeTrue(inputFile3 + "not found", Files.exists(inputFile3));
     }
 
     private final static OperatorSpi spi = new RemoveAntennaPatternOp.Spi();
@@ -82,7 +83,7 @@ public class TestRemoveAntennaPatternOp extends ProcessorTest {
      * @param inputFile    the path to the input product
      * @throws Exception general exception
      */
-    private void processFile(final File inputFile) throws Exception {
+    private void processFile(final Path inputFile) throws Exception {
 
         try(final Product sourceProduct = TestUtils.readSourceProduct(inputFile)) {
 

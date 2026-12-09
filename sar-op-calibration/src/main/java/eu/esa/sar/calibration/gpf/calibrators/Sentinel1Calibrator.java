@@ -35,7 +35,7 @@ import org.esa.snap.engine_utilities.gpf.OperatorUtils;
 import org.esa.snap.engine_utilities.gpf.TileIndex;
 
 import java.awt.*;
-import java.io.File;
+import java.nio.file.Path;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -76,7 +76,7 @@ public final class Sentinel1Calibrator extends BaseCalibrator implements Calibra
     /**
      * Set external auxiliary file.
      */
-    public void setExternalAuxFile(File file) throws OperatorException {
+    public void setExternalAuxFile(Path file) throws OperatorException {
         if (file != null) {
             throw new OperatorException("No external auxiliary file should be selected for Sentinel1 product");
         }

@@ -33,7 +33,7 @@ import org.esa.snap.engine_utilities.gpf.InputProductValidator;
 import org.esa.snap.engine_utilities.gpf.OperatorUtils;
 import org.esa.snap.engine_utilities.gpf.StackUtils;
 
-import java.io.File;
+import java.nio.file.Path;
 
 /**
  * Calibration for all data products.
@@ -62,7 +62,7 @@ public class CalibrationOp extends Operator {
     private String auxFile = LATEST_AUX;
 
     @Parameter(description = "The antenna elevation pattern gain auxiliary data file.", label = "External Aux File")
-    private File externalAuxFile = null;
+    private Path externalAuxFile = null;
 
     @Parameter(description = "Output image in complex", defaultValue = "false", label = "Save in complex")
     private Boolean outputImageInComplex = false;
