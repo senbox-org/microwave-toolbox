@@ -26,7 +26,8 @@ import org.junit.Before;
 import org.junit.BeforeClass;
 import org.junit.Test;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
@@ -47,7 +48,7 @@ import static org.mockito.Mockito.when;
  */
 public class ETADUtilsTest {
 
-    protected final static File etadInSAR1 = new File(TestData.inputSAR +"S1/ETAD/IW/InSAR/S1B_IW_ETA__AXDV_20200815T173048_20200815T173116_022937_02B897_E56D.SAFE.zip");
+    protected final static Path etadInSAR1 = Path.of(TestData.inputSAR +"S1/ETAD/IW/InSAR/S1B_IW_ETA__AXDV_20200815T173048_20200815T173116_022937_02B897_E56D.SAFE.zip");
 
     private static Product sourceProduct;
 
@@ -55,7 +56,7 @@ public class ETADUtilsTest {
     public static void setUpClass() throws Exception {
         // Bail out cheaply if the fixture isn't available; per-test @Before will
         // turn this into a JUnit "skipped" via assumeTrue.
-        if (!etadInSAR1.exists()) {
+        if (!Files.exists(etadInSAR1)) {
             return;
         }
 
@@ -73,7 +74,7 @@ public class ETADUtilsTest {
     @Before
     public void setUp() {
         // If the fixture file does not exist: the test will be ignored.
-        assumeTrue(etadInSAR1 + " not found", etadInSAR1.exists());
+        assumeTrue(etadInSAR1 + " not found", Files.exists(etadInSAR1));
         assertNotNull("ETAD source product fixture was not initialised", sourceProduct);
     }
 

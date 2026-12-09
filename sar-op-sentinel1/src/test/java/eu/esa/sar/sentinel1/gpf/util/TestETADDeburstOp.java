@@ -25,7 +25,8 @@ import org.esa.snap.engine_utilities.util.TestUtils;
 import org.junit.Before;
 import org.junit.Test;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assume.assumeTrue;
@@ -33,14 +34,14 @@ import static org.junit.Assume.assumeTrue;
 @STTM("SNAP-4002")
 public class TestETADDeburstOp {
 
-    private final File S1_IW_ETAD = new File(TestData.inputSAR + "S1/ETAD/IW/S1B_IW_ETA__AXDV_20200815T173048_20200815T173116_022937_02B897_E56D.SAFE/manifest.safe");
+    private final Path S1_IW_ETAD = Path.of(TestData.inputSAR + "S1/ETAD/IW/S1B_IW_ETA__AXDV_20200815T173048_20200815T173116_022937_02B897_E56D.SAFE/manifest.safe");
 
     private final static OperatorSpi spi = new ETADDeburstOp.Spi();
 
     @Before
     public void setUp() {
         // If any of the file does not exist: the test will be ignored
-        assumeTrue(S1_IW_ETAD + " not found", S1_IW_ETAD.exists());
+        assumeTrue(S1_IW_ETAD + " not found", Files.exists(S1_IW_ETAD));
     }
 
     @Test

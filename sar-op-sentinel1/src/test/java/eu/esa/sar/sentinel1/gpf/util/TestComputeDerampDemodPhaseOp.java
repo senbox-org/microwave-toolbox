@@ -1,5 +1,6 @@
 package eu.esa.sar.sentinel1.gpf.util;
 
+import com.bc.ceres.core.runtime.internal.IOHelper;
 import eu.esa.sar.commons.test.TestData;
 import eu.esa.sar.io.TAXI.TAXIParameterFileReader;
 import eu.esa.sar.sentinel1.gpf.experimental.DerampDemodPhaseOp;
@@ -11,9 +12,10 @@ import org.junit.Before;
 import org.junit.Ignore;
 import org.junit.Test;
 
-import java.io.File;
-import java.io.FileOutputStream;
+import java.io.OutputStream;
 import java.io.PrintStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assume.assumeTrue;
@@ -27,7 +29,7 @@ public class TestComputeDerampDemodPhaseOp {
     private final static String inputPath =
             TestData.inputSAR + "InSAR/S1A_IW_SLC__1SDV_20140821T165547_20140821T165614_002041_001FC1_8601_split_orb.dim";
 
-    public final static File inputParameterFile = new File(TestData.inputSAR+"InSAR"+File.separator+"pp_m20140809_s20140821_s1a-slc-vv_SS1_with_comments.xml");
+    public final static Path inputParameterFile = Path.of(TestData.inputSAR+"InSAR"+ IOHelper.SEPARATOR+"pp_m20140809_s20140821_s1a-slc-vv_SS1_with_comments.xml");
 
     private final static OperatorSpi spi = new DerampDemodPhaseOp.Spi();
     private TAXIParameterFileReader reader = null;
@@ -39,10 +41,10 @@ public class TestComputeDerampDemodPhaseOp {
     @Before
     public void Setup() throws Exception {
 
-        final File inputFile = new File(inputPath);
+        final Path inputFile = Path.of(inputPath);
         // If any of the file does not exist: the test will be ignored
-        assumeTrue(inputFile + " not found", inputFile.exists());
-        assumeTrue(inputParameterFile + " not found", inputParameterFile.exists());
+        assumeTrue(inputFile + " not found", Files.exists(inputFile));
+        assumeTrue(inputParameterFile + " not found", Files.exists(inputParameterFile));
 
         try(final Product sourceProduct = TestUtils.readSourceProduct(inputFile)) {
             op = (DerampDemodPhaseOp) spi.createOperator();
@@ -155,8 +157,8 @@ public class TestComputeDerampDemodPhaseOp {
 
     private void outputToFile(final float[] dataArray, final String fileName) throws Exception {
 
-        final File ftFile = new File(ResourceUtils.getReportFolder(), fileName);
-        final FileOutputStream out = new FileOutputStream(ftFile.getAbsolutePath(), false);
+        final Path ftFile = ResourceUtils.getReportFolder().resolve(fileName);
+        final OutputStream out = Files.newOutputStream(ftFile.toAbsolutePath());
         PrintStream p = new PrintStream(out);
         for (float data:dataArray) {
             p.format("%9.4f ", data);

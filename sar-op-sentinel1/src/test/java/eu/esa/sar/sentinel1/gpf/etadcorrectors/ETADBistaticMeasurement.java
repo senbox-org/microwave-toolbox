@@ -27,7 +27,8 @@ import org.esa.snap.engine_utilities.eo.Constants;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assume.assumeTrue;
@@ -66,15 +67,15 @@ import static org.junit.Assume.assumeTrue;
 @RunWith(LongTestRunner.class)
 public class ETADBistaticMeasurement {
 
-    private static final File ETAD = new File(TestData.inputSAR
+    private static final Path ETAD = Path.of(TestData.inputSAR
             + "S1/ETAD/IW/S1B_IW_ETA__AXDV_20200815T173048_20200815T173116_022937_02B897_E56D.SAFE/manifest.safe");
     /** The matching IW1 split of the same acquisition, for slant-range geometry. */
-    private static final File SLC = new File(TestData.inputSAR
+    private static final Path SLC = Path.of(TestData.inputSAR
             + "S1/ETAD/IW/S1B_IW_SLC__1SDV_20200815T173048_20200815T173116_022937_02B897_F7CF_Orb_IW1.dim");
 
     @Test
     public void measureBistaticLayerAgainstGslcResidual() throws Exception {
-        assumeTrue("ETAD/SLC pair not found", ETAD.exists() && SLC.exists());
+        assumeTrue("ETAD/SLC pair not found", Files.exists(ETAD) && Files.exists(SLC));
 
         try (Product etad = ProductIO.readProduct(ETAD);
              Product slc = ProductIO.readProduct(SLC)) {

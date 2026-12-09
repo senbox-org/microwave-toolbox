@@ -24,7 +24,8 @@ import org.esa.snap.core.datamodel.Product;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -65,9 +66,9 @@ import static org.junit.Assume.assumeTrue;
 public class ETADHeightResidualMeasurement {
 
     // Same relative orbit (S1B, 175 orbits/cycle: 023812 - 022937 = 875 = 5 cycles = 60 days).
-    private static final File ETAD_A = new File(TestData.inputSAR
+    private static final Path ETAD_A = Path.of(TestData.inputSAR
             + "S1/ETAD/IW/S1B_IW_ETA__AXDV_20200815T173048_20200815T173116_022937_02B897_E56D.SAFE/manifest.safe");
-    private static final File ETAD_B = new File(TestData.inputSAR
+    private static final Path ETAD_B = Path.of(TestData.inputSAR
             + "S1/ETAD/IW/InSAR/S1B_IW_ETA__AXDV_20201014T173050_20201014T173118_023812_02D3FC_03B6.SAFE/manifest.safe");
 
     /** S1 C-band centre frequency, Hz. Matches TOPSCorrector's radarFrequency for this mission. */
@@ -77,7 +78,7 @@ public class ETADHeightResidualMeasurement {
 
     @Test
     public void measureDifferentialGradientAndSubGridRelief() throws Exception {
-        assumeTrue("ETAD pair not found", ETAD_A.exists() && ETAD_B.exists());
+        assumeTrue("ETAD pair not found", Files.exists(ETAD_A) && Files.exists(ETAD_B));
 
         try (Product a = ProductIO.readProduct(ETAD_A);
              Product b = ProductIO.readProduct(ETAD_B)) {

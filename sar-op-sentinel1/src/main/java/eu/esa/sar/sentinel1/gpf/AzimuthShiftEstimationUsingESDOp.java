@@ -16,9 +16,14 @@
 package eu.esa.sar.sentinel1.gpf;
 
 import com.bc.ceres.core.ProgressMonitor;
-import org.apache.commons.math3.util.FastMath;
 import eu.esa.sar.commons.Sentinel1Utils;
-import org.esa.snap.core.datamodel.*;
+import org.apache.commons.math3.util.FastMath;
+import org.esa.snap.core.datamodel.Band;
+import org.esa.snap.core.datamodel.MetadataAttribute;
+import org.esa.snap.core.datamodel.MetadataElement;
+import org.esa.snap.core.datamodel.Product;
+import org.esa.snap.core.datamodel.ProductData;
+import org.esa.snap.core.datamodel.VirtualBand;
 import org.esa.snap.core.dataop.downloadable.StatusProgressMonitor;
 import org.esa.snap.core.gpf.Operator;
 import org.esa.snap.core.gpf.OperatorException;
@@ -33,18 +38,23 @@ import org.esa.snap.core.util.SystemUtils;
 import org.esa.snap.core.util.ThreadExecutor;
 import org.esa.snap.core.util.ThreadRunnable;
 import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
-import org.esa.snap.engine_utilities.gpf.*;
+import org.esa.snap.engine_utilities.gpf.InputProductValidator;
+import org.esa.snap.engine_utilities.gpf.OperatorUtils;
+import org.esa.snap.engine_utilities.gpf.StackUtils;
+import org.esa.snap.engine_utilities.gpf.TileIndex;
 import org.esa.snap.engine_utilities.util.ResourceUtils;
 import org.jlinda.core.SLCImage;
 import org.jlinda.core.utils.BandUtilsDoris;
 import org.jlinda.core.utils.CplxContainer;
 import org.jlinda.core.utils.ProductContainer;
 
-import java.awt.*;
-import java.io.File;
-import java.io.FileOutputStream;
+import java.awt.Rectangle;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.io.PrintStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -807,13 +817,16 @@ public class AzimuthShiftEstimationUsingESDOp extends Operator {
     private static void outputESDEstimationToFile(
             final String fileName, final double[][] shiftLUT, final double overallAzShift) throws OperatorException {
 
-        final File logESDFile = new File(ResourceUtils.getReportFolder(), fileName);
+        final Path logESDFile = ResourceUtils.getReportFolder().resolve(fileName);
         final int numOverlaps = shiftLUT.length;
         final int numBlocksPerOverlap = shiftLUT[0].length;
         PrintStream p = null;
 
         try {
-            final FileOutputStream out = new FileOutputStream(logESDFile.getAbsolutePath(), false);
+            final OutputStream out = Files.newOutputStream(logESDFile,
+                    StandardOpenOption.CREATE,
+                    StandardOpenOption.TRUNCATE_EXISTING,
+                    StandardOpenOption.WRITE);
             p = new PrintStream(out);
 
             for (double[] aShiftLUT : shiftLUT) {

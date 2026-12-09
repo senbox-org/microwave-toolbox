@@ -16,14 +16,22 @@
 package eu.esa.sar.sentinel1.gpf;
 
 import com.bc.ceres.core.ProgressMonitor;
-import eu.esa.sar.sentinel1.gpf.etadcorrectors.ETADUtils;
-import org.apache.commons.math3.util.FastMath;
-import eu.esa.sar.insar.gpf.coregistration.CreateStackOp;
-import eu.esa.sar.insar.gpf.coregistration.DEMAssistedCoregistrationOp;
 import eu.esa.sar.commons.SARGeocoding;
 import eu.esa.sar.commons.Sentinel1Utils;
-import org.esa.snap.core.dataio.persistence.Attribute;
-import org.esa.snap.core.datamodel.*;
+import eu.esa.sar.insar.gpf.coregistration.CreateStackOp;
+import eu.esa.sar.insar.gpf.coregistration.DEMAssistedCoregistrationOp;
+import eu.esa.sar.sentinel1.gpf.etadcorrectors.ETADUtils;
+import org.apache.commons.math3.util.FastMath;
+import org.esa.snap.core.datamodel.Band;
+import org.esa.snap.core.datamodel.GeoPos;
+import org.esa.snap.core.datamodel.MetadataAttribute;
+import org.esa.snap.core.datamodel.MetadataElement;
+import org.esa.snap.core.datamodel.PixelPos;
+import org.esa.snap.core.datamodel.Product;
+import org.esa.snap.core.datamodel.ProductData;
+import org.esa.snap.core.datamodel.RasterDataNode;
+import org.esa.snap.core.datamodel.TiePointGrid;
+import org.esa.snap.core.datamodel.VirtualBand;
 import org.esa.snap.core.dataop.dem.ElevationModel;
 import org.esa.snap.core.dataop.resamp.Resampling;
 import org.esa.snap.core.dataop.resamp.ResamplingFactory;
@@ -47,14 +55,21 @@ import org.esa.snap.engine_utilities.datamodel.ProductInformation;
 import org.esa.snap.engine_utilities.datamodel.Unit;
 import org.esa.snap.engine_utilities.eo.Constants;
 import org.esa.snap.engine_utilities.eo.GeoUtils;
-import org.esa.snap.engine_utilities.gpf.*;
+import org.esa.snap.engine_utilities.gpf.InputProductValidator;
+import org.esa.snap.engine_utilities.gpf.OperatorUtils;
+import org.esa.snap.engine_utilities.gpf.ReaderUtils;
+import org.esa.snap.engine_utilities.gpf.StackUtils;
+import org.esa.snap.engine_utilities.gpf.TileIndex;
 import org.jlinda.core.delaunay.TriangleInterpolator;
 
-import java.awt.*;
-import java.io.File;
-import java.text.DateFormat;
-import java.util.*;
+import java.awt.Rectangle;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.LinkedList;
 import java.util.List;
+import java.util.Map;
 
 /**
  * "Backgeocoding" + "Coregistration" processing blocks in The Sentinel-1 TOPS InSAR processing chain.
@@ -83,7 +98,7 @@ public final class BackGeocodingOp extends Operator {
     private String demResamplingMethod = ResamplingFactory.BICUBIC_INTERPOLATION_NAME;
 
     @Parameter(label = "External DEM")
-    private File externalDEMFile = null;
+    private Path externalDEMFile = null;
 
     @Parameter(label = "DEM No Data Value", defaultValue = "0")
     private double externalDEMNoDataValue = 0;
@@ -1136,7 +1151,7 @@ public final class BackGeocodingOp extends Operator {
             if (externalDEMFile != null) { // if external DEM file is specified by user
                 dem = new FileElevationModel(externalDEMFile, demResamplingMethod, externalDEMNoDataValue);
                 demNoDataValue = externalDEMNoDataValue;
-                demName = externalDEMFile.getPath();
+                demName = externalDEMFile.toString();
                 try {
                     demSamplingLat = Math.abs(dem.getGeoPos(new PixelPos(0, 1)).getLat() -
                             dem.getGeoPos(new PixelPos(0, 0)).getLat());

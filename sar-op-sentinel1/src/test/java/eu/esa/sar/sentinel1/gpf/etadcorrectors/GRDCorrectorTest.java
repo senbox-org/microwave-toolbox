@@ -10,7 +10,8 @@ import org.junit.BeforeClass;
 import org.junit.Ignore;
 import org.junit.Test;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 import static org.junit.Assert.*;
 import static org.junit.Assume.assumeTrue;
@@ -18,8 +19,8 @@ import static org.junit.Assume.assumeTrue;
 @Ignore
 public class GRDCorrectorTest {
 
-    protected final static File grd = new File(TestData.inputSAR +"S1/ETAD/IW/InSAR/S1B_IW_SLC__1SDV_20200815T173048_20200815T173116_022937_02B897_F7CF.SAFE.zip");
-    protected final static File etadGRD = new File(TestData.inputSAR +"S1/ETAD/IW/InSAR/S1B_IW_ETA__AXDV_20200815T173048_20200815T173116_022937_02B897_E56D.SAFE.zip");
+    protected final static Path grd = Path.of(TestData.inputSAR +"S1/ETAD/IW/InSAR/S1B_IW_SLC__1SDV_20200815T173048_20200815T173116_022937_02B897_F7CF.SAFE.zip");
+    protected final static Path etadGRD = Path.of(TestData.inputSAR +"S1/ETAD/IW/InSAR/S1B_IW_ETA__AXDV_20200815T173048_20200815T173116_022937_02B897_E56D.SAFE.zip");
 
     private static Product sourceProduct;
     private static Product etadFileProduct;
@@ -31,7 +32,7 @@ public class GRDCorrectorTest {
         // turn this into a JUnit "skipped" via assumeTrue. assumeTrue inside
         // @BeforeClass is not reliable across JUnit 4 versions, hence this
         // two-step pattern.
-        if (!grd.exists() || !etadGRD.exists()) {
+        if (!Files.exists(grd) || !Files.exists(etadGRD)) {
             return;
         }
 
@@ -57,8 +58,8 @@ public class GRDCorrectorTest {
     @Before
     public void setUp() {
         // Per-test skip when fixtures aren't on this machine.
-        assumeTrue(grd + " not found", grd.exists());
-        assumeTrue(etadGRD + " not found", etadGRD.exists());
+        assumeTrue(grd + " not found", Files.exists(grd));
+        assumeTrue(etadGRD + " not found", Files.exists(etadGRD));
         assertNotNull("GRDCorrector fixture was not initialised", grdCorrector);
     }
 

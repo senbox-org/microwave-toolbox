@@ -40,7 +40,7 @@ import org.esa.snap.engine_utilities.eo.Constants;
 import org.esa.snap.engine_utilities.gpf.*;
 
 import java.awt.*;
-import java.io.File;
+import java.nio.file.Path;
 import java.io.IOException;
 import java.util.Map;
 
@@ -66,7 +66,7 @@ public class S1ETADCorrectionOp extends Operator {
     private String[] sourceBandNames;
 
     @Parameter(label = "ETAD product")
-    private File etadFile = null;
+    private Path etadFile = null;
 
     @Parameter(defaultValue = ResamplingFactory.BISINC_5_POINT_INTERPOLATION_NAME,
             description = "Method for resampling image from the un-corrected grid to the etad-corrected grid.",
@@ -258,7 +258,7 @@ public class S1ETADCorrectionOp extends Operator {
                 throw new OperatorException("ETAD product not found");
             }
 
-            File outputFolder = new File(SystemUtils.getCacheDir(), "etad");
+            final Path outputFolder = SystemUtils.getCacheDir().resolve("etad");
             etadFile = etadSearch.download(selectBestOverlap(sourceProduct, results), outputFolder);
         }
 

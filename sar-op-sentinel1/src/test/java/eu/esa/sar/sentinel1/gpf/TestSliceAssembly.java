@@ -24,7 +24,8 @@ import org.esa.snap.engine_utilities.util.TestUtils;
 import org.junit.Before;
 import org.junit.Test;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.io.IOException;
 
 import static org.junit.Assert.assertArrayEquals;
@@ -38,16 +39,16 @@ public class TestSliceAssembly {
     private OperatorSpi spi;
     private SliceAssemblyOp sliceAssemblyOp;
 
-    private final File S1_IW_GRD1 = new File(TestData.inputSAR + "S1/GRD/Hawaii_slices/S1A_IW_GRDH_1SDV_20180514T043029_20180514T043054_021896_025D31_BBDA.zip");
-    private final File S1_IW_GRD2 = new File(TestData.inputSAR + "S1/GRD/Hawaii_slices/S1A_IW_GRDH_1SDV_20180514T043054_20180514T043119_021896_025D31_27FE.zip");
+    private final Path S1_IW_GRD1 = Path.of(TestData.inputSAR + "S1/GRD/Hawaii_slices/S1A_IW_GRDH_1SDV_20180514T043029_20180514T043054_021896_025D31_BBDA.zip");
+    private final Path S1_IW_GRD2 = Path.of(TestData.inputSAR + "S1/GRD/Hawaii_slices/S1A_IW_GRDH_1SDV_20180514T043054_20180514T043119_021896_025D31_27FE.zip");
 
     @Before
     public void setUp() {
         spi = new SliceAssemblyOp.Spi();
         sliceAssemblyOp = new SliceAssemblyOp();
 
-        assumeTrue(S1_IW_GRD1 + " not found", S1_IW_GRD1.exists());
-        assumeTrue(S1_IW_GRD2 + " not found", S1_IW_GRD2.exists());
+        assumeTrue(S1_IW_GRD1 + " not found", Files.exists(S1_IW_GRD1));
+        assumeTrue(S1_IW_GRD2 + " not found", Files.exists(S1_IW_GRD2));
     }
 
 

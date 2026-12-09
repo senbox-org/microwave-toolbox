@@ -10,7 +10,8 @@ import org.junit.BeforeClass;
 import org.junit.Test;
 
 import java.awt.Rectangle;
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
@@ -27,10 +28,8 @@ import static org.junit.Assume.assumeTrue;
  */
 public class BaseCorrectorTest {
 
-    private static final File slcInSAR1 = new File(TestData.inputSAR +
-            "S1/ETAD/IW/InSAR/S1B_IW_SLC__1SDV_20200815T173048_20200815T173116_022937_02B897_F7CF.SAFE.zip");
-    private static final File etadInSAR1 = new File(TestData.inputSAR +
-            "S1/ETAD/IW/InSAR/S1B_IW_ETA__AXDV_20200815T173048_20200815T173116_022937_02B897_E56D.SAFE.zip");
+    private static final Path slcInSAR1 = Path.of(TestData.inputSAR +"S1/ETAD/IW/InSAR/S1B_IW_SLC__1SDV_20200815T173048_20200815T173116_022937_02B897_F7CF.SAFE.zip");
+    private static final Path etadInSAR1 = Path.of(TestData.inputSAR +"S1/ETAD/IW/InSAR/S1B_IW_ETA__AXDV_20200815T173048_20200815T173116_022937_02B897_E56D.SAFE.zip");
 
     private static Product sourceProduct;
     private static Product etadFileProduct;
@@ -42,7 +41,7 @@ public class BaseCorrectorTest {
         // turn this into a JUnit "skipped" via assumeTrue. assumeTrue inside
         // @BeforeClass is not reliable across JUnit 4 versions, hence this
         // two-step pattern.
-        if (!slcInSAR1.exists() || !etadInSAR1.exists()) {
+        if (!Files.exists(slcInSAR1) || !Files.exists(etadInSAR1)) {
             return;
         }
 
@@ -73,8 +72,8 @@ public class BaseCorrectorTest {
     @Before
     public void setUp() {
         // Per-test skip when fixtures aren't on this machine.
-        assumeTrue(slcInSAR1 + " not found", slcInSAR1.exists());
-        assumeTrue(etadInSAR1 + " not found", etadInSAR1.exists());
+        assumeTrue(slcInSAR1 + " not found", Files.exists(slcInSAR1));
+        assumeTrue(etadInSAR1 + " not found", Files.exists(etadInSAR1));
         assertNotNull("BaseCorrector fixture was not initialised", baseCorrector);
     }
 

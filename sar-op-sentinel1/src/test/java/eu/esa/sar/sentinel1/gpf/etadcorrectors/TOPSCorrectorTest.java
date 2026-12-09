@@ -10,7 +10,8 @@ import org.junit.Before;
 import org.junit.BeforeClass;
 import org.junit.Test;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assume.assumeTrue;
@@ -23,10 +24,8 @@ import static org.junit.Assume.assumeTrue;
  */
 public class TOPSCorrectorTest {
 
-    private static final File slc = new File(TestData.inputSAR +
-            "S1/ETAD/IW/InSAR/S1B_IW_SLC__1SDV_20200815T173048_20200815T173116_022937_02B897_F7CF.SAFE.zip");
-    private static final File etadSLC = new File(TestData.inputSAR +
-            "S1/ETAD/IW/InSAR/S1B_IW_ETA__AXDV_20200815T173048_20200815T173116_022937_02B897_E56D.SAFE.zip");
+    private static final Path slc = Path.of(TestData.inputSAR +"S1/ETAD/IW/InSAR/S1B_IW_SLC__1SDV_20200815T173048_20200815T173116_022937_02B897_F7CF.SAFE.zip");
+    private static final Path etadSLC = Path.of(TestData.inputSAR +"S1/ETAD/IW/InSAR/S1B_IW_ETA__AXDV_20200815T173048_20200815T173116_022937_02B897_E56D.SAFE.zip");
 
     private static Product sourceProduct;
     private static Product etadFileProduct;
@@ -34,7 +33,7 @@ public class TOPSCorrectorTest {
 
     @BeforeClass
     public static void setUpClass() throws Exception {
-        if (!slc.exists() || !etadSLC.exists()) {
+        if (!Files.exists(slc) || !Files.exists(etadSLC)) {
             return;
         }
 
@@ -66,8 +65,8 @@ public class TOPSCorrectorTest {
 
     @Before
     public void setUp() {
-        assumeTrue(slc + " not found", slc.exists());
-        assumeTrue(etadSLC + " not found", etadSLC.exists());
+        assumeTrue(slc + " not found", Files.exists(slc));
+        assumeTrue(etadSLC + " not found", Files.exists(etadSLC));
         assertNotNull("TOPSCorrector fixture was not initialised", topsCorrector);
     }
 

@@ -16,20 +16,17 @@
 package eu.esa.sar.sentinel1.gpf;
 
 import com.bc.ceres.annotation.STTM;
-import eu.esa.sar.cloud.opendata.DataSpaces;
 import eu.esa.sar.commons.test.TestData;
 import org.esa.snap.core.datamodel.Product;
 import org.esa.snap.core.datamodel.TiePointGrid;
 import org.esa.snap.core.gpf.OperatorSpi;
 import org.esa.snap.core.gpf.annotations.OperatorMetadata;
-import org.esa.snap.core.util.io.FileUtils;
 import org.esa.snap.engine_utilities.util.TestUtils;
 import org.junit.Assert;
 import org.junit.Before;
-import org.junit.Ignore;
 import org.junit.Test;
 
-import java.io.File;
+import java.nio.file.Path;
 import java.io.IOException;
 import java.nio.file.Files;
 
@@ -40,10 +37,10 @@ import static org.junit.Assume.assumeTrue;
 @STTM("SNAP-3815")
 public class TestS1ETADCorrectionOp {
 
-    private final File S1_IW_SLC = new File(TestData.inputSAR + "S1/ETAD/IW/S1B_IW_SLC__1SDV_20200815T173048_20200815T173116_022937_02B897_F7CF_Orb_IW1.dim");
-    private final File S1_IW_ETAD = new File(TestData.inputSAR + "S1/ETAD/IW/S1B_IW_ETA__AXDV_20200815T173048_20200815T173116_022937_02B897_E56D.SAFE/manifest.safe");
-    private final File S1_SM_SLC = new File(TestData.inputSAR + "S1/ETAD/SM/subset_0_of_S1B_S4_SLC__1SDV_20200827T014634_20200827T014658_023102_02BDCF_DB58.dim");
-    private final File S1_SM_ETAD = new File(TestData.inputSAR + "S1/ETAD/SM/S1B_S4_ETA__AXDV_20200827T014634_20200827T014658_023102_02BDCF_82DD.SAFE/manifest.safe");
+    private final Path S1_IW_SLC = Path.of(TestData.inputSAR + "S1/ETAD/IW/S1B_IW_SLC__1SDV_20200815T173048_20200815T173116_022937_02B897_F7CF_Orb_IW1.dim");
+    private final Path S1_IW_ETAD = Path.of(TestData.inputSAR + "S1/ETAD/IW/S1B_IW_ETA__AXDV_20200815T173048_20200815T173116_022937_02B897_E56D.SAFE/manifest.safe");
+    private final Path S1_SM_SLC = Path.of(TestData.inputSAR + "S1/ETAD/SM/subset_0_of_S1B_S4_SLC__1SDV_20200827T014634_20200827T014658_023102_02BDCF_DB58.dim");
+    private final Path S1_SM_ETAD = Path.of(TestData.inputSAR + "S1/ETAD/SM/S1B_S4_ETA__AXDV_20200827T014634_20200827T014658_023102_02BDCF_82DD.SAFE/manifest.safe");
 
     private final static OperatorSpi spi = new S1ETADCorrectionOp.Spi();
 
@@ -63,10 +60,10 @@ public class TestS1ETADCorrectionOp {
     @Before
     public void setUp() {
         // If any of the file does not exist: the test will be ignored
-        assumeTrue(S1_IW_SLC + " not found", S1_IW_SLC.exists());
-        assumeTrue(S1_IW_ETAD + " not found", S1_IW_ETAD.exists());
-        assumeTrue(S1_SM_SLC + " not found", S1_SM_SLC.exists());
-        assumeTrue(S1_SM_ETAD + " not found", S1_SM_ETAD.exists());
+        assumeTrue(S1_IW_SLC + " not found", Files.exists(S1_IW_SLC));
+        assumeTrue(S1_IW_ETAD + " not found", Files.exists(S1_IW_ETAD));
+        assumeTrue(S1_SM_SLC + " not found", Files.exists(S1_SM_SLC));
+        assumeTrue(S1_SM_ETAD + " not found", Files.exists(S1_SM_ETAD));
     }
 
     @Test
@@ -77,7 +74,7 @@ public class TestS1ETADCorrectionOp {
             final S1ETADCorrectionOp op = (S1ETADCorrectionOp) spi.createOperator();
             assertNotNull(op);
             op.setSourceProduct(sourceProduct);
-            op.setParameter("etadFile", new File(S1_IW_ETAD.getPath()));
+            op.setParameter("etadFile", Path.of(S1_IW_ETAD.toString()));
             op.setParameter("outputPhaseCorrections", true);
             op.setParameter("resamplingImage", false);
 
@@ -122,7 +119,7 @@ public class TestS1ETADCorrectionOp {
             final S1ETADCorrectionOp op = (S1ETADCorrectionOp) spi.createOperator();
             assertNotNull(op);
             op.setSourceProduct(sourceProduct);
-            op.setParameter("etadFile", new File(S1_SM_ETAD.getPath()));
+            op.setParameter("etadFile", Path.of(S1_SM_ETAD.toString()));
             op.setParameter("outputPhaseCorrections", true);
             op.setParameter("resamplingImage", false);
 

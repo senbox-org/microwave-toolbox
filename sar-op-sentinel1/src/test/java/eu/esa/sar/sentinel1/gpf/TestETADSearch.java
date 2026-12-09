@@ -16,6 +16,7 @@
 package eu.esa.sar.sentinel1.gpf;
 
 import com.bc.ceres.annotation.STTM;
+import com.bc.ceres.core.runtime.internal.IOHelper;
 import eu.esa.sar.cloud.opendata.DataSpaces;
 import eu.esa.sar.commons.test.TestData;
 import org.esa.snap.core.datamodel.Product;
@@ -25,8 +26,8 @@ import org.esa.snap.engine_utilities.util.TestUtils;
 import org.junit.Before;
 import org.junit.Test;
 
-import java.io.File;
 import java.nio.file.Files;
+import java.nio.file.Path;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
@@ -36,16 +37,16 @@ import static org.junit.Assume.assumeTrue;
 @STTM("SNAP-3707")
 public class TestETADSearch {
 
-    private final File S1_Pre_ETAD = new File(TestData.inputSAR + "S1/GRD/Hawaii_slices/S1A_IW_GRDH_1SDV_20180514T043029_20180514T043054_021896_025D31_BBDA.zip");
-    private final File S1_GRD = new File(TestData.inputSAR + "S1/GRD/S1A_IW_GRDH_1SDV_20240508T062559_20240508T062624_053776_0688DB_1A13.SAFE.zip");
-    private final File S1_SLC_IW2 = new File(TestData.inputSAR + "S1/ETAD/IW/Etna/S1A_IW_SLC__1SDV_20240717T050507_20240717T050534_054796_06AC2D_DE30_split.dim");
+    private final Path S1_Pre_ETAD = Path.of(TestData.inputSAR + "S1/GRD/Hawaii_slices/S1A_IW_GRDH_1SDV_20180514T043029_20180514T043054_021896_025D31_BBDA.zip");
+    private final Path S1_GRD = Path.of(TestData.inputSAR + "S1/GRD/S1A_IW_GRDH_1SDV_20240508T062559_20240508T062624_053776_0688DB_1A13.SAFE.zip");
+    private final Path S1_SLC_IW2 = Path.of(TestData.inputSAR + "S1/ETAD/IW/Etna/S1A_IW_SLC__1SDV_20240717T050507_20240717T050534_054796_06AC2D_DE30_split.dim");
 
     @Before
     public void setUp() {
         // If any of the file does not exist: the test will be ignored
-        assumeTrue(S1_Pre_ETAD + " not found", S1_Pre_ETAD.exists());
-        assumeTrue(S1_GRD + " not found", S1_GRD.exists());
-        assumeTrue(S1_SLC_IW2 + " not found", S1_SLC_IW2.exists());
+        assumeTrue(S1_Pre_ETAD + " not found", Files.exists(S1_Pre_ETAD));
+        assumeTrue(S1_GRD + " not found", Files.exists(S1_GRD));
+        assumeTrue(S1_SLC_IW2 + " not found", Files.exists(S1_SLC_IW2));
 
         final DataSpaces dataSpaces = new DataSpaces();
         assumeTrue("DataSpaces credentials not found", dataSpaces.hasToken());
@@ -109,9 +110,9 @@ public class TestETADSearch {
             assertNotNull(best);
             assertSelectedCoversScene(s1GRD, best);
 
-            File outputFolder = Files.createTempDirectory("etad").toFile();
-            File file = etadSearch.download(best, outputFolder);
-            assert file.exists();
+            final Path outputFolder = IOHelper.createATempDir("etad");
+            final Path file = etadSearch.download(best, outputFolder);
+            assert Files.exists(file);
 
             s1GRD.dispose();
             FileUtils.deleteTree(outputFolder);
@@ -130,9 +131,9 @@ public class TestETADSearch {
             assertNotNull(best);
             assertSelectedCoversScene(s1GRD, best);
 
-            File outputFolder = Files.createTempDirectory("etad").toFile();
-            File file = etadSearch.download(best, outputFolder);
-            assert file.exists();
+            final Path outputFolder = IOHelper.createATempDir("etad");
+            final Path file = etadSearch.download(best, outputFolder);
+            assert Files.exists(file);
 
             s1GRD.dispose();
             FileUtils.deleteTree(outputFolder);

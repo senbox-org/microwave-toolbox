@@ -16,9 +16,14 @@
 package eu.esa.sar.sentinel1.gpf;
 
 import com.bc.ceres.core.ProgressMonitor;
-import org.apache.commons.math3.util.FastMath;
+import com.bc.ceres.core.runtime.internal.IOHelper;
 import eu.esa.sar.commons.Sentinel1Utils;
-import org.esa.snap.core.datamodel.*;
+import org.apache.commons.math3.util.FastMath;
+import org.esa.snap.core.datamodel.Band;
+import org.esa.snap.core.datamodel.MetadataElement;
+import org.esa.snap.core.datamodel.Product;
+import org.esa.snap.core.datamodel.ProductData;
+import org.esa.snap.core.datamodel.VirtualBand;
 import org.esa.snap.core.gpf.Operator;
 import org.esa.snap.core.gpf.OperatorException;
 import org.esa.snap.core.gpf.OperatorSpi;
@@ -38,20 +43,19 @@ import org.esa.snap.engine_utilities.gpf.TileIndex;
 import org.esa.snap.engine_utilities.util.Settings;
 import org.w3c.dom.Document;
 import org.w3c.dom.NamedNodeMap;
-import org.xml.sax.SAXException;
 
 import javax.xml.parsers.DocumentBuilder;
 import javax.xml.parsers.DocumentBuilderFactory;
-import javax.xml.parsers.ParserConfigurationException;
-import java.awt.*;
-import java.io.File;
-import java.io.FilenameFilter;
+import java.awt.Rectangle;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URL;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.text.DateFormat;
 import java.text.ParseException;
 import java.util.Calendar;
+import java.util.Collection;
 import java.util.Enumeration;
 import java.util.HashMap;
 import java.util.StringTokenizer;
@@ -79,7 +83,7 @@ public final class EAPPhaseCorrectionOp extends Operator {
     private String acquisitionMode = null;
     private Sentinel1Utils su = null;
     private Sentinel1Utils.SubSwathInfo[] subSwath = null;
-    private File auxCalFile = null;
+    private Path auxCalFile = null;
     private final HashMap<String, String[]> targetBandNameToSourceBandName = new HashMap<>(2);
     private final HashMap<String, EAPVector> swathPolToEAPVector = new HashMap<>();
     private boolean isSplitProduct = false;
@@ -261,12 +265,12 @@ public final class EAPPhaseCorrectionOp extends Operator {
             }
         }
 
-        if (!auxCalFile.exists()) {
+        if (!Files.exists(auxCalFile)) {
             throw new IOException("EAPPhaseCorrection: Unable to find AUX_CAL file");
         }
     }
 
-    private File findAuxCalFile(final double time, final int year) {
+    private Path findAuxCalFile(final double time, final int year) {
 
         // Derive the platform prefix from the mission (S1A/S1B/S1C/S1D) instead of hardcoding S1A.
         final String mission = absRoot != null
@@ -277,24 +281,21 @@ public final class EAPPhaseCorrectionOp extends Operator {
                 ? "S1" + Character.toUpperCase(mission.charAt(10))
                 : "S1A";
         final String prefix = platform + "_AUX_CAL_";
-        final File localFolder = SystemUtils.getAuxDataPath().resolve("AuxCal").resolve("S1").toFile();
-        final File auxCalFileFolder = new File(localFolder, String.valueOf(year));
+        final Path localFolder = SystemUtils.getAuxDataPath().resolve("AuxCal").resolve("S1");
+        final Path auxCalFileFolder = localFolder.resolve(String.valueOf(year));
 
-        final File[] files = auxCalFileFolder.listFiles(new FilenameFilter() {
-            @Override
-            public boolean accept(File dir, String name) {
-                name = name.toUpperCase();
-                return (name.endsWith(".ZIP") || name.endsWith(".SAFE")) && name.startsWith(prefix);
-            }
+        final Collection<Path> files = IOHelper.listFiles(auxCalFileFolder, file -> {
+            String name = file.getFileName().toString().toUpperCase();
+            return Files.isRegularFile(file) && (name.endsWith(".ZIP") || name.endsWith(".SAFE")) && name.startsWith(prefix);
         });
-        if(files == null || files.length == 0)
+        if(files == null || files.isEmpty())
             return null;
 
-        File auxFile = null;
+        Path auxFile = null;
         double minTimeDuration = Double.MAX_VALUE;
-        for(File file : files) {
+        for(Path file : files) {
             try {
-                final String filename = file.getName();
+                final String filename = file.getFileName().toString();
                 final ProductData.UTC valStart = getValidityStartFromFilenameUTC(filename);
                 if(valStart != null) {
                     final double duration = time - valStart.getMJD();
@@ -326,10 +327,10 @@ public final class EAPPhaseCorrectionOp extends Operator {
 
     private void getRemoteFiles(final int year) throws Exception {
 
-        final File localFolder = SystemUtils.getAuxDataPath().resolve("AuxCal").resolve("S1").resolve(String.valueOf(year)).toFile();
+        final Path localFolder = SystemUtils.getAuxDataPath().resolve("AuxCal").resolve("S1").resolve(String.valueOf(year));
         final URL remotePath = new URL(Settings.instance().get("AuxCal.Sentinel1.remotePath","http://step.esa.int/auxdata/auxcal/S1/"));
 
-        final File localFile = new File(localFolder, year + ".zip");
+        final Path localFile = localFolder.resolve(year + ".zip");
         final DownloadableArchive archive = new DownloadableArchive(localFile, remotePath);
         archive.getContentFiles();
     }
@@ -341,9 +342,9 @@ public final class EAPPhaseCorrectionOp extends Operator {
             final DocumentBuilder documentBuilder = documentFactory.newDocumentBuilder();
 
             final Document doc;
-            if (auxCalFile.getName().toLowerCase().endsWith(".zip")) {
+            if (auxCalFile.getFileName().toString().toLowerCase().endsWith(".zip")) {
                 // try-with-resources closes both the ZipFile and the InputStream even on parse failure.
-                try (ZipFile productZip = new ZipFile(auxCalFile, ZipFile.OPEN_READ)) {
+                try (ZipFile productZip = new ZipFile(auxCalFile.toFile(), ZipFile.OPEN_READ)) {
                     final Enumeration<? extends ZipEntry> entries = productZip.entries();
                     if (!entries.hasMoreElements()) {
                         throw new OperatorException("AUX_CAL zip '" + auxCalFile + "' is empty.");
@@ -366,7 +367,7 @@ public final class EAPPhaseCorrectionOp extends Operator {
                     }
                 }
             } else {
-                doc = documentBuilder.parse(auxCalFile);
+                doc = documentBuilder.parse(auxCalFile.toFile());
             }
 
             if (doc == null) {

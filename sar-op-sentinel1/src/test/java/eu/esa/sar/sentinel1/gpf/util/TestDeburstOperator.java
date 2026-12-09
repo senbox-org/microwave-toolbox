@@ -31,7 +31,8 @@ import org.junit.Assume;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
@@ -42,7 +43,7 @@ import static org.junit.Assert.assertNotNull;
 @RunWith(LongTestRunner.class)
 public class TestDeburstOperator extends ProcessorTest {
 
-    private final File inputFile = new File(TestData.inputSAR, "S1/SLC/Etna-DLR/S1A_IW_SLC__1SDV_20140809T165546_20140809T165613_001866_001C20_088B.zip");
+    private final Path inputFile = Path.of(TestData.inputSAR, "S1/SLC/Etna-DLR/S1A_IW_SLC__1SDV_20140809T165546_20140809T165613_001866_001C20_088B.zip");
 
     /**
      * Processes a product and compares it to processed product known to be correct
@@ -51,7 +52,7 @@ public class TestDeburstOperator extends ProcessorTest {
      */
     @Test
     public void testProcessing() throws Exception {
-        Assume.assumeTrue("Input file does not exist - Skipping test", inputFile.exists());
+        Assume.assumeTrue("Input file does not exist - Skipping test", Files.exists(inputFile));
         try(final Product sourceProduct = TestUtils.readSourceProduct(inputFile)) {
 
             final TOPSARDeburstOp op = new TOPSARDeburstOp();
@@ -77,7 +78,7 @@ public class TestDeburstOperator extends ProcessorTest {
     @Test
     @STTM("SNAP-3876")
     public void testProcessing2() throws Exception {
-        Assume.assumeTrue("Input file does not exist - Skipping test", inputFile.exists());
+        Assume.assumeTrue("Input file does not exist - Skipping test", Files.exists(inputFile));
         final String exemption = "The selected source bands do not match the source bands in the metadata.";
         try(final Product sourceProduct = TestUtils.readSourceProduct(inputFile)) {
             sourceProduct.removeBand(sourceProduct.getBand("Intensity_IW1_VV"));
@@ -94,7 +95,7 @@ public class TestDeburstOperator extends ProcessorTest {
     @Test
     @STTM("SNAP-4029")
     public void testTargetProductDim() throws Exception {
-        Assume.assumeTrue("Input file does not exist - Skipping test", inputFile.exists());
+        Assume.assumeTrue("Input file does not exist - Skipping test", Files.exists(inputFile));
         try(final Product sourceProduct = TestUtils.readSourceProduct(inputFile)) {
 
             final TOPSARDeburstOp op = new TOPSARDeburstOp();

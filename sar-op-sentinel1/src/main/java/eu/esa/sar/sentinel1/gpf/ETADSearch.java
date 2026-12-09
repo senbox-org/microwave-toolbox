@@ -22,7 +22,7 @@ import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import org.esa.snap.engine_utilities.gpf.InputProductValidator;
 import org.json.simple.JSONObject;
 
-import java.io.File;
+import java.nio.file.Path;
 import java.text.DateFormat;
 import java.util.Calendar;
 import java.util.Date;
@@ -57,7 +57,7 @@ public class ETADSearch {
         return dataSpaces.getResults(response);
     }
 
-    public File download(final DataSpaces.Result result, final File outputFolder) throws Exception {
+    public Path download(final DataSpaces.Result result, final Path outputFolder) throws Exception {
         return dataSpaces.download(result, outputFolder);
     }
 

@@ -18,11 +18,11 @@ package eu.esa.sar.sentinel1.gpf;
 
 import com.bc.ceres.core.ProgressMonitor;
 import edu.emory.mathcs.jtransforms.fft.DoubleFFT_1D;
-import org.apache.commons.math3.util.FastMath;
 import eu.esa.sar.commons.Sentinel1Utils;
 import eu.esa.sar.sentinel1.gpf.util.ArcDataIntegration;
 import eu.esa.sar.sentinel1.gpf.util.GraphUtils;
 import eu.esa.sar.sentinel1.gpf.util.OverlapUtils;
+import org.apache.commons.math3.util.FastMath;
 import org.esa.snap.core.datamodel.Band;
 import org.esa.snap.core.datamodel.MetadataAttribute;
 import org.esa.snap.core.datamodel.MetadataElement;
@@ -60,12 +60,13 @@ import org.jlinda.core.utils.ProductContainer;
 import org.jlinda.core.utils.TileUtilsDoris;
 import org.json.simple.JSONObject;
 
-import java.awt.*;
-import java.io.File;
-import java.io.FileOutputStream;
-import java.io.FileWriter;
+import java.awt.Rectangle;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.io.PrintStream;
+import java.io.Writer;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -1259,15 +1260,15 @@ public class SpectralDiversityOp extends Operator {
      */
     private void saveShiftsToFile(JSONObject shifts, String fileName) {
 
-        File file = new File(ResourceUtils.getReportFolder(), fileName);
+        final Path file = ResourceUtils.getReportFolder().resolve(fileName);
 
-        try (FileWriter writer = new FileWriter(new File(ResourceUtils.getReportFolder(), fileName))) {
+        try (Writer writer = Files.newBufferedWriter(ResourceUtils.getReportFolder().resolve(fileName))) {
             writer.write(shifts.toJSONString());
             writer.flush();
 
-            SystemUtils.LOG.info("Shifts written to file: " + file.getAbsolutePath());
+            SystemUtils.LOG.info("Shifts written to file: " + file.toAbsolutePath());
         } catch (IOException e) {
-            SystemUtils.LOG.warning("Error trying to write shifts to file: " + file.getAbsolutePath());
+            SystemUtils.LOG.warning("Error trying to write shifts to file: " + file.toAbsolutePath());
         }
     }
 
@@ -2397,13 +2398,13 @@ public class SpectralDiversityOp extends Operator {
     private static void outputESDEstimationToFile(
             final String fileName, final double[][] shiftLUT, final double overallAzShift) throws OperatorException {
 
-        final File logESDFile = new File(ResourceUtils.getReportFolder(), fileName);
+        final Path logESDFile = ResourceUtils.getReportFolder().resolve(fileName);
         final int numOverlaps = shiftLUT.length;
         final int numBlocksPerOverlap = shiftLUT[0].length;
         PrintStream p = null;
 
         try {
-            final FileOutputStream out = new FileOutputStream(logESDFile.getAbsolutePath(), false);
+            final OutputStream out = Files.newOutputStream(logESDFile.toAbsolutePath());
             p = new PrintStream(out);
 
             for (double[] aShiftLUT : shiftLUT) {

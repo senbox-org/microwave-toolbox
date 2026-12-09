@@ -24,7 +24,8 @@ import org.esa.snap.engine_utilities.util.TestUtils;
 import org.junit.Before;
 import org.junit.Test;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
@@ -37,17 +38,17 @@ public class TestSliceAssemblyOp extends ProcessorTest {
 
     private final static OperatorSpi spi = new SliceAssemblyOp.Spi();
 
-    private final File slice1File = new File(TestData.inputSAR + "S1/GRD/Hawaii_slices/S1A_IW_GRDH_1SDV_20180514T043029_20180514T043054_021896_025D31_BBDA.zip");
-    private final File slice2File = new File(TestData.inputSAR + "S1/GRD/Hawaii_slices/S1A_IW_GRDH_1SDV_20180514T043054_20180514T043119_021896_025D31_27FE.zip");
+    private final Path slice1File = Path.of(TestData.inputSAR + "S1/GRD/Hawaii_slices/S1A_IW_GRDH_1SDV_20180514T043029_20180514T043054_021896_025D31_BBDA.zip");
+    private final Path slice2File = Path.of(TestData.inputSAR + "S1/GRD/Hawaii_slices/S1A_IW_GRDH_1SDV_20180514T043054_20180514T043119_021896_025D31_27FE.zip");
 
-    private final File nonSliceFile = TestData.inputS1_GRD;
+    private final Path nonSliceFile = TestData.inputS1_GRD;
 
     @Before
     public void setUp() {
         // If any of the file does not exist: the test will be ignored
-        assumeTrue(slice1File + " not found", slice1File.exists());
-        assumeTrue(slice2File + " not found", slice2File.exists());
-        assumeTrue(nonSliceFile + " not found", nonSliceFile.exists());
+        assumeTrue(slice1File + " not found", Files.exists(slice1File));
+        assumeTrue(slice2File + " not found", Files.exists(slice2File));
+        assumeTrue(nonSliceFile + " not found", Files.exists(nonSliceFile));
     }
 
     @Test
