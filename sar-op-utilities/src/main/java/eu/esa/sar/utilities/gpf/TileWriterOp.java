@@ -37,7 +37,7 @@ import org.esa.snap.core.subset.PixelSubsetRegion;
 import org.esa.snap.core.util.io.FileUtils;
 
 import java.awt.*;
-import java.io.File;
+import java.nio.file.Path;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -63,7 +63,7 @@ public class TileWriterOp extends Operator {
     private Product sourceProduct;
 
     @Parameter(description = "The output file to which the data product is written.")
-    private File file;
+    private Path file;
 
     @Parameter(defaultValue = ProductIO.DEFAULT_FORMAT_NAME,
             description = "The name of the output file format.")
@@ -132,7 +132,7 @@ public class TileWriterOp extends Operator {
                     subsetInfo[n] = new SubsetInfo();
                     subsetInfo[n].subsetBuilder = new ProductSubsetBuilder();
                     subsetInfo[n].product = subsetInfo[n].subsetBuilder.readProductNodes(sourceProduct, subsetDef);
-                    subsetInfo[n].file = new File(file.getParentFile(), createName(file, n + 1));
+                    subsetInfo[n].file = file.getParent().resolve(createName(file, n + 1));
 
                     subsetInfo[n].productWriter = ProductIO.getProductWriter(formatName);
                     if (subsetInfo[n].productWriter == null) {
@@ -155,7 +155,7 @@ public class TileWriterOp extends Operator {
         }
     }
 
-    private static String createName(final File file, final int n) {
+    private static String createName(final Path file, final int n) {
         return FileUtils.getFilenameWithoutExtension(file) + '_' + n + FileUtils.getExtension(file);
     }
 
@@ -263,7 +263,7 @@ public class TileWriterOp extends Operator {
     private static class SubsetInfo {
         Product product;
         ProductSubsetBuilder subsetBuilder;
-        File file;
+        Path file;
         ProductWriter productWriter;
     }
 

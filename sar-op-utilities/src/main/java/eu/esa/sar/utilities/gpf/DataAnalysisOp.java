@@ -16,6 +16,7 @@
 package eu.esa.sar.utilities.gpf;
 
 import com.bc.ceres.core.ProgressMonitor;
+import com.bc.ceres.core.runtime.internal.IOHelper;
 import org.esa.snap.core.datamodel.Band;
 import org.esa.snap.core.datamodel.Product;
 import org.esa.snap.core.datamodel.ProductData;
@@ -30,11 +31,13 @@ import org.esa.snap.core.util.ProductUtils;
 import org.esa.snap.engine_utilities.gpf.OperatorUtils;
 import org.esa.snap.engine_utilities.util.ResourceUtils;
 
-import java.awt.*;
-import java.io.File;
-import java.io.FileOutputStream;
+import java.awt.Rectangle;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.io.PrintStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.HashMap;
 
 /**
@@ -263,8 +266,9 @@ public class DataAnalysisOp extends Operator {
     private void writeStatsToFile() {
         String fileName = sourceProduct.getName() + "_statistics.txt";
         try {
-            fileName = ResourceUtils.getReportFolder().toString() + File.separator + fileName;
-            final FileOutputStream out = new FileOutputStream(fileName);
+            fileName = ResourceUtils.getReportFolder() + IOHelper.SEPARATOR + fileName;
+            final Path filePath = Paths.get(fileName);
+            final OutputStream out = Files.newOutputStream(filePath);
 
             // Connect print stream to the output stream
             final PrintStream p = new PrintStream(out);
