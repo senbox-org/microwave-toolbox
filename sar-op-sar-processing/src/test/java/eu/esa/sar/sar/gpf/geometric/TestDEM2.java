@@ -14,7 +14,7 @@ import org.esa.snap.core.dataop.resamp.Resampling;
 import org.esa.snap.engine_utilities.util.TestUtils;
 import org.junit.BeforeClass;
 
-import java.io.File;
+import java.nio.file.Path;
 import java.util.Locale;
 
 import static org.junit.Assert.assertEquals;
@@ -72,8 +72,8 @@ public class TestDEM2 extends ProcessorTest {
         // trigger download of DEM file if not yet local
         srtmDem.getElevation(new GeoPos(46.5, 10.5));
 
-        File demInstallDir = srtmDescriptor.getDemInstallDir();
-        File demFile = new File(demInstallDir, "srtm_39_03.zip");
+        final Path demInstallDir = srtmDescriptor.getDemInstallDir();
+        final Path demFile = demInstallDir.resolve("srtm_39_03.zip");
 
         Product demProduct = ProductIO.readProduct(demFile);
         Band demBand = demProduct.getBandAt(0);
@@ -104,8 +104,8 @@ public class TestDEM2 extends ProcessorTest {
         // trigger download of DEM file if not yet local
         srtmDem.getElevation(new GeoPos(-28.263088, -68.820920));    // Chile
 
-        File demInstallDir = srtmDescriptor.getDemInstallDir();
-        File demFile = new File(demInstallDir, "srtm_23_18.zip");
+        final Path demInstallDir = srtmDescriptor.getDemInstallDir();
+        final Path demFile = demInstallDir.resolve("srtm_23_18.zip");
 
         Product demProduct = ProductIO.readProduct(demFile);
         Band demBand = demProduct.getBandAt(0);

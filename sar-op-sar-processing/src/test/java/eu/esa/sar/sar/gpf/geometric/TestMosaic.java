@@ -12,7 +12,8 @@ import org.junit.Before;
 import org.junit.Ignore;
 import org.junit.Test;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Arrays;
 
 import static org.junit.Assert.assertArrayEquals;
@@ -26,15 +27,15 @@ public class TestMosaic extends ProcessorTest {
 
     private final static OperatorSpi spi = new MosaicOp.Spi();
 
-    private final static File inputFile1 = TestData.inputASAR_IMM;
-    private final static File inputFile2 = TestData.inputASAR_IMMSub;
+    private final static Path inputFile1 = TestData.inputASAR_IMM;
+    private final static Path inputFile2 = TestData.inputASAR_IMMSub;
 
     @Before
     public void setUp() throws Exception {
         try {
             // If any of the file does not exist: the test will be ignored
-            assumeTrue(inputFile1 + " not found", inputFile1.exists());
-            assumeTrue(inputFile2 + " not found", inputFile2.exists());
+            assumeTrue(inputFile1 + " not found", Files.exists(inputFile1));
+            assumeTrue(inputFile2 + " not found", Files.exists(inputFile2));
         } catch (Exception e) {
             TestUtils.skipTest(this, e.getMessage());
             throw e;

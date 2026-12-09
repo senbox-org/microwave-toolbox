@@ -12,7 +12,8 @@ import org.esa.snap.engine_utilities.util.TestUtils;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -52,21 +53,21 @@ import static org.junit.Assume.assumeTrue;
 @RunWith(LongTestRunner.class)
 public class GSLCTopsBiasIntegrationTest extends ProcessorTest {
 
-    private static final File FIX_DIR = new File(TestData.inputSAR + "S1/SLC/Etna-DLR/fixtures");
-    private static final File FIXTURE_MASTER = new File(FIX_DIR, "etna_master.dim");
-    private static final File FIXTURE_SLAVE = new File(FIX_DIR, "etna_slave.dim");
+    private static final Path FIX_DIR = Path.of(TestData.inputSAR + "S1/SLC/Etna-DLR/fixtures");
+    private static final Path FIXTURE_MASTER = FIX_DIR.resolve("etna_master.dim");
+    private static final Path FIXTURE_SLAVE = FIX_DIR.resolve("etna_slave.dim");
     /** The cropped strip is ~4400 columns; the full-width IW2 split is ~25000. Anything above this
      *  is the wrong (slow) fixture, not a slightly different crop. */
     private static final int MAX_CROPPED_FIXTURE_COLS = 8000;
 
     private static boolean fixturesPresent() {
-        return FIXTURE_MASTER.isFile() && FIXTURE_SLAVE.isFile() && fixtureIsRangeCropped();
+        return Files.isRegularFile(FIXTURE_MASTER) && Files.isRegularFile(FIXTURE_SLAVE) && fixtureIsRangeCropped();
     }
 
     /** Cheap width check straight from the DIMAP header text — no product open needed. */
     private static boolean fixtureIsRangeCropped() {
         try {
-            final String dim = new String(java.nio.file.Files.readAllBytes(FIXTURE_MASTER.toPath()),
+            final String dim = new String(java.nio.file.Files.readAllBytes(FIXTURE_MASTER),
                     java.nio.charset.StandardCharsets.UTF_8);
             final java.util.regex.Matcher m =
                     java.util.regex.Pattern.compile("<NCOLS>(\\d+)</NCOLS>").matcher(dim);
@@ -84,7 +85,7 @@ public class GSLCTopsBiasIntegrationTest extends ProcessorTest {
         }
     }
 
-    private static Product gslc(File fixture, Double azimuthOffsetPixels) {
+    private static Product gslc(Path fixture, Double azimuthOffsetPixels) {
         final Map<String, Object> g = new HashMap<>();
         g.put("demName", "Copernicus 30m Global DEM");
         g.put("imgResamplingMethod", "BISINC_5_POINT_INTERPOLATION"); // match classical Back-Geocoding (apples-to-apples)

@@ -9,7 +9,8 @@ import org.esa.snap.engine_utilities.gpf.TestProcessor;
 import org.esa.snap.engine_utilities.util.TestUtils;
 import org.junit.Test;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assume.assumeTrue;
@@ -19,7 +20,7 @@ import static org.junit.Assume.assumeTrue;
  */
 public class TestALOSDeskew extends ProcessorTest {
 
-    private final static File inputFile = TestData.inputALOS1_1;
+    private final static Path inputFile = TestData.inputALOS1_1;
 
     // testProcessing gates itself on inputFile;
     // testProcessAllALOS scans its own roots and skips via TestProcessor.
@@ -36,7 +37,7 @@ public class TestALOSDeskew extends ProcessorTest {
      */
     @Test
     public void testProcessing() throws Exception {
-        assumeTrue(inputFile + " not found", inputFile.exists());
+        assumeTrue(inputFile + " not found", Files.exists(inputFile));
         try(final Product sourceProduct = TestUtils.readSourceProduct(inputFile)) {
 
             final ALOSDeskewingOp op = (ALOSDeskewingOp) spi.createOperator();

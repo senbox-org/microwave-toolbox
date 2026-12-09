@@ -27,7 +27,8 @@ import org.esa.snap.engine_utilities.gpf.TestProcessor;
 import org.esa.snap.engine_utilities.util.TestUtils;
 import org.junit.Test;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Arrays;
 
 import static org.junit.Assert.assertArrayEquals;
@@ -39,7 +40,7 @@ import static org.junit.Assume.assumeTrue;
  */
 public class TestSARSimulationOp extends ProcessorTest {
 
-    private final static File inputFile = TestData.inputASAR_WSM;
+    private final static Path inputFile = TestData.inputASAR_WSM;
 
     // testProcessing/testExternalDEM/testLayoverShadow gate themselves on inputFile;
     // the testProcessAll* methods scan their own roots and skip via TestProcessor.
@@ -59,7 +60,7 @@ public class TestSARSimulationOp extends ProcessorTest {
      */
     @Test
     public void testProcessing() throws Exception {
-        assumeTrue(inputFile + " not found", inputFile.exists());
+        assumeTrue(inputFile + " not found", Files.exists(inputFile));
         try(final Product sourceProduct = TestUtils.readSourceProduct(inputFile)) {
 
             final SARSimulationOp op = (SARSimulationOp) spi.createOperator();
@@ -96,13 +97,13 @@ public class TestSARSimulationOp extends ProcessorTest {
     @Test
     @STTM("SNAP-2528")
     public void testExternalDEM_missingFile_throwsDescriptiveError() throws Exception {
-        assumeTrue(inputFile + " not found", inputFile.exists());
+        assumeTrue(inputFile + " not found", Files.exists(inputFile));
         try (final Product sourceProduct = TestUtils.readSourceProduct(inputFile)) {
 
             final SARSimulationOp op = (SARSimulationOp) spi.createOperator();
             op.setSourceProduct(sourceProduct);
             op.setParameter("demName", SARSimulationOp.externalDEMStr);
-            op.setParameter("externalDEMFile", new File("E:/this/path/does/not/exist.tif"));
+            op.setParameter("externalDEMFile", Path.of("E:/this/path/does/not/exist.tif"));
 
             final Product targetProduct = op.getTargetProduct();
             final Band band = targetProduct.getBand("Simulated_Intensity");
@@ -122,7 +123,7 @@ public class TestSARSimulationOp extends ProcessorTest {
 
     @Test
     public void testLayoverShadow() throws Exception {
-        assumeTrue(inputFile + " not found", inputFile.exists());
+        assumeTrue(inputFile + " not found", Files.exists(inputFile));
         try(final Product sourceProduct = TestUtils.readSourceProduct(inputFile)) {
 
             final SARSimulationOp op = (SARSimulationOp) spi.createOperator();

@@ -17,13 +17,14 @@ package eu.esa.sar.sar.gpf.geometric.gslc;
 
 import com.bc.ceres.core.ProgressMonitor;
 import com.bc.ceres.test.LongTestRunner;
+import com.bc.ceres.core.runtime.internal.IOHelper;
 import eu.esa.sar.commons.test.ProcessorTest;
 import eu.esa.sar.commons.test.TestData;
 import eu.esa.sar.insar.gpf.coregistration.GCPManager;
 import org.esa.snap.core.dataio.ProductIO;
 import org.esa.snap.core.datamodel.Band;
-import org.esa.snap.core.datamodel.Placemark;
 import org.esa.snap.core.datamodel.PixelPos;
+import org.esa.snap.core.datamodel.Placemark;
 import org.esa.snap.core.datamodel.Product;
 import org.esa.snap.core.datamodel.ProductNodeGroup;
 import org.esa.snap.core.gpf.GPF;
@@ -32,7 +33,8 @@ import org.esa.snap.engine_utilities.util.TestUtils;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -71,9 +73,9 @@ import static org.junit.Assume.assumeTrue;
 @RunWith(LongTestRunner.class)
 public class GSLCVsTraditionalComparisonTest extends ProcessorTest {
 
-    private static final File MASTER_FILE = new File(
+    private static final Path MASTER_FILE = Path.of(
             TestData.inputSAR + "ASAR/ASA_IMS_1PNUPA20031203_061259_000000162022_00120_09192_0099_Orb.dim");
-    private static final File SLAVE_FILE  = new File(
+    private static final Path SLAVE_FILE  = Path.of(
             TestData.inputSAR + "ASAR/ASA_IMS_1PXPDE20040211_061300_000000142024_00120_10194_0013_Orb.dim");
 
     /**
@@ -131,7 +133,7 @@ public class GSLCVsTraditionalComparisonTest extends ProcessorTest {
     }
 
     private void runFlattenedComparison(final double halfSpanDeg, final String tag) throws Exception {
-        assumeTrue("Test files not available locally", MASTER_FILE.isFile() && SLAVE_FILE.isFile());
+        assumeTrue("Test files not available locally", Files.isRegularFile(MASTER_FILE) && Files.isRegularFile(SLAVE_FILE));
 
         final Product masterFull = ProductIO.readProduct(MASTER_FILE);
         final Product slaveFull = ProductIO.readProduct(SLAVE_FILE);
@@ -176,11 +178,11 @@ public class GSLCVsTraditionalComparisonTest extends ProcessorTest {
                     flat, coh, fqi[0], fqi[1], 0.5 * (fqi[0] + fqi[1]), ms / 1000.0);
 
             // Write to disk for visual inspection
-            final File outDir = createTmpFolder("gslc-out");
-            if (outDir.isDirectory() || outDir.mkdirs()) {
-                final File out = new File(outDir, "gslc_ifg_" + tag + "_flat" + flat + ".dim");
+            final Path outDir = IOHelper.createATempDir("gslc-out");
+            if (Files.isDirectory(outDir) || IOHelper.createDirectories(outDir)) {
+                final Path out = outDir.resolve("gslc_ifg_" + tag + "_flat" + flat + ".dim");
                 ProductIO.writeProduct(ifg, out, "BEAM-DIMAP", false, ProgressMonitor.NULL);
-                System.out.printf("  → %s%n", out.getAbsolutePath());
+                System.out.printf("  → %s%n", out);
             }
             System.out.println();
         }
@@ -247,8 +249,8 @@ public class GSLCVsTraditionalComparisonTest extends ProcessorTest {
      * @param tag         label used in the output filenames.
      */
     private void runComparison(final double halfSpanDeg, final String tag) throws Exception {
-        assumeTrue(MASTER_FILE + " not found", MASTER_FILE.exists());
-        assumeTrue(SLAVE_FILE + " not found", SLAVE_FILE.exists());
+        assumeTrue(MASTER_FILE + " not found", Files.exists(MASTER_FILE));
+        assumeTrue(SLAVE_FILE + " not found", Files.exists(SLAVE_FILE));
 
         GPF.getDefaultInstance().getOperatorSpiRegistry().loadOperatorSpis();
 
@@ -349,14 +351,14 @@ public class GSLCVsTraditionalComparisonTest extends ProcessorTest {
 
             // Visualization: write the best GSLC interferogram + the traditional one to
             // disk so they can be opened in SNAP and the fringes inspected visually.
-            final File outDir = createTmpFolder("gslc-out");
-            if (outDir.isDirectory() || outDir.mkdirs()) {
-                final File gslcOut = new File(outDir, "gslc_ifg_" + tag + ".dim");
-                final File tradOut = new File(outDir, "trad_ifg_" + tag + ".dim");
+            final Path outDir = IOHelper.createATempDir("gslc-out");
+            if (Files.isDirectory(outDir) || IOHelper.createDirectories(outDir)) {
+                final Path gslcOut = outDir.resolve( "gslc_ifg_" + tag + ".dim");
+                final Path tradOut = outDir.resolve("trad_ifg_" + tag + ".dim");
                 ProductIO.writeProduct(bestGslcIfg, gslcOut, "BEAM-DIMAP", false, ProgressMonitor.NULL);
                 ProductIO.writeProduct(tradIfg, tradOut, "BEAM-DIMAP", false, ProgressMonitor.NULL);
                 System.out.printf("%nWrote interferograms for visual inspection:%n  %s%n  %s%n",
-                        gslcOut.getAbsolutePath(), tradOut.getAbsolutePath());
+                        gslcOut, tradOut);
             }
         }
     }

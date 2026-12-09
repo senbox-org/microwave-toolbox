@@ -9,7 +9,8 @@ import org.esa.snap.core.gpf.GPF;
 import org.junit.Ignore;
 import org.junit.Test;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -53,7 +54,7 @@ import static org.junit.Assume.assumeTrue;
 @Ignore("Internal test harness - fixture producer, 13+ min; see class javadoc")
 public class GSLCGeometryDiagTest {
 
-    private static final File DIR = new File(System.getProperty("gslc.diagDir", "E:/Output/gslcdiag"));
+    private static final Path DIR = Path.of(System.getProperty("gslc.diagDir", "E:/Output/gslcdiag"));
 
     /**
      * Two products of DIFFERENT Sentinel-1 platforms, geocoded independently with default
@@ -70,9 +71,9 @@ public class GSLCGeometryDiagTest {
      */
     @Test
     public void testDifferentPlatformsLandOnOneLattice() throws Exception {
-        final File m = new File(DIR, "m.dim");   // Sentinel-1A
-        final File s = new File(DIR, "s.dim");   // Sentinel-1D
-        assumeTrue("fixtures not present: " + m + " / " + s, m.exists() && s.exists());
+        final Path m = DIR.resolve("m.dim");   // Sentinel-1A
+        final Path s = DIR.resolve("s.dim");   // Sentinel-1D
+        assumeTrue("fixtures not present: " + m + " / " + s, Files.exists(m) && Files.exists(s));
 
         final Product srcA = ProductIO.readProduct(m);
         final Product srcB = ProductIO.readProduct(s);
@@ -118,9 +119,9 @@ public class GSLCGeometryDiagTest {
      */
     @Test
     public void testRectangularGridLocksThroughStack() throws Exception {
-        final File m = new File(DIR, "m.dim");
-        final File s = new File(DIR, "s.dim");
-        assumeTrue("fixtures not present", m.exists() && s.exists());
+        final Path m = DIR.resolve("m.dim");
+        final Path s = DIR.resolve("s.dim");
+        assumeTrue("fixtures not present", Files.exists(m) && Files.exists(s));
 
         final Product srcA = ProductIO.readProduct(m);
         final Product srcB = ProductIO.readProduct(s);
@@ -186,17 +187,17 @@ public class GSLCGeometryDiagTest {
      */
     @Test
     public void geocodeCarrierFreeLegsAndBuildIfg() throws Exception {
-        final File m = new File(DIR, "m.dim");
-        final File s = new File(DIR, "s.dim");
-        assumeTrue("fixtures not present", m.exists() && s.exists());
+        final Path m = DIR.resolve("m.dim");
+        final Path s = DIR.resolve("s.dim");
+        assumeTrue("fixtures not present", Files.exists(m) && Files.exists(s));
 
         System.setProperty("gslc.diagGeometry", "true");
-        geocode(m, new File(DIR, "mgcf.dim"));
-        geocode(s, new File(DIR, "sgcf.dim"));
+        geocode(m, DIR.resolve("mgcf.dim"));
+        geocode(s, DIR.resolve("sgcf.dim"));
         System.clearProperty("gslc.diagGeometry");
 
-        final Product pa = ProductIO.readProduct(new File(DIR, "mgcf.dim"));
-        final Product pb = ProductIO.readProduct(new File(DIR, "sgcf.dim"));
+        final Product pa = ProductIO.readProduct(DIR.resolve("mgcf.dim"));
+        final Product pb = ProductIO.readProduct(DIR.resolve("sgcf.dim"));
         try {
             final Map<String, Object> cs = new HashMap<>();
             cs.put("extent", "Master");
@@ -214,7 +215,7 @@ public class GSLCGeometryDiagTest {
             ig.put("cohWinRg", 10);
             final Product ifg = GPF.createProduct("Interferogram", ig, stack);
 
-            final File out = new File(DIR, "gslc_ifg_cf.dim");
+            final Path out = DIR.resolve("gslc_ifg_cf.dim");
             ProductIO.writeProduct(ifg, out, "BEAM-DIMAP", false);
             System.out.println("GSLC-IFG-CF wrote " + out + " bands=" + String.join(",", ifg.getBandNames()));
             ifg.dispose();
@@ -232,9 +233,9 @@ public class GSLCGeometryDiagTest {
      */
     @Test
     public void buildGslcInterferogramRampRemoved() throws Exception {
-        final File a = new File(DIR, "mgcf.dim");
-        final File b = new File(DIR, "sgcf.dim");
-        assumeTrue("carrier-free fixtures not present", a.exists() && b.exists());
+        final Path a = DIR.resolve("mgcf.dim");
+        final Path b = DIR.resolve("sgcf.dim");
+        assumeTrue("carrier-free fixtures not present", Files.exists(a) && Files.exists(b));
 
         final Product pa = ProductIO.readProduct(a);
         final Product pb = ProductIO.readProduct(b);
@@ -256,7 +257,7 @@ public class GSLCGeometryDiagTest {
             ig.put("subtractResidualRamp", true);
             final Product ifg = GPF.createProduct("Interferogram", ig, stack);
 
-            final File out = new File(DIR, "gslc_ifg_cfr.dim");
+            final Path out = DIR.resolve("gslc_ifg_cfr.dim");
             ProductIO.writeProduct(ifg, out, "BEAM-DIMAP", false);
             System.out.println("GSLC-IFG-CFR wrote " + out);
             ifg.dispose();
@@ -280,9 +281,9 @@ public class GSLCGeometryDiagTest {
      */
     @Test
     public void buildGslcInterferogramAutoPathForFixture() throws Exception {
-        final File a = new File(DIR, "mg.dim");   // master GSLC (S1A)
-        final File b = new File(DIR, "s.dim");    // slave SLC (S1D) — auto-geocoded by CreateStack
-        assumeTrue("fixtures not present", a.exists() && b.exists());
+        final Path a = DIR.resolve("mg.dim");   // master GSLC (S1A)
+        final Path b = DIR.resolve("s.dim");    // slave SLC (S1D) — auto-geocoded by CreateStack
+        assumeTrue("fixtures not present", Files.exists(a) && Files.exists(b));
 
         final Product pa = ProductIO.readProduct(a);
         final Product pb = ProductIO.readProduct(b);
@@ -299,7 +300,7 @@ public class GSLCGeometryDiagTest {
             // onto an in-memory CreateStack→GSLC graph recomputes GSLC tiles pathologically
             // (observed: 6 CPU-hours, 0 rows written, on a 2-burst fixture). Users hit the same
             // wall, which is why the documented workflow writes the stack to disk.
-            final File stackOut = new File(DIR, "gslc_stack_auto.dim");
+            final Path stackOut = DIR.resolve("gslc_stack_auto.dim");
             ProductIO.writeProduct(stack, stackOut, "BEAM-DIMAP", false);
             stack.dispose();
             System.out.println("GSLC-IFG-AUTO stack written: " + stackOut);
@@ -314,7 +315,7 @@ public class GSLCGeometryDiagTest {
             ig.put("cohWinRg", 10);
             final Product ifg = GPF.createProduct("Interferogram", ig, stackFromDisk);
 
-            final File out = new File(DIR, "gslc_ifg_auto.dim");
+            final Path out = DIR.resolve("gslc_ifg_auto.dim");
             ProductIO.writeProduct(ifg, out, "BEAM-DIMAP", false);
             System.out.println("GSLC-IFG-AUTO wrote " + out + " bands=" + String.join(",", ifg.getBandNames()));
             ifg.dispose();
@@ -332,9 +333,9 @@ public class GSLCGeometryDiagTest {
      */
     @Test
     public void buildGslcInterferogramForFixture() throws Exception {
-        final File a = new File(DIR, "mg.dim");
-        final File b = new File(DIR, "sg_lock.dim");
-        assumeTrue("GSLC fixtures not present", a.exists() && b.exists());
+        final Path a = DIR.resolve("mg.dim");
+        final Path b = DIR.resolve("sg_lock.dim");
+        assumeTrue("GSLC fixtures not present", Files.exists(a) && Files.exists(b));
 
         final Product pa = ProductIO.readProduct(a);
         final Product pb = ProductIO.readProduct(b);
@@ -355,7 +356,7 @@ public class GSLCGeometryDiagTest {
             ig.put("cohWinRg", 10);
             final Product ifg = GPF.createProduct("Interferogram", ig, stack);
 
-            final File out = new File(DIR, "gslc_ifg.dim");
+            final Path out = DIR.resolve("gslc_ifg.dim");
             ProductIO.writeProduct(ifg, out, "BEAM-DIMAP", false);
             System.out.println("GSLC-IFG wrote " + out + " bands=" + String.join(",", ifg.getBandNames()));
             ifg.dispose();
@@ -368,17 +369,17 @@ public class GSLCGeometryDiagTest {
 
     @Test
     public void dumpGeometryForBothLegs() throws Exception {
-        final File m = new File(DIR, "m.dim");
-        final File s = new File(DIR, "s.dim");
-        assumeTrue("fixtures not present: " + m + " / " + s, m.exists() && s.exists());
+        final Path m = DIR.resolve("m.dim");
+        final Path s = DIR.resolve("s.dim");
+        assumeTrue("fixtures not present: " + m + " / " + s, Files.exists(m) && Files.exists(s));
 
         System.setProperty("gslc.diagGeometry", "true");
 
-        geocode(m, new File(DIR, "mgd.dim"));
-        geocode(s, new File(DIR, "sgd.dim"));
+        geocode(m, DIR.resolve("mgd.dim"));
+        geocode(s, DIR.resolve("sgd.dim"));
     }
 
-    private static void geocode(final File in, final File out) throws Exception {
+    private static void geocode(final Path in, final Path out) throws Exception {
         final Product src = ProductIO.readProduct(in);
         try {
             final Map<String, Object> p = new HashMap<>();
@@ -394,7 +395,7 @@ public class GSLCGeometryDiagTest {
             final Product tgt = GPF.createProduct("GSLC-Terrain-Correction", p, src);
             final long t0 = System.currentTimeMillis();
             ProductIO.writeProduct(tgt, out, "BEAM-DIMAP", false);
-            System.out.println("GSLC-DIAG wrote " + out.getName() + " (" + tgt.getSceneRasterWidth() + "x"
+            System.out.println("GSLC-DIAG wrote " + out.getFileName().toString() + " (" + tgt.getSceneRasterWidth() + "x"
                     + tgt.getSceneRasterHeight() + ") in " + (System.currentTimeMillis() - t0) / 1000 + " s");
             tgt.dispose();
         } finally {

@@ -30,7 +30,8 @@ import org.esa.snap.engine_utilities.gpf.TestProcessor;
 import org.esa.snap.engine_utilities.util.TestUtils;
 import org.junit.Test;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Arrays;
 
 import static org.junit.Assert.assertArrayEquals;
@@ -43,7 +44,7 @@ import static org.junit.Assume.assumeTrue;
  */
 public class SpeckleFilterOperatorTest extends ProcessorTest {
 
-    private final static File inputFile = TestData.inputASAR_WSM;
+    private final static Path inputFile = TestData.inputASAR_WSM;
 
     // The synthetic-product tests in this class build their own input via
     // createTestProduct(...) and do not depend on inputFile being present.
@@ -413,7 +414,7 @@ public class SpeckleFilterOperatorTest extends ProcessorTest {
      */
     @Test
     public void testProcessing() throws Exception {
-        assumeTrue("Input file " + inputFile + " does not exist - skipping", inputFile.exists());
+        assumeTrue("Input file " + inputFile + " does not exist - skipping", Files.exists(inputFile));
         try(final Product sourceProduct = TestUtils.readSourceProduct(inputFile)) {
 
             final SpeckleFilterOp op = (SpeckleFilterOp) spi.createOperator();

@@ -26,8 +26,9 @@ import org.esa.snap.engine_utilities.util.TestUtils;
 import org.junit.Before;
 import org.junit.Test;
 
-import java.io.File;
 import java.lang.reflect.Field;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.Set;
@@ -60,25 +61,25 @@ import static org.junit.Assume.assumeTrue;
 public class GSLCInSarGradeTest extends ProcessorTest {
 
     private final static OperatorSpi spi = new GSLCGeocodingOp.Spi();
-    private final static File capellaSLC = TestData.inputCapella_StripmapSLC;
+    private final static Path capellaSLC = TestData.inputCapella_StripmapSLC;
     /**
      * Optional external DEM tile covering the Capella stripmap fixture (10-15 E, 45-50 N).
      * Set via {@code -Dgslc.test.externalDem=/path/to/srtm_39_03.tif} to enable the
      * integration tests; otherwise they skip. Provided this way so the test suite
      * runs unmodified on CI where no DEM is present.
      */
-    private static final File externalDemTif = locateExternalDem();
+    private static final Path externalDemTif = locateExternalDem();
 
-    private static File locateExternalDem() {
+    private static Path locateExternalDem() {
         final String prop = System.getProperty("gslc.test.externalDem");
         if (prop != null && !prop.isEmpty()) {
-            final File f = new File(prop);
-            return f.exists() ? f : null;
+            final Path f = Path.of(prop);
+            return Files.exists(f) ? f : null;
         }
         // Fall back to a conventional install path: .snap auxdata SRTM 3Sec dir.
-        final File candidate = new File(System.getProperty("user.home"),
+        final Path candidate = Path.of(System.getProperty("user.home"),
                 ".snap/auxdata/dem/SRTM 3Sec/srtm_39_03.tif");
-        return candidate.exists() ? candidate : null;
+        return Files.exists(candidate) ? candidate : null;
     }
 
     @Before
@@ -163,7 +164,7 @@ public class GSLCInSarGradeTest extends ProcessorTest {
      */
     @Test
     public void testSignConvention_RestoreIsInverseOfFlatten_Integration() throws Exception {
-        assumeTrue(capellaSLC + " not found", capellaSLC.exists());
+        assumeTrue(capellaSLC + " not found", Files.exists(capellaSLC));
 
         try (final Product source = TestUtils.readSourceProduct(capellaSLC)) {
             final Product flatProduct = runGslc(source, true, true);
@@ -257,7 +258,7 @@ public class GSLCInSarGradeTest extends ProcessorTest {
      */
     @Test
     public void testLayoverShadowMask_IsActuallyComputedNotHardZeros() throws Exception {
-        assumeTrue(capellaSLC + " not found", capellaSLC.exists());
+        assumeTrue(capellaSLC + " not found", Files.exists(capellaSLC));
 
         try (final Product source = TestUtils.readSourceProduct(capellaSLC)) {
             final GSLCGeocodingOp op = (GSLCGeocodingOp) spi.createOperator();
@@ -434,7 +435,7 @@ public class GSLCInSarGradeTest extends ProcessorTest {
      */
     @Test
     public void testGSLCGeocodingOp_AppliesSETWhenEnabled_PhaseShifts() throws Exception {
-        assumeTrue(capellaSLC + " not found", capellaSLC.exists());
+        assumeTrue(capellaSLC + " not found", Files.exists(capellaSLC));
 
         try (final Product source = TestUtils.readSourceProduct(capellaSLC)) {
             final Product withoutSET = runGslcWithSET(source, false);
@@ -487,7 +488,7 @@ public class GSLCInSarGradeTest extends ProcessorTest {
      */
     @Test
     public void testTwoIdenticalGSLCs_FormZeroPhaseInterferogram() throws Exception {
-        assumeTrue(capellaSLC + " not found", capellaSLC.exists());
+        assumeTrue(capellaSLC + " not found", Files.exists(capellaSLC));
 
         try (final Product source = TestUtils.readSourceProduct(capellaSLC)) {
             final Product g1 = runGslc(source, true, false);

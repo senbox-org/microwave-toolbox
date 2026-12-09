@@ -29,8 +29,9 @@ import org.junit.Before;
 import org.junit.BeforeClass;
 import org.junit.Test;
 
-import java.io.File;
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -44,15 +45,15 @@ import static org.junit.Assume.assumeTrue;
  */
 public class TestTerrainFlatteningOp extends ProcessorTest {
 
-    private final static File inputFile1 = TestData.inputERS_IMP;
-    private final static File inputFile2 = TestData.inputASAR_IMS;
-    private final static File inputFile3 = TestData.inputASAR_APM;
-    private final static File inputFile4 = TestData.inputASAR_APM;
+    private final static Path inputFile1 = TestData.inputERS_IMP;
+    private final static Path inputFile2 = TestData.inputASAR_IMS;
+    private final static Path inputFile3 = TestData.inputASAR_APM;
+    private final static Path inputFile4 = TestData.inputASAR_APM;
 
     private static final Map<String, Product> PRODUCT_CACHE = new ConcurrentHashMap<>();
 
-    private static Product loadCached(final File file) throws Exception {
-        final String key = file.getAbsolutePath();
+    private static Product loadCached(final Path file) throws Exception {
+        final String key = file.toAbsolutePath().toString();
         Product p = PRODUCT_CACHE.get(key);
         if (p == null) {
             p = TestUtils.readSourceProduct(file);
@@ -83,7 +84,7 @@ public class TestTerrainFlatteningOp extends ProcessorTest {
      */
     @BeforeClass
     public static void prewarmDem() throws Exception {
-        if (!inputFile1.exists()) {
+        if (!Files.exists(inputFile1)) {
             return; // per-test @Before will skip via assumeTrue
         }
         final Product src = loadCached(inputFile1);
@@ -116,10 +117,10 @@ public class TestTerrainFlatteningOp extends ProcessorTest {
     public void setUp() throws Exception {
         try {
             // If any of the file does not exist: the test will be ignored
-            assumeTrue(inputFile1 + " not found", inputFile1.exists());
-            assumeTrue(inputFile2 + " not found", inputFile2.exists());
-            assumeTrue(inputFile3 + " not found", inputFile3.exists());
-            assumeTrue(inputFile4 + " not found", inputFile4.exists());
+            assumeTrue(inputFile1 + " not found", Files.exists(inputFile1));
+            assumeTrue(inputFile2 + " not found", Files.exists(inputFile2));
+            assumeTrue(inputFile3 + " not found", Files.exists(inputFile3));
+            assumeTrue(inputFile4 + " not found", Files.exists(inputFile4));
         } catch (Exception e) {
             TestUtils.skipTest(this, e.getMessage());
             throw e;

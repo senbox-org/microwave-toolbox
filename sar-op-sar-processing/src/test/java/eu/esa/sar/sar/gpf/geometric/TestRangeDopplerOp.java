@@ -35,7 +35,8 @@ import org.esa.snap.engine_utilities.gpf.TestProcessor;
 import org.esa.snap.engine_utilities.util.TestUtils;
 import org.junit.Test;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Arrays;
 
 import static org.junit.Assert.assertArrayEquals;
@@ -47,10 +48,10 @@ import static org.junit.Assume.assumeTrue;
  */
 public class TestRangeDopplerOp extends ProcessorTest {
 
-    private final static File inputFile1 = TestData.inputASAR_WSM;
-    private final static File inputFile2 = TestData.inputASAR_IMM;
-    private final static File inputFile3 = TestData.inputASAR_IMS;
-    private final static File inputFile4 = TestData.inputASAR_APM;
+    private final static Path inputFile1 = TestData.inputASAR_WSM;
+    private final static Path inputFile2 = TestData.inputASAR_IMM;
+    private final static Path inputFile3 = TestData.inputASAR_IMS;
+    private final static Path inputFile4 = TestData.inputASAR_APM;
 
     // Per-test methods gate themselves on the specific inputFile they use;
     // testProcessAll* scan their own roots and skip via TestProcessor.
@@ -70,7 +71,7 @@ public class TestRangeDopplerOp extends ProcessorTest {
      */
     @Test
     public void testProcessWSM() throws Exception {
-        assumeTrue(inputFile1 + " not found", inputFile1.exists());
+        assumeTrue(inputFile1 + " not found", Files.exists(inputFile1));
         try(final Product sourceProduct = TestUtils.readSourceProduct(inputFile1)) {
 
             final RangeDopplerGeocodingOp op = (RangeDopplerGeocodingOp) spi.createOperator();
@@ -100,7 +101,7 @@ public class TestRangeDopplerOp extends ProcessorTest {
 
     @Test
     public void testGetLocalDEM() throws Exception {
-        assumeTrue(inputFile2 + " not found", inputFile2.exists());
+        assumeTrue(inputFile2 + " not found", Files.exists(inputFile2));
 
         final ProductReader reader = ProductIO.getProductReaderForInput(inputFile2);
         try(final Product sourceProduct = reader.readProductNodes(inputFile2, null)) {
@@ -132,7 +133,7 @@ public class TestRangeDopplerOp extends ProcessorTest {
      */
     @Test
     public void testProcessIMS() throws Exception {
-        assumeTrue(inputFile3 + " not found", inputFile3.exists());
+        assumeTrue(inputFile3 + " not found", Files.exists(inputFile3));
         try(final Product sourceProduct = TestUtils.readSourceProduct(inputFile3)) {
 
             final RangeDopplerGeocodingOp op = (RangeDopplerGeocodingOp) spi.createOperator();
@@ -166,7 +167,7 @@ public class TestRangeDopplerOp extends ProcessorTest {
      */
     @Test
     public void testProcessAPM() throws Exception {
-        assumeTrue(inputFile4 + " not found", inputFile4.exists());
+        assumeTrue(inputFile4 + " not found", Files.exists(inputFile4));
         try(final Product sourceProduct = TestUtils.readSourceProduct(inputFile4)) {
 
             final RangeDopplerGeocodingOp op = (RangeDopplerGeocodingOp) spi.createOperator();

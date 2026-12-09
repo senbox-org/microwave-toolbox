@@ -15,21 +15,19 @@
  */
 package eu.esa.sar.sar.gpf.pyrate;
 
+import com.bc.ceres.core.runtime.internal.IOHelper;
 import org.esa.snap.core.gpf.annotations.OperatorMetadata;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 
-import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
-import java.util.Comparator;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.stream.Collectors;
-import java.util.stream.Stream;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -52,17 +50,13 @@ public class TestBatchSnaphuUnwrapOp {
     @Before
     public void setUp() throws IOException {
         op = (BatchSnaphuUnwrapOp) new BatchSnaphuUnwrapOp.Spi().createOperator();
-        tempDir = Files.createTempDirectory("snaphu-test-");
+        tempDir = IOHelper.createATempDir("snaphu-test-");
     }
 
     @After
-    public void tearDown() throws IOException {
+    public void tearDown() {
         if (tempDir != null && Files.exists(tempDir)) {
-            try (Stream<Path> walk = Files.walk(tempDir)) {
-                walk.sorted(Comparator.reverseOrder())
-                        .map(Path::toFile)
-                        .forEach(File::delete);
-            }
+            IOHelper.delete(tempDir);
         }
     }
 
@@ -82,7 +76,7 @@ public class TestBatchSnaphuUnwrapOp {
 
     @Test
     public void testGetSnaphuConfigFilesReturnsEmptyForEmptyDirectory() {
-        final File[] files = op.getSnaphuConfigFiles(tempDir.toFile());
+        final Path[] files = op.getSnaphuConfigFiles(tempDir);
         assertNotNull(files);
         assertEquals(0, files.length);
     }
@@ -91,14 +85,14 @@ public class TestBatchSnaphuUnwrapOp {
     public void testGetSnaphuConfigFilesReturnsEmptyArrayWhenListingFails() {
         // Passing a regular file (not a directory) causes File.list() to return null.
         // The fix should turn that into an empty array, not an NPE.
-        final File regularFile = tempDir.resolve("not-a-directory.txt").toFile();
+        final Path regularFile = tempDir.resolve("not-a-directory.txt");
         try {
-            assertTrue(regularFile.createNewFile());
+            assertTrue(IOHelper.createFile(regularFile));
         } catch (IOException e) {
             throw new AssertionError(e);
         }
 
-        final File[] files = op.getSnaphuConfigFiles(regularFile);
+        final Path[] files = op.getSnaphuConfigFiles(regularFile);
         assertNotNull("must not return null", files);
         assertEquals(0, files.length);
     }
@@ -111,10 +105,10 @@ public class TestBatchSnaphuUnwrapOp {
         Files.createFile(tempDir.resolve("readme.txt"));                   // unrelated
         Files.createFile(tempDir.resolve("output.snaphu.log"));            // unrelated
 
-        final File[] files = op.getSnaphuConfigFiles(tempDir.toFile());
+        final Path[] files = op.getSnaphuConfigFiles(tempDir);
 
         final Set<String> names = Arrays.stream(files)
-                .map(File::getName)
+                .map(Path::getFileName).map(Path::toString)
                 .collect(Collectors.toCollection(HashSet::new));
         assertEquals(2, names.size());
         assertTrue(names.contains("interferogram_01.snaphu.conf"));
@@ -126,16 +120,16 @@ public class TestBatchSnaphuUnwrapOp {
 
     @Test
     public void testIsSnaphuBinaryRejectsDirectory() {
-        assertFalse(op.isSnaphuBinary(tempDir.toFile()));
+        assertFalse(op.isSnaphuBinary(tempDir));
     }
 
     @Test
     public void testIsSnaphuBinaryRejectsNonExecutableFile() throws IOException {
-        final File f = tempDir.resolve("snaphu").toFile();
-        assertTrue(f.createNewFile());
+        final Path f = tempDir.resolve("snaphu");
+        assertTrue(IOHelper.createFile(f));
         // Force not-executable on Windows/Unix; behavior is OS-dependent so we
         // only assert when we can actually clear the flag.
-        if (f.setExecutable(false)) {
+        if (IOHelper.setExecutable(f,false)) {
             assertFalse(op.isSnaphuBinary(f));
         }
     }
@@ -144,9 +138,9 @@ public class TestBatchSnaphuUnwrapOp {
     public void testIsSnaphuBinaryAcceptsExecutableMatchingName() throws IOException {
         final boolean isWindows = System.getProperty("os.name").toLowerCase().startsWith("windows");
         final String name = isWindows ? "snaphu.exe" : "snaphu";
-        final File f = tempDir.resolve(name).toFile();
-        assertTrue(f.createNewFile());
-        if (!f.setExecutable(true)) {
+        final Path f = tempDir.resolve(name);
+        assertTrue(IOHelper.createFile(f));
+        if (!IOHelper.setExecutable(f,true)) {
             // On filesystems that can't grant +x, we can't run this assertion.
             return;
         }
@@ -155,9 +149,9 @@ public class TestBatchSnaphuUnwrapOp {
 
     @Test
     public void testIsSnaphuBinaryRejectsWrongName() throws IOException {
-        final File f = tempDir.resolve("not-snaphu.bin").toFile();
-        assertTrue(f.createNewFile());
-        f.setExecutable(true);
+        final Path f = tempDir.resolve("not-snaphu.bin");
+        assertTrue(IOHelper.createFile(f));
+        IOHelper.setExecutable(f,true);
         assertFalse(op.isSnaphuBinary(f));
     }
 }

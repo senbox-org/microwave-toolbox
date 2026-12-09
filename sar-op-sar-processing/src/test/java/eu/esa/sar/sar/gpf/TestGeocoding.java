@@ -26,14 +26,15 @@ import org.junit.Assume;
 import org.junit.Before;
 import org.junit.Test;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 /**
  * Unit test for Geocoding.
  */
 public class TestGeocoding extends ProcessorTest {
 
-    private final static File inputFile = TestData.inputASAR_WSM;
+    private final static Path inputFile = TestData.inputASAR_WSM;
 
     static {
         TestUtils.initTestEnvironment();
@@ -42,7 +43,7 @@ public class TestGeocoding extends ProcessorTest {
     @Before
     public void setup() throws Exception {
         // If the file does not exist: the test will be ignored
-        Assume.assumeTrue("Input file " + inputFile + "does not exist - Skipping test", inputFile.exists());
+        Assume.assumeTrue("Input file " + inputFile + "does not exist - Skipping test", Files.exists(inputFile));
     }
 
     /**

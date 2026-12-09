@@ -15,7 +15,8 @@ import org.esa.snap.engine_utilities.gpf.TestProcessor;
 import org.esa.snap.engine_utilities.util.TestUtils;
 import org.junit.Test;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Arrays;
 
 import static org.junit.Assert.assertArrayEquals;
@@ -27,7 +28,7 @@ import static org.junit.Assume.assumeTrue;
  */
 public class TestUpdateGeoRef extends ProcessorTest {
 
-    private final static File inputFile = TestData.inputASAR_WSM;
+    private final static Path inputFile = TestData.inputASAR_WSM;
 
     // testProcessing gates itself on inputFile;
     // testProcessAllALOS scans its own roots and skips via TestProcessor.
@@ -44,7 +45,7 @@ public class TestUpdateGeoRef extends ProcessorTest {
     @Test
     @STTM("SNAP-3719")
     public void testProcessing() throws Exception {
-        assumeTrue(inputFile + " not found", inputFile.exists());
+        assumeTrue(inputFile + " not found", Files.exists(inputFile));
         try(final Product sourceProduct = TestUtils.readSourceProduct(inputFile)) {
 
             final UpdateGeoRefOp op = (UpdateGeoRefOp) spi.createOperator();

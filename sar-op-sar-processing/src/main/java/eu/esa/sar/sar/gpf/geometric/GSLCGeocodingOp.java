@@ -54,7 +54,7 @@ import org.esa.snap.engine_utilities.gpf.TileIndex;
 import org.opengis.referencing.crs.CoordinateReferenceSystem;
 
 import java.awt.*;
-import java.io.File;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -113,7 +113,7 @@ public class GSLCGeocodingOp extends Operator {
     private String gridSpacing = GRID_NATIVE_ANISOTROPIC;
 
     @Parameter(label = "External DEM")
-    private File externalDEMFile = null;
+    private Path externalDEMFile = null;
 
     @Parameter(label = "External DEM No Data Value", defaultValue = "0")
     private double externalDEMNoDataValue = 0;
@@ -871,7 +871,7 @@ public class GSLCGeocodingOp extends Operator {
             dem = new FileElevationModel(externalDEMFile, demResamplingMethod, externalDEMNoDataValue);
             ((FileElevationModel) dem).applyEarthGravitionalModel(externalDEMApplyEGM);
             demNoDataValue = externalDEMNoDataValue;
-            demName = externalDEMFile.getName();
+            demName = externalDEMFile.getFileName().toString();
         } else {
             dem = DEMFactory.createElevationModel(demName, demResamplingMethod);
             demNoDataValue = dem.getDescriptor().getNoDataValue();
@@ -1380,7 +1380,7 @@ public class GSLCGeocodingOp extends Operator {
         
         AbstractMetadata.setAttribute(absTgt, AbstractMetadata.is_terrain_corrected, 1);
         if (externalDEMFile != null) {
-            AbstractMetadata.setAttribute(absTgt, AbstractMetadata.DEM, externalDEMFile.getPath());
+            AbstractMetadata.setAttribute(absTgt, AbstractMetadata.DEM, externalDEMFile.toString());
         } else {
             AbstractMetadata.setAttribute(absTgt, AbstractMetadata.DEM, demName);
         }
@@ -1405,12 +1405,12 @@ public class GSLCGeocodingOp extends Operator {
         // can reload the slant-range master when it needs to cross-correlate against a raw
         // slave SLC to estimate the GSLC coregistration bias. Without this, the auto-bias
         // path can't run because the master is only available as a geocoded product.
-        final File srcFile = sourceProduct.getFileLocation();
+        final Path srcFile = sourceProduct.getFileLocation();
         if (srcFile != null) {
             AbstractMetadata.addAbstractedAttribute(absTgt, "gslc_source_slc_path",
                     ProductData.TYPE_ASCII, "path",
                     "File path of the source SLC this GSLC was geocoded from");
-            AbstractMetadata.setAttribute(absTgt, "gslc_source_slc_path", srcFile.getAbsolutePath());
+            AbstractMetadata.setAttribute(absTgt, "gslc_source_slc_path", srcFile.toAbsolutePath().toString());
         }
         // Stamp whether the output is phase-flattened (topographic + ellipsoidal phase
         // removed) so CreateStackOp can match this state when auto-building a slave GSLC

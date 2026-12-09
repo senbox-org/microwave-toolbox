@@ -6,31 +6,29 @@ import org.esa.snap.core.datamodel.Band;
 import org.esa.snap.core.datamodel.GeoPos;
 import org.esa.snap.core.datamodel.PixelPos;
 import org.esa.snap.core.datamodel.Product;
+import org.esa.snap.core.datamodel.ProductData;
 import org.esa.snap.core.gpf.OperatorException;
 import org.esa.snap.core.gpf.OperatorSpi;
+import org.esa.snap.engine_utilities.datamodel.Unit;
 import org.esa.snap.engine_utilities.util.TestUtils;
 import org.junit.Before;
 import org.junit.Test;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assume.assumeTrue;
-
-import org.esa.snap.core.datamodel.ProductData;
-
-import org.esa.snap.engine_utilities.datamodel.Unit;
-
-import static org.junit.Assert.assertNull;
 
 public class GSLCGeocodingOpTest extends ProcessorTest {
 
     private GSLCGeocodingOp op;
     private final static OperatorSpi spi = new GSLCGeocodingOp.Spi();
-    private final static File inputFile1 = TestData.inputS1_StripmapSLC;
-    private final static File inputFile2 = TestData.inputCapella_StripmapSLC;
+    private final static Path inputFile1 = TestData.inputS1_StripmapSLC;
+    private final static Path inputFile2 = TestData.inputCapella_StripmapSLC;
 
     @Before
     public void setUp() {
@@ -49,7 +47,7 @@ public class GSLCGeocodingOpTest extends ProcessorTest {
 
     @Test
     public void testProcessS1Stripmap() throws Exception {
-        assumeTrue(inputFile1 + " not found", inputFile1.exists());
+        assumeTrue(inputFile1 + " not found", Files.exists(inputFile1));
         try(final Product sourceProduct = TestUtils.readSourceProduct(inputFile1)) {
 
             final GSLCGeocodingOp op = (GSLCGeocodingOp) spi.createOperator();
@@ -79,7 +77,7 @@ public class GSLCGeocodingOpTest extends ProcessorTest {
 
     @Test
     public void testProcessCapellaStripmap() throws Exception {
-        assumeTrue(inputFile2 + " not found", inputFile2.exists());
+        assumeTrue(inputFile2 + " not found", Files.exists(inputFile2));
         try(final Product sourceProduct = TestUtils.readSourceProduct(inputFile2)) {
 
             final GSLCGeocodingOp op = (GSLCGeocodingOp) spi.createOperator();
@@ -111,7 +109,7 @@ public class GSLCGeocodingOpTest extends ProcessorTest {
      */
     @Test
     public void testTwoGSLCs_AutoAlignedByStandardGrid() throws Exception {
-        assumeTrue(inputFile2 + " not found", inputFile2.exists());
+        assumeTrue(inputFile2 + " not found", Files.exists(inputFile2));
         try (final Product sourceProduct = TestUtils.readSourceProduct(inputFile2)) {
             final Product g1 = runDefaultGslc(sourceProduct);
             final Product g2 = runDefaultGslc(sourceProduct);
@@ -161,7 +159,7 @@ public class GSLCGeocodingOpTest extends ProcessorTest {
      */
     @Test
     public void testSeparablePhaseTermsContract() throws Exception {
-        assumeTrue(inputFile1 + " not found", inputFile1.exists());
+        assumeTrue(inputFile1 + " not found", Files.exists(inputFile1));
 
         final Product src = TestUtils.readSourceProduct(inputFile1);
         final GSLCGeocodingOp op = new GSLCGeocodingOp();

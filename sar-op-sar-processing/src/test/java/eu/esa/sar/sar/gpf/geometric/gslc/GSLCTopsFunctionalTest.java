@@ -11,6 +11,8 @@ import org.esa.snap.engine_utilities.util.TestUtils;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -35,7 +37,7 @@ import static org.junit.Assume.assumeTrue;
 @RunWith(LongTestRunner.class)
 public class GSLCTopsFunctionalTest extends ProcessorTest {
 
-    private static final java.io.File SLC = TestData.inputS1_SLC;
+    private static final Path SLC = TestData.inputS1_SLC;
 
     private static Product split(Product src, String subswath) {
         final Map<String, Object> p = new HashMap<>();
@@ -60,7 +62,7 @@ public class GSLCTopsFunctionalTest extends ProcessorTest {
 
     @Test
     public void testSplitToGslc_DualPolGeocoded() throws Exception {
-        assumeTrue(SLC + " not found", SLC.exists());
+        assumeTrue(SLC + " not found", Files.exists(SLC));
         try (final Product src = TestUtils.readSourceProduct(SLC)) {
             final Product splitP = split(src, "IW1");
             final Product g = gslc(splitP);
@@ -79,7 +81,7 @@ public class GSLCTopsFunctionalTest extends ProcessorTest {
 
     @Test
     public void testDualPol_SameGrid() throws Exception {
-        assumeTrue(SLC + " not found", SLC.exists());
+        assumeTrue(SLC + " not found", Files.exists(SLC));
         try (final Product src = TestUtils.readSourceProduct(SLC)) {
             final Product g = gslc(split(src, "IW1"));
             final Band iVV = findBand(g, "i", "VV");
@@ -94,7 +96,7 @@ public class GSLCTopsFunctionalTest extends ProcessorTest {
 
     @Test
     public void testThreeSubswaths_EachGeocodes() throws Exception {
-        assumeTrue(SLC + " not found", SLC.exists());
+        assumeTrue(SLC + " not found", Files.exists(SLC));
         try (final Product src = TestUtils.readSourceProduct(SLC)) {
             for (final String sw : new String[]{"IW1", "IW2", "IW3"}) {
                 final Product g = gslc(split(src, sw));
@@ -124,7 +126,7 @@ public class GSLCTopsFunctionalTest extends ProcessorTest {
      */
     @Test
     public void testSelfPairIdentityInterferogram() throws Exception {
-        assumeTrue(SLC + " not found", SLC.exists());
+        assumeTrue(SLC + " not found", Files.exists(SLC));
         try (final Product src = TestUtils.readSourceProduct(SLC)) {
             final Product splitP = splitOneBurst(src, "IW1");
             final Product g1 = gslcVV(splitP);

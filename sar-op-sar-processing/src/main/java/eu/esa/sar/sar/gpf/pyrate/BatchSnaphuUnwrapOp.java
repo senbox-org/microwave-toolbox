@@ -10,16 +10,14 @@ package eu.esa.sar.sar.gpf.pyrate;
 
 
 import com.bc.ceres.core.ProgressMonitor;
-import org.apache.commons.io.FileUtils;
-import org.apache.commons.io.filefilter.DirectoryFileFilter;
-import org.apache.commons.io.filefilter.TrueFileFilter;
+import com.bc.ceres.core.runtime.internal.IOHelper;
 import org.esa.snap.core.dataio.ProductReader;
 import org.esa.snap.core.datamodel.Band;
 import org.esa.snap.core.datamodel.Product;
+import org.esa.snap.core.gpf.Operator;
 import org.esa.snap.core.gpf.OperatorException;
 import org.esa.snap.core.gpf.OperatorSpi;
 import org.esa.snap.core.gpf.annotations.OperatorMetadata;
-import org.esa.snap.core.gpf.Operator;
 import org.esa.snap.core.gpf.annotations.Parameter;
 import org.esa.snap.core.gpf.annotations.SourceProduct;
 import org.esa.snap.core.gpf.annotations.TargetProduct;
@@ -30,9 +28,14 @@ import org.esa.snap.engine_utilities.datamodel.Unit;
 import org.esa.snap.engine_utilities.gpf.InputProductValidator;
 import org.esa.snap.engine_utilities.util.ZipUtils;
 
-import java.io.*;
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.io.Writer;
 import java.net.URL;
 import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -54,11 +57,11 @@ public class BatchSnaphuUnwrapOp extends Operator {
 
     @Parameter(description = "Directory that the Snaphu Export operator wrote to",
             label="Snaphu Export folder")
-    protected File snaphuProcessingLocation;
+    protected Path snaphuProcessingLocation;
 
     @Parameter(description = "Directory to install the SNAPHU binary to",
             label="Snaphu Install Location")
-    protected File snaphuInstallLocation;
+    protected Path snaphuInstallLocation;
 
 
     @TargetProduct
@@ -89,18 +92,18 @@ public class BatchSnaphuUnwrapOp extends Operator {
         }
 
         // Validate the folder locations provided
-        if (!Files.exists(snaphuProcessingLocation.toPath())){
+        if (!Files.exists(snaphuProcessingLocation)){
             throw new OperatorException("Path provided for Snaphu processing location does not exist. Please provide a valid path.");
         }
-        if (!Files.isDirectory(snaphuProcessingLocation.toPath())){
+        if (!Files.isDirectory(snaphuProcessingLocation)){
             throw new OperatorException("Path provided for Snaphu processing is not a folder. Please select a folder, not a file.");
         }
 
-        if(!Files.isWritable(snaphuProcessingLocation.toPath())){
+        if(!Files.isWritable(snaphuProcessingLocation)){
             throw new OperatorException("Path provided for Snaphu processing is not writeable.");
         }
         if (!isSnaphuBinary(snaphuInstallLocation) &&
-                !Files.isWritable(snaphuInstallLocation.toPath())){
+                !Files.isWritable(snaphuInstallLocation)){
             throw new OperatorException("Path provided for Snaphu install is not writeable.");
         }
 
@@ -120,22 +123,27 @@ public class BatchSnaphuUnwrapOp extends Operator {
 
     }
 
-    boolean isSnaphuBinary(File file){
+    boolean isSnaphuBinary(Path file){
         if(System.getProperty("os.name").toLowerCase().startsWith("windows")){
-            return ! file.isDirectory() &&
-                    file.canExecute() &&
-                    file.getName().equals("snaphu.exe");
+            return ! Files.isDirectory(file) &&
+                    Files.isExecutable(file) &&
+                    file.getFileName().toString().equals("snaphu.exe");
         }else{
-            return ! file.isDirectory() &&
-                    file.canExecute() &&
-                    file.getName().startsWith("snaphu");
+            return ! Files.isDirectory(file) &&
+                    Files.isExecutable(file) &&
+                    file.getFileName().toString().startsWith("snaphu");
         }
     }
 
-    File findSnaphuBinary(File rootDir){
-        Collection<File> files = FileUtils.listFilesAndDirs(rootDir, TrueFileFilter.INSTANCE, DirectoryFileFilter.DIRECTORY );
-        for (File file : files){
-            if(isSnaphuBinary(file)){
+    Path findSnaphuBinary(Path rootDir){
+        Collection<Path> files = IOHelper.listFiles(rootDir);
+        for (Path file : files) {
+            if (Files.isDirectory(file)) {
+                file = findSnaphuBinary(file);
+                if (file != null) {
+                    return file;
+                }
+            } else if (isSnaphuBinary(file)) {
                 return file;
             }
         }
@@ -153,28 +161,28 @@ public class BatchSnaphuUnwrapOp extends Operator {
         return numBands;
     }
 
-    File [] getSnaphuConfigFiles(File directory){
-        final String[] entries = directory.list();
+    Path [] getSnaphuConfigFiles(Path directory){
+        final Collection<String> entries = IOHelper.list(directory);
         if (entries == null) {
-            return new File[0];
+            return new Path[0];
         }
-        ArrayList<File> configFiles = new ArrayList<>();
-        for(String file: entries){
-            File aFile = new File(directory, file);
-            if(file.endsWith("snaphu.conf") && ! file.equals("snaphu.conf")){
+        ArrayList<Path> configFiles = new ArrayList<>();
+        for (String file : entries) {
+            final Path aFile = directory.resolve(file);
+            if (file.endsWith("snaphu.conf") && !file.equals("snaphu.conf")) {
                 configFiles.add(aFile);
             }
         }
-        return configFiles.toArray(new File[0]);
+        return configFiles.toArray(new Path[0]);
     }
 
-    File downloadSnaphu(File snaphuInstallLocation) throws IOException {
+    Path downloadSnaphu(Path snaphuInstallLocation) throws IOException {
         final String linuxDownloadPath = "http://step.esa.int/thirdparties/snaphu/1.4.2-2/snaphu-v1.4.2_linux.zip";
         final String windowsDownloadPath = "http://step.esa.int/thirdparties/snaphu/2.0.4/snaphu-v2.0.4_win64.zip";
         final String windows32DownloadPath = "http://step.esa.int/thirdparties/snaphu/1.4.2-2/snaphu-v1.4.2_win32.zip";
 
         boolean isDownloaded;
-        File snaphuBinaryLocation;
+        final Path snaphuBinaryLocation;
 
         // Check if we have just been given the path to the SNAPHU binary
         if (isSnaphuBinary(snaphuInstallLocation)){
@@ -198,24 +206,24 @@ public class BatchSnaphuUnwrapOp extends Operator {
             // Using MacOS or Linux
             downloadPath = linuxDownloadPath;
         }
-        File zipFile = FileDownloader.downloadFile(new URL(downloadPath), snaphuInstallLocation, null);
-        ZipUtils.unzip(zipFile.toPath(), snaphuInstallLocation.toPath(), true);
+        final Path zipFile = FileDownloader.downloadFile(new URL(downloadPath), snaphuInstallLocation, null);
+        ZipUtils.unzip(zipFile, snaphuInstallLocation, true);
         snaphuBinaryLocation = findSnaphuBinary(snaphuInstallLocation);
 
 
         return snaphuBinaryLocation;
     }
 
-    void callSnaphuUnwrap(File snaphuBinary, File configFile, File logFile, ProgressMonitor pm, String msgPrefix) throws IOException {
-        File workingDir = configFile.getParentFile();
+    void callSnaphuUnwrap(Path snaphuBinary, Path configFile, Path logFile, ProgressMonitor pm, String msgPrefix) throws IOException {
+        final Path workingDir = configFile.getParent();
         // Extract the snaphu args from line 7 of the config file, which has the form:
         //   "#  snaphu <arg1> <arg2> ..."   (the leading `# ` or `#snaphu ` is comment-prefix).
         // The previous code did `substring(14)` which assumed an exact comment prefix length
         // and would throw or capture wrong characters if the template changed; we instead
         // strip the comment prefix and the literal `snaphu` token defensively.
         List<String> snaphuArgs = null;
-        try (BufferedReader in = new BufferedReader(new FileReader(configFile), 1024)) {
-            for (int x = 0; x < 6; x++) {
+        try(BufferedReader in = new BufferedReader(Files.newBufferedReader(configFile), 1024)){
+            for(int x = 0; x < 6; x++){
                 in.readLine();
             }
             final String line7 = in.readLine();
@@ -245,12 +253,12 @@ public class BatchSnaphuUnwrapOp extends Operator {
             argv.add(snaphuBinary.toString());
             argv.addAll(snaphuArgs);
             final ProcessBuilder pb = new ProcessBuilder(argv);
-            pb.directory(workingDir);
+            pb.directory(workingDir.toFile());
             pb.redirectErrorStream(true);
             final Process proc = pb.start();
 
             try (BufferedReader stdInput = new BufferedReader(new InputStreamReader(proc.getInputStream()));
-                 FileWriter logWriter = new FileWriter(logFile, true)) {
+                 final Writer logWriter = Files.newBufferedWriter(logFile, StandardOpenOption.APPEND)) {
                 String s;
                 while ((s = stdInput.readLine()) != null) {
                     if (pm.isCanceled()) {
@@ -268,7 +276,7 @@ public class BatchSnaphuUnwrapOp extends Operator {
                 final int exitCode = proc.waitFor();
                 if (exitCode != 0) {
                     throw new IOException("SNAPHU exited with code " + exitCode
-                            + " for config " + configFile.getName());
+                            + " for config " + configFile.getFileName());
                 }
             } catch (InterruptedException e) {
                 proc.destroy();
@@ -287,13 +295,16 @@ public class BatchSnaphuUnwrapOp extends Operator {
      * the source. We now write to the target and close each ENVI reader so file handles
      * don't accumulate.
      */
-    void assembleUnwrappedFilesIntoSingularProduct(File directory, Product targetProduct) throws IOException {
-        File [] fileNames = directory.listFiles((dir, name) -> name.startsWith("UnwPhase") && name.endsWith(".hdr"));
+    void  assembleUnwrappedFilesIntoSingularProduct(Path directory, Product targetProduct) throws IOException {
+        Collection<Path> fileNames = IOHelper.listFiles(directory, file -> {
+            final String name = file.getFileName().toString();
+            return name.startsWith("UnwPhase") && name.endsWith(".hdr");
+        });
         if (fileNames == null) {
             throw new IOException("Unable to list SNAPHU output directory: " + directory);
         }
         final EnviProductReaderPlugIn readerPlugIn = new EnviProductReaderPlugIn();
-        for (File fileName : fileNames) {
+        for (Path fileName : fileNames) {
             final ProductReader enviProductReader = readerPlugIn.createReaderInstance();
             Product enviProduct = null;
             try {
@@ -321,13 +332,13 @@ public class BatchSnaphuUnwrapOp extends Operator {
 
         try {
             pm.setTaskName("Downloading SNAPHU binary....");
-            File snaphuBinary = downloadSnaphu(snaphuInstallLocation);
+            final Path snaphuBinary = downloadSnaphu(snaphuInstallLocation);
 
             // Write out all unwrap stdout and stderr to singular log file.
-            File snaphuLogFile = new File(snaphuProcessingLocation, "snaphu-log-" +
+            final Path snaphuLogFile = snaphuProcessingLocation.resolve("snaphu-log-" +
                     LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH-mm-ss")) + ".log" );
             // Find all SNAPHU configuration files and execute them.
-            File [] configFiles = getSnaphuConfigFiles(snaphuProcessingLocation);
+            final Path [] configFiles = getSnaphuConfigFiles(snaphuProcessingLocation);
 
             // Move progress bar for each product processed.
             int work = (int) ((1.0 / configFiles.length) * 100) - 1;

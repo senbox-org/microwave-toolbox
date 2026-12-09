@@ -49,7 +49,7 @@ import org.esa.snap.engine_utilities.gpf.*;
 import org.esa.snap.engine_utilities.util.Maths;
 
 import java.awt.*;
-import java.io.File;
+import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Random;
@@ -95,7 +95,7 @@ public final class TerrainFlatteningOp extends Operator {
     private String demResamplingMethod = ResamplingFactory.BILINEAR_INTERPOLATION_NAME;
 
     @Parameter(label = "External DEM")
-    private File externalDEMFile = null;
+    private Path externalDEMFile = null;
 
     @Parameter(label = "DEM No Data Value", defaultValue = "0")
     private double externalDEMNoDataValue = 0;
@@ -375,7 +375,7 @@ public final class TerrainFlatteningOp extends Operator {
         final MetadataElement absTgt = AbstractMetadata.getAbstractedMetadata(targetProduct);
 
         if (externalDEMFile != null && fileElevationModel == null) { // if external DEM file is specified by user
-            AbstractMetadata.setAttribute(absTgt, AbstractMetadata.DEM, externalDEMFile.getPath());
+            AbstractMetadata.setAttribute(absTgt, AbstractMetadata.DEM, externalDEMFile.toString());
         } else {
             AbstractMetadata.setAttribute(absTgt, AbstractMetadata.DEM, demName);
         }
@@ -1036,7 +1036,7 @@ public final class TerrainFlatteningOp extends Operator {
                 dem = new FileElevationModel(externalDEMFile, demResamplingMethod, externalDEMNoDataValue);
                 ((FileElevationModel) dem).applyEarthGravitionalModel(externalDEMApplyEGM);
                 demNoDataValue = externalDEMNoDataValue;
-                demName = externalDEMFile.getPath();
+                demName = externalDEMFile.toString();
 
             } else {
                 dem = DEMFactory.createElevationModel(demName, demResamplingMethod);

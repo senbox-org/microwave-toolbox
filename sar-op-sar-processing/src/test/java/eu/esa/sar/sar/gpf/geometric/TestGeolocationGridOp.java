@@ -26,7 +26,8 @@ import org.esa.snap.engine_utilities.gpf.TestProcessor;
 import org.esa.snap.engine_utilities.util.TestUtils;
 import org.junit.Test;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Arrays;
 
 import static org.junit.Assert.assertArrayEquals;
@@ -38,7 +39,7 @@ import static org.junit.Assume.assumeTrue;
  */
 public class TestGeolocationGridOp extends ProcessorTest {
 
-    private final static File inputFile = TestData.inputASAR_WSM;
+    private final static Path inputFile = TestData.inputASAR_WSM;
 
     // testProcessing gates itself on inputFile;
     // testProcessAll* scan their own roots and skip via TestProcessor.
@@ -59,7 +60,7 @@ public class TestGeolocationGridOp extends ProcessorTest {
      */
     @Test
     public void testProcessing() throws Exception {
-        assumeTrue(inputFile + " not found", inputFile.exists());
+        assumeTrue(inputFile + " not found", Files.exists(inputFile));
         try(final Product sourceProduct = TestUtils.readSourceProduct(inputFile)) {
 
             final GeolocationGridGeocodingOp op = (GeolocationGridGeocodingOp) spi.createOperator();

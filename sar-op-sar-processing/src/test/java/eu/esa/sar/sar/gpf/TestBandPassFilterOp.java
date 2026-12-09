@@ -25,7 +25,8 @@ import org.esa.snap.core.gpf.annotations.OperatorMetadata;
 import org.esa.snap.engine_utilities.util.TestUtils;
 import org.junit.Test;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Arrays;
 
 import static org.junit.Assert.assertArrayEquals;
@@ -38,7 +39,7 @@ import static org.junit.Assume.assumeTrue;
  */
 public class TestBandPassFilterOp extends ProcessorTest {
 
-    private final static File inputFile = TestData.inputStackIMS;
+    private final static Path inputFile = TestData.inputStackIMS;
 
     // testBandPass gates itself on inputFile via process(...).
     // SPI / metadata tests are fixture-free and always run.
@@ -70,9 +71,9 @@ public class TestBandPassFilterOp extends ProcessorTest {
      * @param inputFile    the path to the input product
      * @throws Exception general exception
      */
-    private void process(final File inputFile, final float[] expected) throws Exception {
+    private void process(final Path inputFile, final float[] expected) throws Exception {
 
-        assumeTrue(inputFile + " not found", inputFile.exists());
+        assumeTrue(inputFile + " not found", Files.exists(inputFile));
         try(final Product sourceProduct = TestUtils.readSourceProduct(inputFile)) {
 
             final BandPassFilterOp op = (BandPassFilterOp) spi.createOperator();

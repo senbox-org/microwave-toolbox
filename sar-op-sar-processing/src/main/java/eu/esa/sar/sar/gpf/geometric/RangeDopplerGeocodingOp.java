@@ -57,7 +57,7 @@ import org.esa.snap.engine_utilities.gpf.*;
 import org.opengis.referencing.crs.CoordinateReferenceSystem;
 
 import java.awt.*;
-import java.io.File;
+import java.nio.file.Path;
 import java.util.*;
 import java.util.List;
 import java.util.logging.Logger;
@@ -111,7 +111,7 @@ public class RangeDopplerGeocodingOp extends Operator {
     private String demName = "Copernicus 30m Global DEM";
 
     @Parameter(label = "External DEM")
-    private File externalDEMFile = null;
+    private Path externalDEMFile = null;
 
     @Parameter(label = "External DEM No Data Value", defaultValue = "0")
     private double externalDEMNoDataValue = 0;
@@ -220,7 +220,7 @@ public class RangeDopplerGeocodingOp extends Operator {
     private boolean applyAPDCorrection = false;
 
     @Parameter(description = "The antenne elevation pattern gain auxiliary data file.", label = "External Aux File")
-    private File externalAuxFile = null;
+    private Path externalAuxFile = null;
 
     private MetadataElement absRoot = null;
     private volatile ElevationModel dem = null;
@@ -549,7 +549,7 @@ public class RangeDopplerGeocodingOp extends Operator {
             dem = new FileElevationModel(externalDEMFile, demResamplingMethod, externalDEMNoDataValue);
             ((FileElevationModel) dem).applyEarthGravitionalModel(externalDEMApplyEGM);
             demNoDataValue = externalDEMNoDataValue;
-            demName = externalDEMFile.getName();
+            demName = externalDEMFile.getFileName().toString();
 
         } else {
 
@@ -883,7 +883,7 @@ public class RangeDopplerGeocodingOp extends Operator {
         if (!useAvgSceneHeight) {
             AbstractMetadata.setAttribute(absTgt, AbstractMetadata.is_terrain_corrected, 1);
             if (externalDEMFile != null) { // if external DEM file is specified by user
-                AbstractMetadata.setAttribute(absTgt, AbstractMetadata.DEM, externalDEMFile.getPath());
+                AbstractMetadata.setAttribute(absTgt, AbstractMetadata.DEM, externalDEMFile.toString());
             } else {
                 AbstractMetadata.setAttribute(absTgt, AbstractMetadata.DEM, demName);
             }

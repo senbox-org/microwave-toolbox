@@ -1,6 +1,7 @@
 package eu.esa.sar.sar.gpf.geometric.gslc;
 
 import com.bc.ceres.test.LongTestRunner;
+import com.bc.ceres.core.runtime.internal.IOHelper;
 import eu.esa.sar.commons.test.ProcessorTest;
 import eu.esa.sar.commons.test.TestData;
 import org.esa.snap.core.datamodel.Band;
@@ -10,7 +11,9 @@ import org.esa.snap.engine_utilities.util.TestUtils;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -34,13 +37,13 @@ import static org.junit.Assume.assumeTrue;
 public class GSLCTopsETADTest extends ProcessorTest {
 
     // ETAD-Surat has both the SLC (1SSH, single-pol) and the matching ETAD .SAFE locally.
-    private static final File ETAD_DIR =
-            new File(TestData.inputSAR + "S1_ETAD/ETAD/ETAD-Surat");
+    private static final Path ETAD_DIR =
+            Path.of(TestData.inputSAR + "S1_ETAD/ETAD/ETAD-Surat");
 
-    private static File find(String contains) {
-        final File[] fs = ETAD_DIR.listFiles();
+    private static Path find(String contains) {
+        final Collection<Path> fs = IOHelper.listFiles(ETAD_DIR);
         if (fs == null) return null;
-        for (final File f : fs) if (f.getName().contains(contains)) return f;
+        for (final Path f : fs) if (f.getFileName().toString().contains(contains)) return f;
         return null;
     }
 
@@ -64,9 +67,9 @@ public class GSLCTopsETADTest extends ProcessorTest {
 
     @Test
     public void testEtadCorrectedTopsThroughGslc() throws Exception {
-        final File slc = find("_SLC_");
-        final File etad = find("_ETA_");
-        assumeTrue("ETAD pair not found", slc != null && etad != null && slc.exists() && etad.exists());
+        final Path slc = find("_SLC_");
+        final Path etad = find("_ETA_");
+        assumeTrue("ETAD pair not found", slc != null && etad != null && Files.exists(slc) && Files.exists(etad));
 
         try (final Product src = TestUtils.readSourceProduct(slc)) {
             final Product split = splitIW1(src);

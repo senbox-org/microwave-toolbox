@@ -26,7 +26,8 @@ import org.junit.Before;
 import org.junit.BeforeClass;
 import org.junit.Test;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
@@ -41,7 +42,7 @@ import static org.junit.Assume.assumeTrue;
  */
 public class TestTiePoints extends ProcessorTest {
 
-    private static final File inputFile = TestData.inputASAR_WSM;
+    private static final Path inputFile = TestData.inputASAR_WSM;
 
     private static Product product1 = null;
     private static Product product2 = null;
@@ -52,7 +53,7 @@ public class TestTiePoints extends ProcessorTest {
         // turns this into a JUnit "skipped" via assumeTrue. assumeTrue inside
         // @BeforeClass is not reliable across JUnit 4 versions, hence this
         // two-step pattern.
-        if (!inputFile.exists()) {
+        if (!Files.exists(inputFile)) {
             return;
         }
 
@@ -75,7 +76,7 @@ public class TestTiePoints extends ProcessorTest {
     @Before
     public void setUp() {
         // Per-test skip when the fixture isn't on this machine.
-        assumeTrue(inputFile + " not found", inputFile.exists());
+        assumeTrue(inputFile + " not found", Files.exists(inputFile));
         assertNotNull("product1 fixture was not initialised", product1);
         assertNotNull("product2 fixture was not initialised", product2);
     }

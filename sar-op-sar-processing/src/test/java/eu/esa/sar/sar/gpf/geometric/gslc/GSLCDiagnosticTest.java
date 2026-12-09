@@ -30,7 +30,8 @@ import org.esa.snap.engine_utilities.util.TestUtils;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -67,9 +68,9 @@ import static org.junit.Assume.assumeTrue;
 @RunWith(LongTestRunner.class)
 public class GSLCDiagnosticTest extends ProcessorTest {
 
-    private static final File MASTER_FILE = new File(
+    private static final Path MASTER_FILE = Path.of(
             TestData.inputSAR + "ASAR/ASA_IMS_1PNUPA20031203_061259_000000162022_00120_09192_0099_Orb.dim");
-    private static final File SLAVE_FILE  = new File(
+    private static final Path SLAVE_FILE  = Path.of(
             TestData.inputSAR + "ASAR/ASA_IMS_1PXPDE20040211_061300_000000142024_00120_10194_0013_Orb.dim");
 
     /** geoRegion box for the subset diagnostic (~8 km × 8 km, mid-scene). */
@@ -83,8 +84,8 @@ public class GSLCDiagnosticTest extends ProcessorTest {
 
     @Test
     public void testStep2_PerPixelPhaseConsistency() throws Exception {
-        assumeTrue(MASTER_FILE + " not found", MASTER_FILE.exists());
-        assumeTrue(SLAVE_FILE + " not found", SLAVE_FILE.exists());
+        assumeTrue(MASTER_FILE + " not found", Files.exists(MASTER_FILE));
+        assumeTrue(SLAVE_FILE + " not found", Files.exists(SLAVE_FILE));
         GPF.getDefaultInstance().getOperatorSpiRegistry().loadOperatorSpis();
 
         System.out.println("\n=== STEP 2: per-pixel GSLC phase consistency ===");
@@ -210,8 +211,8 @@ public class GSLCDiagnosticTest extends ProcessorTest {
 
     @Test
     public void testStep4_BiasSpatialVariation() throws Exception {
-        assumeTrue(MASTER_FILE + " not found", MASTER_FILE.exists());
-        assumeTrue(SLAVE_FILE + " not found", SLAVE_FILE.exists());
+        assumeTrue(MASTER_FILE + " not found", Files.exists(MASTER_FILE));
+        assumeTrue(SLAVE_FILE + " not found", Files.exists(SLAVE_FILE));
         GPF.getDefaultInstance().getOperatorSpiRegistry().loadOperatorSpis();
 
         System.out.println("\n=== STEP 4: CC-shift spatial variation across the full pair ===");

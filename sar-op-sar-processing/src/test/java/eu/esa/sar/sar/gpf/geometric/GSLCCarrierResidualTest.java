@@ -1,13 +1,14 @@
 package eu.esa.sar.sar.gpf.geometric;
 
+import org.esa.snap.core.dataio.ProductIO;
 import org.esa.snap.core.datamodel.Band;
 import org.esa.snap.core.datamodel.GeoPos;
 import org.esa.snap.core.datamodel.PixelPos;
 import org.esa.snap.core.datamodel.Product;
-import org.esa.snap.core.dataio.ProductIO;
 import org.junit.Test;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
@@ -29,7 +30,7 @@ import static org.junit.Assume.assumeTrue;
  */
 public class GSLCCarrierResidualTest {
 
-    private static final File DIR = new File(System.getProperty("gslc.diagDir", "E:/Output/gslcdiag"));
+    private static final Path DIR = Path.of(System.getProperty("gslc.diagDir", "E:/Output/gslcdiag"));
 
     /**
      * Max tolerated QUADRATIC sag of the per-line mean phase within one burst (rad).
@@ -43,12 +44,12 @@ public class GSLCCarrierResidualTest {
 
     @Test
     public void carrierResidualBoundedPerBurst() throws Exception {
-        final File ifgFile = new File(DIR, "gslc_ifg_cf.dim");
-        final File diagFile = new File(DIR, "mgcf.dim");
-        assumeTrue("carrier-free fixture products not present", ifgFile.exists() && diagFile.exists());
+        final Path ifgPath = DIR.resolve("gslc_ifg_cf.dim");
+        final Path diagPath = DIR.resolve("mgcf.dim");
+        assumeTrue("carrier-free fixture products not present", Files.exists(ifgPath) && Files.exists(diagPath));
 
-        final Product ifg = ProductIO.readProduct(ifgFile);
-        final Product diag = ProductIO.readProduct(diagFile);
+        final Product ifg = ProductIO.readProduct(ifgPath);
+        final Product diag = ProductIO.readProduct(diagPath);
         try {
             Band bi = null, bq = null;
             for (final Band b : ifg.getBands()) {

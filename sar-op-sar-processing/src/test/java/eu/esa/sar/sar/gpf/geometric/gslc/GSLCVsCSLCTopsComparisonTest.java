@@ -2,6 +2,7 @@ package eu.esa.sar.sar.gpf.geometric.gslc;
 
 import com.bc.ceres.core.ProgressMonitor;
 import com.bc.ceres.test.LongTestRunner;
+import com.bc.ceres.core.runtime.internal.IOHelper;
 import eu.esa.sar.commons.test.ProcessorTest;
 import eu.esa.sar.commons.test.TestData;
 import org.esa.snap.core.dataio.ProductIO;
@@ -13,7 +14,7 @@ import org.esa.snap.engine_utilities.util.TestUtils;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
-import java.io.File;
+import java.nio.file.Path;
 import java.nio.file.Files;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -43,8 +44,8 @@ import static org.junit.Assume.assumeTrue;
 @RunWith(LongTestRunner.class)
 public class GSLCVsCSLCTopsComparisonTest extends ProcessorTest {
 
-    private static final File MASTER = new File(TestData.inputSAR + "S1/Napoli/master_IW_SLC.zip");
-    private static final File SLAVE  = new File(TestData.inputSAR + "S1/Napoli/slave_IW_SLC.zip");
+    private static final Path MASTER = Path.of(TestData.inputSAR + "S1/Napoli/master_IW_SLC.zip");
+    private static final Path SLAVE  = Path.of(TestData.inputSAR + "S1/Napoli/slave_IW_SLC.zip");
     private static final String SUBSWATH = "IW1";
     private static final String POL = "VV";
     private static final int FIRST_BURST = 1, LAST_BURST = 3;
@@ -53,7 +54,7 @@ public class GSLCVsCSLCTopsComparisonTest extends ProcessorTest {
 
     @Test
     public void testGslcVsTraditionalTops() throws Exception {
-        assumeTrue("Napoli pair not found", MASTER.isFile() && SLAVE.isFile());
+        assumeTrue("Napoli pair not found", Files.isRegularFile(MASTER) && Files.isRegularFile(SLAVE));
         GPF.getDefaultInstance().getOperatorSpiRegistry().loadOperatorSpis();
 
         try (final Product m = TestUtils.readSourceProduct(MASTER);
@@ -176,11 +177,11 @@ public class GSLCVsCSLCTopsComparisonTest extends ProcessorTest {
     }
 
     private static void writeOut(Product p, String name) throws Exception {
-        final File dir = Files.createTempDirectory("gslc-tops-out").toFile();
-        if (dir.isDirectory() || dir.mkdirs()) {
-            final File out = new File(dir, name + ".dim");
+        final Path dir = IOHelper.createATempDir("gslc-tops-out");
+        if (Files.isDirectory(dir) || IOHelper.createDirectories(dir)) {
+            final Path out = dir.resolve(name + ".dim");
             ProductIO.writeProduct(p, out, "BEAM-DIMAP", false, ProgressMonitor.NULL);
-            System.out.println("  -> " + out.getAbsolutePath());
+            System.out.println("  -> " + out.toAbsolutePath());
         }
     }
 }

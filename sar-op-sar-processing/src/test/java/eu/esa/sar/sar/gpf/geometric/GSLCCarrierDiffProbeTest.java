@@ -1,15 +1,16 @@
 package eu.esa.sar.sar.gpf.geometric;
 
 import eu.esa.sar.commons.Sentinel1Utils;
+import org.esa.snap.core.dataio.ProductIO;
 import org.esa.snap.core.datamodel.Band;
 import org.esa.snap.core.datamodel.GeoPos;
 import org.esa.snap.core.datamodel.PixelPos;
 import org.esa.snap.core.datamodel.Product;
-import org.esa.snap.core.dataio.ProductIO;
 import org.junit.Ignore;
 import org.junit.Test;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 import static org.junit.Assume.assumeTrue;
 
@@ -41,15 +42,15 @@ import static org.junit.Assume.assumeTrue;
 @Ignore("Internal test harness")
 public class GSLCCarrierDiffProbeTest {
 
-    private static final File DIR = new File(System.getProperty("gslc.diagDir", "E:/Output/gslcdiag"));
+    private static final Path DIR = Path.of(System.getProperty("gslc.diagDir", "E:/Output/gslcdiag"));
 
     @Test
     public void predictCarrierDifference() throws Exception {
-        final File mSlc = new File(DIR, "m.dim");
-        final File sSlc = new File(DIR, "s.dim");
-        final File mgd = new File(DIR, "mgd.dim");
-        final File sgd = new File(DIR, "sgd.dim");
-        assumeTrue("fixtures not present", mSlc.exists() && sSlc.exists() && mgd.exists() && sgd.exists());
+        final Path mSlc = DIR.resolve("m.dim");
+        final Path sSlc = DIR.resolve("s.dim");
+        final Path mgd = DIR.resolve("mgd.dim");
+        final Path sgd = DIR.resolve("sgd.dim");
+        assumeTrue("fixtures not present", Files.exists(mSlc) && Files.exists(sSlc) && Files.exists(mgd) && Files.exists(sgd));
 
         final Product pm = ProductIO.readProduct(mSlc);
         final Product ps = ProductIO.readProduct(sSlc);

@@ -25,7 +25,8 @@ import org.esa.snap.core.gpf.annotations.OperatorMetadata;
 import org.esa.snap.engine_utilities.util.TestUtils;
 import org.junit.Test;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Arrays;
 
 import static org.junit.Assert.assertArrayEquals;
@@ -38,7 +39,7 @@ import static org.junit.Assume.assumeTrue;
  */
 public class TestMultiTemporalSpeckleFilterOp extends ProcessorTest {
 
-    private final static File inputFile = TestData.inputStackIMS;
+    private final static Path inputFile = TestData.inputStackIMS;
 
     // SPI/metadata tests don't need the input file; data-dependent tests are
     // gated inside process(...) below.
@@ -118,9 +119,9 @@ public class TestMultiTemporalSpeckleFilterOp extends ProcessorTest {
      * @param inputFile    the path to the input product
      * @throws Exception general exception
      */
-    public void process(final File inputFile, final String filter, final float[] expected) throws Exception {
+    public void process(final Path inputFile, final String filter, final float[] expected) throws Exception {
 
-        assumeTrue("Input file " + inputFile + " does not exist - skipping", inputFile.exists());
+        assumeTrue("Input file " + inputFile + " does not exist - skipping", Files.exists(inputFile));
         try(final Product sourceProduct = TestUtils.readSourceProduct(inputFile)) {
 
             final MultiTemporalSpeckleFilterOp op = (MultiTemporalSpeckleFilterOp) spi.createOperator();

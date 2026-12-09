@@ -20,13 +20,23 @@ import eu.esa.sar.calibration.gpf.CalibrationOp;
 import eu.esa.sar.calibration.gpf.calibrators.Sentinel1Calibrator;
 import eu.esa.sar.calibration.gpf.support.CalibrationFactory;
 import eu.esa.sar.calibration.gpf.support.Calibrator;
-import eu.esa.sar.commons.OrbitStateVectors;
-import eu.esa.sar.insar.gpf.coregistration.GCPManager;
-import eu.esa.sar.insar.gpf.coregistration.WarpData;
 import eu.esa.sar.commons.CRSGeoCodingHandler;
+import eu.esa.sar.commons.OrbitStateVectors;
 import eu.esa.sar.commons.SARGeocoding;
 import eu.esa.sar.commons.SARUtils;
-import org.esa.snap.core.datamodel.*;
+import eu.esa.sar.insar.gpf.coregistration.GCPManager;
+import eu.esa.sar.insar.gpf.coregistration.WarpData;
+import org.esa.snap.core.datamodel.Band;
+import org.esa.snap.core.datamodel.GeoCoding;
+import org.esa.snap.core.datamodel.GeoPos;
+import org.esa.snap.core.datamodel.MetadataAttribute;
+import org.esa.snap.core.datamodel.MetadataElement;
+import org.esa.snap.core.datamodel.PixelPos;
+import org.esa.snap.core.datamodel.Placemark;
+import org.esa.snap.core.datamodel.Product;
+import org.esa.snap.core.datamodel.ProductData;
+import org.esa.snap.core.datamodel.ProductNodeGroup;
+import org.esa.snap.core.datamodel.TiePointGrid;
 import org.esa.snap.core.dataop.dem.ElevationModel;
 import org.esa.snap.core.dataop.dem.ElevationModelDescriptor;
 import org.esa.snap.core.dataop.dem.ElevationModelRegistry;
@@ -57,13 +67,20 @@ import org.esa.snap.engine_utilities.gpf.TileGeoreferencing;
 import org.esa.snap.engine_utilities.util.ResourceUtils;
 import org.opengis.referencing.crs.CoordinateReferenceSystem;
 
-import java.awt.*;
-import java.io.File;
-import java.io.FileOutputStream;
+import java.awt.Color;
+import java.awt.Desktop;
+import java.awt.Rectangle;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.io.PrintStream;
-import java.util.*;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 /**
  * The operator generates orthorectified image using rigorous SAR simulation.
@@ -185,7 +202,7 @@ public class SARSimTerrainCorrectionOp extends Operator {
     private String auxFile = CalibrationOp.LATEST_AUX;
 
     @Parameter(description = "The antenne elevation pattern gain auxiliary data file.", label = "External Aux File")
-    private File externalAuxFile = null;
+    private Path externalAuxFile = null;
 
     @Parameter(description = "Show range and azimuth shifts file in a text viewer", defaultValue = "false", label = "Show Range and Azimuth Shifts")
     private boolean openShiftsFile = false;
@@ -478,13 +495,13 @@ public class SARSimTerrainCorrectionOp extends Operator {
         final ElevationModelDescriptor demDescriptor = elevationModelRegistry.getDescriptor(demName);
         if (demDescriptor == null) {
 
-            final File externalDemFile = new File(demName);
-            if (!externalDemFile.exists()) {
+            final Path externalDemFile = Path.of(demName);
+            if (!Files.exists(externalDemFile)) {
                 throw new OperatorException("External DEM file not found: " + demName);
             }
             demNoDataValue = absRoot.getAttributeDouble("external DEM no data value", demNoDataValue);
             dem = new FileElevationModel(externalDemFile, demResamplingMethod, demNoDataValue);
-            demName = externalDemFile.getName();
+            demName = externalDemFile.getFileName().toString();
         } else {
             dem = DEMFactory.createElevationModel(demName, demResamplingMethod);
             demNoDataValue = dem.getDescriptor().getNoDataValue();
@@ -838,10 +855,10 @@ public class SARSimTerrainCorrectionOp extends Operator {
         }
 
         if (openShiftsFile) {
-            final File shiftsFile = getFile(sourceProduct, "_shift.txt");
-            if (Desktop.isDesktopSupported() && shiftsFile.exists()) {
+            final Path shiftsFile = getFile(sourceProduct, "_shift.txt");
+            if (Desktop.isDesktopSupported() && Files.exists(shiftsFile)) {
                 try {
-                    Desktop.getDesktop().open(shiftsFile);
+                    Desktop.getDesktop().open(shiftsFile.toFile());
                 } catch (Exception e) {
                     System.out.println(e.getMessage());
                     // do nothing
@@ -850,10 +867,10 @@ public class SARSimTerrainCorrectionOp extends Operator {
         }
 
         if (openResidualsFile) {
-            final File residualsFile = getFile(sourceProduct, "_residual.txt");
-            if (Desktop.isDesktopSupported() && residualsFile.exists()) {
+            final Path residualsFile = getFile(sourceProduct, "_residual.txt");
+            if (Desktop.isDesktopSupported() && Files.exists(residualsFile)) {
                 try {
-                    Desktop.getDesktop().open(residualsFile);
+                    Desktop.getDesktop().open(residualsFile.toFile());
                 } catch (Exception e) {
                     System.out.println(e.getMessage());
                     // do nothing
@@ -1308,11 +1325,14 @@ public class SARSimTerrainCorrectionOp extends Operator {
             final WarpData warpData, final String bandName, boolean appendFlag)
             throws OperatorException {
 
-        final File shiftsFile = getFile(sourceProduct, "_shift.txt");
+        final Path shiftsFile = getFile(sourceProduct, "_shift.txt");
         PrintStream p = null; // declare a print stream object
 
         try {
-            final FileOutputStream out = new FileOutputStream(shiftsFile.getAbsolutePath(), appendFlag);
+            final OutputStream out = Files.newOutputStream(shiftsFile.toAbsolutePath(),
+                    StandardOpenOption.CREATE,
+                    StandardOpenOption.WRITE,
+                    appendFlag? StandardOpenOption.APPEND:StandardOpenOption.TRUNCATE_EXISTING);
 
             // Connect print stream to the output stream
             p = new PrintStream(out);
@@ -1374,9 +1394,9 @@ public class SARSimTerrainCorrectionOp extends Operator {
         }
     }
 
-    private static File getFile(final Product sourceProduct, final String name) {
+    private static Path getFile(final Product sourceProduct, final String name) {
         final String fileName = sourceProduct.getName() + name;
-        return new File(ResourceUtils.getReportFolder(), fileName);
+        return ResourceUtils.getReportFolder().resolve(fileName);
     }
 
 
