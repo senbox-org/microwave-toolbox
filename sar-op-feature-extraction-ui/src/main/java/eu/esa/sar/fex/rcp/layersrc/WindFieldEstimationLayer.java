@@ -37,7 +37,8 @@ import org.jdom2.Element;
 
 import java.awt.*;
 import java.awt.geom.Line2D;
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.io.IOException;
 import java.text.DecimalFormat;
 import java.util.ArrayList;
@@ -63,26 +64,26 @@ public class WindFieldEstimationLayer extends Layer {
         LoadTargets(getWindFieldReportFile(product));
     }
 
-    public static File getWindFieldReportFile(final Product product) {
+    public static Path getWindFieldReportFile(final Product product) {
         final MetadataElement absMetadata = AbstractMetadata.getAbstractedMetadata(product);
         if (absMetadata != null) {
             final String windFieldReportFilePath = absMetadata.getAttributeString(AbstractMetadata.wind_field_report_file, null);
             if (windFieldReportFilePath != null) {
-                final File file = new File(windFieldReportFilePath);
-                if (file.exists())
+                final Path file = Path.of(windFieldReportFilePath);
+                if (Files.exists(file))
                     return file;
             }
         }
         return null;
     }
 
-    private void LoadTargets(final File file) {
+    private void LoadTargets(final Path file) {
         if (file == null)
             return;
 
         Document doc;
         try {
-            doc = XMLSupport.LoadXML(file.getAbsolutePath());
+            doc = XMLSupport.LoadXML(file.toAbsolutePath().toString());
         } catch (IOException e) {
             return;
         }

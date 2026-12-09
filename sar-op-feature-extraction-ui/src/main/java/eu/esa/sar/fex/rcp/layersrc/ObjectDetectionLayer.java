@@ -45,7 +45,8 @@ import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Graphics2D;
 import java.awt.Point;
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.io.IOException;
 import java.text.DecimalFormat;
 import java.util.ArrayList;
@@ -85,13 +86,13 @@ public class ObjectDetectionLayer extends Layer {
         }
     }
 
-    public static File getTargetFile(final Product product) {
+    public static Path getTargetFile(final Product product) {
         final MetadataElement absMetadata = AbstractMetadata.getAbstractedMetadata(product);
         if (absMetadata != null) {
             final String shipFilePath = absMetadata.getAttributeString(AbstractMetadata.target_report_file, null);
             if (shipFilePath != null) {
-                final File file = new File(shipFilePath);
-                if (file.exists())
+                final Path file = Path.of(shipFilePath);
+                if (Files.exists(file))
                     return file;
             }
         }
@@ -147,13 +148,13 @@ public class ObjectDetectionLayer extends Layer {
         }
     }
 
-    private void LoadTargetsFromFile(final File file) {
+    private void LoadTargetsFromFile(final Path file) {
         if (file == null)
             return;
 
         Document doc;
         try {
-            doc = XMLSupport.LoadXML(file.getAbsolutePath());
+            doc = XMLSupport.LoadXML(file.toAbsolutePath().toString());
         } catch (IOException e) {
             return;
         }

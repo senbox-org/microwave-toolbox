@@ -24,7 +24,7 @@ import org.esa.snap.ui.layer.AbstractLayerSourceAssistantPage;
 import org.esa.snap.ui.layer.LayerSource;
 import org.esa.snap.ui.layer.LayerSourcePageContext;
 
-import java.io.File;
+import java.nio.file.Path;
 
 /**
  * A source for ObjectDetection
@@ -39,7 +39,7 @@ public class ObjectDetectionLayerSource implements LayerSource {
         if (vectorDataNode != null) {
             return true;
         }
-        final File targetFile = ObjectDetectionLayer.getTargetFile(product);
+        final Path targetFile = ObjectDetectionLayer.getTargetFile(product);
         return targetFile != null;
     }
 

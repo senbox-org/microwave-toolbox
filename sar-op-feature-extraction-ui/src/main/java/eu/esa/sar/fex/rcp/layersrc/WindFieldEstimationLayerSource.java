@@ -22,7 +22,7 @@ import org.esa.snap.ui.layer.AbstractLayerSourceAssistantPage;
 import org.esa.snap.ui.layer.LayerSource;
 import org.esa.snap.ui.layer.LayerSourcePageContext;
 
-import java.io.File;
+import java.nio.file.Path;
 
 /**
  * A source for WindFieldEstimation
@@ -33,7 +33,7 @@ public class WindFieldEstimationLayerSource implements LayerSource {
     public boolean isApplicable(LayerSourcePageContext pageContext) {
         final Product product = SnapApp.getDefault().getSelectedProductSceneView().getProduct();
 
-        final File windFieldReportFile = WindFieldEstimationLayer.getWindFieldReportFile(product);
+        final Path windFieldReportFile = WindFieldEstimationLayer.getWindFieldReportFile(product);
         return windFieldReportFile != null;
     }
 
