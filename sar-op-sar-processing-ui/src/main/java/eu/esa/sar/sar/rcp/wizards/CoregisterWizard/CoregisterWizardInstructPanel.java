@@ -15,12 +15,13 @@
  */
 package eu.esa.sar.sar.rcp.wizards.CoregisterWizard;
 
+import org.esa.snap.core.util.ImageUtils;
 import org.esa.snap.engine_utilities.util.ResourceUtils;
 import org.esa.snap.graphbuilder.rcp.wizards.AbstractInstructPanel;
 import org.esa.snap.graphbuilder.rcp.wizards.WizardPanel;
 
-import javax.imageio.ImageIO;
 import java.io.IOException;
+import java.nio.file.Path;
 
 /**
  * Instructions Panel
@@ -34,7 +35,8 @@ public class CoregisterWizardInstructPanel extends AbstractInstructPanel {
         imgPosX = 100;
         imgPosY = 240;
         try {
-            image = ImageIO.read(ResourceUtils.getResourceAsStream("eu/esa/sar/sar/images/coreg.png", CoregisterWizardInstructPanel.class));
+            final Path resPath = ResourceUtils.getResourceAsPath("eu/esa/sar/sar/images/coreg.png", CoregisterWizardInstructPanel.class);
+            image = ImageUtils.readImage(resPath);
         } catch (IOException e) {
             image = null;
         }

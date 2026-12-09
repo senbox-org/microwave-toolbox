@@ -21,7 +21,7 @@ import org.esa.snap.rcp.SnapApp;
 
 import javax.swing.*;
 import java.awt.*;
-import java.io.File;
+import java.nio.file.Path;
 
 /**
 
@@ -30,14 +30,14 @@ public class CoregisterWizardProcessPanel extends WizardPanel {
 
     private final GraphBuilderDialog graphDialog;
 
-    public CoregisterWizardProcessPanel(final File[] productFileList) {
+    public CoregisterWizardProcessPanel(final Path[] productFileList) {
         super("Coregistration");
 
         graphDialog = new GraphBuilderDialog(SnapApp.getDefault().getAppContext(),
                 "Coregistration", "Coregistration", false);
 
-        final File graphPath = GraphBuilderDialog.getInternalGraphFolder();
-        final File graphFile = new File(graphPath, "CoregistrationGraph.xml");
+        final Path graphPath = GraphBuilderDialog.getInternalGraphFolder();
+        final Path graphFile = graphPath.resolve("CoregistrationGraph.xml");
 
         graphDialog.loadGraph(graphFile);
         graphDialog.setInputFiles(productFileList);

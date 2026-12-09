@@ -18,14 +18,14 @@ package eu.esa.sar.sar.rcp.wizards.MosaicWizard;
 import org.esa.snap.graphbuilder.rcp.wizards.AbstractMapPanel;
 import org.esa.snap.graphbuilder.rcp.wizards.WizardPanel;
 
-import java.io.File;
+import java.nio.file.Path;
 
 /**
  * Map Panel
  */
 public class MosaicWizardMapPanel extends AbstractMapPanel {
 
-    public MosaicWizardMapPanel(final File[] productFileList, final File targetFolder) {
+    public MosaicWizardMapPanel(final Path[] productFileList, final Path targetFolder) {
         super(productFileList, targetFolder);
     }
 

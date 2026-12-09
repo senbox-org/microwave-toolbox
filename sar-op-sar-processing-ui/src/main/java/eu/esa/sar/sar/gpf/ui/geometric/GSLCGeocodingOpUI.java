@@ -35,7 +35,7 @@ import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import javax.swing.*;
 import java.awt.*;
 import java.awt.event.*;
-import java.io.File;
+import java.nio.file.Path;
 import java.util.Map;
 
 /**
@@ -141,8 +141,8 @@ public class GSLCGeocodingOpUI extends BaseOperatorUI {
 
         externalDEMBrowseButton.addActionListener(new ActionListener() {
             public void actionPerformed(ActionEvent e) {
-                final File file = Dialogs.requestFileForOpen("External DEM File", false, null, DEMFactory.LAST_EXTERNAL_DEM_DIR_KEY);
-                externalDEMFile.setText(file.getAbsolutePath());
+                final Path file = Dialogs.requestFileForOpen("External DEM File", false, null, DEMFactory.LAST_EXTERNAL_DEM_DIR_KEY);
+                externalDEMFile.setText(file.toAbsolutePath().toString());
                 extNoDataValue = OperatorUIUtils.getNoDataValue(file);
                 externalDEMNoDataValue.setText(String.valueOf(extNoDataValue));
             }
@@ -329,9 +329,9 @@ public class GSLCGeocodingOpUI extends BaseOperatorUI {
             }
         }
 
-        final File extDEMFile = (File) paramMap.get("externalDEMFile");
+        final Path extDEMFile = (Path) paramMap.get("externalDEMFile");
         if (extDEMFile != null) {
-            externalDEMFile.setText(extDEMFile.getAbsolutePath());
+            externalDEMFile.setText(extDEMFile.toAbsolutePath().toString());
             extNoDataValue = (Double) paramMap.get("externalDEMNoDataValue");
             if (extNoDataValue != null) {
                 externalDEMNoDataValue.setText(String.valueOf(extNoDataValue));
@@ -537,7 +537,7 @@ public class GSLCGeocodingOpUI extends BaseOperatorUI {
 
         if(properDEMName.equals(externalDEMStr)) {
             String extFileStr = externalDEMFile.getText();
-            paramMap.put("externalDEMFile", new File(extFileStr));
+            paramMap.put("externalDEMFile", Path.of(extFileStr));
             paramMap.put("externalDEMNoDataValue", Double.parseDouble(externalDEMNoDataValue.getText()));
             paramMap.put("externalDEMApplyEGM", externalDEMApplyEGM);
         }

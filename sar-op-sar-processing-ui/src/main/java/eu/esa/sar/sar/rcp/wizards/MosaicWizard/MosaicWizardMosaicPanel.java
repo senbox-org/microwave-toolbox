@@ -21,7 +21,7 @@ import org.esa.snap.rcp.SnapApp;
 
 import javax.swing.*;
 import java.awt.*;
-import java.io.File;
+import java.nio.file.Path;
 
 /**
  * Mosaic Wizard Mosaic panel
@@ -30,13 +30,13 @@ public class MosaicWizardMosaicPanel extends WizardPanel {
 
     private final GraphBuilderDialog graphDialog;
 
-    public MosaicWizardMosaicPanel(final File[] productFileList) {
+    public MosaicWizardMosaicPanel(final Path[] productFileList) {
         super("Mosaic");
 
         graphDialog = new GraphBuilderDialog(SnapApp.getDefault().getAppContext(), "Mosaic", "MosaicOp", false);
 
-        final File graphPath = GraphBuilderDialog.getInternalGraphFolder();
-        final File graphFile = new File(graphPath, "MosaicGraph.xml");
+        final Path graphPath = GraphBuilderDialog.getInternalGraphFolder();
+        final Path graphFile = graphPath.resolve("MosaicGraph.xml");
 
         graphDialog.loadGraph(graphFile);
         graphDialog.setInputFiles(productFileList);

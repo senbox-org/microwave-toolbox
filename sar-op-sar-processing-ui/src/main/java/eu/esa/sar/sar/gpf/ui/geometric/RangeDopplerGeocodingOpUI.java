@@ -38,7 +38,7 @@ import org.opengis.referencing.crs.CoordinateReferenceSystem;
 import javax.swing.*;
 import java.awt.*;
 import java.awt.event.*;
-import java.io.File;
+import java.nio.file.Path;
 import java.util.Map;
 
 /**
@@ -167,8 +167,8 @@ public class RangeDopplerGeocodingOpUI extends BaseOperatorUI {
 
         externalDEMBrowseButton.addActionListener(new ActionListener() {
             public void actionPerformed(ActionEvent e) {
-                final File file = Dialogs.requestFileForOpen("External DEM File", false, null, DEMFactory.LAST_EXTERNAL_DEM_DIR_KEY);
-                externalDEMFile.setText(file.getAbsolutePath());
+                final Path file = Dialogs.requestFileForOpen("External DEM File", false, null, DEMFactory.LAST_EXTERNAL_DEM_DIR_KEY);
+                externalDEMFile.setText(file.toAbsolutePath().toString());
                 extNoDataValue = OperatorUIUtils.getNoDataValue(file);
                 externalDEMNoDataValue.setText(String.valueOf(extNoDataValue));
             }
@@ -290,8 +290,8 @@ public class RangeDopplerGeocodingOpUI extends BaseOperatorUI {
 
         externalAuxFileBrowseButton.addActionListener(new ActionListener() {
             public void actionPerformed(ActionEvent e) {
-                final File file = Dialogs.requestFileForOpen("External Aux File", false, null, "s1tbx.calibration.aux.file");
-                externalAuxFile.setText(file.getAbsolutePath());
+                final Path file = Dialogs.requestFileForOpen("External Aux File", false, null, "s1tbx.calibration.aux.file");
+                externalAuxFile.setText(file.toAbsolutePath().toString());
             }
         });
 
@@ -400,9 +400,9 @@ public class RangeDopplerGeocodingOpUI extends BaseOperatorUI {
             }
         }
 
-        final File extDEMFile = (File) paramMap.get("externalDEMFile");
+        final Path extDEMFile = (Path) paramMap.get("externalDEMFile");
         if (extDEMFile != null) {
-            externalDEMFile.setText(extDEMFile.getAbsolutePath());
+            externalDEMFile.setText(extDEMFile.toAbsolutePath().toString());
             extNoDataValue = (Double) paramMap.get("externalDEMNoDataValue");
             if (extNoDataValue != null) {
                 externalDEMNoDataValue.setText(String.valueOf(extNoDataValue));
@@ -517,9 +517,9 @@ public class RangeDopplerGeocodingOpUI extends BaseOperatorUI {
         if (auxFileStr != null) {
             auxFile.setSelectedItem(auxFileStr);
         }
-        final File extAuxFile = (File) paramMap.get("externalAuxFile");
+        final Path extAuxFile = (Path) paramMap.get("externalAuxFile");
         if (extAuxFile != null) {
-            externalAuxFile.setText(extAuxFile.getAbsolutePath());
+            externalAuxFile.setText(extAuxFile.toAbsolutePath().toString());
         }
         if (applyRadiometricNormalization != null) {
             auxFile.setEnabled(applyRadiometricNormalization);
@@ -592,7 +592,7 @@ public class RangeDopplerGeocodingOpUI extends BaseOperatorUI {
 
         if(properDEMName.equals(externalDEMStr)) {
             String extFileStr = externalDEMFile.getText();
-            paramMap.put("externalDEMFile", new File(extFileStr));
+            paramMap.put("externalDEMFile", Path.of(extFileStr));
             paramMap.put("externalDEMNoDataValue", Double.parseDouble(externalDEMNoDataValue.getText()));
             paramMap.put("externalDEMApplyEGM", externalDEMApplyEGM);
         }
@@ -623,7 +623,7 @@ public class RangeDopplerGeocodingOpUI extends BaseOperatorUI {
         paramMap.put("auxFile", auxFile.getSelectedItem());
         final String extAuxFileStr = externalAuxFile.getText();
         if (!extAuxFileStr.isEmpty()) {
-            paramMap.put("externalAuxFile", new File(extAuxFileStr));
+            paramMap.put("externalAuxFile", Path.of(extAuxFileStr));
         }
     }
 

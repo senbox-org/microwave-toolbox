@@ -21,18 +21,18 @@ import org.esa.snap.rcp.SnapApp;
 
 import javax.swing.*;
 import java.awt.*;
-import java.io.File;
+import java.nio.file.Path;
 
 /**
  * Processing
  */
 public class MosaicWizardBatchPanel extends WizardPanel {
 
-    private static final File graphFile = new File(wizardGraphPath, "Cal_ML_TC.xml");
+    private static final Path graphFile = wizardGraphPath.resolve("Cal_ML_TC.xml");
 
     private BatchGraphDialog batchDlg;
 
-    public MosaicWizardBatchPanel(final File[] productFileList, final File targetFolder) {
+    public MosaicWizardBatchPanel(final Path[] productFileList, final Path targetFolder) {
         super("Batch Process Terrain Correction");
 
         createPanel();
@@ -87,7 +87,7 @@ public class MosaicWizardBatchPanel extends WizardPanel {
         this.add(batchPanel, BorderLayout.CENTER);
     }
 
-    private void batchProcess(final File[] fileList, final File targetFolder, final File graphFile) {
+    private void batchProcess(final Path[] fileList, final Path targetFolder, final Path graphFile) {
 
         batchDlg.setInputFiles(fileList);
         batchDlg.setTargetFolder(targetFolder);
