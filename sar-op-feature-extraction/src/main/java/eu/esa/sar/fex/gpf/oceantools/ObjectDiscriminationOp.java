@@ -52,7 +52,7 @@ import org.opengis.feature.simple.SimpleFeatureType;
 import org.opengis.feature.type.AttributeDescriptor;
 
 import java.awt.Rectangle;
-import java.io.File;
+import java.nio.file.Path;
 import java.io.IOException;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -96,7 +96,7 @@ public class ObjectDiscriminationOp extends Operator {
     private double azimuthSpacing = 0;
 
     private final Map<String, List<ShipRecord>> bandClusterLists = new ConcurrentHashMap<>();
-    private File targetReportFile = null;
+    private Path targetReportFile = null;
     private SimpleFeatureType shipFeatureType;
 
     public static final String VECTOR_NODE_NAME = "ShipDetections";
@@ -140,7 +140,7 @@ public class ObjectDiscriminationOp extends Operator {
      */
     private void setTargetReportFilePath() {
         final String fileName = sourceProduct.getName() + "_object_detection_report.xml";
-        targetReportFile = new File(ResourceUtils.getReportFolder(), fileName);
+        targetReportFile = ResourceUtils.getReportFolder().resolve(fileName);
     }
 
     /**
@@ -186,7 +186,7 @@ public class ObjectDiscriminationOp extends Operator {
      */
     private void updateTargetProductMetadata() {
         final MetadataElement absTgt = AbstractMetadata.getAbstractedMetadata(targetProduct);
-        absTgt.setAttributeString(AbstractMetadata.target_report_file, targetReportFile.getAbsolutePath());
+        absTgt.setAttributeString(AbstractMetadata.target_report_file, targetReportFile.toAbsolutePath().toString());
     }
 
     /**
@@ -397,7 +397,7 @@ public class ObjectDiscriminationOp extends Operator {
                 root.addContent(elem);
             }
 
-            XMLSupport.SaveXML(doc, targetReportFile.getAbsolutePath());
+            XMLSupport.SaveXML(doc, targetReportFile.toAbsolutePath().toString());
         } catch (IOException e) {
             SystemUtils.LOG.warning("Unable to save target report " + e.getMessage());
         }

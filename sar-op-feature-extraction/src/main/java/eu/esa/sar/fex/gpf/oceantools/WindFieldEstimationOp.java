@@ -72,7 +72,7 @@ import java.awt.image.RenderedImage;
 import java.awt.image.SampleModel;
 import java.awt.image.WritableRaster;
 import java.awt.image.renderable.ParameterBlock;
-import java.io.File;
+import java.nio.file.Path;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -125,7 +125,7 @@ public class WindFieldEstimationOp extends Operator {
     private TiePointGrid incidenceAngle = null;
 
     private MetadataElement absRoot = null;
-    private File windFieldReportFile = null;
+    private Path windFieldReportFile = null;
     private volatile boolean windFieldEstimated = false;
     private final HashMap<String, List<WindFieldRecord>> bandWindFieldRecord = new HashMap<>();
     private SimpleFeatureType windFeatureType;
@@ -194,7 +194,7 @@ public class WindFieldEstimationOp extends Operator {
      */
     private void setTargetReportFilePath() {
         final String fileName = sourceProduct.getName() + "_wind_field_report.xml";
-        windFieldReportFile = new File(ResourceUtils.getReportFolder(), fileName);
+        windFieldReportFile = ResourceUtils.getReportFolder().resolve(fileName);
     }
 
     /**
@@ -248,7 +248,7 @@ public class WindFieldEstimationOp extends Operator {
      */
     private void updateTargetProductMetadata() {
         final MetadataElement absTgt = AbstractMetadata.getAbstractedMetadata(targetProduct);
-        absTgt.setAttributeString(AbstractMetadata.wind_field_report_file, windFieldReportFile.getAbsolutePath());
+        absTgt.setAttributeString(AbstractMetadata.wind_field_report_file, windFieldReportFile.toAbsolutePath().toString());
     }
 
     /**
@@ -971,7 +971,7 @@ public class WindFieldEstimationOp extends Operator {
         }
 
         try {
-            XMLSupport.SaveXML(doc, windFieldReportFile.getAbsolutePath());
+            XMLSupport.SaveXML(doc, windFieldReportFile.toAbsolutePath().toString());
         } catch (IOException e) {
             SystemUtils.LOG.warning("Unable to save wind field report " + e.getMessage());
         }

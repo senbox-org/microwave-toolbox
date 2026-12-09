@@ -21,7 +21,7 @@ import org.esa.snap.core.gpf.OperatorSpi;
 import org.esa.snap.core.gpf.annotations.OperatorMetadata;
 import org.esa.snap.core.gpf.annotations.Parameter;
 
-import java.io.File;
+import java.nio.file.Path;
 
 @OperatorMetadata(alias = "SubGraph",
         category = "Input-Output",
@@ -31,7 +31,7 @@ import java.io.File;
 public class SubGraphOp extends Operator {
 
     @Parameter
-    private File graphFile;
+    private Path graphFile;
 
     @Override
     public void initialize() throws OperatorException {
