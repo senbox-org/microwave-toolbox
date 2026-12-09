@@ -220,21 +220,14 @@ Items #9 (per-filter algorithm tests), #10 (MuLog), #11 (DEM NaN regression), #1
 - **Confidence:** High.
 - **Effort:** S.
 
-#### 29. `FileImageInputStreamExtImpl` construction leaks `EnhancedRandomAccessFile` if `setByteOrder` throws
-- **What:** at lines 233-237 the ERAF is opened, then `setByteOrder(ByteOrder.BIG_ENDIAN)` is called. If anything between the assignment and the end of the constructor throws, the ERAF leaks.
-- **Why deferred:** `setByteOrder` on a buffered file stream basically can't throw in practice; this is a theoretical leak only.
-- **Severity:** Quality.
-- **Confidence:** Medium.
-- **Effort:** S.
-
-#### 30. `ProductValidator.validateOpticalBand` commented-out throws (lines 195-200)
+#### 29. `ProductValidator.validateOpticalBand` commented-out throws (lines 195-200)
 - **What:** two `// throw new Exception(...)` lines guarded by `if (band.getSpectralWavelength() < 10)` / `< 1`. The if-bodies are now empty.
 - **Why deferred:** the comment-out is clearly deliberate (threshold-tuning), but there's no log/issue link explaining whether the validation was disabled because the thresholds were wrong or because the SAR/optical-detection heuristic was unreliable. Removing the dead code could lose intent; uncommenting could re-introduce false positives.
 - **Severity:** Quality.
 - **Confidence:** High that something is wrong; Low on which direction is right.
 - **Effort:** S either way.
 
-#### 31. `OrbitStateVectors.getPositionVelocity(final Double time)` boxes every key
+#### 30. `OrbitStateVectors.getPositionVelocity(final Double time)` boxes every key
 - **What:** the parameter is `Double` (boxed). Even with the `ConcurrentHashMap` fix, the cache lookup auto-boxes a fresh `Double` per call. Cache hits depend on `Double.equals` matching, which is fine, but every call still allocates a `Double`.
 - **Why deferred:** changing the signature to `double` would require auditing every caller, and the gain over the now-thread-safe cache is moderate. Better measured first.
 - **Severity:** Performance.
