@@ -31,7 +31,8 @@ import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
@@ -43,17 +44,17 @@ import static org.junit.Assume.assumeTrue;
 @RunWith(LongTestRunner.class)
 public class CRValidationSuratSLCTest extends BaseCRTest {
 
-    private final static File S1_SLC_Surat = new File(TestData.inputSAR + "S1/corner_reflectors/GA/Surat/S1A_IW_SLC__1SSV_20231225T083315_20231225T083343_051808_064216_090C.SAFE.zip");
-    private final static File S1_SLC_NRB_Surat = new File(TestData.inputSAR + "S1/corner_reflectors/GA/Surat/S1A_IW_SLC__1SSV_20231225T083315_20231225T083343_051808_064216_090C_Cal_NR_Deb_Orb_ML_TF.dim");
+    private final static Path S1_SLC_Surat = Path.of(TestData.inputSAR + "S1/corner_reflectors/GA/Surat/S1A_IW_SLC__1SSV_20231225T083315_20231225T083343_051808_064216_090C.SAFE.zip");
+    private final static Path S1_SLC_NRB_Surat = Path.of(TestData.inputSAR + "S1/corner_reflectors/GA/Surat/S1A_IW_SLC__1SSV_20231225T083315_20231225T083343_051808_064216_090C_Cal_NR_Deb_Orb_ML_TF.dim");
     private final static String Surat_CSV = "/eu/esa/sar/teststacks/corner_reflectors/GA/surat_basin_queensland_calibration_targets.csv";
 
-    private File S1_SLC = S1_SLC_Surat;
+    private Path S1_SLC = S1_SLC_Surat;
     private String csvFile = Surat_CSV;
 
     private static final Map<String, Product> PRODUCT_CACHE = new ConcurrentHashMap<>();
 
-    private static Product loadCached(File file) throws Exception {
-        String key = file.getAbsolutePath();
+    private static Product loadCached(Path file) throws Exception {
+        String key = file.toAbsolutePath().toString();
         Product p = PRODUCT_CACHE.get(key);
         if (p == null) {
             p = ProductIO.readProduct(file);
@@ -79,8 +80,8 @@ public class CRValidationSuratSLCTest extends BaseCRTest {
     @Before
     public void setUp() {
         // If any of the file does not exist: the test will be ignored
-        assumeTrue(S1_SLC_Surat + " not found", S1_SLC_Surat.exists());
-        assumeTrue(S1_SLC_NRB_Surat + " not found", S1_SLC_NRB_Surat.exists());
+        assumeTrue(S1_SLC_Surat + " not found", Files.exists(S1_SLC_Surat));
+        assumeTrue(S1_SLC_NRB_Surat + " not found", Files.exists(S1_SLC_NRB_Surat));
     }
 
     @Test

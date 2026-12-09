@@ -1,6 +1,7 @@
 package eu.esa.sar.teststacks.corner_reflectors.utils;
 
 import org.esa.snap.core.datamodel.PixelPos;
+import org.esa.snap.core.util.ImageUtils;
 import org.knowm.xchart.BitmapEncoder;
 import org.knowm.xchart.XYChart;
 import org.knowm.xchart.XYChartBuilder;
@@ -8,11 +9,10 @@ import org.knowm.xchart.XYSeries;
 import org.knowm.xchart.style.Styler;
 import org.knowm.xchart.style.markers.SeriesMarkers;
 
-import javax.imageio.ImageIO;
 import java.awt.*;
 import java.awt.geom.Ellipse2D;
 import java.awt.image.BufferedImage;
-import java.io.File;
+import java.nio.file.Path;
 import java.io.IOException;
 
 public class Plot {
@@ -50,7 +50,7 @@ public class Plot {
         BitmapEncoder.saveBitmap(chart, filePath, BitmapEncoder.BitmapFormat.PNG);
     }
 
-    public static void plotAndSaveImage(double[][] imageData, PixelPos expected, PixelPos detected, File file) {
+    public static void plotAndSaveImage(double[][] imageData, PixelPos expected, PixelPos detected, Path file) {
         int width = imageData[0].length;
         int height = imageData.length;
 
@@ -91,7 +91,7 @@ public class Plot {
         g2d.dispose();
 
         try {
-            ImageIO.write(image, "PNG", file);
+            ImageUtils.writeImage(image, "PNG", file);
         } catch (IOException e) {
             System.err.println("Error saving image: " + e.getMessage());
         }

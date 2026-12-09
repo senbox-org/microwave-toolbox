@@ -36,7 +36,7 @@ import org.jlinda.core.utils.SpectralUtils;
 
 import java.awt.*;
 import java.awt.image.Raster;
-import java.io.File;
+import java.nio.file.Path;
 
 public class FindCRPosition {
 
@@ -44,7 +44,7 @@ public class FindCRPosition {
     private static final int patchSize = 2 * 32 + 1;
     private static final int upSamplingFactor = 8;
 
-    public static PixelPos findCRPosition(final File folder, final double expY, final double expX, final Product srcProduct) {
+    public static PixelPos findCRPosition(final Path folder, final double expY, final double expX, final Product srcProduct) {
 
         final PixelPos initPeakPos = getInitialPeakPosition(expX, expY, srcProduct);
         if (initPeakPos == null) {
@@ -63,7 +63,7 @@ public class FindCRPosition {
         // --- Plotting the original subset with initial peak ---
         PixelPos expectedInSubset = new PixelPos(maxShift, maxShift); // Center of the patch
         PixelPos detectedInSubset = new PixelPos(initPeakPos.x - (int)expX + maxShift, initPeakPos.y - (int)expY + maxShift);
-        Plot.plotAndSaveImage(img, expectedInSubset, detectedInSubset, new File(folder, "initial_peak_detection_"+expY+"_"+expX+".png"));
+        Plot.plotAndSaveImage(img, expectedInSubset, detectedInSubset, folder.resolve("initial_peak_detection_"+expY+"_"+expX+".png"));
 
         // 2. create a Hamming window
         final double[] hamming = createHammingWindow(patchSize);
@@ -86,7 +86,7 @@ public class FindCRPosition {
         }
 
         // --- Plotting the up-sampled image with fine peak ---
-        Plot.plotAndSaveImage(upImg, null, finePeakPos, new File(folder, "upsampled_peak_detection_"+expY+"_"+expX+".png"));
+        Plot.plotAndSaveImage(upImg, null, finePeakPos, folder.resolve("upsampled_peak_detection_"+expY+"_"+expX+".png"));
 
         // 6. convert the up sampled peak position to normal peak position
         final double fineX = initPeakPos.x - maxShift + finePeakPos.x / upSamplingFactor;

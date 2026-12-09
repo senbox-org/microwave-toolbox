@@ -27,7 +27,8 @@ import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.io.IOException;
 import java.util.HashMap;
 import java.util.List;
@@ -41,16 +42,16 @@ import static org.junit.Assume.assumeTrue;
 @RunWith(LongTestRunner.class)
 public class TestCreateStackOp extends StackTest {
 
-    private final static File asarBamFile1 = new File(TestData.inputSAR + "ASAR/Bam/ASA_IMS_1PNUPA20031203_061259_000000162022_00120_09192_0099.N1");
-    private final static File asarBamFile2 = new File(TestData.inputSAR + "ASAR/Bam/ASA_IMS_1PXPDE20040211_061300_000000142024_00120_10194_0013.N1");
-    private final static File asarSantoriniFolder = new File(TestData.inputSAR + "ASAR/Santorini");
+    private final static Path asarBamFile1 = Path.of(TestData.inputSAR + "ASAR/Bam/ASA_IMS_1PNUPA20031203_061259_000000162022_00120_09192_0099.N1");
+    private final static Path asarBamFile2 = Path.of(TestData.inputSAR + "ASAR/Bam/ASA_IMS_1PXPDE20040211_061300_000000142024_00120_10194_0013.N1");
+    private final static Path asarSantoriniFolder = Path.of(TestData.inputSAR + "ASAR/Santorini");
 
     @Before
     public void setUp() {
         // If any of the file does not exist: the test will be ignored
-        assumeTrue(asarBamFile1 + " not found", asarBamFile1.exists());
-        assumeTrue(asarBamFile2 + " not found", asarBamFile2.exists());
-        assumeTrue(asarSantoriniFolder + " not found", asarSantoriniFolder.exists());
+        assumeTrue(asarBamFile1 + " not found", Files.exists(asarBamFile1));
+        assumeTrue(asarBamFile2 + " not found", Files.exists(asarBamFile2));
+        assumeTrue(asarSantoriniFolder + " not found", Files.exists(asarSantoriniFolder));
     }
 
     @Test
@@ -74,8 +75,8 @@ public class TestCreateStackOp extends StackTest {
         System.out.println("Creating stack...");
         Product outProduct = GPF.createProduct("CreateStack", parameters, products);
 
-        File tmpFolder = createTmpFolder("stacks");
-        ProductIO.writeProduct(outProduct, new File(tmpFolder,"target.dim"), "BEAM-DIMAP", true);
+        final Path tmpFolder = createTmpFolder("stacks");
+        ProductIO.writeProduct(outProduct, tmpFolder.resolve("target.dim"), "BEAM-DIMAP", true);
 
         outProduct.dispose();
         delete(tmpFolder);
@@ -103,8 +104,8 @@ public class TestCreateStackOp extends StackTest {
                 "i_VV_slv3_27Oct2004", "q_VV_slv3_27Oct2004"
         });
 
-        File tmpFolder = createTmpFolder("stack1");
-        ProductIO.writeProduct(prod, new File(tmpFolder,"stack.dim"), "BEAM-DIMAP", true);
+        final Path tmpFolder = createTmpFolder("stack1");
+        ProductIO.writeProduct(prod, tmpFolder.resolve("stack.dim"), "BEAM-DIMAP", true);
 
         prod.close();
         closeProducts(products);

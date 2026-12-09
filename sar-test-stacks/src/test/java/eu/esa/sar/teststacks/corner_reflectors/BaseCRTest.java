@@ -16,6 +16,8 @@
 package eu.esa.sar.teststacks.corner_reflectors;
 
 import au.com.bytecode.opencsv.CSVReader;
+import com.bc.ceres.core.runtime.internal.IOHelper;
+import com.bc.ceres.core.runtime.internal.UrlHelper;
 import eu.esa.sar.commons.OrbitStateVectors;
 import eu.esa.sar.commons.SARGeocoding;
 import eu.esa.sar.commons.SARUtils;
@@ -43,10 +45,11 @@ import org.junit.Assert;
 import org.slf4j.LoggerFactory;
 
 import javax.media.jai.JAI;
-import java.io.File;
-import java.io.FileReader;
 import java.io.IOException;
+import java.io.Reader;
 import java.net.URL;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.logging.Logger;
 
@@ -54,8 +57,8 @@ public abstract class BaseCRTest extends ProcessorTest {
 
     private static final org.slf4j.Logger log = LoggerFactory.getLogger(BaseCRTest.class);
     private final PlacemarkDescriptor pinDescriptor = PinDescriptor.getInstance();
-    private final File baseFolder = new File("/tmp/corner_reflectors");
-    protected final File tempFolder;
+    private final Path baseFolder = IOHelper.createATempDir().resolve("corner_reflectors");
+    protected final Path tempFolder;
     protected String testName = "";
     private static final Logger LOG = Logger.getLogger("test");
 
@@ -75,8 +78,8 @@ public abstract class BaseCRTest extends ProcessorTest {
 
 
     protected BaseCRTest(String folder) {
-        this.tempFolder = new File(baseFolder, folder);
-        tempFolder.mkdirs();
+        this.tempFolder = baseFolder.resolve(folder);
+        IOHelper.createDirectories(tempFolder);
 
         debugEnvironment();
     }
@@ -103,7 +106,7 @@ public abstract class BaseCRTest extends ProcessorTest {
     protected List<String[]> readCSVFile(String fileName) throws IOException {
         URL url = this.getClass().getResource(fileName);
         Assert.assertNotNull(url);
-        try (FileReader reader = new FileReader(url.getPath())) {
+        try (Reader reader = Files.newBufferedReader(UrlHelper.urlToFile(url))) {
             final CSVReader cvsReader = new CSVReader(reader);
             return cvsReader.readAll();
         }
@@ -111,7 +114,7 @@ public abstract class BaseCRTest extends ProcessorTest {
 
     protected void write(Product product) throws IOException {
         ProductIO.writeProduct(product,
-                tempFolder.getAbsolutePath() +"/"+ product.getName()+testName+".dim",
+                tempFolder.toAbsolutePath() +"/"+ product.getName()+testName+".dim",
                 "BEAM-DIMAP");
     }
 
@@ -131,8 +134,8 @@ public abstract class BaseCRTest extends ProcessorTest {
         LOG.info("AuxDataPath: " + SystemUtils.getAuxDataPath());
         LOG.info("CacheDir: " + SystemUtils.getCacheDir());
 
-        final File etcFolder = new File(SystemUtils.getApplicationDataDir(), "etc");
-        etcFolder.mkdirs();
+        final Path etcFolder = SystemUtils.getApplicationDataDir().resolve("etc");
+        IOHelper.createDirectories(etcFolder);
 
         final StringBuilder debugStr = new StringBuilder("Runtime: ");
         final Runtime runtime = Runtime.getRuntime();
@@ -205,7 +208,7 @@ public abstract class BaseCRTest extends ProcessorTest {
         Plot plot = new Plot("CR Geolocation Error " + testName);
         plot.addData(xShifts.stream().mapToDouble(Double::doubleValue).toArray(),
                 yShifts.stream().mapToDouble(Double::doubleValue).toArray());
-        plot.saveAsPng(tempFolder.getAbsolutePath() + "/CR_GeoLocation_Error" + testName + ".png");
+        plot.saveAsPng(tempFolder.toAbsolutePath() + "/CR_GeoLocation_Error" + testName + ".png");
     }
 
     private void computeCRGeoLocationErrorNonTC(GeoPoint[] crPoints, Product srcProduct) throws Exception {
@@ -287,7 +290,7 @@ public abstract class BaseCRTest extends ProcessorTest {
         Plot plot = new Plot("CR Geolocation Error " + testName);
         plot.addData(xShifts.stream().mapToDouble(Double::doubleValue).toArray(),
                 yShifts.stream().mapToDouble(Double::doubleValue).toArray());
-        plot.saveAsPng(tempFolder.getAbsolutePath() + "/CR_GeoLocation_Error" + testName + ".png");
+        plot.saveAsPng(tempFolder.toAbsolutePath() + "/CR_GeoLocation_Error" + testName + ".png");
 
     }
 

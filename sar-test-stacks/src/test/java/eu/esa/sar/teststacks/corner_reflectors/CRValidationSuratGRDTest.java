@@ -30,7 +30,8 @@ import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -42,10 +43,10 @@ import static org.junit.Assume.assumeTrue;
 @RunWith(LongTestRunner.class)
 public class CRValidationSuratGRDTest extends BaseCRTest {
 
-    private final static File S1_GRD_Surat = new File(TestData.inputSAR + "S1/corner_reflectors/GA/Surat/S1A_IW_GRDH_1SSV_20231225T083316_20231225T083341_051808_064216_FBB8.SAFE.zip");
+    private final static Path S1_GRD_Surat = Path.of(TestData.inputSAR + "S1/corner_reflectors/GA/Surat/S1A_IW_GRDH_1SSV_20231225T083316_20231225T083341_051808_064216_FBB8.SAFE.zip");
     private final static String Surat_CSV = "/eu/esa/sar/teststacks/corner_reflectors/GA/surat_basin_queensland_calibration_targets.csv";
 
-    private File S1_GRD = S1_GRD_Surat;
+    private Path S1_GRD = S1_GRD_Surat;
     private String csvFile = Surat_CSV;
 
     // Cache of opened Products keyed by absolute path, shared across tests in this class.
@@ -53,8 +54,8 @@ public class CRValidationSuratGRDTest extends BaseCRTest {
     // only feed the product to operators / read pixels, which is safe to share.
     private static final Map<String, Product> PRODUCT_CACHE = new HashMap<>();
 
-    private static synchronized Product loadCached(File file) throws IOException {
-        final String key = file.getAbsolutePath();
+    private static synchronized Product loadCached(Path file) throws IOException {
+        final String key = file.toAbsolutePath().toString();
         Product product = PRODUCT_CACHE.get(key);
         if (product == null) {
             product = ProductIO.readProduct(file);
@@ -80,7 +81,7 @@ public class CRValidationSuratGRDTest extends BaseCRTest {
     @Before
     public void setUp() {
         // If any of the file does not exist: the test will be ignored
-        assumeTrue(S1_GRD_Surat + " not found", S1_GRD_Surat.exists());
+        assumeTrue(S1_GRD_Surat + " not found", Files.exists(S1_GRD_Surat));
     }
 
     @Test

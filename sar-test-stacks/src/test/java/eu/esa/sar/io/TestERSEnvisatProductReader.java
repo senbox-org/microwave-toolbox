@@ -25,7 +25,8 @@ import org.esa.snap.dataio.envisat.EnvisatProductReaderPlugIn;
 import org.junit.Before;
 import org.junit.Test;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 import static org.junit.Assume.assumeTrue;
 
@@ -36,19 +37,19 @@ import static org.junit.Assume.assumeTrue;
  */
 public class TestERSEnvisatProductReader extends ReaderTest {
 
-    final static File ers2_envisat_imm_zip = new File(TestData.inputSAR +
+    final static Path ers2_envisat_imm_zip = Path.of(TestData.inputSAR +
             "ERS/SAR_IMM_1PXESA20110310_110538_00000007A166_00037_83057_1816.E2.zip");
-    final static File ers1_envisat_imp = new File(TestData.inputSAR +
+    final static Path ers1_envisat_imp = Path.of(TestData.inputSAR +
             "ERS/SAR_IMP_1PXDLR19920517_025823_00000017C084_00218_04371_9963.E1");
-    final static File ers2_envisat_imp = new File(TestData.inputSAR +
+    final static Path ers2_envisat_imp = Path.of(TestData.inputSAR +
             "ERS/SAR_IMP_1PXDLR19951227_025842_00000016A007_00218_03579_9945.E2");
 
     @Before
     public void setUp() {
         // If the file does not exist: the test will be ignored
-        assumeTrue(ers2_envisat_imm_zip + " not found", ers2_envisat_imm_zip.exists());
-        assumeTrue(ers1_envisat_imp + " not found", ers1_envisat_imp.exists());
-        assumeTrue(ers2_envisat_imp + " not found", ers2_envisat_imp.exists());
+        assumeTrue(ers2_envisat_imm_zip + " not found", Files.exists(ers2_envisat_imm_zip));
+        assumeTrue(ers1_envisat_imp + " not found", Files.exists(ers1_envisat_imp));
+        assumeTrue(ers2_envisat_imp + " not found", Files.exists(ers2_envisat_imp));
     }
 
     public TestERSEnvisatProductReader() {
@@ -88,7 +89,7 @@ public class TestERSEnvisatProductReader extends ReaderTest {
         }
     }
 
-    private Product read(final File file) throws Exception {
+    private Product read(final Path file) throws Exception {
         final DecodeQualification canRead = readerPlugIn.getDecodeQualification(file);
         if (canRead != DecodeQualification.INTENDED) {
             throw new Exception("Reader not intended");

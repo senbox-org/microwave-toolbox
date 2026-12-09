@@ -28,7 +28,8 @@ import org.junit.Ignore;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
@@ -38,10 +39,10 @@ import static org.junit.Assume.assumeTrue;
 @RunWith(LongTestRunner.class)
 public class CRValidationRosamondGRDTest extends BaseCRTest {
 
-    private final static File S1_GRD_Rosamond = new File(TestData.inputSAR + "S1/corner_reflectors/JPL/Rosamond/S1A_IW_GRDH_1SDV_20250427T135223_20250427T135248_058943_074EF3_3768.SAFE.zip");
+    private final static Path S1_GRD_Rosamond = Path.of(TestData.inputSAR + "S1/corner_reflectors/JPL/Rosamond/S1A_IW_GRDH_1SDV_20250427T135223_20250427T135248_058943_074EF3_3768.SAFE.zip");
     private final static String Rosamond_CSV = "/eu/esa/sar/teststacks/corner_reflectors/JPL/2025-05-22_0000_Rosamond-corner-reflectors_with_plate_motion.csv";
 
-    private File S1_GRD = S1_GRD_Rosamond;
+    private Path S1_GRD = S1_GRD_Rosamond;
     private String csvFile = Rosamond_CSV;
 
     public CRValidationRosamondGRDTest() {
@@ -51,7 +52,7 @@ public class CRValidationRosamondGRDTest extends BaseCRTest {
     @Before
     public void setUp() {
         // If any of the file does not exist: the test will be ignored
-        assumeTrue(S1_GRD_Rosamond + " not found", S1_GRD_Rosamond.exists());
+        assumeTrue(S1_GRD_Rosamond + " not found", Files.exists(S1_GRD_Rosamond));
     }
 
     @Test

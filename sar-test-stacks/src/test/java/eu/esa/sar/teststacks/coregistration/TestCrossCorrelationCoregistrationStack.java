@@ -27,7 +27,8 @@ import org.junit.Ignore;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 
 import static org.junit.Assert.*;
@@ -36,14 +37,14 @@ import static org.junit.Assume.assumeTrue;
 @RunWith(LongTestRunner.class)
 public class TestCrossCorrelationCoregistrationStack extends StackTest {
 
-    private final static File asarSantoriniFolder = new File(TestData.inputSAR + "ASAR/Santorini");
-    private final static File rs2ManitobaFolder = new File(TestData.inputSAR + "RS2/Manitoba");
+    private final static Path asarSantoriniFolder = Path.of(TestData.inputSAR + "ASAR/Santorini");
+    private final static Path rs2ManitobaFolder = Path.of(TestData.inputSAR + "RS2/Manitoba");
 
     @Before
     public void setUp() {
         // If any of the file does not exist: the test will be ignored
-        assumeTrue(asarSantoriniFolder + " not found", asarSantoriniFolder.exists());
-        assumeTrue(rs2ManitobaFolder + " not found", rs2ManitobaFolder.exists());
+        assumeTrue(asarSantoriniFolder + " not found", Files.exists(asarSantoriniFolder));
+        assumeTrue(rs2ManitobaFolder + " not found", Files.exists(rs2ManitobaFolder));
     }
 
     @Test
@@ -53,8 +54,8 @@ public class TestCrossCorrelationCoregistrationStack extends StackTest {
 
         final Product trgProduct = coregister(products);
 
-        File tmpFolder = createTmpFolder("stack1");
-        ProductIO.writeProduct(trgProduct, new File(tmpFolder,"stack.dim"), "BEAM-DIMAP", true);
+        final Path tmpFolder = createTmpFolder("stack1");
+        ProductIO.writeProduct(trgProduct, tmpFolder.resolve("stack.dim"), "BEAM-DIMAP", true);
 
         MetadataElement warpData = getWarpData(trgProduct, "Band_i_VV_slv3_27Oct2004");
         assertEquals("rmsMean", 1.1229252748775072E-13, warpData.getAttributeDouble("rmsMean"), 0.0001);
@@ -72,8 +73,8 @@ public class TestCrossCorrelationCoregistrationStack extends StackTest {
 
         final Product trgProduct = coregister(firstPair);
 
-        File tmpFolder = createTmpFolder("stack1");
-        ProductIO.writeProduct(trgProduct, new File(tmpFolder,"stack.dim"), "BEAM-DIMAP", true);
+        final Path tmpFolder = createTmpFolder("stack1");
+        ProductIO.writeProduct(trgProduct, tmpFolder.resolve("stack.dim"), "BEAM-DIMAP", true);
 
         MetadataElement warpData = getWarpData(trgProduct, "Band_i_VV_slv3_27Oct2004");
         assertEquals("rmsMean", 1, warpData.getAttributeDouble("rmsMean"), 0.0001);

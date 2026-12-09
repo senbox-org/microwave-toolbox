@@ -25,7 +25,8 @@ import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 
 import static org.junit.Assume.assumeTrue;
@@ -33,12 +34,12 @@ import static org.junit.Assume.assumeTrue;
 @RunWith(LongTestRunner.class)
 public class TestInterferogram extends StackTest {
 
-    private final static File asarSantoriniFolder = new File(TestData.inputSAR + "ASAR/Santorini");
+    private final static Path asarSantoriniFolder = Path.of(TestData.inputSAR + "ASAR/Santorini");
 
     @Before
     public void setUp() {
         // If any of the file does not exist: the test will be ignored
-        assumeTrue(asarSantoriniFolder + " not found", asarSantoriniFolder.exists());
+        assumeTrue(asarSantoriniFolder + " not found", Files.exists(asarSantoriniFolder));
     }
 
     @Test
@@ -52,8 +53,8 @@ public class TestInterferogram extends StackTest {
 
         Product trgProduct = interferogram.getTargetProduct();
 
-        File tmpFolder = createTmpFolder("stack1");
-        ProductIO.writeProduct(trgProduct, new File(tmpFolder,"stack.dim"), "BEAM-DIMAP", true);
+        final Path tmpFolder = createTmpFolder("stack1");
+        ProductIO.writeProduct(trgProduct, tmpFolder.resolve("stack.dim"), "BEAM-DIMAP", true);
 
         trgProduct.close();
         closeProducts(products);

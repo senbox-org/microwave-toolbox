@@ -23,7 +23,7 @@ import eu.esa.sar.insar.gpf.coregistration.WarpOp;
 import org.esa.snap.core.dataio.ProductIO;
 import org.esa.snap.core.datamodel.Product;
 
-import java.io.File;
+import java.nio.file.Path;
 import java.io.IOException;
 import java.util.List;
 
@@ -58,7 +58,7 @@ public class StackTest extends ProcessorTest {
         return warp.getTargetProduct();
     }
 
-    protected Product coregister(final List<Product> srcProducts, final File trgFolder, final String format) throws IOException {
+    protected Product coregister(final List<Product> srcProducts, final Path trgFolder, final String format) throws IOException {
         Product trgProduct = coregister(srcProducts);
 
         ProductIO.writeProduct(trgProduct, trgFolder, format, true);
@@ -66,7 +66,7 @@ public class StackTest extends ProcessorTest {
         return trgProduct;
     }
 
-    protected Product coregisterInterferogram(final List<Product> srcProducts, final File trgFolder, final String format) throws IOException {
+    protected Product coregisterInterferogram(final List<Product> srcProducts, final Path trgFolder, final String format) throws IOException {
         Product coregisteredStack = coregister(srcProducts);
 
         InterferogramOp interferogram = new InterferogramOp();
