@@ -115,7 +115,9 @@ public class TestCreateStackOp extends ProcessorTest {
 
         assertEquals("pixels[0]", 0.0f, pixels[0], 0.0001f);
         assertEquals("pixels[10]", 0.0f, pixels[10], 0.0001f);
-        assertEquals("pixels[100]", 94.68987f, pixels[100], 0.0001f);
+        // re-baselined (snap-engine engine-utilities-fixes P3e): Resolution measures the pixel spacing with
+        // GeoUtils.vincenty_inverse, which is now ellipsoidal instead of a sphere of radius a (was 94.68987)
+        assertEquals("pixels[100]", 94.64038f, pixels[100], 0.0001f);
     }
 
     @Test
