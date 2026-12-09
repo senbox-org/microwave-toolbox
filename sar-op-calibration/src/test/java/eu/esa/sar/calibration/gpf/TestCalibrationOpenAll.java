@@ -76,7 +76,7 @@ public class TestCalibrationOpenAll extends ProcessorTest {
     @Test
     @Ignore("Disable for now. Problem with GeoTiff reader")
     public void testProcessAllALOS2() throws Exception {
-        testProcessor.testProcessAllInPath(spi, SARTests.rootPathsALOS2, "ALOS-2", productTypeExemptions, exceptionExemptions);
+        testProcessor.testProcessAllInPath(spi, SARTests.rootPathsALOS2, "ALOS-2 CEOS", productTypeExemptions, exceptionExemptions);
     }
 
     @Test
@@ -103,7 +103,7 @@ public class TestCalibrationOpenAll extends ProcessorTest {
     @Test
     @Ignore
     public void testProcessAllJERS() throws Exception {
-        testProcessor.testProcessAllInPath(spi, SARTests.rootPathsJERS, "JERS", productTypeExemptions, exceptionExemptions);
+        testProcessor.testProcessAllInPath(spi, SARTests.rootPathsJERS, "JERS CEOS", productTypeExemptions, exceptionExemptions);
     }
 
     @Test
