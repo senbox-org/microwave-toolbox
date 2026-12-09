@@ -16,11 +16,16 @@
 package eu.esa.sar.insar.gpf.coregistration;
 
 import com.bc.ceres.core.ProgressMonitor;
+import com.bc.ceres.core.runtime.internal.IOHelper;
 import org.esa.snap.core.dataio.ProductIO;
 import org.esa.snap.core.dataio.ProductSubsetBuilder;
 import org.esa.snap.core.dataio.ProductSubsetDef;
 import org.esa.snap.core.dataio.ProductWriter;
-import org.esa.snap.core.datamodel.*;
+import org.esa.snap.core.datamodel.Band;
+import org.esa.snap.core.datamodel.MetadataElement;
+import org.esa.snap.core.datamodel.Product;
+import org.esa.snap.core.datamodel.ProductData;
+import org.esa.snap.core.datamodel.VirtualBand;
 import org.esa.snap.core.gpf.Operator;
 import org.esa.snap.core.gpf.OperatorException;
 import org.esa.snap.core.gpf.OperatorSpi;
@@ -34,9 +39,11 @@ import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import org.esa.snap.engine_utilities.gpf.InputProductValidator;
 import org.esa.snap.engine_utilities.gpf.StackUtils;
 
-import java.awt.*;
-import java.io.File;
+import java.awt.Dimension;
+import java.awt.Rectangle;
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
@@ -61,7 +68,7 @@ public class StackSplitWriter extends Operator {
     private Product sourceProduct;
 
     @Parameter(defaultValue = "target", description = "The output folder to which the data product is written.")
-    private File targetFolder;
+    private Path targetFolder;
 
     @Parameter(defaultValue = "BEAM-DIMAP",
             description = "The name of the output file format.")
@@ -82,8 +89,8 @@ public class StackSplitWriter extends Operator {
             if(targetFolder == null) {
                 throw new OperatorException("Please add a target folder");
             }
-            if (!targetFolder.exists()) {
-                if(!targetFolder.mkdirs()) {
+            if (!Files.exists(targetFolder)) {
+                if(!IOHelper.createDirectories(targetFolder)) {
                     throw new IOException("Failed to create directory '" + targetFolder + "'.");
                 }
             }
@@ -140,7 +147,7 @@ public class StackSplitWriter extends Operator {
         SubsetInfo subsetInfo = new SubsetInfo();
         subsetInfo.subsetBuilder = new ProductSubsetBuilder();
         subsetInfo.subsetProduct = subsetInfo.subsetBuilder.readProductNodes(sourceProduct, subsetDef);
-        subsetInfo.file = new File(targetFolder, productName);
+        subsetInfo.file = targetFolder.resolve(productName);
 
         // update band name
         for(Band trgBand : subsetInfo.subsetProduct.getBands()) {
@@ -231,7 +238,7 @@ public class StackSplitWriter extends Operator {
     private static class SubsetInfo {
         Product subsetProduct;
         ProductSubsetBuilder subsetBuilder;
-        File file;
+        Path file;
         ProductWriter productWriter;
         boolean written = false;
         final Map<String, String> newBandNamingMap = new HashMap<>();

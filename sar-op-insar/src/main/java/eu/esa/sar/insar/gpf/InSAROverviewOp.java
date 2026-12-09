@@ -33,7 +33,7 @@ import org.jlinda.core.SLCImage;
 import org.json.simple.JSONArray;
 import org.json.simple.JSONObject;
 
-import java.io.File;
+import java.nio.file.Path;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
@@ -58,7 +58,7 @@ public class InSAROverviewOp extends Operator {
     private Product[] sourceProducts;
 
     @Parameter(description = "The output json file.")
-    private File overviewJSONFile;
+    private Path overviewJSONFile;
 
     @Override
     public void initialize() throws OperatorException {
@@ -182,7 +182,7 @@ public class InSAROverviewOp extends Operator {
         json.put("product_height", product.getSceneRasterHeight());
         json.put("start_time", product.getStartTime().toString());
         json.put("end_time", product.getEndTime().toString());
-        json.put("file", product.getFileLocation().getPath());
+        json.put("file", product.getFileLocation().toString());
 
         json.put("track", meta.getAttributeInt(AbstractMetadata.REL_ORBIT));
         json.put("orbit", meta.getAttributeInt(AbstractMetadata.ABS_ORBIT));

@@ -15,15 +15,21 @@
  */
 package eu.esa.sar.insar.gpf.coregistration;
 
-import org.esa.snap.core.datamodel.*;
+import org.esa.snap.core.datamodel.Band;
+import org.esa.snap.core.datamodel.PixelPos;
+import org.esa.snap.core.datamodel.Placemark;
+import org.esa.snap.core.datamodel.Product;
+import org.esa.snap.core.datamodel.ProductNodeGroup;
 import org.esa.snap.core.gpf.OperatorException;
 import org.jlinda.core.coregistration.PolynomialModel;
 
 import javax.media.jai.WarpPolynomial;
-import java.io.File;
-import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.io.PrintStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -445,11 +451,11 @@ public class WarpData implements PolynomialModel {
                                                 final float threshold, final int parseIndex, final String bandName)
             throws OperatorException {
 
-        final File residualFile = WarpOp.getResidualsFile(sourceProduct);
+        final Path residualFile = WarpOp.getResidualsFile(sourceProduct);
         PrintStream p = null; // declare a print stream object
 
         try {
-            final FileOutputStream out = new FileOutputStream(residualFile.getAbsolutePath(), appendFlag);
+            final OutputStream out = Files.newOutputStream(residualFile.toAbsolutePath(), StandardOpenOption.WRITE, StandardOpenOption.CREATE, appendFlag ? StandardOpenOption.APPEND : StandardOpenOption.TRUNCATE_EXISTING);
 
             // Connect print stream to the output stream
             p = new PrintStream(out);

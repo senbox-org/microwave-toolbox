@@ -38,11 +38,13 @@ import org.esa.snap.core.util.math.MathUtils;
 import org.esa.snap.engine_utilities.gpf.TileIndex;
 import org.esa.snap.engine_utilities.util.ResourceUtils;
 
-import java.awt.*;
-import java.io.File;
-import java.io.FileOutputStream;
+import java.awt.Desktop;
+import java.awt.Dimension;
+import java.awt.Rectangle;
 import java.io.IOException;
 import java.io.PrintStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -695,8 +697,8 @@ public class PCAOp extends Operator {
 
     private void createReportFile() {
 
-        final File reportFile = new File(ResourceUtils.getReportFolder(), sourceProduct.getName() + "_pca_report.txt");
-        try (final PrintStream p = new PrintStream(new FileOutputStream(reportFile))) {
+        final Path reportFile = ResourceUtils.getReportFolder().resolve(sourceProduct.getName() + "_pca_report.txt");
+        try (final PrintStream p = new PrintStream(Files.newOutputStream(reportFile))){
 
             p.println();
             p.println("User Selected Bands: ");
@@ -722,7 +724,7 @@ public class PCAOp extends Operator {
         if (showEigenvalues) {
             try {
                 if (Desktop.isDesktopSupported()) {
-                    Desktop.getDesktop().edit(reportFile);
+                    Desktop.getDesktop().edit(reportFile.toFile());
                 }
             } catch (Exception e) {
                 // Headless / no editor — report file is still written; skip silently.

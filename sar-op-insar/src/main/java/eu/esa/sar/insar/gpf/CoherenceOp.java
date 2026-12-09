@@ -55,7 +55,7 @@ import org.jlinda.core.utils.*;
 
 import javax.media.jai.BorderExtender;
 import java.awt.*;
-import java.io.File;
+import java.nio.file.Path;
 import java.io.IOException;
 import java.util.*;
 import java.util.List;
@@ -132,7 +132,7 @@ public class CoherenceOp extends Operator {
     private String demName = "Copernicus 30m Global DEM";
 
     @Parameter(label = "External DEM")
-    private File externalDEMFile = null;
+    private Path externalDEMFile = null;
 
     @Parameter(label = "DEM No Data Value", defaultValue = "0")
     private double externalDEMNoDataValue = 0;
@@ -592,7 +592,7 @@ public class CoherenceOp extends Operator {
             dem = new FileElevationModel(externalDEMFile, demResamplingMethod, externalDEMNoDataValue);
             ((FileElevationModel) dem).applyEarthGravitionalModel(externalDEMApplyEGM);
             demNoDataValue = externalDEMNoDataValue;
-            demName = externalDEMFile.getName();
+            demName = externalDEMFile.getFileName().toString();
 
             try {
                 demSamplingLat =

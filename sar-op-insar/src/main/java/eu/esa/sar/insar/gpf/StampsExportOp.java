@@ -16,10 +16,15 @@
 package eu.esa.sar.insar.gpf;
 
 import com.bc.ceres.core.ProgressMonitor;
+import com.bc.ceres.core.runtime.internal.IOHelper;
 import eu.esa.sar.insar.gpf.support.ProjectedDEM;
 import org.esa.snap.core.dataio.ProductIO;
 import org.esa.snap.core.dataio.ProductWriter;
-import org.esa.snap.core.datamodel.*;
+import org.esa.snap.core.datamodel.Band;
+import org.esa.snap.core.datamodel.MetadataElement;
+import org.esa.snap.core.datamodel.Product;
+import org.esa.snap.core.datamodel.ProductData;
+import org.esa.snap.core.datamodel.TiePointGrid;
 import org.esa.snap.core.gpf.Operator;
 import org.esa.snap.core.gpf.OperatorException;
 import org.esa.snap.core.gpf.OperatorSpi;
@@ -33,12 +38,12 @@ import org.esa.snap.core.util.SystemUtils;
 import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import org.esa.snap.engine_utilities.gpf.InputProductValidator;
 
-import java.awt.*;
-import java.io.File;
-import java.io.FileOutputStream;
-import java.io.OutputStream;
+import java.awt.Rectangle;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.io.PrintStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.text.DateFormat;
 import java.util.HashMap;
 import java.util.Map;
@@ -62,7 +67,7 @@ public class StampsExportOp extends Operator {
     private Product targetProduct;
 
     @Parameter(description = "The output folder to which the data product is written.")
-    private File targetFolder;
+    private Path targetFolder;
 
     @Parameter(description = "Format for PSI or SBAS", defaultValue = "true")
     private Boolean psiFormat = true;
@@ -134,8 +139,9 @@ public class StampsExportOp extends Operator {
             if (targetFolder == null) {
                 throw new OperatorException("Please add a target folder");
             }
-            if (!targetFolder.exists()) {
-                if (!targetFolder.mkdirs()) {
+            if (!Files.exists(targetFolder)) {
+                IOHelper.createDirectories(targetFolder);
+                if (!Files.exists(targetFolder)) {
                     SystemUtils.LOG.severe("Unable to create folders in " + targetFolder);
                 }
             }
@@ -296,7 +302,7 @@ public class StampsExportOp extends Operator {
     private synchronized void writeHeader(final WriterInfo info) throws Exception {
         if (info.written) return;
 
-        final File outputFile = targetFolder.toPath().resolve(info.folderName).resolve(info.targetBandName + ".par").toFile();
+        final Path outputFile = targetFolder.resolve(info.folderName).resolve(info.targetBandName + ".par");
         info.productWriter.writeProductNodes(info.product, outputFile);
 
         if (info.folderName.equals("diff0")) {
@@ -362,12 +368,12 @@ public class StampsExportOp extends Operator {
         String baselineFilename = info.targetBandName + ".base";
         baselineFilename = baselineFilename.replace(".diff", "");
 
-        final File outputBaselineFile =
-                targetFolder.toPath().resolve(info.folderName).resolve(baselineFilename).toFile();
+        final Path outputBaselineFile =
+                targetFolder.resolve(info.folderName).resolve(baselineFilename);
         // Write LF line endings explicitly with print()+"\n" rather than mutating the
         // JVM-global "line.separator" property, which would race with other graph operators.
-        try (final OutputStream raw = new FileOutputStream(outputBaselineFile);
-             final PrintStream p = new PrintStream(raw, false, "UTF-8")) {
+        try (final OutputStream out = Files.newOutputStream(outputBaselineFile);
+             final PrintStream p = new PrintStream(out)) {
 
             p.print("initial_baseline(TCN)" + ":\t" + "0.0000000" + '\t' + bhm + '\t' + bvm + '\t' + "m   m   m\n");
             p.print("initial_baseline_rate" + ":\t" + "0.0000000" + '\t' + bhr + '\t' + bvr + '\t' + "m/s   m/s   m/s\n");

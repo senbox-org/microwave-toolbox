@@ -52,7 +52,8 @@ import javax.media.jai.InterpolationTable;
 import javax.media.jai.RenderedOp;
 import java.awt.*;
 import java.awt.image.RenderedImage;
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.*;
 import java.util.List;
 
@@ -184,9 +185,9 @@ public class WarpOp extends Operator {
     public void initialize() throws OperatorException {
         try {
             // clear any old residual file
-            final File residualsFile = getResidualsFile(sourceProduct);
-            if (residualsFile.exists()) {
-                residualsFile.delete();
+            final Path residualsFile = getResidualsFile(sourceProduct);
+            if (Files.exists(residualsFile)) {
+                Files.delete(residualsFile);
             }
 
             getMasterBands();
@@ -727,10 +728,10 @@ public class WarpOp extends Operator {
         GCPManager.instance().removeAllGcpGroups();
 
         if (openResidualsFile) {
-            final File residualsFile = getResidualsFile(sourceProduct);
-            if (Desktop.isDesktopSupported() && residualsFile.exists()) {
+            final Path residualsFile = getResidualsFile(sourceProduct);
+            if (Desktop.isDesktopSupported() && Files.exists(residualsFile)) {
                 try {
-                    Desktop.getDesktop().open(residualsFile);
+                    Desktop.getDesktop().open(residualsFile.toFile());
                 } catch (Exception e) {
                     SystemUtils.LOG.warning("Error opening residuals file " + e.getMessage());
                     // do nothing
@@ -829,9 +830,9 @@ public class WarpOp extends Operator {
         interpTable = new InterpolationTable(padding, kernelLength, subsampleBits, precisionBits, lutArrayFloats);
     }
 
-    public static File getResidualsFile(final Product sourceProduct) {
+    public static Path getResidualsFile(final Product sourceProduct) {
         final String fileName = sourceProduct.getName() + "_residual.txt";
-        return new File(ResourceUtils.getReportFolder(), fileName);
+        return ResourceUtils.getReportFolder().resolve(fileName);
     }
 
     private void announceGCPWarning() {

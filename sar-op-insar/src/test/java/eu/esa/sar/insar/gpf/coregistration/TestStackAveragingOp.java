@@ -23,7 +23,8 @@ import org.esa.snap.engine_utilities.util.TestUtils;
 import org.junit.Before;
 import org.junit.Test;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
@@ -34,12 +35,12 @@ import static org.junit.Assume.assumeTrue;
  */
 public class TestStackAveragingOp {
 
-    private final static File inputFile1 = TestData.inputStackIMS;
+    private final static Path inputFile1 = TestData.inputStackIMS;
 
     @Before
     public void setUp() {
         // If the file does not exist: the test will be ignored
-        assumeTrue(inputFile1 + " not found", inputFile1.exists());
+        assumeTrue(inputFile1 + " not found", Files.exists(inputFile1));
     }
 
     static {
@@ -72,7 +73,7 @@ public class TestStackAveragingOp {
      * @param inputFile    the path to the input product
      * @throws Exception general exception
      */
-    public void processFile(final File inputFile) throws Exception {
+    public void processFile(final Path inputFile) throws Exception {
 
         final Product sourceProduct = TestUtils.readSourceProduct(inputFile);
 

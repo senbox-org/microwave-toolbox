@@ -12,8 +12,10 @@ import org.json.simple.JSONObject;
 import org.junit.Before;
 import org.junit.Test;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 
 import static org.junit.Assert.assertEquals;
@@ -24,21 +26,21 @@ import static org.junit.Assume.assumeTrue;
 @STTM("SNAP-3748")
 public class TestInSAROverviewOp extends ProcessorTest {
 
-    public final static File santorini_3 = new File(TestData.inputSAR + "ASAR/Santorini/subset_3_of_ASA_IMS_1PNUPA20040225_200558_000000162024_00329_10403_7640.dim");
-    public final static File santorini_4 = new File(TestData.inputSAR + "ASAR/Santorini/subset_4_of_ASA_IMS_1PNUPA20040331_200601_000000162025_00329_10904_7641.dim");
-    public final static File santorini_5 = new File(TestData.inputSAR + "ASAR/Santorini/subset_5_of_ASA_IMS_1PNUPA20040714_200605_000000162028_00329_12407_7642.dim");
-    public final static File santorini_6 = new File(TestData.inputSAR + "ASAR/Santorini/subset_6_of_ASA_IMS_1PNUPA20041027_200604_000000162031_00329_13910_7643.dim");
+    public final static Path santorini_3 = Path.of(TestData.inputSAR + "ASAR/Santorini/subset_3_of_ASA_IMS_1PNUPA20040225_200558_000000162024_00329_10403_7640.dim");
+    public final static Path santorini_4 = Path.of(TestData.inputSAR + "ASAR/Santorini/subset_4_of_ASA_IMS_1PNUPA20040331_200601_000000162025_00329_10904_7641.dim");
+    public final static Path santorini_5 = Path.of(TestData.inputSAR + "ASAR/Santorini/subset_5_of_ASA_IMS_1PNUPA20040714_200605_000000162028_00329_12407_7642.dim");
+    public final static Path santorini_6 = Path.of(TestData.inputSAR + "ASAR/Santorini/subset_6_of_ASA_IMS_1PNUPA20041027_200604_000000162031_00329_13910_7643.dim");
 
-    public final static File[] santorini_files = new File[] { santorini_3, santorini_4, santorini_5, santorini_6 };
-    private final static File inputIMS = TestData.inputStackIMS;
-    private final static File inputGRD = TestData.inputS1_GRD;
+    public final static Collection<Path> santorini_files = List.of(santorini_3, santorini_4, santorini_5, santorini_6);
+    private final static Path inputIMS = TestData.inputStackIMS;
+    private final static Path inputGRD = TestData.inputS1_GRD;
 
-    private final File outputFile = new File("/tmp/overview.json");
+    private final Path outputFile = Path.of("/tmp/overview.json");
 
     @Before
     public void setUp() {
         // If the file does not exist: the test will be ignored
-        assumeTrue(santorini_3 + " not found", santorini_3.exists());
+        assumeTrue(santorini_3 + " not found", Files.exists(santorini_3));
     }
 
     private final static OperatorSpi spi = new InSAROverviewOp.Spi();
@@ -61,8 +63,8 @@ public class TestInSAROverviewOp extends ProcessorTest {
         List<Product> products = readProducts(santorini_files);
         process(products);
 
-        assumeTrue(outputFile.exists());
-        outputFile.delete();
+        assumeTrue(Files.exists(outputFile));
+        Files.delete(outputFile);
     }
 
     @Test
@@ -99,14 +101,14 @@ public class TestInSAROverviewOp extends ProcessorTest {
 
     @Test
     public void testSingleFile() throws Exception {
-        List<Product> products = readProducts(new File[] {inputIMS});
+        List<Product> products = readProducts(List.of(inputIMS));
         Exception exception = assertThrows(Exception.class, ()->process(products));
         assertEquals("Please add a list of source products of two or more products", exception.getMessage());
     }
 
     @Test
     public void testGRDFiles() throws Exception {
-        List<Product> products = readProducts(new File[] {inputGRD, inputGRD});
+        List<Product> products = readProducts(List.of(inputGRD, inputGRD));
         Exception exception = assertThrows(Exception.class, ()->process(products));
         assertEquals("Input should be a Single Look Complex(SLC) product.", exception.getMessage());
     }
@@ -122,7 +124,7 @@ public class TestInSAROverviewOp extends ProcessorTest {
     @Test
     @STTM("SNAP-4004")
     public void testSecondaryInJSON() throws Exception {
-        File[] santorini_files = new File[] { santorini_3, santorini_4 };
+        final Collection<Path> santorini_files = List.of(santorini_3, santorini_4);
         List<Product> products = readProducts(santorini_files);
         JSONObject json = InSAROverviewOp.produceInSAROverview(products.toArray(new Product[0]));
 
@@ -136,7 +138,7 @@ public class TestInSAROverviewOp extends ProcessorTest {
         final String refPass = (String)reference.get("pass");
         final String refOrbitFile = (String)reference.get("orbit_state_vector_file");
         assert(refProdName.equals("subset_3_of_ASA_IMS_1PNUPA20040225_200558_000000162024_00329_10403_7640"));
-        assert(refFile.equals(santorini_3.getPath()));
+        assert(refFile.equals(santorini_3.toString()));
         assert(refPass.equals("ASCENDING"));
         assert(refOrbitFile.equals("AUX_FRO_AXVPDS20040301_104631_20040224_221000_20040227_005000"));
 
@@ -147,7 +149,7 @@ public class TestInSAROverviewOp extends ProcessorTest {
             final String secFile = (String)secondary.get("file");
             final String secStartTime = (String)secondary.get("start_time");
             assert(secProdName.equals("subset_4_of_ASA_IMS_1PNUPA20040331_200601_000000162025_00329_10904_7641"));
-            assert(secFile.equals(santorini_4.getPath()));
+            assert(secFile.equals(santorini_4.toString()));
             assert(secStartTime.equals("31-MAR-2004 20:06:08.498146"));
 
             JSONObject overview = (JSONObject) secondary.get("insar_overview");
@@ -169,7 +171,7 @@ public class TestInSAROverviewOp extends ProcessorTest {
         final InSAROverviewOp op = (InSAROverviewOp) spi.createOperator();
         assertNotNull(op);
         op.setSourceProducts(products.toArray(new Product[0]));
-        op.setParameter("overviewJSONFile", outputFile.getPath());
+        op.setParameter("overviewJSONFile", outputFile.toString());
 
         // get targetProduct: execute initialize()
         final Product targetProduct = op.getTargetProduct();

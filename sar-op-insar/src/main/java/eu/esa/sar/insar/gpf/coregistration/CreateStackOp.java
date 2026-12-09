@@ -62,6 +62,8 @@ import org.jlinda.core.SLCImage;
 
 import java.awt.Rectangle;
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.text.MessageFormat;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -1470,8 +1472,8 @@ public class CreateStackOp extends Operator {
             final String pathStr = abs.getAttributeString("gslc_source_slc_path", null);
             if (pathStr != null && !pathStr.isEmpty() &&
                     !pathStr.equals(AbstractMetadata.NO_METADATA_STRING)) {
-                final java.io.File f = new java.io.File(pathStr);
-                if (f.isFile()) {
+                final Path f = Path.of(pathStr);
+                if (Files.isRegularFile(f)) {
                     try {
                         return org.esa.snap.core.dataio.ProductIO.readProduct(f);
                     } catch (java.io.IOException e) {
@@ -1486,9 +1488,9 @@ public class CreateStackOp extends Operator {
         // next to the GSLC on disk. Only consider candidates whose name has had the
         // _GSLC suffix stripped (a GSLC-named file is never the source SLC), and never
         // return the master's own file path.
-        final java.io.File loc = masterGslc.getFileLocation();
-        if (loc != null && loc.getParentFile() != null) {
-            String baseName = loc.getName();
+        final Path loc = masterGslc.getFileLocation();
+        if (loc != null && loc.getParent() != null) {
+            String baseName = loc.getFileName().toString();
             // Strip trailing .dim
             final int dot = baseName.lastIndexOf('.');
             if (dot > 0) baseName = baseName.substring(0, dot);
@@ -1498,21 +1500,21 @@ public class CreateStackOp extends Operator {
                 candidates.add(stripped + ".N1"); // Envisat native
                 candidates.add(stripped); // directory-style product
             }
-            final String masterAbsPath = loc.getAbsolutePath();
+            final String masterAbsPath = loc.toAbsolutePath().toString();
             for (final String cand : candidates) {
-                final java.io.File f = new java.io.File(loc.getParentFile(), cand);
-                if (!f.exists()) continue;
-                if (f.getAbsolutePath().equalsIgnoreCase(masterAbsPath)) {
+                final Path f = loc.getParent().resolve(cand);
+                if (!Files.exists(f)) continue;
+                if (f.toAbsolutePath().toString().equalsIgnoreCase(masterAbsPath)) {
                     // Sanity: candidate is the master itself → not a valid SLC
                     continue;
                 }
                 try {
                     SystemUtils.LOG.info("CreateStack: name-based fallback located source SLC '" +
-                            f.getAbsolutePath() + "' for master '" + masterGslc.getName() + "'.");
+                            f.toAbsolutePath() + "' for master '" + masterGslc.getName() + "'.");
                     return org.esa.snap.core.dataio.ProductIO.readProduct(f);
                 } catch (java.io.IOException e) {
                     SystemUtils.LOG.warning("CreateStack: failed to read SLC candidate '" +
-                            f.getAbsolutePath() + "': " + e.getMessage());
+                            f.toAbsolutePath() + "': " + e.getMessage());
                 }
             }
         }

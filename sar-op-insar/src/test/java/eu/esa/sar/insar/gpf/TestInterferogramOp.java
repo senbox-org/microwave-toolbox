@@ -28,7 +28,8 @@ import org.junit.Assert;
 import org.junit.Before;
 import org.junit.Test;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.io.IOException;
 import java.util.HashMap;
 import java.util.Map;
@@ -42,12 +43,12 @@ import static org.junit.Assume.assumeTrue;
  */
 public class TestInterferogramOp {
 
-    private final static File inputFile1 = TestData.inputStackS1;
+    private final static Path inputFile1 = TestData.inputStackS1;
 
     @Before
     public void setUp() {
         // If the file does not exist: the test will be ignored
-        assumeTrue(inputFile1 + " not found", inputFile1.exists());
+        assumeTrue(inputFile1 + " not found", Files.exists(inputFile1));
     }
 
     static {
@@ -58,8 +59,8 @@ public class TestInterferogramOp {
 
     private final static Map<String, Product> productCache = new HashMap<>();
 
-    private static synchronized Product loadCached(final File file) throws IOException {
-        final String key = file.getAbsolutePath();
+    private static synchronized Product loadCached(final Path file) throws IOException {
+        final String key = file.toAbsolutePath().toString();
         Product product = productCache.get(key);
         if (product == null) {
             product = TestUtils.readSourceProduct(file);
@@ -169,7 +170,7 @@ public class TestInterferogramOp {
 
         MetadataElement elem = new MetadataElement("ETAD_Product_Metadata");
         srcProduct.getMetadataRoot().addElement(elem);
-        AbstractMetadataIO.Load(srcProduct, elem, new File("src/test/resources/ETAD_Stack_metadata.xml"),
+        AbstractMetadataIO.Load(srcProduct, elem, Path.of("src/test/resources/ETAD_Stack_metadata.xml"),
                 "ETAD_Product_Metadata");
 
         return srcProduct;

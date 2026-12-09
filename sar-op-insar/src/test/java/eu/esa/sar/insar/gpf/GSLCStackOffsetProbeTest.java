@@ -8,7 +8,8 @@ import org.esa.snap.core.gpf.GPF;
 import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import org.junit.Test;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -24,13 +25,13 @@ import static org.junit.Assume.assumeTrue;
  */
 public class GSLCStackOffsetProbeTest {
 
-    private static final File DIR = new File(System.getProperty("gslc.diagDir", "E:/Output/gslcdiag"));
+    private static final Path DIR = Path.of(System.getProperty("gslc.diagDir", "E:/Output/gslcdiag"));
 
     @Test
     public void probeAppliedStackOffset() throws Exception {
-        final File fa = new File(DIR, "mg.dim");
-        final File fb = new File(DIR, "sg_lock.dim");
-        assumeTrue("GSLC fixtures not present", fa.exists() && fb.exists());
+        final Path fa = DIR.resolve("mg.dim");
+        final Path fb = DIR.resolve("sg_lock.dim");
+        assumeTrue("GSLC fixtures not present", Files.exists(fa) && Files.exists(fb));
 
         final Product pa = ProductIO.readProduct(fa);   // S1A 23Jun
         final Product pb = ProductIO.readProduct(fb);   // S1D 30Jun

@@ -14,7 +14,8 @@ import org.jlinda.core.Point;
 import org.jlinda.core.SLCImage;
 import org.junit.Test;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -34,13 +35,13 @@ import static org.junit.Assume.assumeTrue;
  */
 public class GSLCRefPhaseProbeTest {
 
-    private static final File DIR = new File(System.getProperty("gslc.diagDir", "E:/Output/gslcdiag"));
+    private static final Path DIR = Path.of(System.getProperty("gslc.diagDir", "E:/Output/gslcdiag"));
 
     @Test
     public void probeReferencePhaseNodes() throws Exception {
-        final File a = new File(DIR, "mg.dim");
-        final File b = new File(DIR, "sg_lock.dim");
-        assumeTrue("GSLC fixtures not present", a.exists() && b.exists());
+        final Path a = DIR.resolve("mg.dim");
+        final Path b = DIR.resolve("sg_lock.dim");
+        assumeTrue("GSLC fixtures not present", Files.exists(a) && Files.exists(b));
 
         final Product pa = ProductIO.readProduct(a);
         final Product pb = ProductIO.readProduct(b);

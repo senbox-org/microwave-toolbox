@@ -25,7 +25,8 @@ import org.esa.snap.engine_utilities.util.TestUtils;
 import org.junit.Before;
 import org.junit.Test;
 
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Arrays;
 
 import static org.junit.Assert.assertArrayEquals;
@@ -38,7 +39,7 @@ import static org.junit.Assume.assumeTrue;
  */
 public class TestDemodulateOp {
 
-    private final static File inputFile = TestData.inputStackIMS;
+    private final static Path inputFile = TestData.inputStackIMS;
 
     private final static OperatorSpi spi = new DemodulateOp.Spi();
 
@@ -59,7 +60,7 @@ public class TestDemodulateOp {
     public void setUp() throws Exception {
         try {
             // If the file does not exist: the test will be ignored
-            assumeTrue(inputFile + " not found", inputFile.exists());
+            assumeTrue(inputFile + " not found", Files.exists(inputFile));
         } catch (Exception e) {
             TestUtils.skipTest(this, e.getMessage());
             throw e;
@@ -78,7 +79,7 @@ public class TestDemodulateOp {
      * @param inputFile    the path to the input product
      * @throws Exception general exception
      */
-    private void process(final File inputFile, final float[] expected) throws Exception {
+    private void process(final Path inputFile, final float[] expected) throws Exception {
 
         try(final Product sourceProduct = TestUtils.readSourceProduct(inputFile)) {
 

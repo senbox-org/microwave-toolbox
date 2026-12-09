@@ -10,7 +10,7 @@ import org.esa.snap.engine_utilities.util.TestUtils;
 import org.junit.Before;
 import org.junit.Test;
 
-import java.io.File;
+import java.nio.file.Path;
 import java.io.IOException;
 import java.util.List;
 
@@ -175,7 +175,7 @@ public class TestMultiReferenceInSAR {
         TestUtils.createBand(srcProduct, "q_VV_sec2_23Dec2006", size, size);
         TestUtils.createBand(srcProduct, "elevation", size, size);
 
-        AbstractMetadataIO.Load(srcProduct, srcProduct.getMetadataRoot(), new File("src/test/resources/metadata.xml"));
+        AbstractMetadataIO.Load(srcProduct, srcProduct.getMetadataRoot(), Path.of("src/test/resources/metadata.xml"));
 
         return srcProduct;
     }
@@ -197,7 +197,7 @@ public class TestMultiReferenceInSAR {
         TestUtils.createBand(srcProduct, "q_VV_sec2_23Dec2006", size, size);
         TestUtils.createBand(srcProduct, "elevation", size, size);
 
-        AbstractMetadataIO.Load(srcProduct, srcProduct.getMetadataRoot(), new File("src/test/resources/metadata.xml"));
+        AbstractMetadataIO.Load(srcProduct, srcProduct.getMetadataRoot(), Path.of("src/test/resources/metadata.xml"));
 
         return srcProduct;
     }

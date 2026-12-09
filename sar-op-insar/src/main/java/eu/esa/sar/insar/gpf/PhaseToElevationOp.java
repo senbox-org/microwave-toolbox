@@ -54,7 +54,7 @@ import org.jlinda.core.utils.TileUtilsDoris;
 import org.jblas.DoubleMatrix;
 
 import java.awt.*;
-import java.io.File;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -95,7 +95,7 @@ public final class PhaseToElevationOp extends Operator {
     private String demResamplingMethod = ResamplingFactory.BILINEAR_INTERPOLATION_NAME;
 
     @Parameter(label = "External DEM")
-    private File externalDEMFile = null;
+    private Path externalDEMFile = null;
 
     @Parameter(label = "DEM No Data Value", defaultValue = "0")
     private double externalDEMNoDataValue = 0;
@@ -336,7 +336,7 @@ public final class PhaseToElevationOp extends Operator {
         absTgt.setAttributeString("phase to elevation method", METHOD_DEM_SEED);
 
         if (externalDEMFile != null && fileElevationModel == null) { // if external DEM file is specified by user
-            AbstractMetadata.setAttribute(absTgt, AbstractMetadata.DEM, externalDEMFile.getPath());
+            AbstractMetadata.setAttribute(absTgt, AbstractMetadata.DEM, externalDEMFile.toString());
         } else {
             AbstractMetadata.setAttribute(absTgt, AbstractMetadata.DEM, demName);
         }
@@ -535,7 +535,7 @@ public final class PhaseToElevationOp extends Operator {
 
             fileElevationModel = new FileElevationModel(externalDEMFile, demResamplingMethod, externalDEMNoDataValue);
             demNoDataValue = externalDEMNoDataValue;
-            demName = externalDEMFile.getPath();
+            demName = externalDEMFile.toString();
 
         } else {
 

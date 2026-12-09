@@ -50,7 +50,7 @@ import org.esa.snap.engine_utilities.gpf.TileIndex;
 import org.jlinda.core.delaunay.TriangleInterpolator;
 
 import java.awt.*;
-import java.io.File;
+import java.nio.file.Path;
 import java.util.*;
 
 /**
@@ -79,7 +79,7 @@ public final class DEMAssistedCoregistrationOp extends Operator {
     private String demResamplingMethod = ResamplingFactory.BICUBIC_INTERPOLATION_NAME;
 
     @Parameter(label = "External DEM")
-    private File externalDEMFile = null;
+    private Path externalDEMFile = null;
 
     @Parameter(label = "DEM No Data Value", defaultValue = "0")
     private double externalDEMNoDataValue = 0;
@@ -474,7 +474,7 @@ public final class DEMAssistedCoregistrationOp extends Operator {
             if (externalDEMFile != null) { // if external DEM file is specified by user
                 dem = new FileElevationModel(externalDEMFile, demResamplingMethod, externalDEMNoDataValue);
                 demNoDataValue = externalDEMNoDataValue;
-                demName = externalDEMFile.getPath();
+                demName = externalDEMFile.toString();
             } else {
                 dem = DEMFactory.createElevationModel(demName, demResamplingMethod);
                 demNoDataValue = dem.getDescriptor().getNoDataValue();
