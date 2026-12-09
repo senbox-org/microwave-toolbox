@@ -1,10 +1,13 @@
 package eu.esa.sar.ocean.toolviews.polarview;
 
-import java.awt.*;
-import java.io.File;
-import java.io.FileOutputStream;
+import java.awt.Graphics;
+import java.awt.Point;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.io.PrintStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 
 class ReadoutCanvas {
 
@@ -49,9 +52,12 @@ class ReadoutCanvas {
         }
     }
 
-    public void exportReadout(final File file) throws IOException {
+    public void exportReadout(final Path file) throws IOException {
         if (metadataList != null) {
-            final FileOutputStream out = new FileOutputStream(file.getAbsolutePath(), false);
+            final OutputStream out = Files.newOutputStream(file.toAbsolutePath(),
+                    StandardOpenOption.CREATE,
+                    StandardOpenOption.TRUNCATE_EXISTING,
+                    StandardOpenOption.WRITE);
             // Connect print stream to the output stream
             final PrintStream p = new PrintStream(out);
 

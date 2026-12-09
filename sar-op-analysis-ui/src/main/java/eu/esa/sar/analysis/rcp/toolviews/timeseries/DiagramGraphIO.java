@@ -22,14 +22,13 @@ import org.esa.snap.ui.SnapFileChooser;
 import org.esa.snap.ui.diagram.DefaultDiagramGraph;
 import org.esa.snap.ui.diagram.DiagramGraph;
 
-import javax.swing.*;
-import java.awt.*;
-import java.io.File;
-import java.io.FileReader;
-import java.io.FileWriter;
+import javax.swing.JOptionPane;
+import java.awt.Component;
 import java.io.IOException;
 import java.io.Reader;
 import java.io.Writer;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.text.DateFormat;
 import java.util.ArrayList;
 import java.util.List;
@@ -178,10 +177,10 @@ public class DiagramGraphIO {
                                             String title,
                                             SnapFileFilter[] fileFilters,
                                             Preferences preferences) {
-        File selectedFile = selectGraphFile(parentComponent, title, fileFilters, preferences, true);
+        final Path selectedFile = selectGraphFile(parentComponent, title, fileFilters, preferences, true);
         if (selectedFile != null) {
             try {
-                try (FileReader fileReader = new FileReader(selectedFile)) {
+                try (Reader fileReader = Files.newBufferedReader(selectedFile)) {
                     return readGraphs(fileReader);
                 }
             } catch (IOException e) {
@@ -200,7 +199,7 @@ public class DiagramGraphIO {
             JOptionPane.showMessageDialog(parentComponent, "Nothing to save.");
             return;
         }
-        File selectedFile = selectGraphFile(parentComponent, title, fileFilters, preferences, false);
+        final Path selectedFile = selectGraphFile(parentComponent, title, fileFilters, preferences, false);
         if (selectedFile != null) {
             try {
                 writeCSV(selectedFile, graphs);
@@ -210,19 +209,19 @@ public class DiagramGraphIO {
         }
     }
 
-    private void writeCSV(final File selectedFile, final DiagramGraph[] graphs) throws IOException {
-        try (FileWriter fileWriter = new FileWriter(selectedFile)) {
+    private void writeCSV(final Path selectedFile, final DiagramGraph[] graphs) throws IOException {
+        try (Writer fileWriter = Files.newBufferedWriter(selectedFile)) {
             writeGraphs(graphs, fileWriter);
         }
     }
 
-    private static File selectGraphFile(Component parentComponent,
+    private static Path selectGraphFile(Component parentComponent,
                                         String title,
                                         SnapFileFilter[] fileFilters,
                                         Preferences preferences,
                                         boolean open) {
         String lastDirPath = preferences.get(DIAGRAM_GRAPH_IO_LAST_DIR_KEY, ".");
-        SnapFileChooser fileChooser = new SnapFileChooser(new File(lastDirPath));
+        SnapFileChooser fileChooser = new SnapFileChooser(Path.of(lastDirPath));
         fileChooser.setAcceptAllFileFilterUsed(true);
         fileChooser.setDialogTitle(title);
         for (SnapFileFilter fileFilter : fileFilters) {
@@ -234,12 +233,12 @@ public class DiagramGraphIO {
         } else {
             fileChooser.setDialogType(SnapFileChooser.SAVE_DIALOG);
         }
-        File selectedFile;
+        Path selectedFile;
         while (true) {
             int i = fileChooser.showDialog(parentComponent, null);
             if (i == SnapFileChooser.APPROVE_OPTION) {
-                selectedFile = fileChooser.getSelectedFile();
-                if (open || !selectedFile.exists()) {
+                selectedFile = fileChooser.getSelectedFile().toPath();
+                if (open || !Files.exists(selectedFile)) {
                     break;
                 }
                 i = JOptionPane.showConfirmDialog(parentComponent,
@@ -260,7 +259,7 @@ public class DiagramGraphIO {
             }
         }
         if (selectedFile != null) {
-            preferences.put(DIAGRAM_GRAPH_IO_LAST_DIR_KEY, selectedFile.getParent());
+            preferences.put(DIAGRAM_GRAPH_IO_LAST_DIR_KEY, selectedFile.getParent().toString());
         }
         return selectedFile;
     }

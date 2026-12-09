@@ -19,7 +19,7 @@ import eu.esa.sar.ocean.toolviews.polarview.polarplot.PolarCanvas;
 
 import javax.swing.*;
 import java.awt.*;
-import java.io.File;
+import java.nio.file.Path;
 import java.io.IOException;
 
 /**
@@ -64,7 +64,7 @@ class PolarPanel extends JPanel {
         readoutCanvas.setReadout(readoutList);
     }
 
-    public void exportReadout(final File file) throws IOException {
+    public void exportReadout(final Path file) throws IOException {
         readoutCanvas.exportReadout(file);
     }
 }

@@ -35,7 +35,7 @@ import java.awt.event.ActionListener;
 import java.awt.event.MouseEvent;
 import java.awt.event.MouseListener;
 import java.awt.event.MouseMotionListener;
-import java.io.File;
+import java.nio.file.Path;
 
 /**
  * Polar plot panel
@@ -349,7 +349,7 @@ public final class PolarView extends JPanel implements ActionListener, PopupMenu
     }
 
     private void exportReadouts() {
-        final File file = Dialogs.requestFileForSave("Export Wave Mode Readout", false, null, ".txt",
+        final Path file = Dialogs.requestFileForSave("Export Wave Mode Readout", false, null, ".txt",
                                                         product.getName() + "_rec" + currentRecord, null, LAST_WAVE_EXPORT_DIR_KEY);
         try {
             if (file != null) {

@@ -22,7 +22,8 @@ import org.esa.snap.engine_utilities.gpf.CommonReaders;
 import org.esa.snap.rcp.SnapApp;
 
 import java.awt.*;
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -33,18 +34,18 @@ import java.util.List;
 public class GraphData {
 
     private final String title;
-    private final File[] files;
+    private final Path[] files;
     private final Color color;
     private final Product[] productList;
 
     public GraphData(final String title) {
         this.title = title;
-        this.files = new File[]{};
+        this.files = new Path[]{};
         this.color = Color.BLACK;
         this.productList = null;
     }
 
-    public GraphData(final String title, final File[] files, final Color color) {
+    public GraphData(final String title, final Path[] files, final Color color) {
         this.title = title;
         this.files = files;
         this.color = color;
@@ -52,12 +53,12 @@ public class GraphData {
         this.productList = readProducts(files);
     }
 
-    private static Product[] readProducts(final File[] fileList) {
+    private static Product[] readProducts(final Path[] fileList) {
         final List<Product> prodList = Collections.synchronizedList(new ArrayList<>());
         final ThreadExecutor executor = new ThreadExecutor();
         try {
-            for (File file : fileList) {
-                if (file.exists()) {
+            for (Path file : fileList) {
+                if (Files.exists(file)) {
                     ThreadRunnable runnable = new ThreadRunnable() {
                         @Override
                         public void process() throws Exception {
@@ -80,7 +81,7 @@ public class GraphData {
         return prodList.isEmpty() ? null : prodList.toArray(new Product[0]);
     }
 
-    private static Product getProductFromProductManager(final File file) {
+    private static Product getProductFromProductManager(final Path file) {
         final SnapApp app = SnapApp.getDefault();
         if (app != null) {
             final Product[] products = app.getProductManager().getProducts();
@@ -101,7 +102,7 @@ public class GraphData {
         return color;
     }
 
-    public File[] getFileList() {
+    public Path[] getFileList() {
         return files;
     }
 
