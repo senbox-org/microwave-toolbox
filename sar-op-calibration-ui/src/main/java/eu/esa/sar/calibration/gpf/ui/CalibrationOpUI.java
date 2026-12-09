@@ -32,7 +32,7 @@ import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
 import java.awt.event.ItemEvent;
 import java.awt.event.ItemListener;
-import java.io.File;
+import java.nio.file.Path;
 import java.util.Map;
 
 /**
@@ -98,8 +98,8 @@ public class CalibrationOpUI extends BaseOperatorUI {
 
         externalAuxFileBrowseButton.addActionListener(new ActionListener() {
             public void actionPerformed(ActionEvent e) {
-                final File file = Dialogs.requestFileForOpen("External Auxiliary File", false, null, "s1tbx.calibration.aux.file");
-                externalAuxFile.setText(file.getAbsolutePath());
+                final Path file = Dialogs.requestFileForOpen("External Auxiliary File", false, null, "s1tbx.calibration.aux.file");
+                externalAuxFile.setText(file.toAbsolutePath().toString());
             }
         });
 
@@ -258,9 +258,9 @@ public class CalibrationOpUI extends BaseOperatorUI {
             auxFile.setSelectedItem(paramMap.get("auxFile"));
         }
 
-        final File extFile = (File) paramMap.get("externalAuxFile");
+        final Path extFile = (Path) paramMap.get("externalAuxFile");
         if (extFile != null) {
-            externalAuxFile.setText(extFile.getAbsolutePath());
+            externalAuxFile.setText(extFile.toAbsolutePath().toString());
         }
 
         Boolean paramVal;
@@ -336,7 +336,7 @@ public class CalibrationOpUI extends BaseOperatorUI {
 
         final String extFileStr = externalAuxFile.getText();
         if (!extFileStr.isEmpty()) {
-            paramMap.put("externalAuxFile", new File(extFileStr));
+            paramMap.put("externalAuxFile", Path.of(extFileStr));
         }
 
         paramMap.put("outputImageInComplex", saveInComplex);
