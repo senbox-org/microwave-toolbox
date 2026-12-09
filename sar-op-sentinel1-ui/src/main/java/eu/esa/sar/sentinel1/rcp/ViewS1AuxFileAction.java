@@ -28,13 +28,19 @@ import org.openide.awt.ActionReferences;
 import org.openide.awt.ActionRegistration;
 import org.openide.util.NbBundle;
 
-import javax.swing.*;
-import java.awt.*;
+import javax.swing.Action;
+import javax.swing.JFileChooser;
+import javax.swing.JPanel;
+import javax.swing.JScrollPane;
+import javax.swing.JTextPane;
+import java.awt.BorderLayout;
+import java.awt.Dimension;
+import java.awt.Window;
 import java.awt.event.ActionEvent;
-import java.io.File;
-import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Enumeration;
 import java.util.prefs.Preferences;
 import java.util.zip.ZipEntry;
@@ -68,24 +74,24 @@ public class ViewS1AuxFileAction extends AbstractSnapAction {
                                                              new String[]{".zip",".EOF"},
                                                              "S-1 Aux data file");
             final Preferences preferences = SnapApp.getDefault().getPreferences();
-            final File currentDir = new File(preferences.get(auxDirPreferenceKey, SystemUtils.getUserHomeDir().getPath()));
+            final Path currentDir = Path.of(preferences.get(auxDirPreferenceKey, SystemUtils.getUserHomeDir().toString()));
 
             final SnapFileChooser fileChooser = new SnapFileChooser();
             fileChooser.setDialogTitle(Bundle.CTL_ViewS1AuxFileActionDescription());
             fileChooser.setFileFilter(filter);
             fileChooser.setAcceptAllFileFilterUsed(false);
-            fileChooser.setCurrentDirectory(currentDir);
+            fileChooser.setCurrentDirectory(currentDir.toFile());
             final int result = fileChooser.showOpenDialog(SnapApp.getDefault().getMainFrame());
             if (result == JFileChooser.APPROVE_OPTION) {
-                final File file = fileChooser.getSelectedFile();
+                final Path file = fileChooser.getSelectedFile() == null ? null : fileChooser.getSelectedFile().toPath();
                 if (file != null) {
-                    final File parentFolder = file.getAbsoluteFile().getParentFile();
+                    final Path parentFolder = file.toAbsolutePath().getParent();
                     if (parentFolder != null) {
-                        preferences.put(auxDirPreferenceKey, parentFolder.getPath());
+                        preferences.put(auxDirPreferenceKey, parentFolder.toString());
                     }
 
                     String content = readFile(file);
-                    TextPaneDialog dlg = new TextPaneDialog(SnapApp.getDefault().getMainFrame(), file.getName(), content);
+                    TextPaneDialog dlg = new TextPaneDialog(SnapApp.getDefault().getMainFrame(), file.getFileName().toString(), content);
                     dlg.show();
                 }
             }
@@ -95,10 +101,10 @@ public class ViewS1AuxFileAction extends AbstractSnapAction {
         }
     }
 
-    private String readFile(final File file) throws IOException {
+    private String readFile(final Path file) throws IOException {
         final StringBuilder str = new StringBuilder();
-        if(file.getName().toLowerCase().endsWith(".zip")) {
-            final ZipFile productZip = new ZipFile(file, ZipFile.OPEN_READ);
+        if(file.getFileName().toString().toLowerCase().endsWith(".zip")) {
+            final ZipFile productZip = new ZipFile(file.toFile(), ZipFile.OPEN_READ);
             final Enumeration<? extends ZipEntry> entries = productZip.entries();
             final ZipEntry zipEntry = entries.nextElement();
 
@@ -111,7 +117,7 @@ public class ViewS1AuxFileAction extends AbstractSnapAction {
                 e.printStackTrace();
             }
         } else {
-            try (FileInputStream fis = new FileInputStream(file)) {
+            try (InputStream fis = Files.newInputStream(file)) {
                 int content;
                 while ((content = fis.read()) != -1) {
                     str.append((char) content);

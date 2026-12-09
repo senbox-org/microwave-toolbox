@@ -28,7 +28,7 @@ import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
 import java.awt.event.ItemEvent;
 import java.awt.event.ItemListener;
-import java.io.File;
+import java.nio.file.Path;
 import java.util.Map;
 
 /**
@@ -107,8 +107,8 @@ public class S1ETADCorrectionOpUI extends BaseOperatorUI {
 
         etadFileBrowseButton.addActionListener(new ActionListener() {
             public void actionPerformed(ActionEvent e) {
-                final File file = Dialogs.requestFileForOpen("ETAD File", false, null, "microwave.etad.aux.file");
-                etadFile.setText(file.getAbsolutePath());
+                final Path file = Dialogs.requestFileForOpen("ETAD File", false, null, "microwave.etad.aux.file");
+                etadFile.setText(file.toAbsolutePath().toString());
             }
         });
 
@@ -375,9 +375,9 @@ public class S1ETADCorrectionOpUI extends BaseOperatorUI {
     @Override
     public void initParameters() {
 
-        final File extFile = (File) paramMap.get("etadFile");
+        final Path extFile = (Path) paramMap.get("etadFile");
         if (extFile != null) {
-            etadFile.setText(extFile.getAbsolutePath());
+            etadFile.setText(extFile.toAbsolutePath().toString());
         }
 
         resamplingType.setSelectedItem(paramMap.get("resamplingType"));
@@ -478,7 +478,7 @@ public class S1ETADCorrectionOpUI extends BaseOperatorUI {
 
         final String etadFileStr = etadFile.getText();
         if (!etadFileStr.isEmpty()) {
-            paramMap.put("etadFile", new File(etadFileStr));
+            paramMap.put("etadFile", Path.of(etadFileStr));
         }
 
         paramMap.put("resamplingType", resamplingType.getSelectedItem());
