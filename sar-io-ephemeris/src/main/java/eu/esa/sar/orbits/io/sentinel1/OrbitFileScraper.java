@@ -155,7 +155,7 @@ abstract class OrbitFileScraper implements Closeable {
     }
 
     public static class Step extends OrbitFileScraper {
-        private static final String stepS1OrbitsUrl = "http://step.esa.int/auxdata/orbits/Sentinel-1/";
+        private static final String stepS1OrbitsUrl = "https://step.esa.int/auxdata/orbits/Sentinel-1/";
 
         public Step(final String orbitType) {
             super(orbitType);
