@@ -29,7 +29,7 @@ import javax.swing.*;
 import java.awt.*;
 import java.awt.event.ItemEvent;
 import java.awt.event.ItemListener;
-import java.io.File;
+import java.nio.file.Path;
 import java.util.Map;
 
 /**
@@ -64,17 +64,17 @@ public class TileWriterUI extends BaseOperatorUI {
             }
         });
 
-        File saveDir = null;
+        Path saveDir = null;
         final Object value = paramMap.get(FILE_PARAMETER);
         if (value != null) {
-            final File file = (File) value;
-            saveDir = file.getParentFile();
+            final Path file = (Path) value;
+            saveDir = file.getParent();
         }
 
         if (saveDir == null) {
-            final String homeDirPath = SystemUtils.getUserHomeDir().getPath();
+            final String homeDirPath = SystemUtils.getUserHomeDir().toString();
             final String savePath = SnapApp.getDefault().getPreferences().get(SaveProductAsAction.PREFERENCES_KEY_LAST_PRODUCT_DIR, homeDirPath);
-            saveDir = new File(savePath);
+            saveDir = Path.of(savePath);
         }
         targetProductSelector.getModel().setProductDir(saveDir);
         targetProductSelector.getOpenInAppCheckBox().setText("Open in " + appContext.getApplicationName());
@@ -155,8 +155,8 @@ public class TileWriterUI extends BaseOperatorUI {
         String fileName = "target";
         final Object value = paramMap.get(FILE_PARAMETER);
         if (value != null) {
-            final File file = (File) value;
-            fileName = file.getName();
+            final Path file = (Path) value;
+            fileName = file.getFileName().toString();
         } else if (sourceProducts != null && sourceProducts.length > 0) {
             fileName = sourceProducts[0].getName();
         }
@@ -167,7 +167,7 @@ public class TileWriterUI extends BaseOperatorUI {
     @Override
     public UIValidation validateParameters() {
 
-        final String productDir = targetProductSelector.getModel().getProductDir().getAbsolutePath();
+        final String productDir = targetProductSelector.getModel().getProductDir().toAbsolutePath().toString();
         SnapApp.getDefault().getPreferences().put(SaveProductAsAction.PREFERENCES_KEY_LAST_PRODUCT_DIR, productDir);
 
         return new UIValidation(UIValidation.State.OK, "");

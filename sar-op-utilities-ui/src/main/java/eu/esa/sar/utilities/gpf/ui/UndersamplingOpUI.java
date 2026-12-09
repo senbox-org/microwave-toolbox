@@ -107,9 +107,9 @@ public class UndersamplingOpUI extends BaseOperatorUI {
 
 //        filterType.setSelectedItem(paramMap.get("filterType"));
         filterSize.setSelectedItem(paramMap.get("filterSize"));
-//        File kFile = (File)paramMap.get("kernelFile");
+//        Path kFile = (Path)paramMap.get("kernelFile");
 //        if(kFile != null)
-//            kernelFile.setText(kFile.getAbsolutePath());
+//            kernelFile.setText(kFile.toAbsolutePath());
 
         outputImageBy.setSelectedItem(paramMap.get("outputImageBy"));
         targetImageHeight.setText(String.valueOf(paramMap.get("targetImageHeight")));
@@ -139,7 +139,7 @@ public class UndersamplingOpUI extends BaseOperatorUI {
 
 //        paramMap.put("filterType", filterType.getSelectedItem());
         paramMap.put("filterSize", filterSize.getSelectedItem());
-//        paramMap.put("kernelFile", new File(kernelFile.getText()));
+//        paramMap.put("kernelFile", Path.of(kernelFile.getText()));
 
         paramMap.put("outputImageBy", outputImageBy.getSelectedItem());
         paramMap.put("targetImageHeight", Integer.parseInt(targetImageHeight.getText()));
