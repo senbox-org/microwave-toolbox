@@ -16,9 +16,10 @@
 package eu.esa.sar.insar.gpf.ui;
 
 import org.esa.snap.core.datamodel.MetadataElement;
-import org.esa.snap.core.util.SystemUtils;
 import org.esa.snap.core.dataop.dem.ElevationModelDescriptor;
 import org.esa.snap.core.dataop.dem.ElevationModelRegistry;
+import org.esa.snap.core.util.ImageUtils;
+import org.esa.snap.core.util.SystemUtils;
 import org.esa.snap.dem.dataio.DEMFactory;
 import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import org.esa.snap.graphbuilder.gpf.ui.BaseOperatorUI;
@@ -26,7 +27,6 @@ import org.esa.snap.graphbuilder.gpf.ui.UIValidation;
 import org.esa.snap.graphbuilder.rcp.utils.DialogUtils;
 import org.esa.snap.ui.AbstractDialog;
 import org.esa.snap.ui.AppContext;
-
 import org.jfree.chart.ChartFactory;
 import org.jfree.chart.ChartPanel;
 import org.jfree.chart.JFreeChart;
@@ -38,13 +38,25 @@ import org.jfree.chart.title.TextTitle;
 import org.jfree.data.xy.XYSeries;
 import org.jfree.data.xy.XYSeriesCollection;
 
-import javax.imageio.ImageIO;
-import javax.swing.*;
-
-import java.awt.*;
+import javax.swing.BorderFactory;
+import javax.swing.JButton;
+import javax.swing.JCheckBox;
+import javax.swing.JComboBox;
+import javax.swing.JComponent;
+import javax.swing.JLabel;
+import javax.swing.JPanel;
+import javax.swing.JRadioButton;
+import javax.swing.JScrollPane;
+import javax.swing.JSlider;
+import javax.swing.JTextField;
+import java.awt.BasicStroke;
+import java.awt.Color;
+import java.awt.GridBagConstraints;
+import java.awt.GridBagLayout;
+import java.awt.Image;
 import java.awt.event.ItemEvent;
-import java.io.File;
 import java.io.IOException;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -430,13 +442,13 @@ public class MultiMasterInSAROpUI extends BaseOperatorUI {
 
             if (showLogoInPlot) {
                 Image image = null;
-                final String homePath = SystemUtils.getApplicationHomeDir().getAbsolutePath();
+                final String homePath = SystemUtils.getApplicationHomeDir().toAbsolutePath().toString();
                 final String internalPath = "snap-desktop/snap-application/target/snap";
                 final String pathUser = homePath.substring(0, homePath.length() - internalPath.length());
+                final Path imagePath = Path.of(pathUser, "s1tbx/s1tbx-rcp/src/main/resources/eu/esa/sar/dat/icons/SNAP_icon_128.png");
                 try {
-                    image = ImageIO.read(new File(pathUser +
-                                                          "s1tbx/s1tbx-rcp/src/main/resources/eu/esa/sar/dat/icons/SNAP_icon_128.png"));
-                } catch (IOException e) {
+                    image = ImageUtils.readImage(imagePath);
+                } catch (IOException ignored) {
                 }
                 plot.setBackgroundImage(image);
                 plot.setBackgroundImageAlignment(25);

@@ -24,11 +24,13 @@ import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import org.esa.snap.engine_utilities.util.ResourceUtils;
 import org.esa.snap.rcp.SnapApp;
 
-import javax.swing.*;
-import java.awt.*;
-import java.io.File;
-import java.io.FileInputStream;
+import javax.swing.JScrollPane;
+import javax.swing.JTextArea;
+import java.awt.Component;
 import java.io.IOException;
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Formatter;
 import java.util.Locale;
 
@@ -63,8 +65,8 @@ public class StatResiduals implements InSARStatistic {
                 String content = "";
                 final MetadataElement absRoot = AbstractMetadata.getAbstractedMetadata(product);
 
-                final File residualFile = getResidualFile(absRoot);
-                if (residualFile.exists()) {
+                final Path residualFile = getResidualFile(absRoot);
+                if (Files.exists(residualFile)) {
                     content = readFile(residualFile);
                 } else {
                     content = readFromMetadata(product, absRoot);
@@ -89,14 +91,14 @@ public class StatResiduals implements InSARStatistic {
         return "StatResiduals";
     }
 
-    private static File getResidualFile(final MetadataElement absRoot) {
+    private static Path getResidualFile(final MetadataElement absRoot) {
         final String refName = absRoot.getAttributeString(AbstractMetadata.PRODUCT);
-        return new File(ResourceUtils.getReportFolder(), refName + "_residual.txt");
+        return ResourceUtils.getReportFolder().resolve(refName + "_residual.txt");
     }
 
-    private static String readFile(final File file) {
+    private static String readFile(final Path file) {
         final StringBuilder str = new StringBuilder();
-        try (FileInputStream fis = new FileInputStream(file)) {
+        try (InputStream fis = Files.newInputStream(file)) {
             int content;
             while ((content = fis.read()) != -1) {
                 str.append((char) content);

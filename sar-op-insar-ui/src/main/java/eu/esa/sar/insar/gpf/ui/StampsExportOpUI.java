@@ -26,7 +26,7 @@ import javax.swing.*;
 import java.awt.*;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
-import java.io.File;
+import java.nio.file.Path;
 import java.util.Map;
 
 /**
@@ -51,9 +51,9 @@ public class StampsExportOpUI extends BaseOperatorUI {
 
         targetFolderBrowseButton.addActionListener(new ActionListener() {
             public void actionPerformed(ActionEvent e) {
-                final File file = Dialogs.requestFileForSave("Target Folder", true, null, null, null, null, STAMPS_TARGET_DIR_KEY);
+                final Path file = Dialogs.requestFileForSave("Target Folder", true, null, null, null, null, STAMPS_TARGET_DIR_KEY);
                 if(file != null) {
-                    targetFolder.setText(file.getAbsolutePath());
+                    targetFolder.setText(file.toAbsolutePath().toString());
                 }
             }
         });
@@ -64,9 +64,9 @@ public class StampsExportOpUI extends BaseOperatorUI {
     @Override
     public void initParameters() {
 
-        final File targetFolderFile = (File) paramMap.get("targetFolder");
+        final Path targetFolderFile = (Path) paramMap.get("targetFolder");
         if(targetFolderFile != null) {
-            targetFolder.setText(targetFolderFile.getAbsolutePath());
+            targetFolder.setText(targetFolderFile.toAbsolutePath().toString());
         } else {
             targetFolder.setText(SnapApp.getDefault().getPreferences().get(STAMPS_TARGET_DIR_KEY, ""));
         }
@@ -88,7 +88,7 @@ public class StampsExportOpUI extends BaseOperatorUI {
 
         final String extFileStr = targetFolder.getText();
         if(!extFileStr.isEmpty()) {
-            paramMap.put("targetFolder", new File(extFileStr));
+            paramMap.put("targetFolder", Path.of(extFileStr));
         }
         paramMap.put("psiFormat", psiFormatBtn.isSelected());
     }

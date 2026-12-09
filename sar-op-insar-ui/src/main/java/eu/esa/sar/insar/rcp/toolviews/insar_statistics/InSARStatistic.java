@@ -21,11 +21,11 @@ import org.esa.snap.engine_utilities.gpf.StackUtils;
 import org.esa.snap.rcp.SnapApp;
 import org.esa.snap.ui.SnapFileChooser;
 
-import javax.swing.*;
-import java.awt.*;
-import java.io.File;
-import java.io.FileOutputStream;
+import javax.swing.JFileChooser;
+import java.awt.Component;
 import java.io.PrintStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 /**
  * tab interface for InSARStatistic TopComponent
@@ -51,15 +51,15 @@ public interface InSARStatistic {
     default void saveToFile(final String content) {
         final SnapFileChooser fileChooser = new SnapFileChooser();
         fileChooser.setFileFilter(new SnapFileFilter("TXT", new String[]{".txt"}, "TXT files"));
-        File outputAsciiFile;
+        final Path outputAsciiFile;
         int result = fileChooser.showSaveDialog(SnapApp.getDefault().getMainFrame());
         if (result == JFileChooser.APPROVE_OPTION) {
-            outputAsciiFile = fileChooser.getSelectedFile();
+            outputAsciiFile = fileChooser.getSelectedFile().toPath();
         } else {
             return;
         }
 
-        try (PrintStream outputStream = new PrintStream(new FileOutputStream(outputAsciiFile))) {
+        try (PrintStream outputStream = new PrintStream(Files.newOutputStream(outputAsciiFile))) {
 
             outputStream.print(content);
 

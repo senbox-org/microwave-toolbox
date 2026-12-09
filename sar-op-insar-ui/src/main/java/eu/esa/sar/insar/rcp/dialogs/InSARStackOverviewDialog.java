@@ -44,7 +44,8 @@ import java.awt.GridBagLayout;
 import java.awt.GridLayout;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
-import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.io.IOException;
 import java.text.DecimalFormat;
 import java.util.ArrayList;
@@ -66,7 +67,7 @@ public class InSARStackOverviewDialog extends ModelessDialog {
     private final ProductSetPanel inputProductListPanel = new ProductSetPanel(appContext, "Input stack");
     private final ProductSetPanel outputProductListPanel = new ProductSetPanel(appContext, "Overview", outputFileModel);
 
-    private final Map<SLCImage, File> slcFileMap = new HashMap<>(10);
+    private final Map<SLCImage, Path> slcFileMap = new HashMap<>(10);
 
     private AbstractButton openBtn;
     private final JCheckBox searchDBCheckBox = new JCheckBox("Search Product Library");
@@ -81,14 +82,14 @@ public class InSARStackOverviewDialog extends ModelessDialog {
     }
 
     public void setInputProductList(Product[] products) {
-        final List<File> fileList = new ArrayList<>(products.length);
+        final List<Path> fileList = new ArrayList<>(products.length);
         for (Product prod : products) {
-            final File file = prod.getFileLocation();
-            if (file != null && file.exists()) {
+            final Path file = prod.getFileLocation();
+            if (file != null && Files.exists(file)) {
                 fileList.add(file);
             }
         }
-        inputProductListPanel.setProductFileList(fileList.toArray(new File[0]));
+        inputProductListPanel.setProductFileList(fileList.toArray(new Path[0]));
     }
 
     private void initContent() {
@@ -109,7 +110,7 @@ public class InSARStackOverviewDialog extends ModelessDialog {
         clearBtn.addActionListener(new ActionListener() {
 
             public void actionPerformed(final ActionEvent e) {
-                inputProductListPanel.setProductFileList(new File[]{});
+                inputProductListPanel.setProductFileList(new Path[]{});
             }
         });
         buttonPanel1.add(clearBtn);
@@ -133,7 +134,7 @@ public class InSARStackOverviewDialog extends ModelessDialog {
         openBtn.addActionListener(new ActionListener() {
 
             public void actionPerformed(final ActionEvent e) {
-                File[] files = outputProductListPanel.getSelectedFiles();
+                Path[] files = outputProductListPanel.getSelectedFiles();
                 if (files.length == 0)                      // default to get all files
                     files = outputProductListPanel.getFileList();
 
@@ -151,7 +152,7 @@ public class InSARStackOverviewDialog extends ModelessDialog {
     }
 
     private void validate() throws Exception {
-        final File[] inputFiles = inputProductListPanel.getFileList();
+        final Path[] inputFiles = inputProductListPanel.getFileList();
         if (inputFiles.length < 2) {
             throw new Exception("Please select at least two SLC products");
         }
@@ -161,7 +162,7 @@ public class InSARStackOverviewDialog extends ModelessDialog {
         try {
             validate();
 
-            final File[] inputFiles = inputProductListPanel.getFileList();
+            final Path[] inputFiles = inputProductListPanel.getFileList();
 
             final InSARStackOverview.IfgStack[] ifgStack = findInSARProducts(inputFiles);
 
@@ -193,7 +194,7 @@ public class InSARStackOverviewDialog extends ModelessDialog {
 
     private void updateData(final InSARStackOverview.IfgPair[] secondaryList, final int referenceIndex) {
         outputFileModel.clear();
-        final File refFile = slcFileMap.get(secondaryList[referenceIndex].getMasterMetadata());
+        final Path refFile = slcFileMap.get(secondaryList[referenceIndex].getMasterMetadata());
 
         try {
             final Product productRef = CommonReaders.readProduct(refFile);
@@ -212,11 +213,11 @@ public class InSARStackOverviewDialog extends ModelessDialog {
             };
             outputFileModel.addFile(refFile, refValues);
         } catch (Exception e) {
-            Dialogs.showError("Unable to read " + refFile.getName() + '\n' + e.getMessage());
+            Dialogs.showError("Unable to read " + refFile.getFileName() + '\n' + e.getMessage());
         }
 
         for (InSARStackOverview.IfgPair secondary : secondaryList) {
-            final File secFile = slcFileMap.get(secondary.getSlaveMetadata());
+            final Path secFile = slcFileMap.get(secondary.getSlaveMetadata());
             if (!secFile.equals(refFile)) {
                 try {
                     final Product product = CommonReaders.readProduct(secFile);
@@ -236,18 +237,18 @@ public class InSARStackOverviewDialog extends ModelessDialog {
                     };
                     outputFileModel.addFile(secFile, secValues);
                 } catch (Exception e) {
-                    Dialogs.showError("Unable to read " + secFile.getName() + '\n' + e.getMessage());
+                    Dialogs.showError("Unable to read " + secFile.getFileName() + '\n' + e.getMessage());
                 }
             }
         }
     }
 
-    private InSARStackOverview.IfgStack[] findInSARProducts(final File[] inputFiles) {
+    private InSARStackOverview.IfgStack[] findInSARProducts(final Path[] inputFiles) {
 
         final List<SLCImage> imgList = new ArrayList<>(inputFiles.length);
         final List<Orbit> orbList = new ArrayList<>(inputFiles.length);
 
-        for (File file : inputFiles) {
+        for (Path file : inputFiles) {
             try {
                 final Product product = CommonReaders.readProduct(file);
                 final MetadataElement absRoot = AbstractMetadata.getAbstractedMetadata(product);
@@ -259,9 +260,9 @@ public class InSARStackOverviewDialog extends ModelessDialog {
                 imgList.add(img);
                 orbList.add(orb);
             } catch (IOException e) {
-                Dialogs.showError("Error: unable to read " + file.getPath() + '\n' + e.getMessage());
+                Dialogs.showError("Error: unable to read " + file.toString() + '\n' + e.getMessage());
             } catch (Exception e) {
-                Dialogs.showError("Error: " + file.getPath() + '\n' + e.getMessage());
+                Dialogs.showError("Error: " + file.toString() + '\n' + e.getMessage());
             }
         }
 

@@ -20,9 +20,15 @@ import org.esa.snap.graphbuilder.gpf.ui.UIValidation;
 import org.esa.snap.graphbuilder.rcp.utils.DialogUtils;
 import org.esa.snap.ui.AppContext;
 
-import javax.swing.*;
-import java.awt.*;
-import java.io.*;
+import javax.swing.BorderFactory;
+import javax.swing.JComponent;
+import javax.swing.JFileChooser;
+import javax.swing.JLabel;
+import javax.swing.JPanel;
+import javax.swing.JScrollPane;
+import java.awt.GridBagConstraints;
+import java.awt.GridBagLayout;
+import java.nio.file.Path;
 import java.util.Map;
 
 /**
@@ -49,7 +55,7 @@ public class MultiMasterOpUI extends BaseOperatorUI {
     @Override
     public void initParameters() {
         if(outputDirectory.getSelectedFile() == null){
-            outputDirectory.setSelectedFile(new File(System.getProperty("user.home")));
+            outputDirectory.setSelectedFile(Path.of(System.getProperty("user.home")).toFile());
 
         }
     }
@@ -64,7 +70,7 @@ public class MultiMasterOpUI extends BaseOperatorUI {
     @Override
     public void updateParameters() {
 
-        paramMap.put("outputFolder", outputDirectory.getSelectedFile().getAbsolutePath());
+        paramMap.put("outputFolder", outputDirectory.getSelectedFile().toPath().toAbsolutePath().toString());
     }
 
     private JComponent createPanel() {

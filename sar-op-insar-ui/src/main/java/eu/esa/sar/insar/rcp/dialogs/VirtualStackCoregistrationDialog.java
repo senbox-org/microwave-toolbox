@@ -23,7 +23,7 @@ import org.esa.snap.graphbuilder.rcp.dialogs.support.GraphExecuter;
 import org.esa.snap.graphbuilder.rcp.dialogs.support.GraphNode;
 import org.esa.snap.ui.AppContext;
 
-import java.io.File;
+import java.nio.file.Path;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
@@ -42,9 +42,8 @@ public class VirtualStackCoregistrationDialog extends BatchGraphDialog {
         loadGraph(getDefaultGraphFile());
     }
 
-    private static File getDefaultGraphFile() {
-        return new File(defaultGraphPath + File.separator + "internal" + File.separator + "coregistration",
-                        "MultiOutputCoregister.xml");
+    private static Path getDefaultGraphFile() {
+        return defaultGraphPath.resolve("internal").resolve("coregistration").resolve("MultiOutputCoregister.xml");
     }
 
     @Override
@@ -57,7 +56,7 @@ public class VirtualStackCoregistrationDialog extends BatchGraphDialog {
         graphExecutorList.clear();
         graphExecutorList.add(graphEx);
 
-        final File[] fileList = productSetPanel.getFileList();
+        final Path[] fileList = productSetPanel.getFileList();
         for (int graphIndex = 1; graphIndex < fileList.length - 1; ++graphIndex) {
 
             final GraphExecuter cloneGraphEx = new GraphExecuter();
@@ -74,33 +73,33 @@ public class VirtualStackCoregistrationDialog extends BatchGraphDialog {
         }
     }
 
-    private File[] getSecondaryFileList() {
-        final File[] fileList = productSetPanel.getFileList();
+    private Path[] getSecondaryFileList() {
+        final Path[] fileList = productSetPanel.getFileList();
         if (fileList == null || fileList.length == 0)
             return null;
 
-        final File referenceFile = fileList[0];
+        final Path referenceFile = fileList[0];
 
-        final List<File> secondaryList = new ArrayList<>(fileList.length);
-        for (File f : fileList) {
+        final List<Path> secondaryList = new ArrayList<>(fileList.length);
+        for (Path f : fileList) {
             if (f != referenceFile) {
                 secondaryList.add(f);
             }
         }
-        return secondaryList.toArray(new File[0]);
+        return secondaryList.toArray(new Path[0]);
     }
 
     @Override
     protected void assignParameters() {
-        final File[] fileList = productSetPanel.getFileList();
+        final Path[] fileList = productSetPanel.getFileList();
         if (fileList == null || fileList.length == 0)
             return;
 
-        final File referenceFile = fileList[0];
-        final File[] secondaryList = getSecondaryFileList();
+        final Path referenceFile = fileList[0];
+        final Path[] secondaryList = getSecondaryFileList();
 
         int graphIndex = 0;
-        for (File secondaryFile : secondaryList) {
+        for (Path secondaryFile : secondaryList) {
             String name;
             try {
                 final Product secProduct = CommonReaders.readProduct(secondaryFile);
@@ -108,13 +107,13 @@ public class VirtualStackCoregistrationDialog extends BatchGraphDialog {
             } catch (IOException e) {
                 name = FileUtils.getFilenameWithoutExtension(secondaryFile);
             }
-            final File targetFile = new File(productSetPanel.getTargetFolder(), name);
+            final Path targetFile = productSetPanel.getTargetFolder().resolve(name);
             final String targetFormat = productSetPanel.getTargetFormat();
 
             setIO(graphExecutorList.get(graphIndex),
                   referenceFile, targetFile, targetFormat);
             setSlaveIO(graphExecutorList.get(graphIndex),
-                       "ProductSet-Reader", referenceFile, new File[]{secondaryFile});
+                       "ProductSet-Reader", referenceFile, new Path[]{secondaryFile});
             ++graphIndex;
         }
     }

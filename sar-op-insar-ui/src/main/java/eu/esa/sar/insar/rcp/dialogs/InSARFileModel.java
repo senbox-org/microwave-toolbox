@@ -18,7 +18,7 @@ package eu.esa.sar.insar.rcp.dialogs;
 import org.esa.snap.graphbuilder.rcp.dialogs.support.BaseFileModel;
 import org.esa.snap.graphbuilder.rcp.dialogs.support.FileTableModel;
 
-import java.io.File;
+import java.nio.file.Path;
 
 public class InSARFileModel extends BaseFileModel implements FileTableModel {
 
@@ -45,7 +45,7 @@ public class InSARFileModel extends BaseFileModel implements FileTableModel {
         };
     }
 
-    protected TableData createFileStats(final File file) {
+    protected TableData createFileStats(final Path file) {
         return new TableData(file);
     }
 }
