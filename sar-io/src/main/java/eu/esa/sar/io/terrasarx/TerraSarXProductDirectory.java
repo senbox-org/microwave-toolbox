@@ -670,13 +670,20 @@ public class TerraSarXProductDirectory extends XMLProductDirectory {
                 final Dimension bandDimensions = getBandDimensions(newRoot, name);
                 final InputStream inStream = getInputStream(imgPath);
                 if(inStream.available() > 0) {
-                    final ImageInputStream imgStream = ImageIOFile.createImageInputStream(inStream, bandDimensions);
+                    final ImageInputStream imgStream = checkImageExtent(ImageIOFile.createImageInputStream(inStream, bandDimensions), imgPath);
                     if (imgStream == null)
                         throw new IOException("Unable to open " + imgPath);
 
-                    if (bandProduct == null && !isCompressed() && (productType.contains("EEC")) || productType.contains("GEC")) {
-                        final ProductReader geoTiffReader = geoTiffPlugIn.createReaderInstance();
-                        bandProduct = geoTiffReader.readProductNodes(new File(getBaseDir(), imgPath), null);
+                    // one GeoTIFF product for the map geometry, for folder EEC and GEC only (review: operator
+                    // precedence opened one per image for any GEC, leaking all but the last, and broke zipped GEC)
+                    if (bandProduct == null && !isCompressed() && (productType.contains("EEC") || productType.contains("GEC"))) {
+                        try {
+                            final ProductReader geoTiffReader = geoTiffPlugIn.createReaderInstance();
+                            bandProduct = geoTiffReader.readProductNodes(new File(getBaseDir(), imgPath), null);
+                        } catch (IOException | RuntimeException e) {
+                            closeOnFailure(imgStream, e); // not yet owned by an ImageIOFile
+                            throw e;
+                        }
                     }
 
                     final ImageIOFile img = new ImageIOFile(name, imgStream, GeoTiffUtils.getTiffIIOReader(imgStream),
@@ -684,6 +691,7 @@ public class TerraSarXProductDirectory extends XMLProductDirectory {
                     bandImageFileMap.put(img.getName(), img);
                 } else {
                     inStream.close();
+                    throw new IOException("Product is corrupt or incomplete: " + imgPath + " is empty"); // was skipped: the band went missing
                 }
             }
         }
@@ -1058,7 +1066,7 @@ public class TerraSarXProductDirectory extends XMLProductDirectory {
     }
 
     @Override
-    protected void addBands(final Product product) {
+    protected void addBands(final Product product) throws IOException {
         final MetadataElement absRoot = AbstractMetadata.getAbstractedMetadata(product);
 
         final int width, height;
@@ -1154,12 +1162,12 @@ public class TerraSarXProductDirectory extends XMLProductDirectory {
 
                 ReaderUtils.createVirtualIntensityBand(product, realBand, imaginaryBand, "");
 
-                try {
-                    cosarBandMap.put(realBand.getName(), ImageUtils.getImageInputStream(file));
-                    cosarBandMap.put(imaginaryBand.getName(), ImageUtils.getImageInputStream(file));
-                } catch (Exception e) {
-                    //
+                // raise: a swallowed failure left the band without a stream, an NPE on its first read (review)
+                if (file.length() == 0) {
+                    throw new IOException("Product is corrupt or incomplete: " + file.getName() + " is empty");
                 }
+                cosarBandMap.put(realBand.getName(), ImageUtils.getImageInputStream(file));
+                cosarBandMap.put(imaginaryBand.getName(), ImageUtils.getImageInputStream(file));
             }
 
             if (mission.contains("TDM")) {
@@ -1366,11 +1374,29 @@ public class TerraSarXProductDirectory extends XMLProductDirectory {
 
     @Override
     public void close() throws IOException {
-        super.close();
-        final Set<String> keys = cosarBandMap.keySet();                           // The set of keys in the map.
-        for (String key : keys) {
-            final ImageInputStream img = cosarBandMap.get(key);
-            img.close();
+        if (bandProduct != null) {
+            bandProduct.dispose(); // still set when the open failed before createProduct disposed it (review X6)
+            bandProduct = null;
+        }
+        try {
+            super.close();
+        } finally {
+            IOException failure = null;
+            for (ImageInputStream img : cosarBandMap.values()) {
+                try {
+                    img.close();
+                } catch (IOException e) {
+                    if (failure == null) {
+                        failure = e;
+                    } else {
+                        failure.addSuppressed(e);
+                    }
+                }
+            }
+            cosarBandMap.clear();
+            if (failure != null) {
+                throw failure;
+            }
         }
     }
 

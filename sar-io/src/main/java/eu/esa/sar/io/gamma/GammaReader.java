@@ -220,24 +220,21 @@ public class GammaReader extends SARReader {
                         inStream.seek(sourceY * lineSizeInBytes + xPos);
                         lineData.readFrom(0, xLength, inStream);
                     }
-                    for (int x = 0; x < sourceWidth; x++) {
+                    for (int x = 0; x < sourceWidth; x += sourceStepX) {
                         destBuffer.setElemDoubleAt(dstCnt++, lineData.getElemDoubleAt(x * numInterleaved + bandIndex));
                     }
                     pm.worked(1);
                 }
-            } catch (Exception e) {
-                e.printStackTrace();
             } finally {
                 pm.done();
             }
 
         } else {
             final int sourceMaxY = sourceOffsetY + sourceHeight - 1;
-            Product product = destBand.getProduct();
             final int elemSize = destBuffer.getElemSize();
 
+            // each band has a file (stream) of its own: no offset by the band's position in the product
             final int headerOffset = header.getHeaderOffset();
-            final int bandIndex = product.getBandIndex(destBand.getName());
 
             final long lineSizeInBytes = header.getNumSamples() * elemSize;
             ProductData lineData = ProductData.createInstance(destBuffer.getType(), sourceWidth);
@@ -254,13 +251,11 @@ public class GammaReader extends SARReader {
                         inStream.seek(lineStartPos + elemSize * sourceOffsetX);
                         lineData.readFrom(0, sourceWidth, inStream);
                     }
-                    for (int x = 0; x < sourceWidth; x++) {
-                        destBuffer.setElemDoubleAt(destPos++, lineData.getElemDoubleAt(x + bandIndex));
+                    for (int x = 0; x < sourceWidth; x += sourceStepX) {
+                        destBuffer.setElemDoubleAt(destPos++, lineData.getElemDoubleAt(x));
                     }
                     pm.worked(1);
                 }
-            } catch (Exception e) {
-
             } finally {
                 pm.done();
             }

@@ -42,7 +42,7 @@ public class TestAlos2ProductReader extends ReaderTest {
     public void setUp() {
         // If the file does not exist: the test will be ignored
         for (File file : rootPathsALOS2) {
-            assumeTrue(file + " not found", file.exists());
+            assumeTrue(file + " not found", TestData.checkAvailable(file));
         }
     }
 

@@ -80,6 +80,7 @@ public final class TempFileImageInputStream extends ImageInputStreamImpl {
     /** Number of source bytes copied to the cache file so far. */
     private long length = 0L;
     private boolean foundEOF = false;
+    private boolean closeSource = false;
     private IOException fillFailure = null;
 
     public TempFileImageInputStream(final InputStream stream, final File cacheDir) throws IOException {
@@ -205,8 +206,23 @@ public final class TempFileImageInputStream extends ImageInputStreamImpl {
 
     @Override
     public void close() throws IOException {
-        super.close();
-        cleanable.clean();
+        try {
+            super.close();
+            cleanable.clean();
+        } finally {
+            if (closeSource) {
+                stream.close();
+            }
+        }
+    }
+
+    /**
+     * Also close the source stream on {@link #close()}. Off by default, as for the JDK cache streams; the image
+     * readers' factory turns it on, as it owns the stream (a zip entry or file stream was left open until GC).
+     */
+    public TempFileImageInputStream closingSource() {
+        closeSource = true;
+        return this;
     }
 
     /** Release every cache file still open (the shutdown hook); package-private for tests. */

@@ -41,7 +41,7 @@ import static org.junit.Assume.assumeTrue;
 public class TestTerraSarXProductReader extends ReaderTest {
 
     private final static File mgdMetadataFile = new File(TestData.inputSAR + "TerraSAR-X/Oslo_StaringSpotlight/TSX1_SAR__MGD_SE___ST_S_SRA_20130410T165445_20130410T165446/TSX1_SAR__MGD_SE___ST_S_SRA_20130410T165445_20130410T165446.xml");
-    private final static File sscMetadataFile = new File(TestData.inputSAR + "TerraSAR-X/Sendai_D_Orbit042_20101020/dims_op_oc_dfd2_338933326_1/TSX-1.SAR.L1B/TSX1_SAR__SSC______SM_S_SRA_20101020T204312_20101020T204320\\TSX1_SAR__SSC______SM_S_SRA_20101020T204312_20101020T204320.xml");
+    private final static File sscMetadataFile = new File(TestData.inputSAR + "TerraSAR-X/Sendai_D_Orbit042_20101020/dims_op_oc_dfd2_338933326_1/TSX-1.SAR.L1B/TSX1_SAR__SSC______SM_S_SRA_20101020T204312_20101020T204320/TSX1_SAR__SSC______SM_S_SRA_20101020T204312_20101020T204320.xml");
 
     private final static File ssc2MetadataFile = new File(TestData.inputSAR + "TerraSAR-X/Uluru_SlidingSpotlight/TSX1_SAR__SSC______HS_S_SRA_20090212T204239_20090212T204240/TSX1_SAR__SSC______HS_S_SRA_20090212T204239_20090212T204240.xml");
 
@@ -52,10 +52,10 @@ public class TestTerraSarXProductReader extends ReaderTest {
     public void setUp() {
         // If the file does not exist: the test will be ignored
         for (File file : rootPathsTerraSarX) {
-            assumeTrue(file + " not found", file.exists());
+            assumeTrue(file + " not found", TestData.checkAvailable(file));
         }
-        assumeTrue(mgdMetadataFile + " not found", mgdMetadataFile.exists());
-        assumeTrue(sscMetadataFile + " not found", sscMetadataFile.exists());
+        assumeTrue(mgdMetadataFile + " not found", TestData.checkAvailable(mgdMetadataFile));
+        assumeTrue(sscMetadataFile + " not found", TestData.checkAvailable(sscMetadataFile));
     }
 
     public TestTerraSarXProductReader() {
@@ -99,7 +99,7 @@ public class TestTerraSarXProductReader extends ReaderTest {
     @Test
     @STTM("SNAP-4380")
     public void testSSCAndMGDAreNotFlaggedTerrainCorrected() throws Exception {
-        assumeTrue(ssc2MetadataFile + " not found", ssc2MetadataFile.exists());
+        assumeTrue(ssc2MetadataFile + " not found", TestData.checkAvailable(ssc2MetadataFile));
         for (File file : new File[]{sscMetadataFile, ssc2MetadataFile, mgdMetadataFile}) {
             final Product prod = testReader(file.toPath());
             assertEquals(file.getName(), 0,

@@ -15,6 +15,8 @@
  */
 package eu.esa.sar.io.spacety;
 
+
+import eu.esa.sar.commons.test.TestData;
 import com.bc.ceres.test.LongTestRunner;
 import eu.esa.sar.commons.test.ProductValidator;
 import eu.esa.sar.commons.test.ReaderTest;
@@ -57,12 +59,12 @@ public class TestSpacetyZips extends ReaderTest {
     @Before
     public void setUp() {
         // If the file does not exist: the test will be ignored
-        assumeTrue(slc_sp1_zip + " not found", slc_sp1_zip.exists());
+        assumeTrue(slc_sp1_zip + " not found", TestData.checkAvailable(slc_sp1_zip));
 
-        assumeTrue(l2_sm_zip + " not found", l2_sm_zip.exists());
-        assumeTrue(l2_sp_zip + " not found", l2_sp_zip.exists());
+        assumeTrue(l2_sm_zip + " not found", TestData.checkAvailable(l2_sm_zip));
+        assumeTrue(l2_sp_zip + " not found", TestData.checkAvailable(l2_sp_zip));
 
-        assumeTrue(slc_ns1_zip + " not found", slc_ns1_zip.exists());
+        assumeTrue(slc_ns1_zip + " not found", TestData.checkAvailable(slc_ns1_zip));
     }
 
     public TestSpacetyZips() {

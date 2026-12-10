@@ -167,7 +167,7 @@ public class Gaofen3ProductReader extends SARReader {
 
     private synchronized DataCache.Data readRect(final DataCache.DataKey datakey, final ImageIOFile.BandInfo bandInfo,
                                                  int sourceOffsetX, int sourceOffsetY, int sourceStepX, int sourceStepY,
-                                                 final Rectangle destRect) {
+                                                 final Rectangle destRect) throws IOException {
         try {
             final ImageReader imageReader = bandInfo.img.getReader();
             final ImageReadParam readParam = imageReader.getDefaultReadParam();
@@ -194,12 +194,8 @@ public class Gaofen3ProductReader extends SARReader {
             }
             return cachedData;
         } catch (Exception e) {
-            final int[] srcArray = new int[(int) destRect.getWidth() * (int) destRect.getHeight()];
-            DataCache.Data cachedData = new DataCache.Data(srcArray);
-            if (datakey != null) {
-                cache.put(datakey, cachedData);
-            }
-            return cachedData;
+            // review X3: a zero array was returned (and cached as valid for Spacety/Gaofen-3)
+            throw new IOException("Error reading " + bandInfo.img.getName() + " at " + destRect + ": " + e, e);
         }
     }
 }

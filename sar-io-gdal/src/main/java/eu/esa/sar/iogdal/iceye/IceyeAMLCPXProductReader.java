@@ -65,7 +65,7 @@ public abstract class IceyeAMLCPXProductReader extends SARReader {
     }
 
     @Override
-    public synchronized Product readProductNodesImpl() {
+    public synchronized Product readProductNodesImpl() throws IOException {
         try {
             final Path inputPath = ReaderUtils.getPathFromInput(getInput());
             if (inputPath == null) {
@@ -159,7 +159,13 @@ public abstract class IceyeAMLCPXProductReader extends SARReader {
             return product;
 
         } catch (Exception e) {
-            SystemUtils.LOG.severe("Error reading product nodes: " + e.getMessage());
+            // raise with the cause: a null product surfaced as a bare NPE in AbstractProductReader (review X3)
+            try {
+                close();
+            } catch (IOException closeError) {
+                e.addSuppressed(closeError);
+            }
+            handleReaderException(e);
         }
 
         return null;

@@ -111,12 +111,8 @@ public class RCMProductDirectory extends XMLProductDirectory {
         if (name.endsWith("tif")) {
             int dataType = ProductData.TYPE_INT32;
             final Dimension bandDimensions = getBandDimension(newRoot, name);
-            final InputStream inStream = getInputStream(imgPath);
-            if (inStream.available() > 0) {
-                final ImageInputStream imgStream = ImageIOFile.createImageInputStream(inStream, bandDimensions);
-                if (imgStream == null)
-                    throw new IOException("Unable to open " + imgPath);
-
+            final ImageInputStream imgStream = openImageStream(imgPath, bandDimensions);
+            try {
                 final ImageIOFile img;
                 if(productType.equals("GRD") || productType.equals("GCD")) {
                     img = new ImageIOFile(imgPath, imgStream, GeoTiffUtils.getTiffIIOReader(imgStream),
@@ -125,6 +121,9 @@ public class RCMProductDirectory extends XMLProductDirectory {
                     img = new ImageIOFile(imgPath, imgStream, GeoTiffUtils.getTiffIIOReader(imgStream), productInputFile);
                 }
                 bandImageFileMap.put(img.getName(), img);
+            } catch (IOException | RuntimeException e) {
+                closeOnFailure(imgStream, e); // was left open when the reader setup failed
+                throw e;
             }
         }
     }
@@ -342,7 +341,8 @@ public class RCMProductDirectory extends XMLProductDirectory {
         productType = generalProcessingInformation.getAttributeString("productType");
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.PRODUCT_TYPE, productType);
         isMLC = productType.equals("MLC");
-        if(productType.equals("SLC") || productType.equals("GRC") || isMLC) {
+        // complex sample types; GCC (geocoded complex) too (review B27: it showed the real part as Amplitude)
+        if(productType.equals("SLC") || productType.equals("GRC") || productType.equals("GCC") || isMLC) {
             setSLC(true);
         }
 
@@ -396,7 +396,10 @@ public class RCMProductDirectory extends XMLProductDirectory {
                 getFlag(sarProcessingInformation, "elevationPatternCorrection"));
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.range_spread_comp_flag,
                 getFlag(sarProcessingInformation, "rangeSpreadingLossCorrection"));
-        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.srgr_flag, isSLC() ? 0 : 1);
+        // only SLC and MLC are in slant range; GRC, GRD and the geocoded GCC/GCD are ground range (review B28:
+        // complex GRC was flagged slant range)
+        final boolean isSlantRange = productType.equals("SLC") || isMLC;
+        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.srgr_flag, isSlantRange ? 0 : 1);
 
         final MetadataElement slantRangeToGroundRange = imageGenerationParameters.getElement("slantRangeToGroundRange");
 

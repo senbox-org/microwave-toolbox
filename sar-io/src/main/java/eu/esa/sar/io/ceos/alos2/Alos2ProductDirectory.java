@@ -59,16 +59,14 @@ public class Alos2ProductDirectory extends AlosPalsarProductDirectory {
 
         updateProductType();
 
-        leaderFile = new Alos2LeaderFile(getCEOSFile(constants.getLeaderFilePrefix())[0].imgInputStream);
-        final CeosFile[] trlFile = getCEOSFile(constants.getTrailerFilePrefix());
-        if (trlFile != null) {
-            trailerFile = new AlosPalsarTrailerFile(trlFile[0].imgInputStream);
-        }
+        leaderFile = readCEOSFile(constants.getLeaderFilePrefix(), Alos2LeaderFile::new);
+        trailerFile = readOptionalCEOSFile(constants.getTrailerFilePrefix(), AlosPalsarTrailerFile::new); // none: no trailer
 
         final CeosFile[] ceosFiles = getCEOSFile(constants.getImageFilePrefix());
         final List<AlosPalsarImageFile> imgArray = new ArrayList<>(ceosFiles.length);
         for (CeosFile imageFile : ceosFiles) {
             if(!isValid(imageFile.fileName)) {
+                closeOnFailure(new CeosFile[]{imageFile}, null); // opened by getCEOSFile, not used (review X6)
                 continue;
             }
             try {
@@ -76,7 +74,9 @@ public class Alos2ProductDirectory extends AlosPalsarProductDirectory {
                         getProductLevel(), imageFile.fileName);
                 imgArray.add(imgFile);
             } catch (Exception e) {
-                org.esa.snap.core.util.SystemUtils.LOG.warning("Unable to read ALOS-2 image file: " + e.getMessage());
+                // raise: a CEOS image file that cannot be read must not silently drop its bands (review X3)
+                throw closeOnFailure(ceosFiles, new IOException("Unable to read CEOS image file " + imageFile.fileName
+                        + ": " + e.getMessage(), e));
             }
         }
         imageFiles = imgArray.toArray(new AlosPalsarImageFile[0]);

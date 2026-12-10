@@ -54,11 +54,11 @@ public class TestRadarsat2ProductReader extends ReaderTest {
     @Before
     public void setUp() {
         // If any of the file does not exist: the test will be ignored
-        assumeTrue(inputRS2_SQuadFile + " not found", inputRS2_SQuadFile.exists());
-        assumeTrue(folderSLC + " not found", folderSLC.exists());
-        assumeTrue(metadataSLC + " not found", metadataSLC.exists());
-        assumeTrue(slc2 + " not found", slc2.exists());
-        assumeTrue(zipDP_SSG + " not found", zipDP_SSG.exists());
+        assumeTrue(inputRS2_SQuadFile + " not found", TestData.checkAvailable(inputRS2_SQuadFile));
+        assumeTrue(folderSLC + " not found", TestData.checkAvailable(folderSLC));
+        assumeTrue(metadataSLC + " not found", TestData.checkAvailable(metadataSLC));
+        assumeTrue(slc2 + " not found", TestData.checkAvailable(slc2));
+        assumeTrue(zipDP_SSG + " not found", TestData.checkAvailable(zipDP_SSG));
 
         expectedSLC.isSAR = true;
         expectedSLC.isComplex = true;

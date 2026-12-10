@@ -1,0 +1,32 @@
+{
+  "description": "RCM GCC Winnipeg 20200219 3MCP24 CH/CV (descending; product.xml sampleType Complex). imagery/<id>_<pol>.tif: uncompressed int16, 2 samples/pixel = real, imaginary (RCM Product Format Definition RCM-SP-53-0419). The reader keeps the delivered raster orientation (pixels are not flipped), so the mapping is the identity. Checks review blocker B27: GCC is complex but read as detected (Amplitude = real part, Q dropped). SNAP names compact-pol (CH/CV) bands RCH/RCV.",
+  "tolerance": 0,
+  "relativeTolerance": 0,
+  "points": {
+    "count": 16,
+    "seed": 19,
+    "avoidZero": "i_RCH"
+  },
+  "bands": {
+    "i_RCH": {
+      "source": "tiff",
+      "file": "RCM/OpenData/Winnipeg/RCM1_OK1052791_PK1052794_1_3MCP24_20200219_123901_CH_CV_GCC/imagery/1052794_1_CH.tif",
+      "sample": 0
+    },
+    "q_RCH": {
+      "source": "tiff",
+      "file": "RCM/OpenData/Winnipeg/RCM1_OK1052791_PK1052794_1_3MCP24_20200219_123901_CH_CV_GCC/imagery/1052794_1_CH.tif",
+      "sample": 1
+    },
+    "i_RCV": {
+      "source": "tiff",
+      "file": "RCM/OpenData/Winnipeg/RCM1_OK1052791_PK1052794_1_3MCP24_20200219_123901_CH_CV_GCC/imagery/1052794_1_CV.tif",
+      "sample": 0
+    },
+    "q_RCV": {
+      "source": "tiff",
+      "file": "RCM/OpenData/Winnipeg/RCM1_OK1052791_PK1052794_1_3MCP24_20200219_123901_CH_CV_GCC/imagery/1052794_1_CV.tif",
+      "sample": 1
+    }
+  }
+}

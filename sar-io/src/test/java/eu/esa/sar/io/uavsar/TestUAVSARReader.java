@@ -1,5 +1,7 @@
 package eu.esa.sar.io.uavsar;
 
+
+import static org.junit.Assume.assumeTrue;
 import eu.esa.sar.commons.test.TestData;
 import org.esa.snap.core.dataio.DecodeQualification;
 import org.esa.snap.core.dataio.ProductReader;
@@ -38,7 +40,7 @@ public class TestUAVSARReader {
      */
     @Test
     public void testOpen() throws Exception {
-        if (!inputFile.exists()) return;
+        assumeTrue(TestData.checkAvailable(inputFile));
 
         assertSame(readerPlugin.getDecodeQualification(inputFile), DecodeQualification.INTENDED);
 

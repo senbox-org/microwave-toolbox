@@ -210,11 +210,11 @@ public class PolsarProProductReader extends EnviProductReader {
         if (bandInfo != null && bandInfo.isComplex) {
 
             final int sourceMaxY = sourceOffsetY + sourceHeight - 1;
-            Product product = destBand.getProduct();
             final int elemSize = destBuffer.getElemSize();
 
             final int headerOffset = bandInfo.header.getHeaderOffset();
-            final int bandIndex = 0;//product.getBandIndex(destBand.getName());
+            // pixels are interleaved (real, imaginary): q bands take the second value (review B17: always 0)
+            final int bandIndex = "imaginary".equals(destBand.getUnit()) ? 1 : 0;
 
             // band interleaved by pixel
             int numBands = 2;
@@ -233,7 +233,7 @@ public class PolsarProProductReader extends EnviProductReader {
                         bandInfo.inStream.seek(lineStartPos + elemSize * sourceOffsetX * numBands);
                         lineData.readFrom(0, sourceWidth * numBands, bandInfo.inStream);
                     }
-                    for (int x = 0; x < sourceWidth; x++) {
+                    for (int x = 0; x < sourceWidth; x += sourceStepX) {
                         destBuffer.setElemDoubleAt(destPos++, lineData.getElemDoubleAt(x * numBands + bandIndex));
                     }
                     pm.worked(1);

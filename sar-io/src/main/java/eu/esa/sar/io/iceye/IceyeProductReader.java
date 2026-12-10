@@ -34,6 +34,12 @@ public class IceyeProductReader extends SARReader {
         super(readerPlugIn);
     }
 
+    /** The subset definition is passed to the delegate reader, which applies it (review X1). */
+    @Override
+    protected boolean appliesSubsetDef() {
+        return true;
+    }
+
     /**
      * Provides an implementation of the <code>readProductNodes</code> interface
      * method. Clients implementing this
@@ -45,7 +51,7 @@ public class IceyeProductReader extends SARReader {
      * <code>readProductNodes(input, subsetInfo)</code> method.
      */
     @Override
-    protected Product readProductNodesImpl() {
+    protected Product readProductNodesImpl() throws IOException {
         try {
             final Path inputPath = ReaderUtils.getPathFromInput(getInput());
             if (inputPath == null) {
@@ -73,7 +79,8 @@ public class IceyeProductReader extends SARReader {
             }
             return reader.readProductNodes(inputFile, getSubsetDef());
         } catch (Exception e) {
-            SystemUtils.LOG.severe(e.getMessage());
+            // raise with the cause: a null product surfaced as a bare NPE in AbstractProductReader (review X3)
+            handleReaderException(e);
         }
         return null;
     }

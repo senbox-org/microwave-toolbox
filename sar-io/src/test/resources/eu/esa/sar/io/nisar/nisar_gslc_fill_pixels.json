@@ -1,0 +1,14 @@
+{
+  "description": "NISAR L2 GSLC fill handling (_FillValue NaN+NaNj). (8906,34372) and (8800,34372): NaN inside an allocated chunk next to valid data (first valid x 8907); (0,34372): NaN in a never-written chunk; (8907,34372): first valid pixel.",
+  "source": "tools/golden-pixels/extract_pixels.py nisar_gslc_fill.json (numpy 2.2.6, tifffile 2026.5.15); band sizes (h, w) 68544x69552",
+  "tolerance": 0,
+  "relativeTolerance": 0,
+  "bands": {
+    "i_HH": [
+      [8906, 34372, "NaN"],
+      [8800, 34372, "NaN"],
+      [0, 34372, "NaN"],
+      [8907, 34372, 0.06781005859375]
+    ]
+  }
+}

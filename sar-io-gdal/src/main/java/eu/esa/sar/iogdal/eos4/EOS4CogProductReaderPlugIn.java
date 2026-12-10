@@ -68,7 +68,9 @@ public class EOS4CogProductReaderPlugIn implements SARProductReaderPlugIn {
 
         // Check ZIP files
         if (file.isFile() && file.getName().toLowerCase().endsWith(".zip")) {
-            if (ZipUtils.findInZip(file, "", BAND_HEADER_NAME, "") != null) {
+            // RISAT-1 zips also hold a BAND_META.txt: check its SatID as for a folder (review X4)
+            final java.util.zip.ZipEntry entry = ZipUtils.findInZip(file, "", BAND_HEADER_NAME, "");
+            if (entry != null && isEOS04SatId(readSatIdFromZip(file, entry))) {
                 return DecodeQualification.INTENDED;
             }
         }
@@ -88,7 +90,10 @@ public class EOS4CogProductReaderPlugIn implements SARProductReaderPlugIn {
      * EOS-04 products have SatID containing "EOS" (not "RISAT").
      */
     private boolean isEOS04Product(File bandMetaFile) {
-        final String satId = readSatId(bandMetaFile);
+        return isEOS04SatId(readSatId(bandMetaFile));
+    }
+
+    private static boolean isEOS04SatId(final String satId) {
         if (satId == null) {
             // Cannot determine — don't claim (let RISAT-1 reader handle as legacy)
             return false;
@@ -97,19 +102,33 @@ public class EOS4CogProductReaderPlugIn implements SARProductReaderPlugIn {
         return upper.contains("EOS") || (!upper.contains("RISAT"));
     }
 
+    private static String readSatIdFromZip(final File zip, final java.util.zip.ZipEntry entry) {
+        try (java.util.zip.ZipFile zf = new java.util.zip.ZipFile(zip);
+             java.io.BufferedReader reader = new java.io.BufferedReader(
+                     new java.io.InputStreamReader(zf.getInputStream(entry), java.nio.charset.StandardCharsets.US_ASCII))) {
+            return readSatId(reader);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     /**
      * Read the SatID field from BAND_META.txt.
      */
     private String readSatId(File bandMetaFile) {
         try (java.io.BufferedReader reader = new java.io.BufferedReader(new java.io.FileReader(bandMetaFile))) {
-            String line;
-            while ((line = reader.readLine()) != null) {
-                if (line.startsWith("SatID=")) {
-                    return line.substring(6).trim();
-                }
-            }
+            return readSatId(reader);
         } catch (Exception e) {
-            // Cannot read file
+            return null;
+        }
+    }
+
+    private static String readSatId(final java.io.BufferedReader reader) throws java.io.IOException {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.startsWith("SatID=")) {
+                return line.substring(6).trim();
+            }
         }
         return null;
     }

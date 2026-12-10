@@ -41,7 +41,7 @@ public class TestSentinel1SLCCacheRead {
 
     @Test
     public void testCachedRead_matchesUncached_forStripedSLC() throws Exception {
-        assumeTrue(slcFile + " not found", slcFile.exists());
+        assumeTrue(slcFile + " not found", TestData.checkAvailable(slcFile));
 
         // region kept within a single full-width cache tile row-band (tileHeight=512)
         final int x = 1000, y = 600, w = 64, h = 64;

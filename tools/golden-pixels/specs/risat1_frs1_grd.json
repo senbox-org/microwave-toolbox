@@ -1,0 +1,8 @@
+{
+  "description": "RISAT-1 FRS-1 ground range, scene_RH/dat_01.001. Image file descriptor record 16252 B, then 6816 records of 12558 B = 12-byte record header + 180-byte prefix + 6183 pixels x UNSIGNED INTEGER*2 big-endian; 16252 + 6816 x 12558 = file size exactly. Bytes 180-191 of every record hold prefix fields (constant pattern), image data starts at byte 192.",
+  "tolerance": 0, "relativeTolerance": 0,
+  "points": {"count": 24, "seed": 29, "avoidZero": "Amplitude_RCH"},
+  "bands": {
+    "Amplitude_RCH": {"source": "raw", "file": "RISAT1/FRS-1/9441sd1_s33_GroundRange/scene_RH/dat_01.001", "dtype": ">u2", "headerBytes": 16252, "recordBytes": 12558, "prefixBytes": 192, "width": 6183, "height": 6816}
+  }
+}

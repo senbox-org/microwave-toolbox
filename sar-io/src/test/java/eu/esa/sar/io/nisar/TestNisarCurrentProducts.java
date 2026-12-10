@@ -44,9 +44,9 @@ public class TestNisarCurrentProducts {
         return Arrays.asList(new Object[][]{
                 {"RSLC", "NISAR_L1_PR_RSLC_036_079_D_076_0005_NASV_A_20261122T163605_20261122T163610_P05036_N_P_J_001.h5", true, null},
                 {"RSLC-AB", "NISAR_L1_PR_RSLC_036_083_D_080_2005_SHSH_A_20261122T231741_20261122T231746_P05036_N_P_J_001.h5", true, null},
-                {"RIFG", "NISAR_L1_PR_RIFG_035_056_A_045_036_7700_SH_20261109T020117_20261109T020123_20261121T020117_20261121T020124_P05036_N_P_J_001.h5", true, "no geocoding: the tie-point path supports UTM only, this product is polar stereographic (EPSG 3413)"},
-                {"RUNW", "NISAR_L1_PR_RUNW_035_056_A_045_036_7700_SH_20261109T020117_20261109T020123_20261121T020117_20261121T020124_P05036_N_P_J_001.h5", true, "no geocoding: the tie-point path supports UTM only, this product is polar stereographic (EPSG 3413)"},
-                {"ROFF", "NISAR_L1_PR_ROFF_033_044_D_123_036_4000_SH_20261015T064628_20261015T064656_20261120T064629_20261120T064650_P05036_N_P_J_001.h5", true, "no geocoding: the tie-point path supports UTM only, this product is polar stereographic (EPSG 3031)"},
+                {"RIFG", "NISAR_L1_PR_RIFG_035_056_A_045_036_7700_SH_20261109T020117_20261109T020123_20261121T020117_20261121T020124_P05036_N_P_J_001.h5", true, null},
+                {"RUNW", "NISAR_L1_PR_RUNW_035_056_A_045_036_7700_SH_20261109T020117_20261109T020123_20261121T020117_20261121T020124_P05036_N_P_J_001.h5", true, null},
+                {"ROFF", "NISAR_L1_PR_ROFF_033_044_D_123_036_4000_SH_20261015T064628_20261015T064656_20261120T064629_20261120T064650_P05036_N_P_J_001.h5", true, null},
                 {"GSLC", "NISAR_L2_PR_GSLC_036_034_A_019_4005_DHDH_A_20261119T130824_20261119T130859_P05036_N_F_J_001.h5", true, null},
                 {"GCOV-NASV", "NISAR_L2_PR_GCOV_036_078_D_050_0005_NASV_A_20261122T144055_20261122T144102_P05036_N_P_J_001.h5", true, null},
                 {"GCOV-DHDH", "NISAR_L2_PR_GCOV_036_066_A_004_2005_DHDH_A_20261121T181649_20261121T181653_P05036_N_P_J_001.h5", true, null},
@@ -57,6 +57,15 @@ public class TestNisarCurrentProducts {
         });
     }
 
+    /** Scene centres of the polar-stereographic L1 products (EPSG 3413 Greenland, 3031 Antarctica), from pyproj. */
+    private static final java.util.Map<String, double[]> POLAR_CENTRES = new java.util.HashMap<>();
+    static {
+        POLAR_CENTRES.put("RIFG", new double[]{77.02, -34.89});
+        POLAR_CENTRES.put("RUNW", new double[]{77.02, -34.89});
+        POLAR_CENTRES.put("ROFF", new double[]{-69.88, 161.06});
+    }
+
+    private final String type;
     private final File file;
     private final boolean sar;
     /** A known reader limitation for this product (SNAP-4384 follow-ups), or null. */
@@ -64,6 +73,7 @@ public class TestNisarCurrentProducts {
     private Product product;
 
     public TestNisarCurrentProducts(final String type, final String name, final boolean sar, final String knownIssue) {
+        this.type = type;
         this.file = new File(TestData.inputSAR + "NISAR", name);
         this.sar = sar;
         this.knownIssue = knownIssue;
@@ -79,12 +89,23 @@ public class TestNisarCurrentProducts {
     @Test
     @STTM("SNAP-4384")
     public void opensWithDataGeocodingAndRadarFrequency() throws Exception {
-        assumeTrue(file + " not found", file.exists());
+        assumeTrue(file + " not found", TestData.checkAvailable(file));
         assumeTrue("known issue: " + knownIssue, knownIssue == null);
         product = new NisarProductReaderPlugIn().createReaderInstance().readProductNodes(file, null);
         assertNotNull(product);
         assertTrue("no bands", product.getNumBands() > 0);
         assertNotNull("no geocoding", product.getSceneGeoCoding());
+        final org.esa.snap.core.datamodel.GeoPos centre = product.getSceneGeoCoding().getGeoPos(
+                new org.esa.snap.core.datamodel.PixelPos(product.getSceneRasterWidth() / 2.0,
+                        product.getSceneRasterHeight() / 2.0), null);
+        assertTrue("scene centre not geolocated: " + centre, centre.isValid()
+                && Math.abs(centre.lat) <= 90 && Math.abs(centre.lon) <= 180);
+        final double[] expected = POLAR_CENTRES.get(type);
+        if (expected != null) {
+            // polar stereographic L1 grids go through GeoTools: an axis swap would still be "valid" (checked with pyproj)
+            assertEquals(type + " centre latitude", expected[0], centre.lat, 0.5);
+            assertEquals(type + " centre longitude", expected[1], centre.lon, 0.5);
+        }
 
         // some data in the middle of the first band
         final Band band = product.getBandAt(0);

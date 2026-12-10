@@ -64,7 +64,9 @@ public class PolsarProProductWriter extends EnviProductWriter {
         writeConfigFile(getSourceProduct(), getOutputDir());
 
         final MetadataElement absRoot = AbstractMetadata.getAbstractedMetadata(getSourceProduct());
-        AbstractMetadataIO.saveExternalMetadata(getSourceProduct(), absRoot, new File(getOutputDir(), "metadata.xml"));
+        if (absRoot != null) { // a product without abstracted metadata was an NPE here (review 3b)
+            AbstractMetadataIO.saveExternalMetadata(getSourceProduct(), absRoot, new File(getOutputDir(), "metadata.xml"));
+        }
     }
 
     protected void writeEnviHeader(Band band) throws IOException {
@@ -101,6 +103,8 @@ public class PolsarProProductWriter extends EnviProductWriter {
             folder = "C4";
         } else if (matrixType.equals(PolBandUtils.MATRIX.T4)) {
             folder = "T4";
+        } else if (matrixType.equals(PolBandUtils.MATRIX.C2)) {
+            folder = "C2"; // was written to the top folder, where PolSARpro does not look for it
         }
         if (!folder.isEmpty()) {
             outputDir = new File(outputDir, folder);
@@ -122,13 +126,10 @@ public class PolsarProProductWriter extends EnviProductWriter {
         return band.getName() + BIN_EXTENSION + EnviHeader.FILE_EXTENSION;
     }
 
-    private static void writeConfigFile(final Product srcProduct, final File folder) {
-        PrintStream p = null;
-        try {
-            final File file = new File(folder, "config.txt");
-            final FileOutputStream out = new FileOutputStream(file);
-            p = new PrintStream(out);
-
+    /** PolSARpro cannot read the export without config.txt: a failure raises (was printed to stdout, review 3b). */
+    private static void writeConfigFile(final Product srcProduct, final File folder) throws IOException {
+        final File file = new File(folder, "config.txt");
+        try (PrintStream p = new PrintStream(new FileOutputStream(file))) {
             p.println("Nrow");
             p.println(srcProduct.getSceneRasterHeight());
             p.println("---------");
@@ -142,15 +143,58 @@ public class PolsarProProductWriter extends EnviProductWriter {
             p.println("---------");
 
             p.println("PolarType");
-            p.println(PolBandUtils.getPolarType(srcProduct));
+            p.println(getPolarType(srcProduct));
             p.println("---------");
 
-        } catch (Exception e) {
-            System.out.println("PolsarProWriter unable to write config.txt " + e.getMessage());
-        } finally {
-            if (p != null)
-                p.close();
+            if (p.checkError()) { // PrintStream swallows I/O errors
+                throw new IOException("PolSARpro writer: unable to write " + file);
+            }
         }
+    }
+
+    /**
+     * PolSARpro's PolarType: "full", or for dual polarisation the channel pair, pp1 (HH, HV), pp2 (VV, VH) or
+     * pp3 (HH, VV). "dual", written before, is not a PolSARpro value. A dual-pol product whose pair cannot be told
+     * (compact polarimetry, missing polarisation metadata) is refused rather than written with an invalid config.
+     */
+    static String getPolarType(final Product srcProduct) throws IOException {
+        final PolBandUtils.MATRIX matrixType = PolBandUtils.getSourceProductType(srcProduct);
+        switch (matrixType) {
+            case DUAL_HH_HV:
+                return "pp1";
+            case DUAL_VH_VV:
+                return "pp2";
+            case DUAL_HH_VV:
+                return "pp3";
+            case C2:
+                return dualPairFromMetadata(srcProduct);
+            case LCHCP:
+            case RCHCP:
+                throw new IOException("PolSARpro writer: compact polarimetric products are not supported");
+            default:
+                return PolBandUtils.getPolarType(srcProduct);
+        }
+    }
+
+    private static String dualPairFromMetadata(final Product srcProduct) throws IOException {
+        final MetadataElement absRoot = AbstractMetadata.getAbstractedMetadata(srcProduct);
+        final java.util.Set<String> pols = new java.util.HashSet<>();
+        if (absRoot != null) {
+            for (String key : new String[]{AbstractMetadata.mds1_tx_rx_polar, AbstractMetadata.mds2_tx_rx_polar}) {
+                if (!AbstractMetadata.isNoData(absRoot, key)) {
+                    pols.add(absRoot.getAttributeString(key).toUpperCase());
+                }
+            }
+        }
+        if (pols.contains("HH") && pols.contains("HV")) {
+            return "pp1";
+        } else if (pols.contains("VH") && pols.contains("VV")) {
+            return "pp2";
+        } else if (pols.contains("HH") && pols.contains("VV")) {
+            return "pp3";
+        }
+        throw new IOException("PolSARpro writer: cannot tell the dual-polarisation pair of the C2 matrix from "
+                + pols + " (compact polarimetry is not supported)");
     }
 
     private static String getPolarCase(final Product srcProduct) {

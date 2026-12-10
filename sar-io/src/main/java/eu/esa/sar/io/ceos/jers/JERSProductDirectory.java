@@ -62,7 +62,7 @@ class JERSProductDirectory extends CEOSProductDirectory {
     protected void readProductDirectory() throws IOException, IllegalBinaryFormatException {
         readVolumeDirectoryFileStream();
 
-        leaderFile = new JERSLeaderFile(getCEOSFile(constants.getLeaderFilePrefix())[0].imgInputStream);
+        leaderFile = readCEOSFile(constants.getLeaderFilePrefix(), JERSLeaderFile::new);
 
         final CeosFile[] ceosFiles = getCEOSFile(constants.getImageFilePrefix());
         final List<JERSImageFile> imgArray = new ArrayList<>(ceosFiles.length);
@@ -71,8 +71,9 @@ class JERSProductDirectory extends CEOSProductDirectory {
                 final JERSImageFile imgFile = new JERSImageFile(imageFile.imgInputStream);
                 imgArray.add(imgFile);
             } catch (Exception e) {
-                System.out.println(e.getMessage());
-                // continue
+                // raise: a CEOS image file that cannot be read must not silently drop its bands (review X3)
+                throw closeOnFailure(ceosFiles, new IOException("Unable to read CEOS image file " + imageFile.fileName
+                        + ": " + e.getMessage(), e));
             }
         }
         imageFiles = imgArray.toArray(new JERSImageFile[0]);
@@ -141,7 +142,7 @@ class JERSProductDirectory extends CEOSProductDirectory {
 
     @Override
     public void close() throws IOException {
-        for (int i = 0; i < imageFiles.length; i++) {
+        for (int i = 0; imageFiles != null && i < imageFiles.length; i++) { // null: open failed before the images
             imageFiles[i].close();
             imageFiles[i] = null;
         }

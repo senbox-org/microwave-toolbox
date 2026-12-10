@@ -17,6 +17,7 @@ import org.esa.snap.core.image.ImageManager;
 import org.esa.snap.core.util.ProductUtils;
 import org.esa.snap.core.util.SystemUtils;
 import org.esa.snap.dataio.geotiff.GeoTiffProductReaderPlugIn;
+import org.esa.snap.engine_utilities.util.ZipUtils;
 import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import org.esa.snap.engine_utilities.datamodel.Unit;
 import org.esa.snap.engine_utilities.eo.Constants;
@@ -50,10 +51,26 @@ public class StriXGRDProductDirectory extends XMLProductDirectory {
     private static final GeoTiffProductReaderPlugIn geoTiffPlugIn = new GeoTiffProductReaderPlugIn();
     private final DateFormat standardDateFormat = ProductData.UTC.createDateFormat("yyyy-MM-dd HH:mm:ss");
 
+    private final String headerFileName;
+
     public StriXGRDProductDirectory(final File inputFile) {
         super(inputFile);
 
-        productName = inputFile.getName().replace(".xml", "");
+        // a zipped product holds its PAR-*.xml header inside; the image names derive from the header name
+        String header = inputFile.getName();
+        if (ZipUtils.isZip(inputFile.toPath())) {
+            final java.util.zip.ZipEntry entry = ZipUtils.findInZip(inputFile, "", ".xml", "PAR-");
+            if (entry != null) {
+                header = new File(entry.getName()).getName();
+            }
+        }
+        headerFileName = header;
+        productName = header.replace(".xml", "");
+    }
+
+    @Override
+    protected String getHeaderFileName() {
+        return headerFileName;
     }
 
     @Override
@@ -143,7 +160,9 @@ public class StriXGRDProductDirectory extends XMLProductDirectory {
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.PRODUCT_TYPE, getProductType());
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.SPH_DESCRIPTOR, getProductDescription());
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.SAMPLE_TYPE, getProductType().equals("SLC") ? "COMPLEX" : "DETECTED");
-        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.PROC_TIME, ReaderUtils.getTime(metaDataProperty, "creationDate", standardDateFormat));
+        // creationDate is a child of EarthObservationMetaData; looked up on metaDataProperty it never parsed (review 3f)
+        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.PROC_TIME, ReaderUtils.getTime(EarthObservationMetaData, "creationDate", standardDateFormat));
+        setMapProjection(absRoot, EarthObservationResult); // ProductInformation lives under resultOf
         setSLC(getProductType().equals("SLC"));
 
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.ProcessingSystemIdentifier,
@@ -200,7 +219,10 @@ public class StriXGRDProductDirectory extends XMLProductDirectory {
             try {
                 if(!productDir.isCompressed()) {
                     final File file = getBaseDir().toPath().resolve(imgPath).toFile();
-                    if (file.exists() && file.length() > 0) {
+                    if (file.length() == 0) {
+                        throw new IOException("Product is corrupt or incomplete: " + imgPath + " is empty"); // was skipped: the band went missing
+                    }
+                    {
                         final ProductReader geoTiffReader = geoTiffPlugIn.createReaderInstance();
                         bandProduct = geoTiffReader.readProductNodes(file, null);
                         bandProduct.setName(name);
@@ -210,13 +232,14 @@ public class StriXGRDProductDirectory extends XMLProductDirectory {
                     final Dimension bandDimensions = new Dimension(width, height);
                     final InputStream inStream = getInputStream(imgPath);
                     if (inStream.available() > 0) {
-                        imgStream = ImageIOFile.createImageInputStream(inStream, bandDimensions);
+                        imgStream = checkImageExtent(ImageIOFile.createImageInputStream(inStream, bandDimensions), imgPath);
                     } else {
                         inStream.close();
+                        throw new IOException("Product is corrupt or incomplete: " + imgPath + " is empty"); // was skipped: the band went missing
                     }
                     if(imgStream != null) {
                         final ImageIOFile img = new ImageIOFile(name, imgStream, GeoTiffUtils.getTiffIIOReader(imgStream),
-                                1, 1, ProductData.TYPE_INT16, productInputFile);
+                                1, 1, ProductData.TYPE_UINT16, productInputFile);
                         bandImageFileMap.put(img.getName(), img);
 
                         ProductReader reader = geoTiffPlugIn.createReaderInstance();
@@ -252,7 +275,8 @@ public class StriXGRDProductDirectory extends XMLProductDirectory {
                 trgBand.setNoDataValue(0);
                 trgBand.setGeoCoding(band.getGeoCoding());
 
-                SARReader.createVirtualIntensityBand(product, band, '_' + pol);
+                // from the target band: the source band's name (band_1) is not a band of this product (review B6)
+                SARReader.createVirtualIntensityBand(product, trgBand, '_' + pol);
             }
 
             if (product.getSceneGeoCoding() == null &&
@@ -279,7 +303,8 @@ public class StriXGRDProductDirectory extends XMLProductDirectory {
                     for (int b = 0; b < img.getNumBands(); ++b) {
                         bandName = "Amplitude";
                         bandName += '_' + suffix;
-                        final Band band = new Band(bandName, ProductData.TYPE_INT16, width, height);
+                        // the GRD GeoTIFFs are uint16, as the unzipped path's band copied from the GeoTIFF product
+                        final Band band = new Band(bandName, ProductData.TYPE_UINT16, width, height);
                         band.setUnit(Unit.AMPLITUDE);
                         band.setNoDataValueUsed(true);
                         band.setNoDataValue(0);
@@ -292,6 +317,40 @@ public class StriXGRDProductDirectory extends XMLProductDirectory {
                 }
             }
         }
+    }
+
+    /**
+     * The GRD "_warp" GeoTIFFs are resampled to the PAR's map projection (EPSG:4326, EQR) on the ellipsoid: record the
+     * projection so operators do not treat them as radar geometry. The PAR has no orbit, slant range or SRGR
+     * coefficients, so those stay unset; with no referenced DEM is_terrain_corrected stays 0 (ellipsoid geocode,
+     * like TSX / Capella GEC) (review 3f).
+     */
+    static void setMapProjection(final MetadataElement absRoot, final MetadataElement earthObservationResult) {
+        final String crs = findAttribute(earthObservationResult, "referenceSystemIdentifier");
+        final String projection = findAttribute(earthObservationResult, "mapProjection");
+        if (crs == null && projection == null) {
+            return;
+        }
+        final boolean geographic = crs != null && crs.trim().equalsIgnoreCase("epsg:4326");
+        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.map_projection,
+                geographic ? "Geographic Lat/Lon (WGS84)" : (crs != null ? crs.trim() : projection.trim()));
+        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.srgr_flag, 0);
+    }
+
+    private static String findAttribute(final MetadataElement elem, final String name) {
+        if (elem == null) {
+            return null;
+        }
+        if (elem.containsAttribute(name)) {
+            return elem.getAttributeString(name);
+        }
+        for (MetadataElement child : elem.getElements()) {
+            final String value = findAttribute(child, name);
+            if (value != null) {
+                return value;
+            }
+        }
+        return null;
     }
 
     private void addOrbitStateVectors(final MetadataElement absRoot, final MetadataElement orbitList) {

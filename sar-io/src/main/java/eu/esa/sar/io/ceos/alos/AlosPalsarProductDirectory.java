@@ -72,7 +72,7 @@ public class AlosPalsarProductDirectory extends CEOSProductDirectory {
     private final DateFormat dateFormat2 = ProductData.UTC.createDateFormat("yyyyMMdd HH:mm:ss");
     private final DateFormat dateFormat3 = ProductData.UTC.createDateFormat("yyyyDDDSSSSSSSS");
 
-    private float[] rangeDist;
+    private volatile float[] rangeDist; // published only when complete (tile threads read it)
     private boolean isProductIPF = false;
 
     public AlosPalsarProductDirectory(final VirtualDir dir) {
@@ -90,11 +90,8 @@ public class AlosPalsarProductDirectory extends CEOSProductDirectory {
 
         updateProductType();
 
-        leaderFile = new AlosPalsarLeaderFile(getCEOSFile(constants.getLeaderFilePrefix())[0].imgInputStream);
-        final CeosFile[] trlFile = getCEOSFile(constants.getTrailerFilePrefix());
-        if (trlFile.length > 0) {
-            trailerFile = new AlosPalsarTrailerFile(trlFile[0].imgInputStream);
-        }
+        leaderFile = readCEOSFile(constants.getLeaderFilePrefix(), AlosPalsarLeaderFile::new);
+        trailerFile = readOptionalCEOSFile(constants.getTrailerFilePrefix(), AlosPalsarTrailerFile::new); // none: no trailer
 
         final CeosFile[] ceosFiles = getCEOSFile(constants.getImageFilePrefix());
         final List<AlosPalsarImageFile> imgArray = new ArrayList<>(ceosFiles.length);
@@ -111,7 +108,9 @@ public class AlosPalsarProductDirectory extends CEOSProductDirectory {
                 imgFile.isProductIPF = isProductIPF;
                 final boolean IPF = imgFile.isIPF();
             } catch (Exception e) {
-                e.printStackTrace();
+                // raise: a CEOS image file that cannot be read must not silently drop its bands (review X3)
+                throw closeOnFailure(ceosFiles, new IOException("Unable to read CEOS image file " + imageFile.fileName
+                        + ": " + e.getMessage(), e));
             }
         }
         imageFiles = imgArray.toArray(new AlosPalsarImageFile[0]);
@@ -302,10 +301,10 @@ public class AlosPalsarProductDirectory extends CEOSProductDirectory {
         }
 
         final TiePointGrid latGrid = new TiePointGrid(OperatorUtils.TPG_LATITUDE, gridWidth, gridHeight,
-                0.0f, 0.0f, (int) subSamplingX, (int) subSamplingY, targetLatTiePoints);
+                0.0f, 0.0f, subSamplingX, subSamplingY, targetLatTiePoints); // exact spacing the tie points were evaluated at
 
         final TiePointGrid lonGrid = new TiePointGrid(OperatorUtils.TPG_LONGITUDE, gridWidth, gridHeight,
-                0.0f, 0.0f, (int) subSamplingX, (int) subSamplingY, targetLonTiePoints, TiePointGrid.DISCONT_AT_180);
+                0.0f, 0.0f, subSamplingX, subSamplingY, targetLonTiePoints, TiePointGrid.DISCONT_AT_180);
 
         final TiePointGeoCoding tpGeoCoding = new TiePointGeoCoding(latGrid, lonGrid);
 
@@ -630,6 +629,9 @@ public class AlosPalsarProductDirectory extends CEOSProductDirectory {
 
         final BinaryRecord sceneRec = leaderFile.getSceneRecord();
 
+        // fill a local array and publish it when complete (review: the field was published empty and filled in
+        // place, so a concurrent tile read saw zeros: incidence = a0, slant time = 0)
+        float[] rangeDist = this.rangeDist;
         if (rangeDist == null || rangeDist.length != fullGridWidth * fullGridHeight) {
             rangeDist = new float[fullGridWidth * fullGridHeight];
 
@@ -664,6 +666,7 @@ public class AlosPalsarProductDirectory extends CEOSProductDirectory {
                     }
                 }
             }
+            this.rangeDist = rangeDist;
         }
 
         final int width = destRect.width;
@@ -715,7 +718,7 @@ public class AlosPalsarProductDirectory extends CEOSProductDirectory {
         final BinaryRecord sceneRec = leaderFile.getSceneRecord();
 
         if (tpg.getData() == null) {
-            rangeDist = new float[gridWidth * gridHeight];
+            final float[] rangeDist = new float[gridWidth * gridHeight];
             polyCoef[0] = sceneRec.getAttributeDouble("Image range to slant constant term");
             polyCoef[1] = sceneRec.getAttributeDouble("Image range to slant linear term");
             polyCoef[2] = sceneRec.getAttributeDouble("Image range to slant quadratic term");
@@ -737,6 +740,7 @@ public class AlosPalsarProductDirectory extends CEOSProductDirectory {
                 rangeTime[k] = (float) (rangeDist[k] / Constants.halfLightSpeed * Constants.oneBillion); // in ns
             }
             tpg.setDataElems(rangeTime);
+            this.rangeDist = rangeDist;
         }
     }
 
@@ -864,7 +868,7 @@ public class AlosPalsarProductDirectory extends CEOSProductDirectory {
 
     @Override
     public void close() throws IOException {
-        for (int i = 0; i < imageFiles.length; i++) {
+        for (int i = 0; imageFiles != null && i < imageFiles.length; i++) { // null: open failed before the images
             imageFiles[i].close();
             imageFiles[i] = null;
         }

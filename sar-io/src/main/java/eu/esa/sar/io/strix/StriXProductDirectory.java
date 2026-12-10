@@ -61,7 +61,7 @@ public class StriXProductDirectory extends CEOSProductDirectory {
 
     @Override
     public void close() throws IOException {
-        for (int i = 0; i < imageFiles.length; i++) {
+        for (int i = 0; imageFiles != null && i < imageFiles.length; i++) { // null: open failed before the images
             imageFiles[i].close();
             imageFiles[i] = null;
         }
@@ -74,16 +74,14 @@ public class StriXProductDirectory extends CEOSProductDirectory {
 
         updateProductType();
 
-        leaderFile = new StriXLeaderFile(getCEOSFile(constants.getLeaderFilePrefix())[0].imgInputStream);
-        final CeosFile[] trlFile = getCEOSFile(constants.getTrailerFilePrefix());
-        if (trlFile != null) {
-            trailerFile = new StriXTrailerFile(trlFile[0].imgInputStream);
-        }
+        leaderFile = readCEOSFile(constants.getLeaderFilePrefix(), StriXLeaderFile::new);
+        trailerFile = readOptionalCEOSFile(constants.getTrailerFilePrefix(), StriXTrailerFile::new); // none: no trailer
 
         final CeosFile[] ceosFiles = getCEOSFile(constants.getImageFilePrefix());
         final List<StriXImageFile> imgArray = new ArrayList<>(ceosFiles.length);
         for (CeosFile imageFile : ceosFiles) {
             if(!isValid(imageFile.fileName)) {
+                closeOnFailure(new CeosFile[]{imageFile}, null); // opened by getCEOSFile, not used (review X6)
                 continue;
             }
             try {
@@ -91,8 +89,9 @@ public class StriXProductDirectory extends CEOSProductDirectory {
                         leaderFile.getProductLevel(), imageFile.fileName);
                 imgArray.add(imgFile);
             } catch (Exception e) {
-                e.printStackTrace();
-                // continue
+                // raise: a CEOS image file that cannot be read must not silently drop its bands (review X3)
+                throw closeOnFailure(ceosFiles, new IOException("Unable to read CEOS image file " + imageFile.fileName
+                        + ": " + e.getMessage(), e));
             }
         }
         imageFiles = imgArray.toArray(new StriXImageFile[0]);

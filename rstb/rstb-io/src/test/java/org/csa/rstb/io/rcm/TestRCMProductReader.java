@@ -56,20 +56,20 @@ public class TestRCMProductReader extends ReaderTest {
     @Before
     public void setUp() {
         // If any of the file does not exist: the test will be ignored
-        assumeTrue(inputGRDZip + " not found", inputGRDZip.exists());
-        assumeTrue(inputGRDFolder + " not found", inputGRDFolder.exists());
-        assumeTrue(inputGRDManifest + " not found", inputGRDManifest.exists());
+        assumeTrue(inputGRDZip + " not found", TestData.checkAvailable(inputGRDZip));
+        assumeTrue(inputGRDFolder + " not found", TestData.checkAvailable(inputGRDFolder));
+        assumeTrue(inputGRDManifest + " not found", TestData.checkAvailable(inputGRDManifest));
 
-        assumeTrue(inputGRCFolder + " not found", inputGRCFolder.exists());
-        assumeTrue(inputGRCManifest + " not found", inputGRCManifest.exists());
+        assumeTrue(inputGRCFolder + " not found", TestData.checkAvailable(inputGRCFolder));
+        assumeTrue(inputGRCManifest + " not found", TestData.checkAvailable(inputGRCManifest));
 
-        assumeTrue(inputSLCFolder + " not found", inputSLCFolder.exists());
-        assumeTrue(inputSLCManifest + " not found", inputSLCManifest.exists());
+        assumeTrue(inputSLCFolder + " not found", TestData.checkAvailable(inputSLCFolder));
+        assumeTrue(inputSLCManifest + " not found", TestData.checkAvailable(inputSLCManifest));
 
-        assumeTrue(inputCPSLC + " not found", inputCPSLC.exists());
-        assumeTrue(inputCPGRC + " not found", inputCPGRC.exists());
-        assumeTrue(inputCPGRD + " not found", inputCPGRD.exists());
-        assumeTrue(inputCPGRCZip + " not found", inputCPGRCZip.exists());
+        assumeTrue(inputCPSLC + " not found", TestData.checkAvailable(inputCPSLC));
+        assumeTrue(inputCPGRC + " not found", TestData.checkAvailable(inputCPGRC));
+        assumeTrue(inputCPGRD + " not found", TestData.checkAvailable(inputCPGRD));
+        assumeTrue(inputCPGRCZip + " not found", TestData.checkAvailable(inputCPGRCZip));
     }
 
     @Test
@@ -160,5 +160,28 @@ public class TestRCMProductReader extends ReaderTest {
         validator.validateProduct();
         validator.validateMetadata();
         validator.validateBands(new String[] {"Amplitude_RCH","Intensity_RCH", "Amplitude_RCV","Intensity_RCV"});
+    }
+
+    @Test
+    public void testOpeningGRDZip() throws Exception {
+        // the zip was required by setUp() but never opened
+        Product prod = testReader(inputGRDZip.toPath());
+
+        final ProductValidator validator = new ProductValidator(prod);
+        validator.validateProduct();
+        validator.validateMetadata();
+        validator.validateBands(new String[] {"Amplitude_HH","Intensity_HH", "Amplitude_HV","Intensity_HV","Amplitude_VV","Intensity_VV", "Amplitude_VH","Intensity_VH"});
+        validator.validateBandData();
+    }
+
+    @Test
+    public void testOpeningCPGRCZip() throws Exception {
+        Product prod = testReader(inputCPGRCZip.toPath());
+
+        final ProductValidator validator = new ProductValidator(prod);
+        validator.validateProduct();
+        validator.validateMetadata();
+        validator.validateBands(new String[] {"i_RCH","q_RCH","Intensity_RCH","i_RCV","q_RCV","Intensity_RCV"});
+        validator.validateBandData();
     }
 }

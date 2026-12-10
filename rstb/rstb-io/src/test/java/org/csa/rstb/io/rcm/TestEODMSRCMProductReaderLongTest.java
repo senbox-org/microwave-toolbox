@@ -59,7 +59,7 @@ public class TestEODMSRCMProductReaderLongTest extends ReaderTest {
      */
     @Test
     public void testScanSAR_CX_SLCZipIsRefusedClearly() throws Exception {
-        assumeTrue(eodmsScanSAR_CX_SLCZip + " not found", eodmsScanSAR_CX_SLCZip.exists());
+        assumeTrue(eodmsScanSAR_CX_SLCZip + " not found", TestData.checkAvailable(eodmsScanSAR_CX_SLCZip));
         try {
             testReader(eodmsScanSAR_CX_SLCZip.toPath());
             fail("burst-mode ScanSAR SLC must be refused");
@@ -74,7 +74,7 @@ public class TestEODMSRCMProductReaderLongTest extends ReaderTest {
 
     @Test
     public void testOpeningQP_SLCZip() throws Exception {
-        assumeTrue(eodmsQP_SLCZip + " not found", eodmsQP_SLCZip.exists());
+        assumeTrue(eodmsQP_SLCZip + " not found", TestData.checkAvailable(eodmsQP_SLCZip));
         Product prod = testReader(eodmsQP_SLCZip.toPath());
 
         final ProductValidator validator = new ProductValidator(prod);
@@ -85,7 +85,7 @@ public class TestEODMSRCMProductReaderLongTest extends ReaderTest {
 
     @Test
     public void testOpeningCP_SLC() throws Exception {
-        assumeTrue(inputCP_SLC + " not found", inputCP_SLC.exists());
+        assumeTrue(inputCP_SLC + " not found", TestData.checkAvailable(inputCP_SLC));
         Product prod = testReader(inputCP_SLC.toPath());
 
         final ProductValidator validator = new ProductValidator(prod);
@@ -96,19 +96,21 @@ public class TestEODMSRCMProductReaderLongTest extends ReaderTest {
 
     @Test
     public void testOpeningCP_GCC() throws Exception {
-        assumeTrue(inputCP_GCC + " not found", inputCP_GCC.exists());
+        assumeTrue(inputCP_GCC + " not found", TestData.checkAvailable(inputCP_GCC));
         Product prod = testReader(inputCP_GCC.toPath());
 
         final ProductValidator validator = new ProductValidator(prod);
         validator.validateProduct();
         validator.validateMetadata();
-        validator.validateBands(new String[] {"Amplitude_RCH","Intensity_RCH","Amplitude_RCV","Intensity_RCV"});
+        // GCC is complex (sampleType Complex): it exposes i/q (review B27; this test used to assert the
+        // Amplitude = real part band set, B29)
+        validator.validateBands(new String[] {"i_RCH","q_RCH","Intensity_RCH","i_RCV","q_RCV","Intensity_RCV"});
     }
 
     @Test
     @STTM("SNAP-3547")
     public void testOpeningCP_GRC() throws Exception {
-        assumeTrue(inputCP_GRC + " not found", inputCP_GRC.exists());
+        assumeTrue(inputCP_GRC + " not found", TestData.checkAvailable(inputCP_GRC));
         Product prod = testReader(inputCP_GRC.toPath());
 
         final ProductValidator validator = new ProductValidator(prod);
@@ -119,5 +121,8 @@ public class TestEODMSRCMProductReaderLongTest extends ReaderTest {
         MetadataElement absRoot = AbstractMetadata.getAbstractedMetadata(prod);
         String mode = absRoot.getAttributeString(AbstractMetadata.ACQUISITION_MODE);
         assertEquals("Stripmap", mode);
+
+        // GRC is ground range: srgr_flag 1 (review B28: was 0 because GRC is complex)
+        assertEquals(1, absRoot.getAttributeInt(AbstractMetadata.srgr_flag));
     }
 }

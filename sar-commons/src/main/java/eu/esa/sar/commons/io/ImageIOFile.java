@@ -32,7 +32,6 @@ import java.awt.image.*;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
-import java.util.Arrays;
 import java.util.Iterator;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -70,10 +69,15 @@ public class ImageIOFile {
         this.name = name;
         this.stream = inputStream;
         if (stream == null)
-            throw new IOException("Unable to open ");
+            throw new IOException("Unable to open " + name);
         this.productInputFile = productInputFile;
-
-        createReader(iioReader);
+        try {
+            TiffDataExtent.check(stream, name); // a truncated TIFF reads as zeros otherwise (review N5)
+            createReader(iioReader);
+        } catch (IOException | RuntimeException e) {
+            closeOnFailure(stream, e);
+            throw e;
+        }
     }
 
     public ImageIOFile(final String name, final ImageInputStream inputStream, final ImageReader iioReader,
@@ -83,15 +87,32 @@ public class ImageIOFile {
         this.name = name;
         this.stream = inputStream;
         if (stream == null)
-            throw new IOException("Unable to open ");
-
-        reader = iioReader;
-        initReader();
+            throw new IOException("Unable to open " + name);
+        try {
+            TiffDataExtent.check(stream, name);
+            reader = iioReader;
+            initReader();
+        } catch (IOException | RuntimeException e) {
+            closeOnFailure(stream, e);
+            throw e;
+        }
 
         this.numImages = numImages;
         this.numBands = numBands;
         this.dataType = dataType;
         this.productInputFile = productInputFile;
+    }
+
+    /**
+     * The stream is owned by this file from the constructor on: closed when the file is refused (truncated TIFF,
+     * review N5) or the reader cannot be set up on it, which used to leave it open (adversarial review).
+     */
+    private static void closeOnFailure(final ImageInputStream stream, final Exception failure) {
+        try {
+            stream.close();
+        } catch (IOException closeError) {
+            failure.addSuppressed(closeError);
+        }
     }
 
     public void initReader() {
@@ -251,17 +272,16 @@ public class ImageIOFile {
                                       final int destWidth, final int destHeight,
                                       final int imageID,
                                       final int bandSampleOffset) throws IOException {
+        // Read only the required region, in source coordinates; the subsampling grid starts at the region origin
+        // (review X2: the region was built from destination coordinates, so step > 1 read the wrong pixels)
         final ImageReadParam param = reader.getDefaultReadParam();
-        param.setSourceSubsampling(sourceStepX, sourceStepY,
-                sourceOffsetX % sourceStepX,
-                sourceOffsetY % sourceStepY);
-        
-        // Read only the required region
-        param.setSourceRegion(new Rectangle(destOffsetX, destOffsetY, destWidth, destHeight));
-        
+        param.setSourceRegion(new Rectangle(sourceOffsetX, sourceOffsetY,
+                (destWidth - 1) * sourceStepX + 1, (destHeight - 1) * sourceStepY + 1));
+        param.setSourceSubsampling(sourceStepX, sourceStepY, 0, 0);
+
         final Raster data;
         synchronized (reader) {
-            data = getData(param, destOffsetX, destOffsetY, destWidth, destHeight);
+            data = getData(param, destWidth, destHeight);
         }
 
         final DataBuffer dataBuffer = data.getDataBuffer();
@@ -292,24 +312,22 @@ public class ImageIOFile {
                     }
                 }
             }
-        } catch (Exception e) {
-            SystemUtils.LOG.warning("Error reading image data: " + e.getMessage());
-            if (dest instanceof double[]) {
-                Arrays.fill((double[]) dest, 0.0);
-            } else if (dest instanceof float[]) {
-                Arrays.fill((float[]) dest, 0.0f);
-            } else if (dest instanceof int[]) {
-                Arrays.fill((int[]) dest, 0);
-            }
+        } catch (RuntimeException e) {
+            // was a warning and a zero-filled tile, i.e. silently wrong pixels (review X3), e.g. a band sample offset
+            // past the image's bands
+            throw new IOException("Error unpacking image data of " + name + " (band sample " + sampleOffset + "): "
+                    + e, e);
         }
     }
 
-    private Raster getData(final ImageReadParam param,
-                                        final int destOffsetX, final int destOffsetY,
-                                        final int destWidth, final int destHeight) throws IOException {
+    private Raster getData(final ImageReadParam param, final int destWidth, final int destHeight) throws IOException {
         try {
-            final RenderedImage image = reader.readAsRenderedImage(0, param);
-            return image.getData(new Rectangle(destOffsetX, destOffsetY, destWidth, destHeight));
+            final Raster raster = reader.read(0, param).getData();
+            if (raster.getWidth() < destWidth || raster.getHeight() < destHeight) {
+                throw new IOException("short read from " + productInputFile + ": " + raster.getWidth() + 'x'
+                        + raster.getHeight() + " instead of " + destWidth + 'x' + destHeight);
+            }
+            return raster;
         } catch (Exception e) {
             if(ZipUtils.isZip(productInputFile) && !ZipUtils.isValid(productInputFile)) {
                 throw new IOException("Zip file is corrupt "+productInputFile.getName());
@@ -382,6 +400,9 @@ public class ImageIOFile {
      * S1 IW GRD band from a DEFLATED SAFE zip is 855 MB, i.e. 104,397 {@code byte[8192]} per band
      * (heap dump of the grd_tc efficiency run). Bands that are not small are therefore cached in a
      * temporary file instead ({@link TempFileImageInputStream}: same bytes, a 256 KiB heap buffer).
+     * <p>
+     * The returned stream owns {@code inStream}: closing it closes the source too (the JDK cache streams do not, which
+     * left a zip entry or file handle open until GC).
      */
     public static ImageInputStream createImageInputStream(final InputStream inStream, final Dimension bandDimensions) throws IOException {
         return createImageInputStream(inStream, bandDimensions, null, false);
@@ -415,7 +436,8 @@ public class ImageIOFile {
                 final File cacheDir = cacheDirProvider.get();
                 final long usable = cacheDir.getUsableSpace();
                 if (enoughDiskSpace(usable, estimatedBytes(bandDimensions))) {
-                    final TempFileImageInputStream fileCached = new TempFileImageInputStream(inStream, cacheDir);
+                    final TempFileImageInputStream fileCached =
+                            new TempFileImageInputStream(inStream, cacheDir).closingSource(); // owns the source
                     SystemUtils.LOG.info("Caching " + label + " in temporary file " + fileCached.getCacheFile());
                     return fileCached;
                 }
@@ -426,7 +448,16 @@ public class ImageIOFile {
                         + "): caching " + label + " in memory");
             }
         }
-        return new MemoryCacheImageInputStream(inStream);
+        return new MemoryCacheImageInputStream(inStream) {
+            @Override
+            public void close() throws IOException {
+                try {
+                    super.close();
+                } finally {
+                    inStream.close(); // the JDK cache leaves its source open: a file handle until GC (review)
+                }
+            }
+        };
     }
 
     private static final long MB = 1024L * 1024L;

@@ -34,15 +34,15 @@ import static org.junit.Assume.assumeTrue;
 public class TestERSProductReader extends ReaderTest {
 
     final static File ers1_ceos_vmp_slc = new File(TestData.inputSAR +
-            "ERS/ERS_Tandem_Etna/ERS1_SLCI_VMP_CEOS_01081995_orbit 21159 frame 0747_IPAF/SCENE1/VDF_DAT.001");
+            "ERS/ERS_Tandem_Etna/ERS1_SLCI_VMP_CEOS_01081995_orbit_21159_frame_0747_IPAF/SCENE1/VDF_DAT.001");
     final static File ers2_ceos_pri = new File(TestData.inputSAR +
             "ERS/ERS2.SAR.PRI_29JAN1996_orbit04055_frame2714/SCENE1/VDF_DAT.001");
 
     @Before
     public void setUp() {
         // If the file does not exist: the test will be ignored
-        assumeTrue(ers1_ceos_vmp_slc + " not found", ers1_ceos_vmp_slc.exists());
-        assumeTrue(ers2_ceos_pri + " not found", ers2_ceos_pri.exists());
+        assumeTrue(ers1_ceos_vmp_slc + " not found", TestData.checkAvailable(ers1_ceos_vmp_slc));
+        assumeTrue(ers2_ceos_pri + " not found", TestData.checkAvailable(ers2_ceos_pri));
     }
 
     public TestERSProductReader() {

@@ -66,7 +66,7 @@ public class TestNisarL1Geolocation {
     }
 
     private GeoCoding open(final File file, final String band) throws Exception {
-        assumeTrue(file + " not found", file.exists());
+        assumeTrue(file + " not found", TestData.checkAvailable(file));
         product = new NisarProductReaderPlugIn().createReaderInstance().readProductNodes(file, null);
         assertNotNull(product);
         assertNotNull("missing band " + band, product.getBand(band));

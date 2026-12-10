@@ -1,5 +1,7 @@
 package eu.esa.sar.iogdal.iceye;
 
+
+import eu.esa.sar.commons.test.TestData;
 import static org.junit.Assume.assumeTrue;
 
 import java.io.File;
@@ -39,10 +41,10 @@ public class TestIceyeAMLCPXProductReader extends ReaderTest {
     @Before
     public void setUp() {
         // If any of the files does not exist, all tests will be ignored
-        assumeTrue(inputAMLtif + " not found", inputAMLtif.exists());
-        assumeTrue(inputCPXtif + " not found", inputCPXtif.exists());
-        assumeTrue(inputAMLjson + " not found", inputAMLjson.exists());
-        assumeTrue(inputCPXjson + " not found", inputCPXjson.exists());
+        assumeTrue(inputAMLtif + " not found", TestData.checkAvailable(inputAMLtif));
+        assumeTrue(inputCPXtif + " not found", TestData.checkAvailable(inputCPXtif));
+        assumeTrue(inputAMLjson + " not found", TestData.checkAvailable(inputAMLjson));
+        assumeTrue(inputCPXjson + " not found", TestData.checkAvailable(inputCPXjson));
     }
 
     @Test

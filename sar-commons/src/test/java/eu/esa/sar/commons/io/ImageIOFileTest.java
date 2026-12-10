@@ -285,7 +285,8 @@ public class ImageIOFileTest {
 
   private static int[] readTile(ImageIOFile img, int[] t) throws IOException {
     final ProductData dest = ProductData.createInstance(ProductData.TYPE_INT32, t[2] * t[3]);
-    img.readImageIORasterBand(0, 0, 1, 1, dest, t[0], t[1], t[2], t[3], 0, 0);
+    // SNAP contract at step 1 without subset: source offset = destination offset
+    img.readImageIORasterBand(t[0], t[1], 1, 1, dest, t[0], t[1], t[2], t[3], 0, 0);
     return (int[]) dest.getElems();
   }
 

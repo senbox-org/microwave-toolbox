@@ -86,14 +86,19 @@ public class Risat1ProductDirectory extends PropertyMapProductDirectory {
         if (((name.endsWith("tif") || name.endsWith("tiff"))) && name.contains("imagery")) {
             final InputStream inStream = getInputStream(imgPath);
             if (inStream.available() > 0) {
-                final ImageInputStream imgStream = ImageIOFile.createImageInputStream(inStream, getBandDimensions(newRoot, name));
+                final ImageInputStream imgStream = checkImageExtent(ImageIOFile.createImageInputStream(inStream, getBandDimensions(newRoot, name)), imgPath);
                 if (imgStream == null)
                     throw new IOException("Unable to open " + imgPath);
 
                 if (!isCompressed()) {
-                    final ProductReader geoTiffReader = geoTiffPlugIn.createReaderInstance();
-                    Product bProduct = geoTiffReader.readProductNodes(new File(getBaseDir(), imgPath), null);
-                    bandProductList.add(bProduct);
+                    try {
+                        final ProductReader geoTiffReader = geoTiffPlugIn.createReaderInstance();
+                        Product bProduct = geoTiffReader.readProductNodes(new File(getBaseDir(), imgPath), null);
+                        bandProductList.add(bProduct);
+                    } catch (IOException | RuntimeException e) {
+                        closeOnFailure(imgStream, e); // not yet owned by an ImageIOFile
+                        throw e;
+                    }
                 }
 
                 final ImageIOFile img;
@@ -106,6 +111,7 @@ public class Risat1ProductDirectory extends PropertyMapProductDirectory {
                 bandImageFileMap.put(img.getName(), img);
             } else {
                 inStream.close();
+                throw new IOException("Product is corrupt or incomplete: " + imgPath + " is empty"); // was skipped: the band went missing
             }
         } else if (name.endsWith(".001") && name.contains("vdf_")) {
             final ProductReader ceosReader = ceosPlugIn.createReaderInstance();
@@ -114,6 +120,19 @@ public class Risat1ProductDirectory extends PropertyMapProductDirectory {
             String pol = imgPath.substring(idx, idx + 2);
             bProduct.setName(bProduct.getName() + "_" + pol);
             bandProductList.add(bProduct);
+        }
+    }
+
+    /** Also disposes the per-image band products, which hold the CEOS / GeoTIFF files open (review X6). */
+    @Override
+    public void close() throws IOException {
+        try {
+            for (Product bProduct : bandProductList) {
+                bProduct.dispose();
+            }
+            bandProductList.clear();
+        } finally {
+            super.close();
         }
     }
 

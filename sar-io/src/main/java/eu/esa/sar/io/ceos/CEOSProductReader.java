@@ -62,15 +62,45 @@ public abstract class CEOSProductReader extends SARReader {
      */
     @Override
     public void close() throws IOException {
-        if (dataDir != null) {
-            dataDir.close();
-            dataDir = null;
+        try {
+            releaseFiles();
+        } finally {
+            super.close();
         }
-        super.close();
     }
 
+    /**
+     * Closes the image files and the product's VirtualDir (an open ZipFile for a zipped product), which close() used
+     * to leave open (review X6). Safe on a partly built directory.
+     */
+    private void releaseFiles() throws IOException {
+        IOException failure = null;
+        if (dataDir != null) {
+            try {
+                dataDir.close();
+            } catch (IOException e) {
+                failure = e;
+            } catch (RuntimeException e) {
+                failure = new IOException(e); // a directory that failed before its image files were created
+            }
+            dataDir = null;
+        }
+        if (productDir != null) {
+            productDir.close();
+            productDir = null;
+        }
+        if (failure != null) {
+            throw failure;
+        }
+    }
+
+    /** Recorded so that close() releases it (an open ZipFile for a zipped product), also after a qualification check. */
     protected VirtualDir createProductDir(final Path inputPath) {
-        return ProductUtils.getProductVirtualDir(inputPath);
+        if (productDir != null) {
+            productDir.close();
+        }
+        productDir = ProductUtils.getProductVirtualDir(inputPath);
+        return productDir;
     }
 
     /**
@@ -85,7 +115,7 @@ public abstract class CEOSProductReader extends SARReader {
     protected Product readProductNodesImpl() throws IOException {
         final Path inputPath = ReaderUtils.getPathFromInput(getInput());
 
-        productDir = createProductDir(inputPath);
+        createProductDir(inputPath);
 
         Product product = null;
         try {
@@ -101,6 +131,11 @@ public abstract class CEOSProductReader extends SARReader {
             product.setProductReader(this);
             product.setModified(false);
         } catch (Exception e) {
+            try {
+                releaseFiles(); // a failed open must not keep the product's files open (review X6)
+            } catch (IOException | RuntimeException closeError) {
+                e.addSuppressed(closeError);
+            }
             handleReaderException(e);
         }
 
@@ -159,10 +194,11 @@ public abstract class CEOSProductReader extends SARReader {
                 }
             }
 
+        } catch (IOException e) {
+            throw e;
         } catch (Exception e) {
-            //final IOException ioException = new IOException(e.getMessage());
-            //ioException.initCause(e);
-            //throw ioException;
+            // review B21: swallowed, every read error became an all-zero tile
+            throw new IOException("CEOS read of " + destBand.getName() + " failed: " + e, e);
         }
     }
 }

@@ -43,8 +43,8 @@ public class TestRisat1ProductReader extends ReaderTest {
     @Before
     public void setUp() {
         // If any of the file does not exist: the test will be ignored
-        assumeTrue(inputCEOSFolder + " not found", inputCEOSFolder.exists());
-        assumeTrue(inputCEOSMetaXML + " not found", inputCEOSMetaXML.exists());
+        assumeTrue(inputCEOSFolder + " not found", TestData.checkAvailable(inputCEOSFolder));
+        assumeTrue(inputCEOSMetaXML + " not found", TestData.checkAvailable(inputCEOSMetaXML));
     }
 
     @Test

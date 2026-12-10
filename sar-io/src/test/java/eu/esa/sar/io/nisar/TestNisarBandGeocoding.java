@@ -62,7 +62,7 @@ public class TestNisarBandGeocoding {
     }
 
     private Product open(final File file) throws Exception {
-        assumeTrue(file + " not found", file.exists());
+        assumeTrue(file + " not found", TestData.checkAvailable(file));
         product = new NisarProductReaderPlugIn().createReaderInstance().readProductNodes(file, null);
         assertNotNull(product);
         return product;

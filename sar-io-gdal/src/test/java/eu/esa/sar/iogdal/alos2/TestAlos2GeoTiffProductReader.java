@@ -48,7 +48,7 @@ public class TestAlos2GeoTiffProductReader extends ReaderTest {
     @Before
     public void setUp() {
         // If the file does not exist: the test will be ignored
-        assumeTrue(level15 + " not found", level15.exists());
+        assumeTrue(level15 + " not found", TestData.checkAvailable(level15));
     }
 
     @Test

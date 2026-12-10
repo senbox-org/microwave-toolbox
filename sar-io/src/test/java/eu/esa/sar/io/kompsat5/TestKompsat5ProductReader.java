@@ -15,6 +15,8 @@
  */
 package eu.esa.sar.io.kompsat5;
 
+
+import eu.esa.sar.commons.test.TestData;
 import com.bc.ceres.annotation.STTM;
 import eu.esa.sar.commons.test.ProductValidator;
 import eu.esa.sar.commons.test.ReaderTest;
@@ -67,9 +69,9 @@ public class TestKompsat5ProductReader extends ReaderTest {
     @Before
     public void setUp() {
         // If any of the file does not exist: the test will be ignored
-        assumeTrue(inputHDF_GTCMetaXML + " not found", inputHDF_GTCMetaXML.exists());
-        assumeTrue(inputHDF_SCSMetaXML + " not found", inputHDF_SCSMetaXML.exists());
-        assumeTrue(inputGeoTiffMetaXML + " not found", inputGeoTiffMetaXML.exists());
+        assumeTrue(inputHDF_GTCMetaXML + " not found", TestData.checkAvailable(inputHDF_GTCMetaXML));
+        assumeTrue(inputHDF_SCSMetaXML + " not found", TestData.checkAvailable(inputHDF_SCSMetaXML));
+        assumeTrue(inputGeoTiffMetaXML + " not found", TestData.checkAvailable(inputGeoTiffMetaXML));
     }
 
     @Test

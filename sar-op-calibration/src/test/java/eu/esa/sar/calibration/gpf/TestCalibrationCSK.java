@@ -43,10 +43,12 @@ public class TestCalibrationCSK extends ProcessorTest {
 
     private final static OperatorSpi spi = new CalibrationOp.Spi();
 
+    // first generation: the calibration formula's reference values are in the product
     private final static File inputCSK_SCS = new File(TestData.inputSAR
+            + "Cosmo/level1B/hdf5/EL20100624_102783_1129476.6.2/CSKS2_SCS_B_S2_01_VV_RA_SF_20100623045532_20100623045540.h5");
+    // second generation (CSG): no reference slant range / incidence angle / root rescaling factor
+    private final static File inputCSG_SCS = new File(TestData.inputSAR
             + "Cosmo/STRIPMAP/HH_Level_1A_hdf5/CSG_SSAR1_SCS_B_0101_STR_012_HH_RD_F_20200921215026_20200921215032_1_F_09S_Z19_N00.h5");
-    private final static File inputCSK_DGM = new File(TestData.inputSAR
-            + "Cosmo/STRIPMAP/HH_Level_1B_hdf5/CSG_SSAR1_DGM_B_0101_STR_012_HH_RD_F_20200921215026_20200921215032_1_F_09S_Z19_N00.h5");
 
     /**
      * Per-class product cache. Read-only tests reuse a single loaded copy
@@ -78,7 +80,7 @@ public class TestCalibrationCSK extends ProcessorTest {
     @Before
     public void setUp() {
         assumeTrue(inputCSK_SCS + " not found", inputCSK_SCS.exists());
-        assumeTrue(inputCSK_DGM + " not found", inputCSK_DGM.exists());
+        assumeTrue(inputCSG_SCS + " not found", inputCSG_SCS.exists());
     }
 
     @Test
@@ -91,6 +93,37 @@ public class TestCalibrationCSK extends ProcessorTest {
         final Product tgt = op.getTargetProduct();
         assertNotNull(tgt);
         assertTrue(tgt.getNumBands() > 0);
+        assertFiniteSigma0(tgt);
+    }
+
+    /** CSG calibration produced Inf on every pixel (99999^199998 from missing reference values): refused now. */
+    @Test
+    public void testCSG_isRefusedInsteadOfInfinite() throws Exception {
+        final Product srcProduct = loadCached(inputCSG_SCS);
+        final CalibrationOp op = (CalibrationOp) spi.createOperator();
+        op.setSourceProduct(srcProduct);
+        try {
+            op.getTargetProduct();
+            org.junit.Assert.fail("calibrated a CSG product with the first-generation formula");
+        } catch (org.esa.snap.core.gpf.OperatorException e) {
+            assertTrue(e.getMessage(), e.getMessage().contains("reference slant range"));
+        }
+    }
+
+    private static void assertFiniteSigma0(final Product tgt) {
+        final Band band = tgt.getBandAt(0);
+        final int w = Math.min(64, band.getRasterWidth()), h = Math.min(64, band.getRasterHeight());
+        final float[] px = band.getSourceImage().getData(new java.awt.Rectangle(
+                band.getRasterWidth() / 2, band.getRasterHeight() / 2, w, h)).getSamples(
+                band.getRasterWidth() / 2, band.getRasterHeight() / 2, w, h, 0, new float[w * h]);
+        int positive = 0;
+        for (float v : px) {
+            assertTrue(band.getName() + " not finite: " + v, Float.isFinite(v));
+            if (v > 0) {
+                positive++;
+            }
+        }
+        assertTrue("no positive sigma0 in " + band.getName(), positive > 0);
     }
 
     @Test
@@ -99,11 +132,11 @@ public class TestCalibrationCSK extends ProcessorTest {
         final Product srcProduct = loadCached(inputCSK_SCS);
         final CalibrationOp op = (CalibrationOp) spi.createOperator();
         op.setSourceProduct(srcProduct);
-        op.setParameter("selectedPolarisations", new String[]{"HH"});
+        op.setParameter("selectedPolarisations", new String[]{"VV"});
 
         final Product tgt = op.getTargetProduct();
         assertNotNull(tgt);
-        assertTrue("target empty when pol=HH selected on CSK", tgt.getNumBands() > 0);
+        assertTrue("target empty when pol=VV selected on CSK", tgt.getNumBands() > 0);
     }
 
     /**
@@ -124,15 +157,15 @@ public class TestCalibrationCSK extends ProcessorTest {
         try (Product srcProduct = TestUtils.readSourceProduct(inputCSK_SCS)) {
             for (Band b : srcProduct.getBands()) {
                 final String n = b.getName();
-                if (n.startsWith("i_HH")) b.setName("i_1");
-                else if (n.startsWith("q_HH")) b.setName("q_1");
-                else if (n.startsWith("Amplitude_HH")) b.setName("Amplitude_1");
-                else if (n.startsWith("Intensity_HH")) b.setName("Intensity_1");
+                if (n.startsWith("i_VV")) b.setName("i_1");
+                else if (n.startsWith("q_VV")) b.setName("q_1");
+                else if (n.startsWith("Amplitude_VV")) b.setName("Amplitude_1");
+                else if (n.startsWith("Intensity_VV")) b.setName("Intensity_1");
             }
 
             final CalibrationOp op = (CalibrationOp) spi.createOperator();
             op.setSourceProduct(srcProduct);
-            op.setParameter("selectedPolarisations", new String[]{"HH"});
+            op.setParameter("selectedPolarisations", new String[]{"VV"});
 
             final Product tgt = op.getTargetProduct();
             assertNotNull(tgt);

@@ -130,7 +130,7 @@ public class SaocomProductReader extends SARReader {
      * {@inheritDoc}
      */
     @Override
-    protected synchronized void readBandRasterDataImpl(int sourceOffsetX, int sourceOffsetY, int sourceWidth, int sourceHeight,
+    protected void readBandRasterDataImpl(int sourceOffsetX, int sourceOffsetY, int sourceWidth, int sourceHeight,
                                           int sourceStepX, int sourceStepY, Band destBand, int destOffsetX,
                                           int destOffsetY, int destWidth, int destHeight, ProductData destBuffer,
                                           ProgressMonitor pm) throws IOException {
@@ -140,13 +140,19 @@ public class SaocomProductReader extends SARReader {
             final boolean isSLC = dataDir.isSLC();
             final boolean isImaginary = destBand.getUnit().contains(Unit.IMAGINARY);
 
-            final ImageReadParam param = bandInfo.img.getReader().getDefaultReadParam();
-            param.setSourceSubsampling(sourceStepX, sourceStepY,
-                    sourceOffsetX % sourceStepX,
-                    sourceOffsetY % sourceStepY);
+            // lock only the shared ImageIO reader (the decode happens in getData); the whole method was
+            // synchronized, serialising every band and file of the product (review 3f / X7)
+            final javax.imageio.ImageReader imageReader = bandInfo.img.getReader();
+            final Raster data;
+            synchronized (imageReader) {
+                final ImageReadParam param = imageReader.getDefaultReadParam();
+                param.setSourceSubsampling(sourceStepX, sourceStepY,
+                        sourceOffsetX % sourceStepX,
+                        sourceOffsetY % sourceStepY);
 
-            final RenderedImage image = bandInfo.img.getReader().readAsRenderedImage(0, param);
-            final Raster data = image.getData(new Rectangle(destOffsetX, destOffsetY, destWidth, destHeight));
+                final RenderedImage image = imageReader.readAsRenderedImage(0, param);
+                data = image.getData(new Rectangle(destOffsetX, destOffsetY, destWidth, destHeight));
+            }
 
             final DataBuffer dataBuffer = data.getDataBuffer();
             final SampleModel sampleModel = data.getSampleModel();
@@ -154,52 +160,39 @@ public class SaocomProductReader extends SARReader {
             final int sampleOffset = bandInfo.imageID + bandInfo.bandSampleOffset;
             final Object dest = destBuffer.getElems();
 
-            try {
-                if (dest instanceof int[] && (dataBufferType == DataBuffer.TYPE_USHORT || dataBufferType == DataBuffer.TYPE_SHORT
-                        || dataBufferType == DataBuffer.TYPE_INT)) {
-                    sampleModel.getSamples(0, 0, destWidth, destHeight, sampleOffset, (int[]) dest, dataBuffer);
-                } else if (dataBufferType == DataBuffer.TYPE_FLOAT && dest instanceof float[]) {
-                    sampleModel.getSamples(0, 0, destWidth, destHeight, sampleOffset, (float[]) dest, dataBuffer);
-                    //} else if (dataBufferType == DataBuffer.TYPE_DOUBLE && dest instanceof double[]) {
-                    //    sampleModel.getSamples(0, 0, destWidth, destHeight, sampleOffset, (double[]) dest, dataBuffer);
-                } else {
-                    final double[] dArray = new double[destWidth * destHeight];
-                    sampleModel.getSamples(0, 0, data.getWidth(), data.getHeight(), sampleOffset, dArray, dataBuffer);
-
-                    int i = 0;
-                    for (double value : dArray) {
-                        if (isSLC) {
-                            long bits = Double.doubleToLongBits(value);
-                            if (isImaginary) {
-                                int firstHalf = (int) (bits >> 32);
-                                destBuffer.setElemDoubleAt(i, Float.intBitsToFloat(firstHalf));
-                            } else {
-                                int secondHalf = (int) (bits & 0xffffffff);
-                                destBuffer.setElemDoubleAt(i, Float.intBitsToFloat(secondHalf));
-                            }
-                            ++i;
-                        } else {
-                            destBuffer.setElemDoubleAt(i++, value);
-                        }
-                    }
-                }
-            } catch (Exception e) {
-                SystemUtils.LOG.warning("Error reading " + destBand.getName() + ", falling back to double array: " + e.getMessage());
-
+            // no fallback: it re-read the same samples as plain doubles, writing an SLC's packed I/Q bit patterns
+            // as values (adversarial review); a failure raises below
+            if (dest instanceof int[] && (dataBufferType == DataBuffer.TYPE_USHORT || dataBufferType == DataBuffer.TYPE_SHORT
+                    || dataBufferType == DataBuffer.TYPE_INT)) {
+                sampleModel.getSamples(0, 0, destWidth, destHeight, sampleOffset, (int[]) dest, dataBuffer);
+            } else if (dataBufferType == DataBuffer.TYPE_FLOAT && dest instanceof float[]) {
+                sampleModel.getSamples(0, 0, destWidth, destHeight, sampleOffset, (float[]) dest, dataBuffer);
+                //} else if (dataBufferType == DataBuffer.TYPE_DOUBLE && dest instanceof double[]) {
+                //    sampleModel.getSamples(0, 0, destWidth, destHeight, sampleOffset, (double[]) dest, dataBuffer);
+            } else {
                 final double[] dArray = new double[destWidth * destHeight];
                 sampleModel.getSamples(0, 0, data.getWidth(), data.getHeight(), sampleOffset, dArray, dataBuffer);
 
                 int i = 0;
                 for (double value : dArray) {
-                    destBuffer.setElemDoubleAt(i++, value);
+                    if (isSLC) {
+                        long bits = Double.doubleToLongBits(value);
+                        if (isImaginary) {
+                            int firstHalf = (int) (bits >> 32);
+                            destBuffer.setElemDoubleAt(i, Float.intBitsToFloat(firstHalf));
+                        } else {
+                            int secondHalf = (int) (bits & 0xffffffff);
+                            destBuffer.setElemDoubleAt(i, Float.intBitsToFloat(secondHalf));
+                        }
+                        ++i;
+                    } else {
+                        destBuffer.setElemDoubleAt(i++, value);
+                    }
                 }
             }
         } catch (Exception e2) {
-            SystemUtils.LOG.severe("Error reading " + destBand.getName() + ": " + e2.getMessage());
-            int size = destWidth * destHeight;
-            for (int i = 0; i < size; ++i) {
-                destBuffer.setElemDoubleAt(i++, 0);
-            }
+            // raise: the old fallback zeroed every other element (i++ twice) and left the rest stale, silently
+            throw new IOException("Error reading " + destBand.getName() + ": " + e2.getMessage(), e2);
         }
     }
 }

@@ -43,8 +43,8 @@ public class TAXIParameterFileReader {
     }
 
     public void readParameterFile() throws Exception {
-
-        try {
+        // parse errors propagate: an empty catch left every parameter unset (review X3)
+        {
             final Document xmlDoc = XMLSupport.LoadXML(file.getAbsolutePath());
             final Element xmlRoot = xmlDoc.getRootElement();
 
@@ -132,8 +132,6 @@ public class TAXIParameterFileReader {
                     }
                 }
             }
-        } catch (Exception e) {
-
         }
     }
 

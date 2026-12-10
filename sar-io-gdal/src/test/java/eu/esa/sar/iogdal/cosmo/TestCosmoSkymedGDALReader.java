@@ -20,7 +20,11 @@ import eu.esa.sar.commons.test.ProductValidator;
 import eu.esa.sar.commons.test.ReaderTest;
 import eu.esa.sar.commons.test.SARTests;
 import eu.esa.sar.commons.test.TestData;
+import org.esa.snap.core.datamodel.CrsGeoCoding;
+import org.esa.snap.core.datamodel.GeoCoding;
+import org.esa.snap.core.datamodel.GeoPos;
 import org.esa.snap.core.datamodel.MetadataElement;
+import org.esa.snap.core.datamodel.PixelPos;
 import org.esa.snap.core.datamodel.Product;
 import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import org.esa.snap.engine_utilities.gpf.TestProcessor;
@@ -59,12 +63,12 @@ public class TestCosmoSkymedGDALReader extends ReaderTest {
     @Before
     public void setUp() {
         // If the file does not exist: the test will be ignored
-        assumeTrue(inputSM_GeoTiff_1B_tif + " not found", inputSM_GeoTiff_1B_tif.exists());
-        assumeTrue(inputSM_GeoTiff_1B_xml + " not found", inputSM_GeoTiff_1B_xml.exists());
-        assumeTrue(inputSM_GeoTiff_1C_tif + " not found", inputSM_GeoTiff_1C_tif.exists());
+        assumeTrue(inputSM_GeoTiff_1B_tif + " not found", TestData.checkAvailable(inputSM_GeoTiff_1B_tif));
+        assumeTrue(inputSM_GeoTiff_1B_xml + " not found", TestData.checkAvailable(inputSM_GeoTiff_1B_xml));
+        assumeTrue(inputSM_GeoTiff_1C_tif + " not found", TestData.checkAvailable(inputSM_GeoTiff_1C_tif));
 
-        assumeTrue(inputSC_GeoTiff_DGM_tif + " not found", inputSC_GeoTiff_DGM_tif.exists());
-        assumeTrue(inputSC_GeoTiff_GEC_tif + " not found", inputSC_GeoTiff_GEC_tif.exists());
+        assumeTrue(inputSC_GeoTiff_DGM_tif + " not found", TestData.checkAvailable(inputSC_GeoTiff_DGM_tif));
+        assumeTrue(inputSC_GeoTiff_GEC_tif + " not found", TestData.checkAvailable(inputSC_GeoTiff_GEC_tif));
     }
 
     public TestCosmoSkymedGDALReader() {
@@ -79,6 +83,7 @@ public class TestCosmoSkymedGDALReader extends ReaderTest {
         final ProductValidator validator = new ProductValidator(prod);
         validator.validateProduct();
         validator.validateMetadata();
+        assertLineTimeIntervalFromSceneHeight(prod);
         validator.validateBands(new String[]{"Amplitude_HH", "Intensity_HH"});
         validator.validateBandData();
     }
@@ -91,6 +96,7 @@ public class TestCosmoSkymedGDALReader extends ReaderTest {
         final ProductValidator validator = new ProductValidator(prod);
         validator.validateProduct();
         validator.validateMetadata();
+        assertLineTimeIntervalFromSceneHeight(prod);
         validator.validateBands(new String[]{"Amplitude_HH", "Intensity_HH"});
         validator.validateBandData();
     }
@@ -103,8 +109,22 @@ public class TestCosmoSkymedGDALReader extends ReaderTest {
         final ProductValidator validator = new ProductValidator(prod);
         validator.validateProduct();
         validator.validateMetadata();
+        assertLineTimeIntervalFromSceneHeight(prod);
         validator.validateBands(new String[]{"Amplitude_HH", "Intensity_HH"});
         validator.validateBandData();
+
+        // Review B9: a GEC is georeferenced by its GeoTIFF CRS (ModelTiepoint -67.339583, -9.066667, 1.1e-5 deg
+        // pixels), not by the scene-edge tie points, which were ~65 km off and mirrored. Asserted here rather than
+        // in a test of its own: every extra open of this 38363 x 40015 raster risks the fork's heap (GDAL reader).
+        final GeoCoding gc = prod.getSceneGeoCoding();
+        assertTrue(String.valueOf(gc), gc instanceof CrsGeoCoding);
+        final GeoPos ul = gc.getGeoPos(new PixelPos(0.5, 0.5), null);
+        assertEquals(-67.339583 + 0.5 * 1.1e-5, ul.getLon(), 1e-7);
+        assertEquals(-9.066667 - 0.5 * 1.1e-5, ul.getLat(), 1e-7);
+        final GeoPos lr = gc.getGeoPos(new PixelPos(prod.getSceneRasterWidth() - 0.5,
+                prod.getSceneRasterHeight() - 0.5), null);
+        assertEquals(-67.339583 + (prod.getSceneRasterWidth() - 0.5) * 1.1e-5, lr.getLon(), 1e-7);
+        assertEquals(-9.066667 - (prod.getSceneRasterHeight() - 0.5) * 1.1e-5, lr.getLat(), 1e-7);
     }
 
     @Test
@@ -115,6 +135,7 @@ public class TestCosmoSkymedGDALReader extends ReaderTest {
         final ProductValidator validator = new ProductValidator(prod);
         validator.validateProduct();
         validator.validateMetadata();
+        assertLineTimeIntervalFromSceneHeight(prod);
         validator.validateBands(new String[]{"Amplitude_HH", "Intensity_HH"});
         validator.validateBandData();
     }
@@ -127,19 +148,20 @@ public class TestCosmoSkymedGDALReader extends ReaderTest {
         final ProductValidator validator = new ProductValidator(prod);
         validator.validateProduct();
         validator.validateMetadata();
+        assertLineTimeIntervalFromSceneHeight(prod);
         validator.validateBands(new String[]{"Amplitude_HH", "Intensity_HH"});
         validator.validateBandData();
     }
 
     @Test
     public void testOpeningNG_GeoTiff_GEC_tif() throws Exception {
-        if (!inputNG_tif.exists())
-            return;
+        assumeTrue(TestData.checkAvailable(inputNG_tif));
         Product prod = testReader(inputNG_tif.toPath());
 
         final ProductValidator validator = new ProductValidator(prod);
         validator.validateProduct();
         validator.validateMetadata();
+        assertLineTimeIntervalFromSceneHeight(prod);
         validator.validateBands(new String[]{"Amplitude_HH", "Intensity_HH"});
     }
 
@@ -150,7 +172,7 @@ public class TestCosmoSkymedGDALReader extends ReaderTest {
     @Test
     @STTM("SNAP-4380")
     public void testGECGeoTiffsAreNotFlaggedTerrainCorrected() throws Exception {
-        assumeTrue(inputNG_tif + " not found", inputNG_tif.exists());
+        assumeTrue(inputNG_tif + " not found", TestData.checkAvailable(inputNG_tif));
         for (final File gec : new File[]{inputSM_GeoTiff_1C_tif, inputSC_GeoTiff_GEC_tif, inputNG_tif}) {
             final Product prod = testReader(gec.toPath());
             final MetadataElement absRoot = AbstractMetadata.getAbstractedMetadata(prod);
@@ -173,7 +195,7 @@ public class TestCosmoSkymedGDALReader extends ReaderTest {
     @Test
     @STTM("SNAP-4380")
     public void testGECGeoTiffsAreMapProjected() throws Exception {
-        assumeTrue(inputNG_tif + " not found", inputNG_tif.exists());
+        assumeTrue(inputNG_tif + " not found", TestData.checkAvailable(inputNG_tif));
         for (final File gec : new File[]{inputSM_GeoTiff_1C_tif, inputSC_GeoTiff_GEC_tif, inputNG_tif}) {
             final Product prod = testReader(gec.toPath());
             assertTrue(gec.getName(), InputProductValidator.isMapProjected(prod));
@@ -192,5 +214,15 @@ public class TestCosmoSkymedGDALReader extends ReaderTest {
     @After
     public void tearDown() throws IOException {
         close();
+    }
+
+    /** line_time_interval spans the scene's own height (was computed with the 99999-line NO_METADATA default). */
+    private static void assertLineTimeIntervalFromSceneHeight(final Product prod) {
+        final org.esa.snap.core.datamodel.MetadataElement abs =
+                org.esa.snap.engine_utilities.datamodel.AbstractMetadata.getAbstractedMetadata(prod);
+        final double first = abs.getAttributeUTC(org.esa.snap.engine_utilities.datamodel.AbstractMetadata.first_line_time).getMJD() * 86400.0;
+        final double last = abs.getAttributeUTC(org.esa.snap.engine_utilities.datamodel.AbstractMetadata.last_line_time).getMJD() * 86400.0;
+        final double lti = abs.getAttributeDouble(org.esa.snap.engine_utilities.datamodel.AbstractMetadata.line_time_interval);
+        org.junit.Assert.assertEquals((last - first) / (prod.getSceneRasterHeight() - 1), lti, Math.abs(lti) * 1e-6);
     }
 }

@@ -68,8 +68,15 @@ public class TestRCMProductReaderPlugIn {
             assertTrue(accepted.getName(), filter.accept(accepted));
         }
 
-        // product.xml is not a reader entry point and must not be offered
-        assertEquals(DecodeQualification.UNABLE, plugIn.getDecodeQualification(productXml));
+        // metadata/product.xml opened directly (drag-drop, gpt) is read from the product's manifest, so the RCM
+        // reader claims it rather than leaving it to the RS2 reader (review X4); the import dialog still offers
+        // only manifest.safe / zip, so "xml" must not become a filter extension
+        assertEquals(DecodeQualification.INTENDED, plugIn.getDecodeQualification(productXml));
         assertFalse(filter.accept(productXml));
+
+        // a product.xml outside an RCM product's metadata folder is not RCM's
+        final File stray = new File(tmp.newFolder("other", "metadata"), "product.xml");
+        assertTrue(stray.createNewFile());
+        assertEquals(DecodeQualification.UNABLE, plugIn.getDecodeQualification(stray));
     }
 }

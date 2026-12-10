@@ -16,6 +16,7 @@
 package eu.esa.sar.io.ceos.alos;
 
 import eu.esa.sar.io.ceos.CEOSProductReaderPlugIn;
+import org.esa.snap.engine_utilities.util.ZipUtils;
 import org.esa.snap.core.dataio.DecodeQualification;
 import org.esa.snap.core.dataio.ProductReader;
 
@@ -43,15 +44,21 @@ public class AlosPalsarProductReaderPlugIn extends CEOSProductReaderPlugIn {
     @Override
     protected DecodeQualification checkProductQualification(final Path path) {
         final String name = path.getFileName().toString().toUpperCase();
-        if(name.endsWith(".ZIP") && (name.startsWith("ALPSR") ||
-                (name.startsWith("ALOS") && !name.startsWith("ALOS2")) ||
-                (name.startsWith("AL1") && !name.startsWith("AL1_NESR_PSM")) )) {
-            return DecodeQualification.INTENDED;
+        if (name.endsWith(".ZIP")) {
+            if (name.startsWith("AL1") && !name.startsWith("AL1_NESR_PSM")) {
+                return DecodeQualification.INTENDED;
+            }
+            // an ALOS-1 PALSAR zip holds a VOL-ALP* volume; "ALOS*" alone also matched ALOS-4 zips (review X4)
+            if ((name.startsWith("ALPSR") || name.startsWith("ALOS"))
+                    && ZipUtils.findInZip(path.toFile(), "", "", "vol-alp") != null) {
+                return DecodeQualification.INTENDED;
+            }
+            return DecodeQualification.UNABLE;
         }
         for (String prefix : constants.getVolumeFilePrefix()) {
-            if (name.startsWith(prefix) && !name.contains("ALOS2")) {
+            if (name.startsWith(prefix) && !name.contains("ALOS2") && !name.contains("ALOS4")) {
                 final AlosPalsarProductReader reader = new AlosPalsarProductReader(this);
-                return reader.checkProductQualification(path);
+                return checkAndClose(reader, () -> reader.checkProductQualification(path));
             }
         }
         return DecodeQualification.UNABLE;

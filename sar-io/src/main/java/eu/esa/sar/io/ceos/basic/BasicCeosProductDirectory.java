@@ -72,11 +72,8 @@ class BasicCeosProductDirectory extends CEOSProductDirectory {
     protected void readProductDirectory() throws IOException, IllegalBinaryFormatException {
         readVolumeDirectoryFileStream();
 
-        leaderFile = new BasicCeosLeaderFile(getCEOSFile(constants.getLeaderFilePrefix())[0].imgInputStream);
-        final CeosFile[] trlFile = getCEOSFile(constants.getTrailerFilePrefix());
-        if (trlFile.length > 0) {
-            trailerFile = new BasicCeosTrailerFile(trlFile[0].imgInputStream);
-        }
+        leaderFile = readCEOSFile(constants.getLeaderFilePrefix(), BasicCeosLeaderFile::new);
+        trailerFile = readOptionalCEOSFile(constants.getTrailerFilePrefix(), BasicCeosTrailerFile::new); // none: no trailer
 
         BinaryRecord histogramRec = leaderFile.getHistogramRecord();
         if (histogramRec == null && trailerFile != null)
@@ -89,8 +86,9 @@ class BasicCeosProductDirectory extends CEOSProductDirectory {
                 final BasicCeosImageFile imgFile = new BasicCeosImageFile(imageFile.imgInputStream, histogramRec);
                 imgArray.add(imgFile);
             } catch (Exception e) {
-                e.printStackTrace();
-                // continue
+                // raise: a CEOS image file that cannot be read must not silently drop its bands (review X3)
+                throw closeOnFailure(ceosFiles, new IOException("Unable to read CEOS image file " + imageFile.fileName
+                        + ": " + e.getMessage(), e));
             }
         }
         imageFiles = imgArray.toArray(new BasicCeosImageFile[0]);
@@ -207,7 +205,7 @@ class BasicCeosProductDirectory extends CEOSProductDirectory {
     }
 
     public boolean isCeos() throws IOException {
-        return true;
+        return hasCeosVolumeDescriptor(); // was true for any VDF/VOL name (review X4)
     }
 
     @Override
@@ -217,7 +215,7 @@ class BasicCeosProductDirectory extends CEOSProductDirectory {
 
     @Override
     public void close() throws IOException {
-        for (int i = 0; i < imageFiles.length; i++) {
+        for (int i = 0; imageFiles != null && i < imageFiles.length; i++) { // null: open failed before the images
             imageFiles[i].close();
             imageFiles[i] = null;
         }

@@ -1,0 +1,37 @@
+{
+  "description": "NISAR L2 GSLC 20261119 ascending, frequencyA HH/HV complex64 on a north-up UTM grid (yCoordinates decreasing, xCoordinates increasing): row 0 = north, no flips. i = real, q = imag. Corners off: they fall in never-written chunks (fill), covered by nisar_gslc_fill.json (N6).",
+  "tolerance": 0,
+  "relativeTolerance": 0,
+  "points": {
+    "count": 24,
+    "seed": 31,
+    "avoidZero": "i_HH",
+    "corners": false
+  },
+  "bands": {
+    "i_HH": {
+      "source": "hdf5",
+      "file": "NISAR/NISAR_L2_PR_GSLC_036_034_A_019_4005_DHDH_A_20261119T130824_20261119T130859_P05036_N_F_J_001.h5",
+      "dataset": "/science/LSAR/GSLC/grids/frequencyA/HH",
+      "component": "real"
+    },
+    "q_HH": {
+      "source": "hdf5",
+      "file": "NISAR/NISAR_L2_PR_GSLC_036_034_A_019_4005_DHDH_A_20261119T130824_20261119T130859_P05036_N_F_J_001.h5",
+      "dataset": "/science/LSAR/GSLC/grids/frequencyA/HH",
+      "component": "imag"
+    },
+    "i_HV": {
+      "source": "hdf5",
+      "file": "NISAR/NISAR_L2_PR_GSLC_036_034_A_019_4005_DHDH_A_20261119T130824_20261119T130859_P05036_N_F_J_001.h5",
+      "dataset": "/science/LSAR/GSLC/grids/frequencyA/HV",
+      "component": "real"
+    },
+    "q_HV": {
+      "source": "hdf5",
+      "file": "NISAR/NISAR_L2_PR_GSLC_036_034_A_019_4005_DHDH_A_20261119T130824_20261119T130859_P05036_N_F_J_001.h5",
+      "dataset": "/science/LSAR/GSLC/grids/frequencyA/HV",
+      "component": "imag"
+    }
+  }
+}

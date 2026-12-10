@@ -101,9 +101,16 @@ public class CosmoSkymedCalibrator extends BaseCalibrator implements Calibrator 
             if (productType.equals("SCS_U"))
                 throw new OperatorException(productType + " calibration is not supported");
 
+            if (origMetadataRoot.getElement("Global_Attributes") == null) {
+                // the GeoTIFF reader (attribs.xml, element HDF5Attributes) has no reference slant range, exponent or
+                // incidence angle, which this calibration needs: refused instead of an NPE (IO review)
+                throw new OperatorException("Calibration of COSMO-SkyMed GeoTIFF products is not supported: they"
+                        + " carry no reference slant range or incidence angle");
+            }
             getCalibrationFlags();
 
             getCalibrationFactors();
+            checkReferenceValues();
 
             getSampleType();
 
@@ -158,6 +165,36 @@ public class CosmoSkymedCalibrator extends BaseCalibrator implements Calibrator 
         if (!constantCompFlag) {
             applyConstantCorrection = true;
         }
+    }
+
+    /**
+     * The first-generation formula needs the reference slant range, exponent and incidence angle and the rescaling
+     * factor. Second-generation (CSG) products carry none of them at the root: the reader leaves NO_METADATA (99999),
+     * and the range spreading term became 99999^199998 = Inf on every pixel (IO review). Refused until CSG
+     * calibration is implemented from its product specification.
+     */
+    private void checkReferenceValues() {
+        final java.util.List<String> missing = new java.util.ArrayList<>();
+        if (applyRangeSpreadingLossCorrection && (isMissing(referenceSlantRange) || isMissing(referenceSlantRangeExp))) {
+            missing.add("reference slant range");
+        }
+        if (applyIncidenceAngleCorrection && isMissing(absRoot.getAttributeDouble(AbstractMetadata.ref_inc_angle))) {
+            missing.add("reference incidence angle");
+        }
+        if (isMissing(rescalingFactor) || rescalingFactor == 0.0) {
+            missing.add("rescaling factor");
+        }
+        if (calibrationFactor.isEmpty()) {
+            missing.add("calibration constant");
+        }
+        if (!missing.isEmpty()) {
+            throw new OperatorException("COSMO-SkyMed calibration is not supported for this product (COSMO-SkyMed"
+                    + " Second Generation?): no " + String.join(", ", missing));
+        }
+    }
+
+    private static boolean isMissing(final double value) {
+        return value == AbstractMetadata.NO_METADATA || Double.isNaN(value);
     }
 
     /**

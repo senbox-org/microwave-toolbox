@@ -41,7 +41,7 @@ public class StriXProductReaderPlugIn extends CEOSProductReaderPlugIn {
             for (String prefix : constants.getVolumeFilePrefix()) {
                 if (name.startsWith(prefix)) {
                     final StriXProductReader reader = new StriXProductReader(this);
-                    return reader.checkProductQualification(path);
+                    return checkAndClose(reader, () -> reader.checkProductQualification(path));
                 }
             }
         }

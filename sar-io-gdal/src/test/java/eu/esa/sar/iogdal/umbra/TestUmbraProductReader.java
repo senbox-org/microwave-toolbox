@@ -47,7 +47,7 @@ public class TestUmbraProductReader extends ReaderTest {
     @Before
     public void setUp() {
         // If the file does not exist: the test will be ignored
-        assumeTrue(inputSmallMetadata + " not found", inputSmallMetadata.exists());
+        assumeTrue(inputSmallMetadata + " not found", TestData.checkAvailable(inputSmallMetadata));
     }
 
     public TestUmbraProductReader() {
@@ -103,6 +103,9 @@ public class TestUmbraProductReader extends ReaderTest {
             assertEquals(9799.999, abs.getAttributeDouble(AbstractMetadata.radar_frequency), 1e-3);
             assertEquals("GEC", prod.getProductType());
             assertTrue(prod.getSceneGeoCoding() instanceof CrsGeoCoding);
+            // spacing is the GeoTIFF pixel (ModelTransformation 0.0692 m, UTM 17N), not the JSON resolution
+            assertEquals(0.0692, abs.getAttributeDouble(AbstractMetadata.range_spacing), 1e-3);
+            assertEquals(0.0692, abs.getAttributeDouble(AbstractMetadata.azimuth_spacing), 1e-3);
         } finally {
             prod.dispose();
         }

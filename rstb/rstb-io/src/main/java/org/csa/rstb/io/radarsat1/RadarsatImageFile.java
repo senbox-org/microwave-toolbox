@@ -52,7 +52,7 @@ class RadarsatImageFile extends CEOSImageFile {
 
         _imageRecordLength = imageRecords[0].getRecordLength();
         startPosImageRecords = imageRecords[0].getStartPos();
-        imageHeaderLength = imageFDR.getAttributeInt("Number of bytes of prefix data per record");
+        imageHeaderLength = imageDataOffset();
     }
 
     protected BinaryRecord createNewImageRecord(final int line) throws IOException {

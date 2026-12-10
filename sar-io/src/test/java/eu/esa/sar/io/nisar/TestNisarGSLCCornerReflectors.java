@@ -116,7 +116,7 @@ public class TestNisarGSLCCornerReflectors {
     @Test
     @STTM("SNAP-4384")
     public void dualFrequencyGslcOpensWithFrequencyBSuffix() throws Exception {
-        assumeTrue(GSLC + " not found", GSLC.exists());
+        assumeTrue(GSLC + " not found", TestData.checkAvailable(GSLC));
         product = new NisarProductReaderPlugIn().createReaderInstance().readProductNodes(GSLC, null);
         for (String name : new String[]{"i_HH", "q_HH", "Intensity_HH", "i_HV", "q_HV",
                 "i_HH_S", "q_HH_S", "Intensity_HH_S", "i_HV_S", "q_HV_S"}) {
@@ -153,7 +153,7 @@ public class TestNisarGSLCCornerReflectors {
      * @param maxMeanErrorM largest horizontal mean error, metres
      */
     private void checkReflectors(final String suffix, final double maxErrorM, final double maxMeanErrorM) throws Exception {
-        assumeTrue(GSLC + " not found", GSLC.exists());
+        assumeTrue(GSLC + " not found", TestData.checkAvailable(GSLC));
         product = new NisarProductReaderPlugIn().createReaderInstance().readProductNodes(GSLC, null);
 
         final Band i = product.getBand("i_HH" + suffix), q = product.getBand("q_HH" + suffix);

@@ -33,7 +33,6 @@ import org.esa.snap.engine_utilities.gpf.ReaderUtils;
 import org.jdom2.Element;
 import org.jlinda.core.Orbit;
 import org.jlinda.core.Point;
-import org.jlinda.core.utils.DateUtils;
 
 import org.ejml.data.DMatrixRMaj;
 import org.ejml.dense.row.CommonOps_DDRM;
@@ -282,8 +281,6 @@ public class Gaofen3ProductDirectory extends XMLProductDirectory  {
             final MetadataElement absRoot = AbstractMetadata.getAbstractedMetadata(product);
             final String firstLineTimeString = absRoot.getAttributeString(AbstractMetadata.first_line_time);
             final ProductData.UTC firstLineTimeUtc = AbstractMetadata.parseUTC(firstLineTimeString);
-            final double firstLineTimeSec = DateUtils.dateTimeToSecOfDay(firstLineTimeUtc.toString());
-
             // Make smoothed state vector interpolator (using Orbit-class/polynomial interpolation):
             final int nStateVectors = svecElems.length;
             final int polyOrder = Math.min(nStateVectors - 2, 5);
@@ -296,7 +293,9 @@ public class Gaofen3ProductDirectory extends XMLProductDirectory  {
             double[] zPosInterp = new double[nInterpStateVectors];
 
             for (int i = 0; i < nInterpStateVectors; i++) {
-                timeInterp[i] = DateUtils.dateTimeToSecOfDay(svecElems[i * step].getAttributeString("TimeStamp"));
+                // orbit time axis: seconds since the first line (review 2h: seconds of day wrapped at midnight)
+                timeInterp[i] = secondsSince(firstLineTimeUtc,
+                        ReaderUtils.getTime(svecElems[i * step], "TimeStamp", standardDateFormat));
                 xPosInterp[i] = svecElems[i * step].getAttributeDouble("xPosition");
                 yPosInterp[i] = svecElems[i * step].getAttributeDouble("yPosition");
                 zPosInterp[i] = svecElems[i * step].getAttributeDouble("zPosition");
@@ -305,6 +304,13 @@ public class Gaofen3ProductDirectory extends XMLProductDirectory  {
         }
 
         return polyOrbit;
+    }
+
+    /** t - ref in seconds, exact to the microsecond (no double MJD round-off, no wrap at midnight). */
+    static double secondsSince(final ProductData.UTC ref, final ProductData.UTC t) {
+        return (t.getDaysFraction() - ref.getDaysFraction()) * Constants.secondsInDay
+                + (t.getSecondsFraction() - ref.getSecondsFraction())
+                + (t.getMicroSecondsFraction() - ref.getMicroSecondsFraction()) * 1e-6;
     }
 
     private static int argMin(double[] a) {
@@ -352,6 +358,8 @@ public class Gaofen3ProductDirectory extends XMLProductDirectory  {
 
         // Make smoothed state vector interpolator (using Orbit-class/polynomial interpolation):
         final Orbit orbit = getPolyOrbit(product);
+        final ProductData.UTC firstLineTimeUtc = AbstractMetadata.parseUTC(
+                absRoot.getAttributeString(AbstractMetadata.first_line_time));
 
         // Generate new state vectors by interpolation:
         final double mjdFirstSV = ReaderUtils.getTime(svecElems[0],
@@ -364,7 +372,7 @@ public class Gaofen3ProductDirectory extends XMLProductDirectory  {
 
         for (int i = 0; i < nStateVectorsFinal; i++) {
             final ProductData.UTC utcTime = new ProductData.UTC(mjdFirstSV+i*mjdTimeStep);
-            final double azTime = DateUtils.dateTimeToSecOfDay(utcTime.toString());
+            final double azTime = secondsSince(firstLineTimeUtc, utcTime);
             final Point pos = orbit.getXYZ(azTime);
             final Point vel = orbit.getXYZDot(azTime);
             stateVectorsFinal[i] = new OrbitStateVector(
@@ -391,7 +399,6 @@ public class Gaofen3ProductDirectory extends XMLProductDirectory  {
         final String firstLineTimeString = absRoot.getAttributeString(AbstractMetadata.first_line_time);
         final ProductData.UTC firstLineTimeUtc = AbstractMetadata.parseUTC(firstLineTimeString);
         final double firstLineTimeMjd = firstLineTimeUtc.getMJD();
-        final double firstLineTimeSec = DateUtils.dateTimeToSecOfDay(firstLineTimeUtc.toString());
         final double lineTimeIntervalInSecs = absRoot.getAttributeDouble(AbstractMetadata.line_time_interval);
         final double lineTimeIntervalInDays = lineTimeIntervalInSecs/Constants.secondsInDay;
         final double rangeSpacing = absRoot.getAttributeDouble(AbstractMetadata.range_spacing);
@@ -427,7 +434,7 @@ public class Gaofen3ProductDirectory extends XMLProductDirectory  {
         for (int i = 0; i < nsv; i++) { // Loop over azimuth:
             double iy = yArr[i];  // Image index in azimuth
             double azTimeMjd = firstLineTimeMjd + iy*lineTimeIntervalInDays;
-            double azTimeSec = firstLineTimeSec + iy*lineTimeIntervalInSecs;
+            double azTimeSec = iy*lineTimeIntervalInSecs; // seconds since the first line
 
             final Point pos = orbit.getXYZ(azTimeSec);
             final Point vel = orbit.getXYZDot(azTimeSec);
@@ -704,14 +711,18 @@ public class Gaofen3ProductDirectory extends XMLProductDirectory  {
                 ImageInputStream imgStream = null;
                 if(!productDir.isCompressed()) {
                     File file = productDir.getFile(imgPath);
+                    if (file.length() == 0) {
+                        throw new IOException("Product is corrupt or incomplete: " + imgPath + " is empty"); // was skipped or failed obscurely
+                    }
                     imgStream = new FileImageInputStream(file);
                 } else {
                     final Dimension bandDimensions = new Dimension(width, height);
                     final InputStream inStream = getInputStream(imgPath);
                     if (inStream.available() > 0) {
-                        imgStream = ImageIOFile.createImageInputStream(inStream, bandDimensions);
+                        imgStream = checkImageExtent(ImageIOFile.createImageInputStream(inStream, bandDimensions), imgPath);
                     } else {
                         inStream.close();
+                        throw new IOException("Product is corrupt or incomplete: " + imgPath + " is empty"); // was skipped: the band went missing
                     }
                 }
                 if(imgStream != null) {
@@ -719,8 +730,13 @@ public class Gaofen3ProductDirectory extends XMLProductDirectory  {
                             1, 1, ProductData.TYPE_INT32, productInputFile);
                     bandImageFileMap.put(img.getName(), img);
 
+                    // one band product is kept: dispose the one it replaces, which held its TIFF open (review X6)
                     ProductReader reader = geoTiffPlugIn.createReaderInstance();
+                    final Product previous = bandProduct;
                     bandProduct = reader.readProductNodes(productDir.getFile(imgPath), null);
+                    if (previous != null) {
+                        previous.dispose();
+                    }
                 }
             } catch (Exception e) {
                 throw new IOException("Unable to read image file " + imgPath + ": " + e.getMessage(), e);
@@ -1033,7 +1049,6 @@ public class Gaofen3ProductDirectory extends XMLProductDirectory  {
         final String firstLineTimeString = absRoot.getAttributeString(AbstractMetadata.first_line_time);
         final ProductData.UTC firstLineTimeUtc = AbstractMetadata.parseUTC(firstLineTimeString);
         final double firstLineTimeMjd = firstLineTimeUtc.getMJD();
-        final double firstLineTimeSec = DateUtils.dateTimeToSecOfDay(firstLineTimeUtc.toString());
 
         final double lineTimeIntervalInSecs = absRoot.getAttributeDouble(AbstractMetadata.line_time_interval);
         final double lineTimeIntervalInDays = lineTimeIntervalInSecs/Constants.secondsInDay;
@@ -1048,7 +1063,7 @@ public class Gaofen3ProductDirectory extends XMLProductDirectory  {
         final Orbit orbit = getPolyOrbit(product);
         final OrbitStateVector[] stateVectors = new OrbitStateVector[height];
         for (int i = 0; i < height; i++) {
-            double azTimeSec = firstLineTimeSec + i*lineTimeIntervalInSecs;
+            double azTimeSec = i*lineTimeIntervalInSecs; // seconds since the first line
             double azTimeMjd = firstLineTimeMjd + i*lineTimeIntervalInDays;
             final ProductData.UTC utcTime = new ProductData.UTC(azTimeMjd);
             final Point pos = orbit.getXYZ(azTimeSec);

@@ -72,7 +72,6 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.logging.Level;
 
 import static eu.esa.snap.core.dataio.CfConstants.TITLE;
 import static eu.esa.snap.core.dataio.CfConstants.UNITS;
@@ -107,7 +106,8 @@ public abstract class NisarSubReader implements CacheDataProvider {
     public static boolean USE_PRODUCT_CACHE =
             Boolean.parseBoolean(System.getProperty("nisar.useProductCache", "true"));
 
-    private ProductCache productCache;
+    // volatile: close() runs on the closing thread while JAI tile threads may still be reading (review X6)
+    private volatile ProductCache productCache;
 
     private static class StripData {
         final float[] real;
@@ -131,20 +131,43 @@ public abstract class NisarSubReader implements CacheDataProvider {
         }
     };
     protected final DateFormat standardDateFormat = ProductData.UTC.createDateFormat("yyyy-MM-dd HH:mm:ss");
-    protected NetcdfFile netcdfFile = null;
+    protected volatile NetcdfFile netcdfFile = null;
     protected Product product = null;
     protected String productType;
     protected boolean isComplex = true;
 
+    /** The open file, to lock on for a read; "Product closed" (was an NPE on the nulled field) after close(). */
+    private NetcdfFile openFile() throws IOException {
+        final NetcdfFile file = netcdfFile;
+        if (file == null) {
+            throw new IOException("Product closed");
+        }
+        return file;
+    }
+
+    private void ensureOpen() throws IOException {
+        if (netcdfFile == null) {
+            throw new IOException("Product closed");
+        }
+    }
+
     public void close() throws IOException {
-        if (productCache != null) {
-            CacheManager.getInstance().remove(productCache);
-            productCache = null;
+        synchronized (stripCache) {
+            stripCache.clear(); // served decoded strips after close
+        }
+        final ProductCache cache = productCache;
+        productCache = null;
+        if (cache != null) {
+            CacheManager.getInstance().remove(cache);
         }
         bandNameToVariable.clear();
-        if (netcdfFile != null) {
-            netcdfFile.close();
-            netcdfFile = null;
+        final NetcdfFile file = netcdfFile;
+        if (file != null) {
+            // reads lock on the file: a read in flight completes before the file is closed under it (review X6)
+            synchronized (file) {
+                netcdfFile = null;
+                file.close();
+            }
         }
     }
 
@@ -973,7 +996,7 @@ public abstract class NisarSubReader implements CacheDataProvider {
      * heights. The grids list positions for a set of heights from below the ellipsoid (-500 m) upwards;
      * the first layer is up to hundreds of metres from the ellipsoid position.
      */
-    private static int ellipsoidLayer(final Group grid) {
+    private static int ellipsoidLayer(final Group grid) throws IOException {
         try {
             final Variable heights = grid.findVariable("heightAboveEllipsoid");
             if (heights == null || heights.getRank() != 1) {
@@ -988,15 +1011,46 @@ public abstract class NisarSubReader implements CacheDataProvider {
             }
             return best;
         } catch (IOException e) {
-            SystemUtils.LOG.warning("NISAR: cannot read the geolocation grid heights (" + e.getMessage()
-                    + "); using its first layer, which can be hundreds of metres off the ellipsoid");
-            return 0;
+            // raise: the first layer can be hundreds of metres off the ellipsoid (review 3b)
+            throw new IOException("NISAR: cannot read the geolocation grid heights: " + e.getMessage(), e);
         }
     }
 
     private static class Grids {
         TiePointGrid latGrid;
         TiePointGrid lonGrid;
+    }
+
+    /** Projected (x, y) pairs in EPSG {@code epsg} to WGS84 latitude / longitude. */
+    static void projectedToLatLon(final int epsg, final double[] xy, final float[] lat, final float[] lon)
+            throws IOException {
+        try {
+            final org.opengis.referencing.crs.CoordinateReferenceSystem crs =
+                    org.geotools.referencing.CRS.decode("EPSG:" + epsg, true); // longitude/easting first
+            final org.opengis.referencing.operation.MathTransform toWgs84 = org.geotools.referencing.CRS.findMathTransform(
+                    crs, org.geotools.referencing.crs.DefaultGeographicCRS.WGS84, true);
+            final double[] lonLat = new double[xy.length];
+            toWgs84.transform(xy, 0, lonLat, 0, xy.length / 2);
+            for (int i = 0; i < lat.length; i++) {
+                lon[i] = (float) lonLat[2 * i];
+                lat[i] = (float) lonLat[2 * i + 1];
+            }
+        } catch (Exception e) {
+            throw new IOException("NISAR: cannot transform EPSG:" + epsg + " coordinates to latitude/longitude: "
+                    + e.getMessage(), e);
+        }
+    }
+
+    private static Grids toGrids(final int gridWidth, final int gridHeight, final double subSamplingX,
+                                 final double subSamplingY, final float[] lat, final float[] lon) {
+        final Grids grids = new Grids();
+        grids.latGrid = new TiePointGrid("latitude", gridWidth, gridHeight, 0.5f, 0.5f,
+                subSamplingX, subSamplingY, lat);
+        grids.latGrid.setUnit(Unit.DEGREES);
+        grids.lonGrid = new TiePointGrid("longitude", gridWidth, gridHeight, 0.5f, 0.5f,
+                subSamplingX, subSamplingY, lon, TiePointGrid.DISCONT_AT_180);
+        grids.lonGrid.setUnit(Unit.DEGREES);
+        return grids;
     }
 
     private Grids createTiePointGridFromUTM(final int epsg, final Variable varX, final Variable varY) throws IOException {
@@ -1021,8 +1075,14 @@ public abstract class NisarSubReader implements CacheDataProvider {
 
         String epsgName = EPSGCodes.getInstance().getName(epsg);
         if(epsgName == null || !epsgName.contains("UTM")) {
-            SystemUtils.LOG.warning("EPSG " + epsg + " is not a recognized UTM projection, skipping geocoding");
-            return null;
+            // not UTM (polar stereographic L1 products): transform with GeoTools (was: no geocoding, review 3b)
+            final double[] xy = new double[2 * length];
+            for (int i = 0; i < length; ++i) {
+                xy[2 * i] = easting[i];
+                xy[2 * i + 1] = northing[i];
+            }
+            projectedToLatLon(epsg, xy, latTiePoints, lonTiePoints);
+            return toGrids(gridWidth, gridHeight, subSamplingX, subSamplingY, latTiePoints, lonTiePoints);
         }
         String zone = epsgName.substring(epsgName.lastIndexOf("_") + 1);
         String row = "N";
@@ -1248,8 +1308,9 @@ public abstract class NisarSubReader implements CacheDataProvider {
                     }
 
                     if(epsg == 0) {
-                        SystemUtils.LOG.warning("No EPSG code found for projected coordinates");
-                        return;
+                        // was a warning and a product without geocoding (review 3b)
+                        throw new IOException("NISAR: projected grid coordinates in " + gridGroup.getFullName()
+                                + " but no EPSG code");
                     }
 
                     Grids grids;
@@ -1268,7 +1329,6 @@ public abstract class NisarSubReader implements CacheDataProvider {
                     } else {
                         grids = createTiePointGridFromUTM(epsg, coordXVar, coordYVar);
                     }
-                    if(grids == null) return;
                     latGrid = grids.latGrid;
                     lonGrid = grids.lonGrid;
                 } else {
@@ -1302,8 +1362,8 @@ public abstract class NisarSubReader implements CacheDataProvider {
                 }
             }
         } catch (Exception e) {
-            SystemUtils.LOG.log(Level.SEVERE, "NISAR: error creating the geocoding: " + e
-                    + "; bands without their own geocoding are geolocated as the scene", e);
+            // raise: the product opened without geocoding and only a log line said why (review 3b)
+            throw new IOException("NISAR: error creating the geocoding: " + e.getMessage(), e);
         }
     }
 
@@ -1660,9 +1720,16 @@ public abstract class NisarSubReader implements CacheDataProvider {
                 }
             }
         } else {
-            // For non-UTM projections, log warning and skip geocoding
-            SystemUtils.LOG.warning("EPSG " + epsg + " is not a UTM projection, geocoding may be inaccurate");
-            return null;
+            // polar stereographic (EPSG 3413/3031: L1 products over the poles) and any other projection: transform with
+            // GeoTools; the products used to open silently without geocoding (review 3b)
+            final double[] xy = new double[2 * length];
+            for (int j = 0; j < gridHeight; ++j) {
+                for (int i = 0; i < gridWidth; ++i) {
+                    xy[2 * (j * gridWidth + i)] = xValues[i];
+                    xy[2 * (j * gridWidth + i) + 1] = yValues[j];
+                }
+            }
+            projectedToLatLon(epsg, xy, latTiePoints, lonTiePoints);
         }
 
         Grids grids = new Grids();
@@ -1888,7 +1955,7 @@ public abstract class NisarSubReader implements CacheDataProvider {
         return NisarXConstants.DETECTED;
     }
 
-    protected void addOrbitStateVectors(final MetadataElement absRoot) {
+    protected void addOrbitStateVectors(final MetadataElement absRoot) throws IOException {
 
         try {
             // Find orbit group: science/[LSAR|SSAR]/[productType]/metadata/orbit
@@ -2006,8 +2073,9 @@ public abstract class NisarSubReader implements CacheDataProvider {
             }
 
         } catch (Exception e) {
-            SystemUtils.LOG.log(java.util.logging.Level.SEVERE,
-                    "Error reading NISAR orbit state vectors: " + e.getMessage(), e);
+            // raise: an orbit that is present but unreadable left a partial or empty state-vector list behind a log
+            // line (review 3b); a product without an orbit group still opens (returns above)
+            throw new IOException("Error reading NISAR orbit state vectors: " + e.getMessage(), e);
         }
     }
 
@@ -2115,6 +2183,24 @@ public abstract class NisarSubReader implements CacheDataProvider {
             }
         }
 
+        // The LUT holds Doppler values (Hz) on its own slant-range axis; SNAP's dop_coef are polynomial coefficients
+        // in (two-way slant-range time - slant_range_time) seconds. Fit one polynomial per LUT row (review 2d: the
+        // values themselves were written as coefficients, and slant_range_time was the image's first pixel).
+        Variable rangeAxis = freqParams.findVariable("slantRange");
+        if (rangeAxis == null) rangeAxis = paramsGroup.findVariable("slantRange");
+        if (rangeAxis == null || rangeAxis.getSize() != numRange) {
+            SystemUtils.LOG.warning("NISAR Doppler: no slant-range axis of length " + numRange
+                    + " next to dopplerCentroid; Doppler not set");
+            return false;
+        }
+        final double[] rangeM = (double[]) rangeAxis.read().get1DJavaArray(DataType.DOUBLE);
+        final double tauRef = 2.0 * rangeM[numRange / 2] / 299792458.0;
+        final double[] tau = new double[numRange];
+        for (int r = 0; r < numRange; r++) {
+            tau[r] = 2.0 * rangeM[r] / 299792458.0 - tauRef;
+        }
+        final int degree = Math.min(DOPPLER_FIT_DEGREE, numRange - 1);
+
         for (int t = 0; t < numTime; t++) {
             final MetadataElement dopplerListElem =
                     new MetadataElement(AbstractMetadata.dop_coef_list + '.' + (t + 1));
@@ -2127,20 +2213,62 @@ public abstract class NisarSubReader implements CacheDataProvider {
                     AbstractMetadata.slant_range_time,
                     ProductData.TYPE_FLOAT64, "ns", "Slant Range Time");
             AbstractMetadata.setAttribute(dopplerListElem,
-                    AbstractMetadata.slant_range_time, srtRefNs);
+                    AbstractMetadata.slant_range_time, tauRef * 1.0e9);
 
-            final int rowBase = t * numRange;
-            for (int r = 0; r < numRange; r++) {
+            final double[] row = Arrays.copyOfRange(allValues, t * numRange, (t + 1) * numRange);
+            final double[] coeffs = fitPolynomial(tau, row, degree);
+            for (int j = 0; j < coeffs.length; j++) {
                 final MetadataElement coefElem =
-                        new MetadataElement(AbstractMetadata.coefficient + '.' + (r + 1));
+                        new MetadataElement(AbstractMetadata.coefficient + '.' + (j + 1));
                 dopplerListElem.addElement(coefElem);
                 AbstractMetadata.addAbstractedAttribute(coefElem, AbstractMetadata.dop_coef,
                         ProductData.TYPE_FLOAT64, "", "Doppler Centroid Coefficient");
-                AbstractMetadata.setAttribute(coefElem, AbstractMetadata.dop_coef,
-                        allValues[rowBase + r]);
+                AbstractMetadata.setAttribute(coefElem, AbstractMetadata.dop_coef, coeffs[j]);
             }
         }
         return numTime > 0;
+    }
+
+    static final int DOPPLER_FIT_DEGREE = 3;
+
+    /**
+     * Least-squares polynomial c[0] + c[1] x + ... + c[degree] x^degree through (x, y). The fit is done on x scaled
+     * to [-1, 1] (normal equations stay well conditioned for x ~ 1e-4 s) and the coefficients are scaled back.
+     */
+    static double[] fitPolynomial(final double[] x, final double[] y, final int degree) {
+        final int n = degree + 1;
+        double scale = 0;
+        for (double v : x) scale = Math.max(scale, Math.abs(v));
+        if (scale == 0) scale = 1;
+        final double[][] a = new double[n][n + 1];
+        for (int i = 0; i < x.length; i++) {
+            if (Double.isNaN(y[i])) continue;
+            final double u = x[i] / scale;
+            final double[] pw = new double[2 * n - 1];
+            pw[0] = 1;
+            for (int k = 1; k < pw.length; k++) pw[k] = pw[k - 1] * u;
+            for (int r = 0; r < n; r++) {
+                for (int c = 0; c < n; c++) a[r][c] += pw[r + c];
+                a[r][n] += pw[r] * y[i];
+            }
+        }
+        for (int col = 0; col < n; col++) { // Gauss-Jordan with partial pivoting
+            int piv = col;
+            for (int r = col + 1; r < n; r++) if (Math.abs(a[r][col]) > Math.abs(a[piv][col])) piv = r;
+            final double[] tmp = a[col]; a[col] = a[piv]; a[piv] = tmp;
+            for (int r = 0; r < n; r++) {
+                if (r == col || a[col][col] == 0) continue;
+                final double f = a[r][col] / a[col][col];
+                for (int c = col; c <= n; c++) a[r][c] -= f * a[col][c];
+            }
+        }
+        final double[] coeffs = new double[n];
+        double s = 1;
+        for (int j = 0; j < n; j++) {
+            coeffs[j] = (a[j][j] == 0 ? 0 : a[j][n] / a[j][j]) / s;
+            s *= scale;
+        }
+        return coeffs;
     }
 
     private static ProductData.UTC sampleAzimuthTime(final ProductData.UTC epoch,
@@ -2229,7 +2357,8 @@ public abstract class NisarSubReader implements CacheDataProvider {
 
         final Array array;
         try {
-            synchronized (netcdfFile) {
+            synchronized (openFile()) {
+                ensureOpen(); // a read waiting on the lock may get it after close()
                 array = variable.read(tileRanges);
             }
         } catch (InvalidRangeException e) {
@@ -2259,7 +2388,11 @@ public abstract class NisarSubReader implements CacheDataProvider {
         final int[] offsets = new int[]{y, x};
         final int[] shapes = new int[]{h, w};
         final DataBuffer target = new DataBuffer(destBuffer, offsets, shapes);
-        productCache.read(bandName, offsets, shapes, target);
+        final ProductCache cache = productCache;
+        if (cache == null) {
+            throw new IOException("Product closed: cannot read " + bandName); // was an NPE after close (review X6)
+        }
+        cache.read(bandName, offsets, shapes, target);
     }
 
     // --- CacheDataProvider implementation ---
@@ -2325,7 +2458,8 @@ public abstract class NisarSubReader implements CacheDataProvider {
             readStructureCacheBlock(variable, variableName, offsets, shapes, numPixels, targetData);
         } else {
             final Array rawBuffer;
-            synchronized (netcdfFile) {
+            synchronized (openFile()) {
+                ensureOpen(); // a read waiting on the lock may get it after close()
                 try {
                     rawBuffer = variable.read(offsets, shapes);
                 } catch (InvalidRangeException e) {
@@ -2359,10 +2493,11 @@ public abstract class NisarSubReader implements CacheDataProvider {
                 tileRanges.add(new Range(colStart, colStart + tileWidth - 1));
 
                 final ArrayStructure structArray;
-                synchronized (netcdfFile) {
+                synchronized (openFile()) {
+                    ensureOpen(); // a read waiting on the lock may get it after close()
                     structArray = (ArrayStructure) variable.read(tileRanges);
                 }
-                extractStructureComponent(structArray, wantImag, result, 0, numPixels);
+                extractStructureComponent(structArray, wantImag, result, 0, numPixels, complexZeroIsFill());
             } else if (variable instanceof ucar.nc2.Structure) {
                 // rank-0 fallback: read each tile row separately so we don't wrap past
                 // column tileWidth into the next row's pixels when tileWidth < sceneRasterWidth.
@@ -2370,11 +2505,12 @@ public abstract class NisarSubReader implements CacheDataProvider {
                 final Band band = product.getBand(bandName);
                 final int sceneWidth = band != null ? band.getRasterWidth() : product.getSceneRasterWidth();
                 final ucar.nc2.Structure struct = (ucar.nc2.Structure) variable;
-                synchronized (netcdfFile) {
+                synchronized (openFile()) {
+                    ensureOpen(); // a read waiting on the lock may get it after close()
                     for (int r = 0; r < tileHeight; r++) {
-                        final int rowStartLinear = (rowStart + r) * sceneWidth + colStart;
+                        final int rowStartLinear = linearIndex((long) (rowStart + r) * sceneWidth + colStart, bandName);
                         final ArrayStructure rowArray = struct.readStructure(rowStartLinear, tileWidth);
-                        extractStructureComponent(rowArray, wantImag, result, r * tileWidth, tileWidth);
+                        extractStructureComponent(rowArray, wantImag, result, r * tileWidth, tileWidth, complexZeroIsFill());
                     }
                 }
             } else {
@@ -2389,7 +2525,7 @@ public abstract class NisarSubReader implements CacheDataProvider {
     }
 
     private static void extractStructureComponent(ArrayStructure structArray, boolean wantImag,
-                                                  float[] dest, int destOffset, int count) {
+                                                  float[] dest, int destOffset, int count, boolean zeroIsFill) {
         if (structArray instanceof ArrayStructureBB) {
             final ArrayStructureBB bbArray = (ArrayStructureBB) structArray;
             final ByteBuffer bb = bbArray.getByteBuffer();
@@ -2402,21 +2538,27 @@ public abstract class NisarSubReader implements CacheDataProvider {
             final int imagOffset = offsets[1];
 
             decodeComplexBuffer(bb, elementSize, realOffset, imagOffset, count,
-                    wantImag ? null : dest, wantImag ? dest : null, destOffset);
+                    wantImag ? null : dest, wantImag ? dest : null, destOffset, zeroIsFill);
         } else {
             final StructureMembers members = structArray.getStructureMembers();
-            StructureMembers.Member targetMember = null;
+            StructureMembers.Member realMember = null, imagMember = null;
             for (StructureMembers.Member m : members.getMembers()) {
                 final String n = m.getName().toLowerCase();
-                if (!wantImag && (n.equals("r") || n.equals("real") || n.endsWith("_r"))) {
-                    targetMember = m;
-                } else if (wantImag && (n.equals("i") || n.equals("imag") || n.equals("imaginary") || n.endsWith("_i"))) {
-                    targetMember = m;
+                if (n.equals("r") || n.equals("real") || n.endsWith("_r")) {
+                    realMember = m;
+                } else if (n.equals("i") || n.equals("imag") || n.equals("imaginary") || n.endsWith("_i")) {
+                    imagMember = m;
                 }
             }
+            final StructureMembers.Member targetMember = wantImag ? imagMember : realMember;
             if (targetMember != null) {
                 for (int idx = 0; idx < count; idx++) {
-                    dest[destOffset + idx] = structArray.getScalarFloat(idx, targetMember);
+                    float v = structArray.getScalarFloat(idx, targetMember);
+                    if (zeroIsFill && v == 0f && realMember != null && imagMember != null
+                            && structArray.getScalarFloat(idx, wantImag ? realMember : imagMember) == 0f) {
+                        v = Float.NaN;
+                    }
+                    dest[destOffset + idx] = v;
                 }
             }
         }
@@ -2476,26 +2618,41 @@ public abstract class NisarSubReader implements CacheDataProvider {
      */
     private static void decodeComplexBuffer(ByteBuffer bb, int elementSize,
                                             int realOffset, int imagOffset, int count,
-                                            float[] realArr, float[] imagArr, int destOffset) {
+                                            float[] realArr, float[] imagArr, int destOffset,
+                                            boolean zeroIsFill) {
         if (elementSize <= 0) {
             return;
         }
         final int safeCount = Math.min(count, bb.limit() / elementSize);
 
         if (elementSize >= 8) {
-            final boolean realOk = realArr != null && realOffset + 4 <= elementSize;
-            final boolean imagOk = imagArr != null && imagOffset + 4 <= elementSize;
+            final boolean realIn = realOffset + 4 <= elementSize, imagIn = imagOffset + 4 <= elementSize;
+            final boolean realOk = realArr != null && realIn;
+            final boolean imagOk = imagArr != null && imagIn;
+            final boolean checkFill = zeroIsFill && realIn && imagIn;
             for (int idx = 0; idx < safeCount; idx++) {
                 final int base = idx * elementSize;
-                if (realOk) realArr[destOffset + idx] = bb.getFloat(base + realOffset);
-                if (imagOk) imagArr[destOffset + idx] = bb.getFloat(base + imagOffset);
+                float r = realIn ? bb.getFloat(base + realOffset) : 0f;
+                float im = imagIn ? bb.getFloat(base + imagOffset) : 0f;
+                if (checkFill && r == 0f && im == 0f) {
+                    r = Float.NaN;
+                    im = Float.NaN;
+                }
+                if (realOk) realArr[destOffset + idx] = r;
+                if (imagOk) imagArr[destOffset + idx] = im;
             }
         } else if (elementSize == 4) {
             // NISAR float16 complex: { float16 r; float16 i; }
             for (int idx = 0; idx < safeCount; idx++) {
                 final int base = idx * elementSize;
-                if (realArr != null) realArr[destOffset + idx] = Float.float16ToFloat(bb.getShort(base));
-                if (imagArr != null) imagArr[destOffset + idx] = Float.float16ToFloat(bb.getShort(base + 2));
+                float r = Float.float16ToFloat(bb.getShort(base));
+                float im = Float.float16ToFloat(bb.getShort(base + 2));
+                if (zeroIsFill && r == 0f && im == 0f) {
+                    r = Float.NaN;
+                    im = Float.NaN;
+                }
+                if (realArr != null) realArr[destOffset + idx] = r;
+                if (imagArr != null) imagArr[destOffset + idx] = im;
             }
         } else {
             SystemUtils.LOG.warning("NISAR complex structure has unexpected elementSize=" + elementSize
@@ -2543,14 +2700,18 @@ public abstract class NisarSubReader implements CacheDataProvider {
                 stripRanges.add(new Range(stripStart, stripEnd - 1));
                 stripRanges.add(new Range(0, sceneWidth - 1));
 
-                synchronized (netcdfFile) {
+                synchronized (openFile()) {
+
+                    ensureOpen(); // a read waiting on the lock may get it after close()
                     structArray = (ArrayStructure) variable.read(stripRanges);
                 }
             } else if (variable instanceof ucar.nc2.Structure) {
                 final ucar.nc2.Structure struct = (ucar.nc2.Structure) variable;
-                final int linearStart = stripStart * sceneWidth;
+                final int linearStart = linearIndex((long) stripStart * sceneWidth, variable.getFullName());
 
-                synchronized (netcdfFile) {
+                synchronized (openFile()) {
+
+                    ensureOpen(); // a read waiting on the lock may get it after close()
                     structArray = struct.readStructure(linearStart, numPixels);
                 }
             } else {
@@ -2570,7 +2731,7 @@ public abstract class NisarSubReader implements CacheDataProvider {
                 final int[] offsets = findRealImagOffsets(members);
 
                 decodeComplexBuffer(bb, elementSize, offsets[0], offsets[1], numPixels,
-                        realArr, imagArr, 0);
+                        realArr, imagArr, 0, complexZeroIsFill());
             } else {
                 final StructureMembers members = structArray.getStructureMembers();
                 StructureMembers.Member realMember = null, imagMember = null;
@@ -2582,9 +2743,14 @@ public abstract class NisarSubReader implements CacheDataProvider {
                         imagMember = m;
                     }
                 }
+                final boolean zeroIsFill = complexZeroIsFill() && realMember != null && imagMember != null;
                 for (int idx = 0; idx < numPixels; idx++) {
                     if (realMember != null) realArr[idx] = structArray.getScalarFloat(idx, realMember);
                     if (imagMember != null) imagArr[idx] = structArray.getScalarFloat(idx, imagMember);
+                    if (zeroIsFill && realArr[idx] == 0f && imagArr[idx] == 0f) {
+                        realArr[idx] = Float.NaN;
+                        imagArr[idx] = Float.NaN;
+                    }
                 }
             }
 
@@ -2629,5 +2795,25 @@ public abstract class NisarSubReader implements CacheDataProvider {
                 }
             }
         }
+    }
+
+    /**
+     * True when an exact 0+0j complex sample is fill. GSLC: netCDF-Java returns 0+0j instead of the NaN+NaNj
+     * _FillValue in chunks that were never written, so the same fill had two values (review N6).
+     */
+    protected boolean complexZeroIsFill() {
+        return false;
+    }
+
+    /**
+     * Rank-0 STRUCTURE variables are read by linear element index, which netCDF-Java takes as an int: refuse
+     * positions past 2^31 rather than wrap to another row (review §1e).
+     */
+    private static int linearIndex(final long index, final String bandName) throws IOException {
+        if (index > Integer.MAX_VALUE) {
+            throw new IOException("rank-0 STRUCTURE variable " + bandName + " is too large to read by linear index ("
+                    + index + " > 2^31-1)");
+        }
+        return (int) index;
     }
 }

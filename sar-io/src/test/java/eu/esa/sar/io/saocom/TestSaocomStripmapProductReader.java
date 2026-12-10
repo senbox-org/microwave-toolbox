@@ -15,6 +15,8 @@
  */
 package eu.esa.sar.io.saocom;
 
+
+import eu.esa.sar.commons.test.TestData;
 import com.bc.ceres.annotation.STTM;
 import eu.esa.sar.commons.test.ProductValidator;
 import eu.esa.sar.commons.test.ReaderTest;
@@ -64,20 +66,20 @@ public class TestSaocomStripmapProductReader extends ReaderTest {
     @Before
     public void setUp() {
         // If the file does not exist: the test will be ignored
-        assumeTrue(SM_GEC_DP_MetadataFile + " not found", SM_GEC_DP_MetadataFile.exists());
-        assumeTrue(SM_GEC_SP_MetadataFile2 + " not found", SM_GEC_SP_MetadataFile2.exists());
-        assumeTrue(SM_GEC_SP_Folder + " not found", SM_GEC_SP_Folder.exists());
-        assumeTrue(SM_GEC_QP_MetadataFile + " not found", SM_GEC_QP_MetadataFile.exists());
+        assumeTrue(SM_GEC_DP_MetadataFile + " not found", TestData.checkAvailable(SM_GEC_DP_MetadataFile));
+        assumeTrue(SM_GEC_SP_MetadataFile2 + " not found", TestData.checkAvailable(SM_GEC_SP_MetadataFile2));
+        assumeTrue(SM_GEC_SP_Folder + " not found", TestData.checkAvailable(SM_GEC_SP_Folder));
+        assumeTrue(SM_GEC_QP_MetadataFile + " not found", TestData.checkAvailable(SM_GEC_QP_MetadataFile));
 
-        assumeTrue(SM_GTC_QP_MetadataFile + " not found", SM_GTC_QP_MetadataFile.exists());
+        assumeTrue(SM_GTC_QP_MetadataFile + " not found", TestData.checkAvailable(SM_GTC_QP_MetadataFile));
 
-        assumeTrue(SM_DI_SP_MetadataFile + " not found", SM_DI_SP_MetadataFile.exists());
-        assumeTrue(SM_DI_DP_MetadataFile + " not found", SM_DI_DP_MetadataFile.exists());
-        assumeTrue(SM_DI_QP_MetadataFile + " not found", SM_DI_QP_MetadataFile.exists());
+        assumeTrue(SM_DI_SP_MetadataFile + " not found", TestData.checkAvailable(SM_DI_SP_MetadataFile));
+        assumeTrue(SM_DI_DP_MetadataFile + " not found", TestData.checkAvailable(SM_DI_DP_MetadataFile));
+        assumeTrue(SM_DI_QP_MetadataFile + " not found", TestData.checkAvailable(SM_DI_QP_MetadataFile));
 
-        assumeTrue(SM_SLC_SP_MetadataFile + " not found", SM_SLC_SP_MetadataFile.exists());
-        assumeTrue(SM_SLC_DP_MetadataFile + " not found", SM_SLC_DP_MetadataFile.exists());
-        assumeTrue(SM_SLC_QP_MetadataFile + " not found", SM_SLC_QP_MetadataFile.exists());
+        assumeTrue(SM_SLC_SP_MetadataFile + " not found", TestData.checkAvailable(SM_SLC_SP_MetadataFile));
+        assumeTrue(SM_SLC_DP_MetadataFile + " not found", TestData.checkAvailable(SM_SLC_DP_MetadataFile));
+        assumeTrue(SM_SLC_QP_MetadataFile + " not found", TestData.checkAvailable(SM_SLC_QP_MetadataFile));
     }
 
     public TestSaocomStripmapProductReader() {

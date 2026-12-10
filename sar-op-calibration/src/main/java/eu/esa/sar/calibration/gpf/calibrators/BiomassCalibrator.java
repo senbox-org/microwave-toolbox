@@ -391,7 +391,9 @@ public final class BiomassCalibrator extends BaseCalibrator implements Calibrato
         return calType;
     }
 
-    private double getLutValue(final CALTYPE calType, final double x, final double y, final String bandPol) {
+    private double getLutValue(final CALTYPE calType, final double xIndex, final double yIndex, final String bandPol) {
+        // callers pass pixel indices; a TiePointGrid is sampled at pixel coordinates (pixel centre = index + 0.5)
+        final double x = xIndex + 0.5, y = yIndex + 0.5;
 
         // Use pre-computed LUT tie-point grids if available (e.g. from external calibration data)
         if (calType.equals(CALTYPE.SIGMA0) && sigma0TPG != null) {

@@ -56,15 +56,15 @@ public class TestNISARReader extends ReaderTest {
     @Before
     public void setUp() {
         // If the file does not exist: the test will be ignored
-        assumeTrue(input_L1_RIFG_H5 + " not found", input_L1_RIFG_H5.exists());
-        assumeTrue(input_L1_ROFF_H5 + " not found", input_L1_ROFF_H5.exists());
-        assumeTrue(input_L1_RUNW_H5 + " not found", input_L1_RUNW_H5.exists());
-        assumeTrue(input_L1_RSLC_H5 + " not found", input_L1_RSLC_H5.exists());
+        assumeTrue(input_L1_RIFG_H5 + " not found", TestData.checkAvailable(input_L1_RIFG_H5));
+        assumeTrue(input_L1_ROFF_H5 + " not found", TestData.checkAvailable(input_L1_ROFF_H5));
+        assumeTrue(input_L1_RUNW_H5 + " not found", TestData.checkAvailable(input_L1_RUNW_H5));
+        assumeTrue(input_L1_RSLC_H5 + " not found", TestData.checkAvailable(input_L1_RSLC_H5));
 
-        assumeTrue(input_L2_GOFF_H5 + " not found", input_L2_GOFF_H5.exists());
-        assumeTrue(input_L2_GUNW_H5 + " not found", input_L2_GUNW_H5.exists());
+        assumeTrue(input_L2_GOFF_H5 + " not found", TestData.checkAvailable(input_L2_GOFF_H5));
+        assumeTrue(input_L2_GUNW_H5 + " not found", TestData.checkAvailable(input_L2_GUNW_H5));
 
-        assumeTrue(input_L3_SME2_H5 + " not found", input_L3_SME2_H5.exists());
+        assumeTrue(input_L3_SME2_H5 + " not found", TestData.checkAvailable(input_L3_SME2_H5));
     }
 
     public TestNISARReader() {
@@ -160,7 +160,7 @@ public class TestNISARReader extends ReaderTest {
 
     @Test
     public void testOpening_L1_RSLC_H52() throws Exception {
-        assumeTrue(RSLC + " not found", RSLC.exists());
+        assumeTrue(RSLC + " not found", TestData.checkAvailable(RSLC));
         Product prod = testReader(RSLC.toPath());
 
         final ProductValidator validator = new ProductValidator(prod);
@@ -175,7 +175,7 @@ public class TestNISARReader extends ReaderTest {
 
     @Test
     public void testOpening_L2_GCOV_H52() throws Exception {
-        assumeTrue(GCOV + " not found", GCOV.exists());
+        assumeTrue(GCOV + " not found", TestData.checkAvailable(GCOV));
         Product prod = testReader(GCOV.toPath());
 
         final ProductValidator validator = new ProductValidator(prod);

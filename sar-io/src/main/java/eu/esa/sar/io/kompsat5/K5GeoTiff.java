@@ -67,6 +67,10 @@ public class K5GeoTiff implements K5Format {
 //      addAuxXML(product);
         // add addMetadataToProduct
         addMetadataToProduct();
+        if (AbstractMetadata.getOriginalProductMetadata(product).getElement("Auxiliary") == null) {
+            // the abstracted header comes from it: was an NPE (addMetadataToProduct logs and swallows the cause)
+            throw new IOException("KOMPSAT-5: no readable *_Aux.xml next to " + inputFile);
+        }
         addAbstractedMetadataHeader(product, product.getMetadataRoot());
         // add Tie-Point Grids
         addGeocodingFromMetadata(product);

@@ -52,11 +52,13 @@ public class Gaofen3ProductReaderPlugIn implements SARProductReaderPlugIn {
             try {
                 String realName = path.toRealPath().getFileName().toString();
                 if (ZipUtils.isZip(path)) {
+                    // a GF3 zip holds the product's .meta.xml; the name prefix alone claimed any GF3_*.zip (review X4)
                     for(String prefix : PRODUCT_PREFIX) {
-                        if (realName.startsWith(prefix)) {
+                        if (realName.startsWith(prefix) && ZipUtils.findInZip(path.toFile(), "", METADATA_EXT)) {
                             return DecodeQualification.INTENDED;
                         }
                     }
+                    return DecodeQualification.UNABLE;
                 }
                 if (findMetadataFile(path) != null) {
                     return DecodeQualification.INTENDED;

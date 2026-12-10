@@ -15,6 +15,8 @@
  */
 package eu.esa.sar.io.paz;
 
+
+import eu.esa.sar.commons.test.TestData;
 import eu.esa.sar.commons.test.ProductValidator;
 import eu.esa.sar.commons.test.ReaderTest;
 import eu.esa.sar.commons.test.SARTests;
@@ -46,10 +48,10 @@ public class TestPazProductReader extends ReaderTest {
     @Before
     public void setUp() {
         // If any of the file does not exist: the test will be ignored
-        assumeTrue(inputMGDMetaXML + " not found", inputMGDMetaXML.exists());
-        assumeTrue(inputMGDFolder + " not found", inputMGDFolder.exists());
-        assumeTrue(inputSSCMetaXML + " not found", inputSSCMetaXML.exists());
-        assumeTrue(inputSSCFolder + " not found", inputSSCFolder.exists());
+        assumeTrue(inputMGDMetaXML + " not found", TestData.checkAvailable(inputMGDMetaXML));
+        assumeTrue(inputMGDFolder + " not found", TestData.checkAvailable(inputMGDFolder));
+        assumeTrue(inputSSCMetaXML + " not found", TestData.checkAvailable(inputSSCMetaXML));
+        assumeTrue(inputSSCFolder + " not found", TestData.checkAvailable(inputSSCFolder));
     }
 
     @Test

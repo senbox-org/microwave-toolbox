@@ -62,6 +62,9 @@ public class ReaderTest extends ProcessorTest {
 
     protected Product testReader(final Path inputPath, final ProductReaderPlugIn readerPlugIn) throws Exception {
         if (!Files.exists(inputPath)) {
+            if (TestData.isStrict()) {
+                throw new IllegalStateException(inputPath + " not found (strict test-data mode)");
+            }
             TestUtils.skipTest(this, inputPath + " not found");
             return null;
         }

@@ -94,13 +94,27 @@ public class PCIReader extends SARReader {
 
         final Path inputPath = getPathFromInput(getInput());
 
+        // the field, not a shadowing local: close() releases it (review X6)
         imageInputStream = FileImageInputStreamExtImpl.createInputStream(inputPath.toFile());
-        final BinaryFileReader binaryReader = new BinaryFileReader(imageInputStream);
+        binaryReader = new BinaryFileReader(imageInputStream);
+        try {
+            return readPCIProduct(inputPath);
+        } catch (IOException | RuntimeException e) {
+            try {
+                closeFiles();
+            } catch (IOException | RuntimeException closeError) {
+                e.addSuppressed(closeError);
+            }
+            throw e;
+        }
+    }
+
+    private Product readPCIProduct(final Path inputPath) throws IOException {
         final BinaryRecord fileHeaderRecord = new BinaryRecord(binaryReader, -1, fileHeaderXML, "fileHeader.xml");
 
-        startPosImageRecords = (fileHeaderRecord.getAttributeInt("Start block of image data") - 1) * 512;
-        final long startPosImageHeaders = (fileHeaderRecord.getAttributeInt("Start block of image headers") - 1) * 512;
-        final long startPosSegmentHeaders = (fileHeaderRecord.getAttributeInt("Start block of Segment Pointers") - 1) * 512;
+        startPosImageRecords = (fileHeaderRecord.getAttributeInt("Start block of image data") - 1L) * 512;
+        final long startPosImageHeaders = (fileHeaderRecord.getAttributeInt("Start block of image headers") - 1L) * 512;
+        final long startPosSegmentHeaders = (fileHeaderRecord.getAttributeInt("Start block of Segment Pointers") - 1L) * 512;
         final int numSegmentBlocks = fileHeaderRecord.getAttributeInt("Number of blocks of Segment Pointers");
 
         final long rasterWidth = fileHeaderRecord.getAttributeInt("Image size in X (pixel) direction");
@@ -131,7 +145,8 @@ public class PCIReader extends SARReader {
                 "PCIDSK",
                 (int) rasterWidth, (int) rasterHeight);
 
-        final Long imagSize = rasterWidth * rasterHeight * 4;
+        // band-interleaved channels follow each other, each as large as its own data type (was 4 bytes for all)
+        long bandOffset = 0;
         long cnt = 0;
         for (BinaryRecord rec : imgHdrList) {
             String bandName = rec.getAttributeString("Text describing Channel contents").trim();
@@ -149,8 +164,8 @@ public class PCIReader extends SARReader {
             }
 
             product.addBand(band);
-            final Long bandOffset = cnt * imagSize;
             bandStartPosMap.put(band, startPosImageRecords + bandOffset);
+            bandOffset += rasterWidth * rasterHeight * ProductData.getElemSize(dataType);
             bandOrder.put(band, (int) cnt);
             ++cnt;
         }
@@ -207,9 +222,24 @@ public class PCIReader extends SARReader {
 
     @Override
     public void close() throws IOException {
-        super.close();
-        if (binaryReader != null)
-            binaryReader.close();
+        try {
+            closeFiles();
+        } finally {
+            super.close();
+        }
+    }
+
+    private void closeFiles() throws IOException {
+        // the binary reader wraps imageInputStream and closes it; a second close of the stream throws
+        final BinaryFileReader reader = binaryReader;
+        final ImageInputStream stream = imageInputStream;
+        binaryReader = null;
+        imageInputStream = null;
+        if (reader != null) {
+            reader.close();
+        } else if (stream != null) {
+            stream.close();
+        }
     }
 
     private static float[] getGeoCoefficients(final BinaryRecord segRec, final String dir, final int num) {

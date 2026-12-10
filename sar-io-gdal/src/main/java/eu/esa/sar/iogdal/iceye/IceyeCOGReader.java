@@ -56,6 +56,12 @@ public class IceyeCOGReader extends SARReader {
         super(readerPlugIn);
     }
 
+    /** The subset definition is passed to the delegate reader, which applies it (review X1). */
+    @Override
+    protected boolean appliesSubsetDef() {
+        return true;
+    }
+
     /**
      * Provides an implementation of the <code>readProductNodes</code> interface
      * method. Clients implementing this

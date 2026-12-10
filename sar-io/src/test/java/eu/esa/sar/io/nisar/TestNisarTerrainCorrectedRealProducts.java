@@ -68,7 +68,7 @@ public class TestNisarTerrainCorrectedRealProducts {
     @Test
     @STTM("SNAP-4380")
     public void terrainCorrectedFlagFollowsTheProductLevel() throws Exception {
-        assumeTrue(file + " not found", file.exists());
+        assumeTrue(file + " not found", TestData.checkAvailable(file));
         final Product product = new NisarProductReaderPlugIn().createReaderInstance().readProductNodes(file, null);
         try {
             assertNotNull(product);

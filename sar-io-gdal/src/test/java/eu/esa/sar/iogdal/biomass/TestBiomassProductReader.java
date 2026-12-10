@@ -49,9 +49,9 @@ public class TestBiomassProductReader extends ReaderTest {
     @Before
     public void setUp() {
         // If the file does not exist: the test will be ignored
-        assumeTrue(input_L1B_DGM + " not found", input_L1B_DGM.exists());
-        assumeTrue(input_L1B_DGM_ZIP + " not found", input_L1B_DGM_ZIP.exists());
-        assumeTrue(input_L1A_SCS + " not found", input_L1A_SCS.exists());
+        assumeTrue(input_L1B_DGM + " not found", TestData.checkAvailable(input_L1B_DGM));
+        assumeTrue(input_L1B_DGM_ZIP + " not found", TestData.checkAvailable(input_L1B_DGM_ZIP));
+        assumeTrue(input_L1A_SCS + " not found", TestData.checkAvailable(input_L1A_SCS));
     }
 
     public TestBiomassProductReader() {
@@ -68,6 +68,7 @@ public class TestBiomassProductReader extends ReaderTest {
             validator.validateMetadata();
             validator.validateBands(new String[]{"Amplitude_HH", "Intensity_HH", "Amplitude_HV", "Intensity_HV", "Amplitude_VH", "Intensity_VH", "Amplitude_VV", "Intensity_VV"});
             validator.validateBandData();
+            assertDopplerCentroidInHz(prod);
         }
     }
 
@@ -80,6 +81,7 @@ public class TestBiomassProductReader extends ReaderTest {
             validator.validateMetadata();
             validator.validateBands(new String[]{"Amplitude_HH", "Intensity_HH", "Amplitude_HV", "Intensity_HV", "Amplitude_VH", "Intensity_VH", "Amplitude_VV", "Intensity_VV"});
             validator.validateBandData();
+            assertDopplerCentroidInHz(prod);
         }
     }
 
@@ -92,6 +94,7 @@ public class TestBiomassProductReader extends ReaderTest {
             validator.validateMetadata();
             validator.validateBands(new String[]{"Amplitude_HH", "Intensity_HH", "Amplitude_HV", "Intensity_HV", "Amplitude_VH", "Intensity_VH", "Amplitude_VV", "Intensity_VV"});
             validator.validateBandData();
+            assertDopplerCentroidInHz(prod);
         }
     }
 
@@ -104,6 +107,7 @@ public class TestBiomassProductReader extends ReaderTest {
             validator.validateMetadata();
             validator.validateBands(new String[]{"Amplitude_HH", "Phase_HH", "i_HH", "q_HH", "Intensity_HH", "Amplitude_HV", "Phase_HV", "i_HV", "q_HV", "Intensity_HV", "Amplitude_VH", "Phase_VH", "i_VH", "q_VH", "Intensity_VH", "Amplitude_VV", "Phase_VV", "i_VV", "q_VV", "Intensity_VV"});
             validator.validateBandData();
+            assertDopplerCentroidInHz(prod);
         }
     }
 
@@ -116,6 +120,30 @@ public class TestBiomassProductReader extends ReaderTest {
             validator.validateMetadata();
             validator.validateBands(new String[]{"Amplitude_HH", "Phase_HH", "i_HH", "q_HH", "Intensity_HH", "Amplitude_VV", "Phase_VV", "i_VV", "q_VV", "Intensity_VV", "Amplitude_XX", "Phase_XX", "i_XX", "q_XX", "Intensity_XX"});
             validator.validateBandData();
+            assertDopplerCentroidInHz(prod);
         }
+    }
+
+    /**
+     * The Doppler centroid is in Hz, within +-PRF/2 (a few kHz at most): the SRGR time-to-metres scaling was once
+     * applied to it, turning ~0.05 Hz into ~7.6 MHz.
+     */
+    private static void assertDopplerCentroidInHz(final Product prod) {
+        final org.esa.snap.core.datamodel.MetadataElement abs =
+                org.esa.snap.engine_utilities.datamodel.AbstractMetadata.getAbstractedMetadata(prod);
+        final org.esa.snap.core.datamodel.MetadataElement dop =
+                abs.getElement(org.esa.snap.engine_utilities.datamodel.AbstractMetadata.dop_coefficients);
+        org.junit.Assert.assertNotNull("no Doppler centroid coefficients", dop);
+        int checked = 0;
+        for (org.esa.snap.core.datamodel.MetadataElement list : dop.getElements()) {
+            final org.esa.snap.core.datamodel.MetadataElement c0 =
+                    list.getElement(org.esa.snap.engine_utilities.datamodel.AbstractMetadata.coefficient + ".1");
+            if (c0 != null) {
+                final double hz = c0.getAttributeDouble(org.esa.snap.engine_utilities.datamodel.AbstractMetadata.dop_coef);
+                org.junit.Assert.assertTrue("Doppler centroid " + hz + " Hz", Math.abs(hz) < 5000);
+                checked++;
+            }
+        }
+        org.junit.Assert.assertTrue("no Doppler centroid estimate", checked > 0);
     }
 }

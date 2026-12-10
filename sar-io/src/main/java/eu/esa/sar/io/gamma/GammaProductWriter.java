@@ -106,7 +106,10 @@ public class GammaProductWriter extends AbstractProductWriter {
         Guardian.assertNotNull("sourceBand", sourceBand);
         Guardian.assertNotNull("sourceBuffer", sourceBuffer);
         final int sourceBandWidth = sourceBand.getRasterWidth();
-        final int elemSize = headerWriter.getHighestElemSize();
+        // bytes per written complex component: the header's image_format is FCOMPLEX (float) when any band has
+        // 4 or more bytes per sample, SCOMPLEX (short) otherwise. The seek used the raw largest element size, so a
+        // float64 band in the product spread the float32 rows 8 bytes apart (review §5.6 GAMMA writer)
+        final int elemSize = headerWriter.getHighestElemSize() >= 4 ? 4 : 2;
 
         final ImageOutputStream outputStream = getOrCreateImageOutputStream(sourceBand);
         pm.beginTask("Writing band '" + sourceBand.getName() + "'...", sourceHeight);
@@ -303,14 +306,15 @@ public class GammaProductWriter extends AbstractProductWriter {
         return file;
     }
 
-    private static long getImageFileSize(final RasterDataNode band) {
-        long numInterleaved = 1;
+    private long getImageFileSize(final RasterDataNode band) {
         if (isComplex(band)) {
-            numInterleaved = 2;
+            // complex pairs are written as the header's FCOMPLEX / SCOMPLEX, whatever the band's own type
+            final long component = headerWriter.getHighestElemSize() >= 4 ? 4 : 2;
+            return component * 2 * band.getRasterWidth() * (long) band.getRasterHeight();
         }
         return (long) ProductData.getElemSize(band.getDataType()) *
                 (long) band.getRasterWidth() *
-                (long) band.getRasterHeight() * numInterleaved;
+                (long) band.getRasterHeight();
     }
 
     private static void createPhysicalFile(final File file, final long fileSize) throws IOException {

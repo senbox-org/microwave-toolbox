@@ -15,6 +15,8 @@
  */
 package eu.esa.sar.iogdal.iceye;
 
+
+import eu.esa.sar.commons.test.TestData;
 import com.bc.ceres.multilevel.MultiLevelImage;
 import eu.esa.sar.commons.product.Missions;
 import eu.esa.sar.commons.test.MetadataValidator;
@@ -66,8 +68,7 @@ public class TestIceyeOpenDataFullProduct extends ReaderTest {
 
     @Before
     public void setUp() {
-        assumeTrue(IceyeOpenDataFixtures.fullGrdCog() + " not found",
-                IceyeOpenDataFixtures.fullGrdCog().exists());
+        assumeTrue(IceyeOpenDataFixtures.fullGrdCog() + " not found", TestData.checkAvailable(IceyeOpenDataFixtures.fullGrdCog()));
     }
 
     @After
@@ -93,8 +94,7 @@ public class TestIceyeOpenDataFullProduct extends ReaderTest {
     /** 114636 x 15828 complex samples in a BigTIFF - the case that motivated the reader. */
     @Test
     public void testFullSlc() throws Exception {
-        assumeTrue(IceyeOpenDataFixtures.fullSlcCog() + " not found",
-                IceyeOpenDataFixtures.fullSlcCog().exists());
+        assumeTrue(IceyeOpenDataFixtures.fullSlcCog() + " not found", TestData.checkAvailable(IceyeOpenDataFixtures.fullSlcCog()));
 
         final Product product = testReader(IceyeOpenDataFixtures.fullSlcCog().toPath());
 
@@ -119,8 +119,7 @@ public class TestIceyeOpenDataFullProduct extends ReaderTest {
      */
     @Test
     public void testScatteredReadsAcrossTheFullSlc() throws Exception {
-        assumeTrue(IceyeOpenDataFixtures.fullSlcCog() + " not found",
-                IceyeOpenDataFixtures.fullSlcCog().exists());
+        assumeTrue(IceyeOpenDataFixtures.fullSlcCog() + " not found", TestData.checkAvailable(IceyeOpenDataFixtures.fullSlcCog()));
 
         final Product product = testReader(IceyeOpenDataFixtures.fullSlcCog().toPath());
         final Band amplitude = product.getBand("Amplitude_VV");

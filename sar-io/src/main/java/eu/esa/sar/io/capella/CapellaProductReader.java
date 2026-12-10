@@ -151,12 +151,12 @@ public class CapellaProductReader extends SARReader {
         if (isSLC) {
             for (int i = 0; i < numElems; ++i) {
 
+                // little-endian CInt16 sample packed as one int: I in the low 16 bits, Q in the high 16 bits
+                // (same layout as Sentinel-1; review B1)
                 if (isImaginary) {
-                    double secondHalf = (short) (srcArray[i] & 0xffff);
-                    elems[i] = (float) (secondHalf * scaleFactor);
+                    elems[i] = (float) ((short) (srcArray[i] >> 16) * scaleFactor);
                 } else {
-                    double firstHalf = (short) (srcArray[i] >> 16);
-                    elems[i] = (float) (firstHalf * scaleFactor);
+                    elems[i] = (float) ((short) (srcArray[i] & 0xffff) * scaleFactor);
                 }
             }
         } else {
@@ -186,15 +186,14 @@ public class CapellaProductReader extends SARReader {
                 final boolean isImaginary = band.getUnit() != null && band.getUnit().contains(Unit.IMAGINARY);
                 decoder = (raw, n, dest) -> {
                     final float[] elems = (float[]) dest.getElems();
+                    // I = low 16 bits, Q = high 16 bits (see readBandRasterDataImpl)
                     if (isImaginary) {
                         for (int i = 0; i < n; ++i) {
-                            final double secondHalf = (short) (raw[i] & 0xffff);
-                            elems[i] = (float) (secondHalf * scaleFactor);
+                            elems[i] = (float) ((short) (raw[i] >> 16) * scaleFactor);
                         }
                     } else {
                         for (int i = 0; i < n; ++i) {
-                            final double firstHalf = (short) (raw[i] >> 16);
-                            elems[i] = (float) (firstHalf * scaleFactor);
+                            elems[i] = (float) ((short) (raw[i] & 0xffff) * scaleFactor);
                         }
                     }
                 };
@@ -219,7 +218,7 @@ public class CapellaProductReader extends SARReader {
 
     private synchronized DataCache.Data readRect(final DataCache.DataKey datakey, final ImageIOFile.BandInfo bandInfo,
                                                  int sourceOffsetX, int sourceOffsetY, int sourceStepX, int sourceStepY,
-                                                 final Rectangle destRect) {
+                                                 final Rectangle destRect) throws IOException {
         try {
             final ImageReader imageReader = bandInfo.img.getReader();
             final ImageReadParam readParam = imageReader.getDefaultReadParam();
@@ -245,11 +244,8 @@ public class CapellaProductReader extends SARReader {
             }
             return cachedData;
         } catch (Exception e) {
-            SystemUtils.LOG.severe("Error reading band raster data: " + e.getMessage());
-            final int[] srcArray = new int[(int) destRect.getWidth() * (int) destRect.getHeight()];
-            DataCache.Data cachedData = new DataCache.Data(srcArray);
-            cachedData.valid = false;
-            return cachedData;
+            // review X3: a zero array was returned (and cached as valid for Spacety/Gaofen-3)
+            throw new IOException("Error reading " + bandInfo.img.getName() + " at " + destRect + ": " + e, e);
         }
     }
 }

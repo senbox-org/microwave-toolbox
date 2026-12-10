@@ -15,6 +15,8 @@
  */
 package eu.esa.sar.io.seasat;
 
+
+import eu.esa.sar.commons.test.TestData;
 import eu.esa.sar.commons.test.MetadataValidator;
 import eu.esa.sar.commons.test.ProductValidator;
 import eu.esa.sar.commons.test.ReaderTest;
@@ -42,7 +44,7 @@ public class TestSeaSatProductReader extends ReaderTest {
     @Before
     public void setUp() {
         // If the file does not exist: the test will be ignored
-        assumeTrue(metadataFile + " not found", metadataFile.exists());
+        assumeTrue(metadataFile + " not found", TestData.checkAvailable(metadataFile));
 
         options.validateSRGR = false;
     }
@@ -64,7 +66,7 @@ public class TestSeaSatProductReader extends ReaderTest {
 
     @Test
     public void testOpenZip() throws Exception {
-        assumeTrue(zipFile + " not found", zipFile.exists());
+        assumeTrue(zipFile + " not found", TestData.checkAvailable(zipFile));
         Product prod = testReader(zipFile.toPath());
 
         final ProductValidator validator = new ProductValidator(prod);

@@ -47,7 +47,7 @@ public class TestAlos4ProductReader extends ReaderTest {
     @Before
     public void setUp() {
         // If the file does not exist: the test will be ignored
-        assumeTrue(slc + " not found", slc.exists());
+        assumeTrue(slc + " not found", TestData.checkAvailable(slc));
     }
 
     public TestAlos4ProductReader() {

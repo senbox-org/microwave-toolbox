@@ -79,6 +79,9 @@ public class Sentinel1ETADNetCDFReader {
     }
 
     private String mode;
+    // swath index (third dimension) of each rank-3 band, recorded at creation: parsing it back from the band name
+    // knew only IW2/IW3, so EW2-EW5 read EW1 (review 3e)
+    private final java.util.Map<String, Integer> bandSwathIndex = new java.util.HashMap<>();
     private final Map<String, BandData> bandNameNCFileMap = new HashMap<>(1);
 
     private static class BandData {
@@ -166,7 +169,9 @@ public class Sentinel1ETADNetCDFReader {
     public void addNetCDFBands(final Product product) {
 
         final MetadataElement absRoot = AbstractMetadata.getAbstractedMetadata(product);
-        mode = absRoot.getAttributeString(AbstractMetadata.ACQUISITION_MODE);
+        final String acquisitionMode = absRoot.getAttributeString(AbstractMetadata.ACQUISITION_MODE, null);
+        mode = acquisitionMode == null || acquisitionMode.equals(AbstractMetadata.NO_METADATA_STRING)
+                ? "" : acquisitionMode; // was an NPE in getSwathNumber when the mode was missing
 
         List<String> keys = new ArrayList<>(bandNCFileMap.keySet());
         Collections.sort(keys);
@@ -214,6 +219,7 @@ public class Sentinel1ETADNetCDFReader {
                             // So band width = shape[1] and band height = shape[0]*shape[2]
                             addBand(product, bandNameSwath, variable, shape[1], shape[0]);// * shape[2]);
                             bandNameNCFileMap.put(bandNameSwath, new BandData(netcdfFile, variable));
+                            bandSwathIndex.put(bandNameSwath, swath - 1);
                         }
                     }
                     break;
@@ -259,13 +265,13 @@ public class Sentinel1ETADNetCDFReader {
 
     public void readData(int sourceOffsetX, int sourceOffsetY, int sourceWidth, int sourceHeight,
                          int sourceStepX, int sourceStepY, Band destBand, int destOffsetX,
-                         int destOffsetY, int destWidth, int destHeight, ProductData destBuffer) {
+                         int destOffsetY, int destWidth, int destHeight, ProductData destBuffer) throws IOException {
 
         // Can source and destination have different height and width? TODO
         if (sourceWidth != destWidth || sourceHeight != destHeight) {
-
-            SystemUtils.LOG.severe("Sentinel1ETADNetCDFReader.readData: ERROR sourceWidth = " + sourceWidth + " sourceHeight = " + sourceHeight);
-            return;
+            // raise: returning left the tile empty (review X3); sub-sampled reads are not implemented
+            throw new IOException("Sentinel1ETADNetCDFReader: sub-sampled reads are not supported (source " + sourceWidth + "x" + sourceHeight
+                    + ", destination " + destWidth + "x" + destHeight + ")");
         }
 
         // It looks like this will be called once for the entire band at the beginning to fill up the display
@@ -298,7 +304,7 @@ public class Sentinel1ETADNetCDFReader {
 
     public synchronized void readDataForRank2Variable(int sourceOffsetX, int sourceOffsetY, int sourceWidth, int sourceHeight,
                                          int sourceStepX, int sourceStepY, Variable var,
-                                         int destWidth, int destHeight, ProductData destBuffer) {
+                                         int destWidth, int destHeight, ProductData destBuffer) throws IOException {
 
         final int[] origin = {sourceOffsetY, sourceOffsetX};
         final int[] shape = {sourceHeight, sourceWidth};
@@ -323,13 +329,9 @@ public class Sentinel1ETADNetCDFReader {
                 }
             }
 
-        } catch (IOException e) {
-
-            SystemUtils.LOG.severe("Sentinel1ETADNetCDFReader.readDataForRank2Variable: IOException when reading variable " + var.getFullName());
-
-        } catch (InvalidRangeException e) {
-
-            SystemUtils.LOG.severe("Sentinel1ETADNetCDFReader.readDataForRank2Variable: InvalidRangeException when reading variable " + var.getFullName());
+        } catch (IOException | InvalidRangeException e) {
+            // raise: a logged error left the tile empty (review X3)
+            throw new IOException("Sentinel1ETADNetCDFReader: error reading variable " + var.getFullName() + ": " + e.getMessage(), e);
         }
     }
 
@@ -337,7 +339,7 @@ public class Sentinel1ETADNetCDFReader {
                                                        int sourceOffsetX, int sourceOffsetY,
                                                        int sourceWidth, int sourceHeight,
                                                       int sourceStepX, int sourceStepY, Variable var,
-                                                      int destWidth, int destHeight, ProductData destBuffer) {
+                                                      int destWidth, int destHeight, ProductData destBuffer) throws IOException {
 
         final int swath = getSwathNumber(bandName);
 
@@ -363,29 +365,23 @@ public class Sentinel1ETADNetCDFReader {
                 destBuffer.setElemFloatAt(i, srcArray.getFloat(i));
             }
 
-        } catch (IOException e) {
-
-            SystemUtils.LOG.severe("Sentinel1ETADNetCDFReader.readDataForRank3Variable: IOException when reading variable " + var.getFullName());
-
-        } catch (InvalidRangeException e) {
-
-            SystemUtils.LOG.severe("Sentinel1ETADNetCDFReader.readDataForRank3Variable: InvalidRangeException when reading variable " + var.getFullName());
+        } catch (IOException | InvalidRangeException e) {
+            // raise: a logged error left the tile empty (review X3)
+            throw new IOException("Sentinel1ETADNetCDFReader: error reading variable " + var.getFullName() + ": " + e.getMessage(), e);
         }
     }
 
-    private int getSwathNumber(final String bandName) {
-        if(mode.equals("IW")) {
-            if(bandName.contains("IW2"))
-                return 1;
-            else if(bandName.contains("IW3"))
-                return 2;
+    int getSwathNumber(final String bandName) throws IOException {
+        final Integer index = bandSwathIndex.get(bandName);
+        if (index == null) {
+            throw new IOException("Sentinel1ETADNetCDFReader: no swath recorded for band " + bandName);
         }
-        return 0;
+        return index;
     }
 
     private synchronized void readDataForRank4Variable(int sourceOffsetX, int sourceOffsetY, int sourceWidth, int sourceHeight,
                                           int sourceStepX, int sourceStepY, Variable var,
-                                          int destWidth, int destHeight, ProductData destBuffer) {
+                                          int destWidth, int destHeight, ProductData destBuffer) throws IOException {
 
         final int[] shape0 = var.getShape();
 
@@ -438,13 +434,9 @@ public class Sentinel1ETADNetCDFReader {
                 }
             }
 
-        } catch (IOException e) {
-
-            SystemUtils.LOG.severe("Sentinel1ETADNetCDFReader.readDataForRank4Variable: IOException when reading variable " + var.getFullName());
-
-        } catch (InvalidRangeException e) {
-
-            SystemUtils.LOG.severe("Sentinel1ETADNetCDFReader.readDataForRank4Variable: InvalidRangeException when reading variable " + var.getFullName());
+        } catch (IOException | InvalidRangeException e) {
+            // raise: a logged error left the tile empty (review X3)
+            throw new IOException("Sentinel1ETADNetCDFReader: error reading variable " + var.getFullName() + ": " + e.getMessage(), e);
         }
     }
 }

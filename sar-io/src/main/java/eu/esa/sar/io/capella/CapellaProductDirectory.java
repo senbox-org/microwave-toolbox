@@ -242,16 +242,18 @@ public class CapellaProductDirectory extends JSONProductDirectory {
                 ImageInputStream imgStream = null;
                 if(!productDir.isCompressed()) {
                     File file = productDir.getFile(imgPath);
-                    if (file.exists() && file.length() > 0) {
-                        imgStream = ImageUtils.getImageInputStream(file);
+                    if (file.length() == 0) {
+                        throw new IOException("Product is corrupt or incomplete: " + imgPath + " is empty"); // was skipped: the band went missing
                     }
+                    imgStream = ImageUtils.getImageInputStream(file);
                 } else {
                     final Dimension bandDimensions = new Dimension(width, height);
                     final InputStream inStream = getInputStream(imgPath);
                     if (inStream.available() > 0) {
-                        imgStream = ImageIOFile.createImageInputStream(inStream, bandDimensions);
+                        imgStream = checkImageExtent(ImageIOFile.createImageInputStream(inStream, bandDimensions), imgPath);
                     } else {
                         inStream.close();
+                        throw new IOException("Product is corrupt or incomplete: " + imgPath + " is empty"); // was skipped: the band went missing
                     }
                 }
                 if(imgStream != null) {
@@ -276,6 +278,33 @@ public class CapellaProductDirectory extends JSONProductDirectory {
         return processingVersion;
     }
 
+    /**
+     * Numeric comparison of a dotted version ("1.10.0" is after "1.6.20"); the string compare got that wrong and a
+     * missing version was an NPE (review 3f). Unknown / unparsable versions count as not before (no no-data guess).
+     */
+    static boolean isVersionBefore(final String version, final int... reference) {
+        if (version == null || version.trim().isEmpty()) {
+            return false;
+        }
+        final String[] parts = version.trim().replaceFirst("^[vV]", "").split("[.\\-_]");
+        if (parts.length == 0 || !parts[0].matches("\\d.*")) {
+            return false; // no leading number: unparsable
+        }
+        for (int i = 0; i < reference.length; i++) {
+            final int v;
+            try {
+                v = i < parts.length && !parts[i].isEmpty()
+                        ? Integer.parseInt(parts[i].replaceAll("\\D.*$", "")) : 0;
+            } catch (NumberFormatException e) {
+                return false;
+            }
+            if (v != reference[i]) {
+                return v < reference[i];
+            }
+        }
+        return false;
+    }
+
     @Override
     protected void addBands(final Product product) {
 
@@ -286,7 +315,7 @@ public class CapellaProductDirectory extends JSONProductDirectory {
         final MetadataElement absRoot = AbstractMetadata.getAbstractedMetadata(product);
 
         double NoDataValue = 0;
-        if(!isSLC() && "1.6.20".compareToIgnoreCase(getProcessorVersion(absRoot)) > 0) {
+        if(!isSLC() && isVersionBefore(getProcessorVersion(absRoot), 1, 6, 20)) {
             NoDataValue = bandProduct.getBandAt(0).getSampleFloat(0,0);
         }
 
@@ -392,9 +421,10 @@ public class CapellaProductDirectory extends JSONProductDirectory {
         String xPosName = positionElem.containsAttribute("x") ? "x" : "position1";
         String yPosName = positionElem.containsAttribute("y") ? "y" : "position2";
         String zPosName = positionElem.containsAttribute("z") ? "z" : "position3";
-        String xVelName = positionElem.containsAttribute("x") ? "x" : "velocity1";
-        String yVelName = positionElem.containsAttribute("y") ? "y" : "velocity2";
-        String zVelName = positionElem.containsAttribute("z") ? "z" : "velocity3";
+        // velocity names from the velocity element (were chosen by testing the position element, review 3f)
+        String xVelName = velocityElem.containsAttribute("x") ? "x" : "velocity1";
+        String yVelName = velocityElem.containsAttribute("y") ? "y" : "velocity2";
+        String zVelName = velocityElem.containsAttribute("z") ? "z" : "velocity3";
 
         orbitVectorElem.setAttributeDouble(AbstractMetadata.orbit_vector_x_pos,
                 positionElem.getAttributeDouble(xPosName, 0));

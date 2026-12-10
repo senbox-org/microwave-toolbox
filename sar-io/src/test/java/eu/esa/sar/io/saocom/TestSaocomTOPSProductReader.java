@@ -15,6 +15,8 @@
  */
 package eu.esa.sar.io.saocom;
 
+
+import eu.esa.sar.commons.test.TestData;
 import eu.esa.sar.commons.test.ProductValidator;
 import eu.esa.sar.commons.test.ReaderTest;
 import eu.esa.sar.commons.test.SARTests;
@@ -24,6 +26,8 @@ import org.junit.Test;
 
 import java.io.File;
 
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assume.assumeTrue;
 
 /**
@@ -46,11 +50,11 @@ public class TestSaocomTOPSProductReader extends ReaderTest {
     @Before
     public void setUp() {
         // If the file does not exist: the test will be ignored
-        assumeTrue(TS_GEC_QP_MetadataFile + " not found", TS_GEC_QP_MetadataFile.exists());
+        assumeTrue(TS_GEC_QP_MetadataFile + " not found", TestData.checkAvailable(TS_GEC_QP_MetadataFile));
 
-        assumeTrue(TS_DI_QP_MetadataFile + " not found", TS_DI_QP_MetadataFile.exists());
+        assumeTrue(TS_DI_QP_MetadataFile + " not found", TestData.checkAvailable(TS_DI_QP_MetadataFile));
 
-        assumeTrue(TS_SLC_QP_MetadataFile + " not found", TS_SLC_QP_MetadataFile.exists());
+        assumeTrue(TS_SLC_QP_MetadataFile + " not found", TestData.checkAvailable(TS_SLC_QP_MetadataFile));
     }
 
     public TestSaocomTOPSProductReader() {
@@ -87,5 +91,28 @@ public class TestSaocomTOPSProductReader extends ReaderTest {
         validator.validateProduct();
         validator.validateMetadata();
         validator.validateBandData();
+    }
+
+    /**
+     * Each TOPS swath keeps its own size (review B5: all were sized from swath 1, so S4 lost 1400 columns and
+     * S5 read past its edge). Sizes from Data/slc-...-sNqp-xx.xml RasterInfo Samples x Lines in the delivery zip.
+     */
+    @Test
+    public void testTopsSwathBandsHaveTheirOwnSize() throws Exception {
+        final Product prod = testReader(TS_SLC_QP_MetadataFile.toPath());
+        final int[][] samplesLines = {{3077, 5256}, {3333, 5262}, {3513, 5262}, {4477, 5244}, {2985, 5274}};
+        for (int sw = 1; sw <= 5; sw++) {
+            for (String pol : new String[]{"HH", "HV", "VH", "VV"}) {
+                for (String part : new String[]{"i", "q"}) {
+                    final String name = part + "_S" + sw + '_' + pol;
+                    final org.esa.snap.core.datamodel.Band band = prod.getBand(name);
+                    assertNotNull(name + " missing", band);
+                    assertEquals(name + " width", samplesLines[sw - 1][0], band.getRasterWidth());
+                    assertEquals(name + " height", samplesLines[sw - 1][1], band.getRasterHeight());
+                }
+            }
+        }
+        assertEquals("scene width = widest swath", 4477, prod.getSceneRasterWidth());
+        assertEquals("scene height = longest swath", 5274, prod.getSceneRasterHeight());
     }
 }
