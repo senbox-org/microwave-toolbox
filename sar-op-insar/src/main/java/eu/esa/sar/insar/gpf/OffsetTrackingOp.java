@@ -465,8 +465,8 @@ public class OffsetTrackingOp extends Operator {
 
                     selectedResampling.computeCornerBasedIndex(j, i, numGCPsPerRgLine, numGCPsPerAzLine, resamplingIndex);
 
-                    tgtVelocityBuffer.setElemFloatAt(tgtIdx,
-                            (float) selectedResampling.resample(resamplingRasterVelocity, resamplingIndex));
+                    tgtVelocityBuffer.setElemFloatAt(tgtIdx, (float) resampleSpeed(
+                            selectedResampling, resamplingRasterVelocity, resamplingIndex, maxVelocity));
 
                     if (outputDebuggingBands) {
                         tgtRangeShiftBuffer.setElemFloatAt(tgtIdx,
@@ -509,6 +509,17 @@ public class OffsetTrackingOp extends Operator {
         } finally {
             pm.done();
         }
+    }
+
+    // Averaging accepted displacement vectors preserves the speed bound by convexity.
+    // Higher-order interpolation can overshoot it. Only constrain the scalar speed band.
+    static double resampleSpeed(Resampling method, Resampling.Raster raster, Resampling.Index index,
+                                double maxVelocity) throws Exception {
+        final double speed = method.resample(raster, index);
+        if (speed < 0.0 || speed > maxVelocity) {
+            return Double.isFinite(speed) ? (speed < 0.0 ? 0.0 : maxVelocity) : speed;
+        }
+        return speed;
     }
 
     private synchronized void computeVelocity() {
