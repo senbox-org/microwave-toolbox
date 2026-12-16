@@ -74,6 +74,36 @@ public class VirtualStackCoregistrationDialog extends BatchGraphDialog {
         }
     }
 
+    /**
+     * The folder of the stacks: the target folder if one was set, otherwise the directory chosen in the Write tab
+     * of the graph.
+     */
+    private File getTargetDirectory() {
+        final File folder = getTargetFolder();
+        if (folder != null) {
+            return folder;
+        }
+        if (!graphExecutorList.isEmpty()) {
+            for (GraphNode n : graphExecutorList.get(0).getGraphNodes()) {
+                if ("Write".equals(n.getOperatorName()) && n.getOperatorUI() != null) {
+                    final Object file = n.getOperatorUIParameterMap().get("file");
+                    if (file instanceof File && ((File) file).getAbsoluteFile().getParentFile() != null) {
+                        return ((File) file).getAbsoluteFile().getParentFile();
+                    }
+                }
+            }
+        }
+        return new File(System.getProperty("user.home"));
+    }
+
+    /**
+     * Graph i coregisters the secondary product i + 1 with the reference (first) product.
+     */
+    @Override
+    protected String getInputName(final int graphIndex, final File[] fileList) {
+        return graphIndex + 1 < fileList.length ? fileList[graphIndex + 1].getName() : super.getInputName(graphIndex, fileList);
+    }
+
     private File[] getSecondaryFileList() {
         final File[] fileList = productSetPanel.getFileList();
         if (fileList == null || fileList.length == 0)
@@ -99,16 +129,27 @@ public class VirtualStackCoregistrationDialog extends BatchGraphDialog {
         final File referenceFile = fileList[0];
         final File[] secondaryList = getSecondaryFileList();
 
+        final File targetFolder = getTargetDirectory();
         int graphIndex = 0;
         for (File secondaryFile : secondaryList) {
-            String name;
+            String name = null;
+            Product secProduct = null;
             try {
-                final Product secProduct = CommonReaders.readProduct(secondaryFile);
-                name = secProduct.getName();
+                secProduct = CommonReaders.readProduct(secondaryFile);
+                if (secProduct != null) {
+                    name = secProduct.getName();
+                }
             } catch (IOException e) {
+                // named after the file below
+            } finally {
+                if (secProduct != null) {
+                    secProduct.dispose();   // only the name is needed
+                }
+            }
+            if (name == null) {
                 name = FileUtils.getFilenameWithoutExtension(secondaryFile);
             }
-            final File targetFile = new File(productSetPanel.getTargetFolder(), name);
+            final File targetFile = new File(targetFolder, name);
             final String targetFormat = productSetPanel.getTargetFormat();
 
             setIO(graphExecutorList.get(graphIndex),
