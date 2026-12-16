@@ -689,6 +689,7 @@ public class CreateStackOp extends Operator {
                             params.put("azimuthOffsetPixels", dAzimuthPixels);
                         }
                         applyMasterGridLockParams(params, referenceProduct);
+                        applyMasterModelParams(params, referenceProduct);
                         final Product corrected = createOperatorTargetProduct(
                                 "GSLC-Terrain-Correction", params, job.slaveSlc);
 
@@ -1166,6 +1167,57 @@ public class CreateStackOp extends Operator {
     }
 
     /**
+     * The target's Orbit_Offsets element, created only if absent. When appending to an existing stack
+     * copyProductNodes has already copied the reference stack's element; adding a second one left two
+     * siblings, and getElement("Orbit_Offsets") - DemodulateOp, readNestedStackInitOffset - returns the
+     * first, so the appended secondary's offsets were never found and silently read as {0, 0}.
+     */
+    private MetadataElement getOrCreateOrbitOffsets() {
+        final MetadataElement absRoot = AbstractMetadata.getAbstractedMetadata(targetProduct);
+        MetadataElement orbitOffsets = absRoot.getElement("Orbit_Offsets");
+        if (orbitOffsets == null) {
+            orbitOffsets = new MetadataElement("Orbit_Offsets");
+            absRoot.addElement(orbitOffsets);
+        }
+        return orbitOffsets;
+    }
+
+    /**
+     * The stack bands that were created from {@code secProduct}, in target band order. Selected
+     * through sourceRasterMap rather than by the date at the end of the band name, which also
+     * matches the reference bands - and another secondary's - when acquisitions share a date.
+     */
+    private List<String> secondaryBandNamesOf(final Product secProduct) {
+        final List<String> names = new ArrayList<>();
+        for (final Band band : targetProduct.getBands()) {
+            final Band srcBand = sourceRasterMap.get(band);
+            if (srcBand != null && srcBand.getProduct() == secProduct) {
+                names.add(band.getName());
+            }
+        }
+        return names;
+    }
+
+    /**
+     * One init_offsets element per secondary tag. A dual-pol secondary carries one _secN tag per
+     * complex pair (i/q_CH -> _sec1, i/q_CV -> _sec2 of the same acquisition) and DemodulateOp
+     * looks its offset up by that tag, so every tag needs exactly one entry - not only the last
+     * band's, and not one per i and q band.
+     */
+    static void addInitOffsets(final MetadataElement orbitOffsets, final List<String> secondaryBandNames,
+                               final int offsetX, final int offsetY) {
+        for (final String bandName : secondaryBandNames) {
+            final String elemName = "init_offsets" + StackUtils.getBandSuffix(bandName);
+            if (!orbitOffsets.containsElement(elemName)) {
+                final MetadataElement bandElem = new MetadataElement(elemName);
+                bandElem.setAttributeInt("init_offset_X", offsetX);
+                bandElem.setAttributeInt("init_offset_Y", offsetY);
+                orbitOffsets.addElement(bandElem);
+            }
+        }
+    }
+
+    /**
      * The highest _secN index already present in a band name, or 0. Testing
      * {@code name.contains("_sec" + cnt)} made _sec10 satisfy the test for cnt == 1, so seeding the
      * counter for an appended acquisition mis-fired and its bands collided with existing ones.
@@ -1447,9 +1499,7 @@ public class CreateStackOp extends Operator {
             // Reference point in reference radar geometry
             Point tgtLP = metaReference.getApproxRadarCentreOriginal();
 
-            MetadataElement orbitOffsets = new MetadataElement("Orbit_Offsets");
-            MetadataElement absRoot = AbstractMetadata.getAbstractedMetadata(targetProduct);
-            absRoot.addElement(orbitOffsets);
+            final MetadataElement orbitOffsets = getOrCreateOrbitOffsets();
             for (final Product secProd : sourceProduct) {
 
                 if (secProd == referenceProduct) {
@@ -1476,18 +1526,7 @@ public class CreateStackOp extends Operator {
                 int offsetX = (int) Math.floor(offsetLP.x + .5);
                 int offsetY = (int) Math.floor(offsetLP.y + .5);
 
-                // Add to metadata
-                String timeStamp = StackUtils.createBandTimeStamp(secProd).substring(1);
-                MetadataElement bandElem = null;
-                for (String bandName : targetProduct.getBandNames()){
-                    String bandTimeStamp = bandName.split("_")[bandName.split("_").length - 1];
-                    if (bandTimeStamp.equals(timeStamp)){
-                        bandElem = new MetadataElement("init_offsets" + StackUtils.getBandSuffix(bandName));
-                        bandElem.setAttributeInt("init_offset_X", offsetX);
-                        bandElem.setAttributeInt("init_offset_Y", offsetY);
-                    }
-                }
-                orbitOffsets.addElement(bandElem);
+                addInitOffsets(orbitOffsets, secondaryBandNamesOf(secProd), offsetX, offsetY);
 
                 addOffset(secProd, offsetX, offsetY);
 
@@ -1658,6 +1697,7 @@ public class CreateStackOp extends Operator {
                 params.put("rangeOffsetPixels", 0.0);
                 params.put("azimuthOffsetPixels", 0.0);
                 applyMasterGridLockParams(params, masterGslc);
+                applyMasterModelParams(params, masterGslc);
                 placeholder = createOperatorTargetProduct("GSLC-Terrain-Correction", params, slaveSlc);
             } catch (Throwable t) {
                 throw new OperatorException(
@@ -1842,6 +1882,121 @@ public class CreateStackOp extends Operator {
             }
         }
         return false;
+    }
+
+    private static final String GSLC_OPERATOR_ALIAS = "GSLC-Terrain-Correction";
+
+    /**
+     * Forward the reference GSLC's range-model settings (DEM, solid Earth tide, troposphere) to a
+     * secondary that CreateStack geocodes itself, as is done for flattening and the azimuth carrier.
+     * Without this the secondary used the GSLC defaults (Copernicus 30 m, no SET, no troposphere)
+     * whatever the reference used, so the two legs' modelled range — and with it the flattened
+     * output, the flatteningPhase band and the DEM-driven geolocation — differed.
+     * <p>
+     * Source of truth is the reference's {@code Processing_Graph} node of the GSLC operator (GPF writes
+     * every parameter value there). When that is absent only the DEM is recovered, from the
+     * abstracted-metadata {@code DEM} stamp (a DEM name, or an external DEM file path, which is
+     * forwarded as demName "External DEM" plus externalDEMFile).
+     *
+     * @throws OperatorException if the reference used an external DEM file that does not exist here
+     */
+    static void applyMasterModelParams(final java.util.Map<String, Object> params,   // package-visible for tests
+                                       final Product masterGslc) {
+        if (masterGslc == null) return;
+        final MetadataElement gslcParams = findLastGslcNodeParameters(masterGslc);
+        if (gslcParams != null) {
+            final String demName = nonBlank(gslcParams.getAttributeString("demName", null));
+            if (demName != null) params.put("demName", demName);
+            final String demResampling = nonBlank(gslcParams.getAttributeString("demResamplingMethod", null));
+            if (demResampling != null) params.put("demResamplingMethod", demResampling);
+            final String extDem = nonBlank(gslcParams.getAttributeString("externalDEMFile", null));
+            // GSLC reads the file only when demName selects "External DEM" (GSLCGeocodingOp
+            // getElevationModel); otherwise the reference ignored it and so must the secondary.
+            if (extDem != null && demName != null && demName.contains(EXTERNAL_DEM_NAME)) {
+                params.put("externalDEMFile", requireExternalDem(extDem));
+                final String noData = nonBlank(gslcParams.getAttributeString("externalDEMNoDataValue", null));
+                if (noData != null) {
+                    try {
+                        params.put("externalDEMNoDataValue", Double.parseDouble(noData));
+                    } catch (NumberFormatException ignored) {
+                        // keep the operator default
+                    }
+                }
+                final String applyEgm = nonBlank(gslcParams.getAttributeString("externalDEMApplyEGM", null));
+                if (applyEgm != null) params.put("externalDEMApplyEGM", Boolean.parseBoolean(applyEgm));
+            }
+            for (final String flag : new String[]{"applySolidEarthTide", "applyTroposphericCorrection"}) {
+                final String v = nonBlank(gslcParams.getAttributeString(flag, null));
+                if (v != null) params.put(flag, Boolean.parseBoolean(v));
+            }
+            return;
+        }
+        final MetadataElement abs = AbstractMetadata.getAbstractedMetadata(masterGslc);
+        final String dem = abs == null ? null : nonBlank(abs.getAttributeString(AbstractMetadata.DEM, null));
+        if (dem != null && !AbstractMetadata.NO_METADATA_STRING.equals(dem)) {
+            // GSLC stamps an external DEM by its file path, a built-in DEM by its name.
+            if (looksLikeDemFilePath(dem)) {
+                params.put("demName", EXTERNAL_DEM_NAME);
+                params.put("externalDEMFile", requireExternalDem(dem));
+            } else {
+                params.put("demName", dem);
+            }
+        }
+    }
+
+    /** {@code GSLCGeocodingOp} demName value that selects {@code externalDEMFile}. */
+    private static final String EXTERNAL_DEM_NAME = "External DEM";
+
+    /**
+     * The reference's external DEM, which the secondary must also use. A missing file is an error,
+     * not a silent switch to another DEM: the two legs would be geolocated (and, if flattened,
+     * phase-modelled) on different terrain.
+     */
+    private static java.io.File requireExternalDem(final String path) {
+        final java.io.File f = new java.io.File(path);
+        if (!f.isFile()) {
+            throw new OperatorException("The reference GSLC was geocoded with the external DEM '" + path
+                    + "', which is not found on this machine. CreateStack geocodes the secondary with the "
+                    + "reference's DEM; make that file available at the same path, or geocode the "
+                    + "secondary yourself with GSLC-Terrain-Correction.");
+        }
+        return f;
+    }
+
+    /** True if a DEM stamp is a file path rather than a built-in DEM name. */
+    private static boolean looksLikeDemFilePath(final String dem) {
+        if (dem.indexOf('/') >= 0 || dem.indexOf('\\') >= 0 || new java.io.File(dem).isFile()) {
+            return true;
+        }
+        return dem.toLowerCase().matches(".*\\.(tif|tiff|dem|hgt|img|bil|zip|asc|adf|dt[0-2])$");
+    }
+
+    /** The {@code parameters} element of the last GSLC operator node in the product's processing graph. */
+    private static MetadataElement findLastGslcNodeParameters(final Product product) {
+        final MetadataElement graph = product.getMetadataRoot().getElement("Processing_Graph");
+        if (graph == null) return null;
+        MetadataElement found = null;
+        int foundIdx = -1;
+        for (final MetadataElement node : graph.getElements()) {
+            if (!node.getName().startsWith("node")) continue;
+            if (!GSLC_OPERATOR_ALIAS.equals(node.getAttributeString("operator", null))) continue;
+            int idx;
+            try {
+                idx = Integer.parseInt(node.getName().substring(node.getName().indexOf('.') + 1));
+            } catch (RuntimeException e) {
+                idx = foundIdx + 1;
+            }
+            final MetadataElement p = node.getElement("parameters");
+            if (p != null && idx >= foundIdx) {
+                found = p;
+                foundIdx = idx;
+            }
+        }
+        return found;
+    }
+
+    private static String nonBlank(final String s) {
+        return (s == null || s.trim().isEmpty()) ? null : s.trim();
     }
 
     private static void applyMasterGridLockParams(final java.util.Map<String, Object> params,
@@ -3535,12 +3690,7 @@ public class CreateStackOp extends Operator {
                     "Could not derive a valid lat/lon at the reference centre " + refAnchorPP +
                     " — geocoding of '" + referenceProduct.getName() + "' is broken.");
         }
-        final MetadataElement absRoot = AbstractMetadata.getAbstractedMetadata(targetProduct);
-        MetadataElement orbitOffsets = absRoot.getElement("Orbit_Offsets");
-        if (orbitOffsets == null) {
-            orbitOffsets = new MetadataElement("Orbit_Offsets");
-            absRoot.addElement(orbitOffsets);
-        }
+        final MetadataElement orbitOffsets = getOrCreateOrbitOffsets();
 
         final PixelPos secPP = new PixelPos();
         for (final Product secProd : sourceProduct) {
@@ -3568,17 +3718,7 @@ public class CreateStackOp extends Operator {
 
             verifyGeocodedLatticeAlignment(secProd, secGeoCoding, targGeoCoding, tw, th, offsetX, offsetY);
 
-            final String timeStamp = StackUtils.createBandTimeStamp(secProd).substring(1);
-            for (String bandName : targetProduct.getBandNames()) {
-                final String[] parts = bandName.split("_");
-                if (parts.length > 0 && parts[parts.length - 1].equals(timeStamp)) {
-                    final MetadataElement bandElem = new MetadataElement(
-                            "init_offsets" + StackUtils.getBandSuffix(bandName));
-                    bandElem.setAttributeInt("init_offset_X", offsetX);
-                    bandElem.setAttributeInt("init_offset_Y", offsetY);
-                    orbitOffsets.addElement(bandElem);
-                }
-            }
+            addInitOffsets(orbitOffsets, secondaryBandNamesOf(secProd), offsetX, offsetY);
             addOffset(secProd, offsetX, offsetY);
         }
     }
@@ -3637,6 +3777,8 @@ public class CreateStackOp extends Operator {
     }
 
     private void addOffset(final Product secProd, final int offsetX, final int offsetY) {
+        SystemUtils.LOG.info(String.format("CreateStack: initial offset for '%s' (%s) = (%+d, %+d) px",
+                secProd.getName(), initialOffsetMethod, offsetX, offsetY));
         secondaryOffsetMap.put(secProd, new int[]{offsetX, offsetY});
     }
 

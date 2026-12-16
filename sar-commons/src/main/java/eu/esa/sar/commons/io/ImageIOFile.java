@@ -25,7 +25,6 @@ import javax.imageio.ImageIO;
 import javax.imageio.ImageReadParam;
 import javax.imageio.ImageReader;
 import javax.imageio.ImageTypeSpecifier;
-import javax.imageio.stream.FileCacheImageInputStream;
 import javax.imageio.stream.ImageInputStream;
 import javax.imageio.stream.MemoryCacheImageInputStream;
 import java.awt.*;
@@ -35,6 +34,9 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.util.Arrays;
 import java.util.Iterator;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Reader for ImageIO File
@@ -351,20 +353,120 @@ public class ImageIOFile {
     }
 
     public static File createCacheDir() throws IOException {
-        final File cacheDir = new File(SystemUtils.getCacheDir(), "temp");
-        if (!cacheDir.exists() && !cacheDir.mkdirs()) {
-            throw new IOException("Failed to create directory '" + cacheDir + "'.");
+        return createCacheDir(new File(SystemUtils.getCacheDir(), "temp"));
+    }
+
+    /** Directories already swept for stale cache files in this JVM. */
+    private static final Set<String> SWEPT_CACHE_DIRS = ConcurrentHashMap.newKeySet();
+    /** Age after which a leftover cache file is assumed orphaned by a killed JVM. */
+    static final long STALE_CACHE_FILE_AGE_MS = TimeUnit.DAYS.toMillis(1);
+
+    static File createCacheDir(final File cacheDir) throws IOException {
+        if (!cacheDir.isDirectory() && !cacheDir.mkdirs() && !cacheDir.isDirectory()) {
+            throw new IOException("Failed to create directory '" + cacheDir + "'"
+                    + (cacheDir.exists() ? " (a file of that name exists)" : "") + '.');
+        }
+        if (SWEPT_CACHE_DIRS.add(cacheDir.getAbsolutePath())) {
+            TempFileImageInputStream.deleteStaleCacheFiles(cacheDir, STALE_CACHE_FILE_AGE_MS, System.currentTimeMillis());
         }
         return cacheDir;
     }
 
+    /**
+     * Wrap a sequential {@code InputStream} (typically a zip entry) in a seekable ImageIO stream.
+     * <p>
+     * A {@link MemoryCacheImageInputStream} keeps every byte it has read in 8 KiB heap blocks and
+     * frees them only on {@code flushBefore()}, which the TIFF readers never call. Most SAR
+     * GeoTIFFs keep their IFD at the end of the file, so the first read pulls the whole raster
+     * through the cache and the heap then holds the entire band for the life of the product: an
+     * S1 IW GRD band from a DEFLATED SAFE zip is 855 MB, i.e. 104,397 {@code byte[8192]} per band
+     * (heap dump of the grd_tc efficiency run). Bands that are not small are therefore cached in a
+     * temporary file instead ({@link TempFileImageInputStream}: same bytes, a 256 KiB heap buffer).
+     */
     public static ImageInputStream createImageInputStream(final InputStream inStream, final Dimension bandDimensions) throws IOException {
-        final long freeMemory = Runtime.getRuntime().freeMemory() / 1024 / 1024;
-        final long size = bandDimensions.width / 1024 * bandDimensions.height /1024 * 32L;
-        if(useFileCache || freeMemory < 100L || size > 15000L) {
-            SystemUtils.LOG.info("Using FileCacheImageInputStream");
-            return new FileCacheImageInputStream(inStream, createCacheDir());
+        return createImageInputStream(inStream, bandDimensions, null, false);
+    }
+
+    /**
+     * As {@link #createImageInputStream(InputStream, Dimension)}; {@code name} is only used in log
+     * messages, and {@code preferFileCache} asks for the temporary-file cache whatever the band size.
+     */
+    public static ImageInputStream createImageInputStream(final InputStream inStream, final Dimension bandDimensions,
+                                                          final String name, final boolean preferFileCache) throws IOException {
+        final Runtime rt = Runtime.getRuntime();
+        final long available = rt.maxMemory() - (rt.totalMemory() - rt.freeMemory());
+        return createImageInputStream(inStream, bandDimensions, name, preferFileCache, rt.maxMemory(), available,
+                ImageIOFile::createCacheDir);
+    }
+
+    /** Supplies the cache directory; package-private so tests can use a temp folder or fail. */
+    interface CacheDirProvider {
+        File get() throws IOException;
+    }
+
+    static ImageInputStream createImageInputStream(final InputStream inStream, final Dimension bandDimensions,
+                                                   final String name, final boolean preferFileCache,
+                                                   final long maxMemoryBytes, final long availableMemoryBytes,
+                                                   final CacheDirProvider cacheDirProvider) throws IOException {
+        if (preferFileCache || useFileCache(bandDimensions, maxMemoryBytes, availableMemoryBytes)) {
+            final String label = (name != null ? name : "image stream") + " (estimated "
+                    + estimatedBytes(bandDimensions) / MB + " MB)";
+            try {
+                final File cacheDir = cacheDirProvider.get();
+                final long usable = cacheDir.getUsableSpace();
+                if (enoughDiskSpace(usable, estimatedBytes(bandDimensions))) {
+                    final TempFileImageInputStream fileCached = new TempFileImageInputStream(inStream, cacheDir);
+                    SystemUtils.LOG.info("Caching " + label + " in temporary file " + fileCached.getCacheFile());
+                    return fileCached;
+                }
+                SystemUtils.LOG.warning("Only " + usable / MB + " MB free in " + cacheDir + ": caching " + label
+                        + " in memory");
+            } catch (IOException | IllegalArgumentException e) {
+                SystemUtils.LOG.warning("Temporary image cache file unavailable (" + e.getMessage()
+                        + "): caching " + label + " in memory");
+            }
         }
         return new MemoryCacheImageInputStream(inStream);
+    }
+
+    private static final long MB = 1024L * 1024L;
+    /** Largest share of the max heap a single band may occupy in a MemoryCacheImageInputStream. */
+    static final int MEMORY_CACHE_HEAP_FRACTION = 16;
+    /**
+     * Largest band kept in a MemoryCacheImageInputStream whatever the heap: the cache is never
+     * freed while the product is open and duplicates what the tile cache already holds decoded,
+     * while reading through the temp file costs ~12% more time on the first pass over an S1 GRD band.
+     */
+    static final long MAX_MEMORY_CACHE_BYTES = 256 * MB;
+    /** Free space kept on the cache disk on top of the band's estimated size. */
+    static final long DISK_SPACE_MARGIN_BYTES = 256 * MB;
+    /** Bytes per pixel assumed when the sample type is not yet known (complex int16 / float32). */
+    private static final long ASSUMED_BYTES_PER_PIXEL = 4L;
+
+    static long estimatedBytes(final Dimension bandDimensions) {
+        return bandDimensions == null ? 0L
+                : (long) bandDimensions.width * bandDimensions.height * ASSUMED_BYTES_PER_PIXEL;
+    }
+
+    /**
+     * True when a band of the given dimensions should be cached on disk rather than in heap:
+     * always when {@code s1tbx.readers.useFileCache} is set or less than 100 MB of the max heap is
+     * available, otherwise when its estimated size exceeds 1/{@value #MEMORY_CACHE_HEAP_FRACTION}
+     * of the max heap or {@link #MAX_MEMORY_CACHE_BYTES}.
+     */
+    static boolean useFileCache(final Dimension bandDimensions, final long maxMemoryBytes,
+                                final long availableMemoryBytes) {
+        if (useFileCache || availableMemoryBytes < 100L * MB) {
+            return true;
+        }
+        if (bandDimensions == null) {
+            return false;
+        }
+        return estimatedBytes(bandDimensions) > Math.min(maxMemoryBytes / MEMORY_CACHE_HEAP_FRACTION,
+                MAX_MEMORY_CACHE_BYTES);
+    }
+
+    static boolean enoughDiskSpace(final long usableBytes, final long estimatedBytes) {
+        return usableBytes >= estimatedBytes + DISK_SPACE_MARGIN_BYTES;
     }
 }

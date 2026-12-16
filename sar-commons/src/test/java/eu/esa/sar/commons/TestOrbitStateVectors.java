@@ -15,13 +15,22 @@
  */
 package eu.esa.sar.commons;
 
+import com.bc.ceres.annotation.STTM;
 import org.esa.snap.core.datamodel.ProductData;
 import org.esa.snap.engine_utilities.datamodel.OrbitStateVector;
 import org.esa.snap.engine_utilities.datamodel.PosVector;
 import org.junit.Before;
 import org.junit.Test;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Random;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+
 import static org.junit.Assert.*;
+import static org.junit.Assume.assumeTrue;
 
 public class TestOrbitStateVectors {
 
@@ -178,5 +187,140 @@ public class TestOrbitStateVectors {
         assertNotNull(pv.velocity);
         assertEquals(0.0, pv.position.x, 0.0);
         assertEquals(0.0, pv.velocity.x, 0.0);
+    }
+
+    /** S1-like orbit: 17 vectors 10 s apart on a circular-ish path, so the 8-point Lagrange window moves. */
+    private static OrbitStateVector[] realisticVectors() {
+        final OrbitStateVector[] v = new OrbitStateVector[17];
+        final double t0 = 9247.5, dtDays = 10.0 / 86400.0, r = 7.07e6, w = 2 * Math.PI / 5900.0;
+        for (int i = 0; i < v.length; i++) {
+            final double s = i * 10.0;
+            v[i] = createVector(t0 + i * dtDays,
+                    r * Math.cos(w * s), r * Math.sin(w * s), 1.2e6 + 30.0 * s,
+                    -r * w * Math.sin(w * s), r * w * Math.cos(w * s), 30.0);
+        }
+        return v;
+    }
+
+    private static void assertSamePv(OrbitStateVectors.PositionVelocity e, OrbitStateVectors.PositionVelocity a) {
+        assertEquals(e.position.x, a.position.x, 0.0);
+        assertEquals(e.position.y, a.position.y, 0.0);
+        assertEquals(e.position.z, a.position.z, 0.0);
+        assertEquals(e.velocity.x, a.velocity.x, 0.0);
+        assertEquals(e.velocity.y, a.velocity.y, 0.0);
+        assertEquals(e.velocity.z, a.velocity.z, 0.0);
+    }
+
+    @Test
+    @STTM("SNAP-4396")
+    public void testCacheIsBounded() {
+        final OrbitStateVector[] v = realisticVectors();
+        // the line-time constructor alone used to add one entry per range line (16,717 for an IW GRD)
+        final OrbitStateVectors orbit = new OrbitStateVectors(v, v[2].time_mjd, 0.002 / 86400.0, 50_000);
+        assertTrue(orbit.cachedEntryCount() <= OrbitStateVectors.CACHE_SIZE);
+        final Random rnd = new Random(1);
+        final double span = v[v.length - 1].time_mjd - v[0].time_mjd;
+        for (int i = 0; i < 200_000; i++) {
+            orbit.getPositionVelocity(v[0].time_mjd + rnd.nextDouble() * span);
+        }
+        assertTrue(orbit.cachedEntryCount() <= OrbitStateVectors.CACHE_SIZE);
+    }
+
+    @Test
+    @STTM("SNAP-4396")
+    public void testCachedValuesBitIdenticalToFreshComputation() {
+        final OrbitStateVector[] v = realisticVectors();
+        final OrbitStateVectors orbit = new OrbitStateVectors(v);
+        final Random rnd = new Random(7);
+        final double span = v[v.length - 1].time_mjd - v[0].time_mjd;
+        final double[] times = new double[20_000];
+        for (int i = 0; i < times.length; i++) {
+            // repeats and near-duplicates exercise hits, misses and slot evictions
+            times[i] = i > 0 && rnd.nextInt(4) == 0 ? times[rnd.nextInt(i)] : v[0].time_mjd + rnd.nextDouble() * span;
+        }
+        for (double t : times) {
+            assertSamePv(new OrbitStateVectors(v).getPositionVelocity(t), orbit.getPositionVelocity(t));
+        }
+    }
+
+    @Test
+    @STTM("SNAP-4396")
+    public void testSensorArraysMatchPositionVelocity() {
+        final OrbitStateVector[] v = realisticVectors();
+        final double first = v[3].time_mjd, lti = 0.0021 / 86400.0;
+        final OrbitStateVectors orbit = new OrbitStateVectors(v, first, lti, 9000);
+        final OrbitStateVectors fresh = new OrbitStateVectors(v);
+        for (int i = 0; i < 9000; i += 37) {
+            final OrbitStateVectors.PositionVelocity pv = fresh.getPositionVelocity(first + i * lti);
+            assertEquals(pv.position.x, orbit.sensorPosition[i].x, 0.0);
+            assertEquals(pv.velocity.z, orbit.sensorVelocity[i].z, 0.0);
+        }
+    }
+
+    @Test
+    @STTM("SNAP-4396")
+    public void testNegativeZeroIsADistinctKey() {
+        // same key equality as the former Double-keyed map: -0.0 and 0.0 are different entries
+        final OrbitStateVectors orbit = new OrbitStateVectors(vectors);
+        final OrbitStateVectors.PositionVelocity a = orbit.getPositionVelocity(0.0);
+        assertSame(a, orbit.getPositionVelocity(0.0));
+        assertNotSame(a, orbit.getPositionVelocity(-0.0));
+    }
+
+    @Test
+    @STTM("SNAP-4396")
+    public void testConcurrentAccessReturnsCorrectValues() throws Exception {
+        final OrbitStateVector[] v = realisticVectors();
+        final OrbitStateVectors orbit = new OrbitStateVectors(v);
+        final double span = v[v.length - 1].time_mjd - v[0].time_mjd;
+        final ExecutorService pool = Executors.newFixedThreadPool(8);
+        try {
+            final List<Future<?>> futures = new ArrayList<>();
+            for (int th = 0; th < 8; th++) {
+                final int seed = th % 3;   // overlapping key streams across threads
+                futures.add(pool.submit(() -> {
+                    final Random rnd = new Random(seed);
+                    final OrbitStateVectors ref = new OrbitStateVectors(v);
+                    for (int i = 0; i < 50_000; i++) {
+                        final double t = v[0].time_mjd + (rnd.nextInt(6000) / 6000.0) * span;
+                        assertSamePv(ref.getPositionVelocity(t), orbit.getPositionVelocity(t));
+                    }
+                    return null;
+                }));
+            }
+            for (Future<?> f : futures) {
+                f.get();
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    /** Opt-in timing: -Dmtbx.test.orbitBench=true. Bisection-like access pattern of getZeroDopplerTime. */
+    @Test
+    @STTM("SNAP-4396")
+    public void benchGetPositionVelocity() {
+        assumeTrue(Boolean.getBoolean("mtbx.test.orbitBench"));
+        final OrbitStateVector[] v = realisticVectors();
+        final OrbitStateVectors orbit = new OrbitStateVectors(v);
+        final double lo0 = v[4].time_mjd, hi0 = v[5].time_mjd;
+        final Random rnd = new Random(3);
+        double sink = 0;
+        for (int round = 0; round < 3; round++) {
+            final long t0 = System.nanoTime();
+            int calls = 0;
+            for (int px = 0; px < 400_000; px++) {
+                final double target = lo0 + rnd.nextDouble() * (hi0 - lo0);
+                double lo = lo0, hi = hi0;
+                for (int it = 0; it < 20; it++) {
+                    final double mid = (lo + hi) / 2;
+                    sink += orbit.getPositionVelocity(mid).position.x;
+                    calls++;
+                    if (mid < target) lo = mid; else hi = mid;
+                }
+            }
+            System.out.printf("getPositionVelocity: %.1f ns/call (%d calls)%n", (System.nanoTime() - t0) / (double) calls, calls);
+        }
+        assertTrue(sink != 0);
     }
 }

@@ -95,9 +95,12 @@ public class CPM implements PolynomialModel {
         this.cpmDegree = cpmDegree;
         this.numUnknowns = PolyUtils.numberOfCoefficients(cpmDegree);
 
-        if (numObservations < numUnknowns) {
+        // the outlier tests divide by the redundancy numObservations - numUnknowns, so it must be at least 1
+        if (numObservations <= numUnknowns) {
             this.noRedundancy = true;
             logger.severe("Number of windows > threshold is smaller than parameters solved for.");
+            // the GCP lists below stay empty, so report no observations rather than the GCP count
+            this.numObservations = 0;
         }
 
         if (!noRedundancy) {
@@ -137,7 +140,7 @@ public class CPM implements PolynomialModel {
                 // check if master and slave coordinates are identical, if yes CPM coefficients will be set
                 // directly, no need to compute them using estimators because most likely they would produce
                 // incorrect result due to ill conditioned matrix.
-                tempSum += Math.abs(xOffset.get(i) + yOffset.get(i));
+                tempSum += Math.abs(xOffset.get(i)) + Math.abs(yOffset.get(i));
             }
 
             if (tempSum < 0.01) {
@@ -326,6 +329,13 @@ public class CPM implements PolynomialModel {
                 }
                 default:
                     throw new OperatorException("Incorrect WARP degree");
+            }
+            // residuals of the identity model are the offsets themselves; without them rms stays empty
+            yError = new double[numObservations];
+            xError = new double[numObservations];
+            for (int i = 0; i < numObservations; i++) {
+                yError[i] = yOffset.get(i);
+                xError[i] = xOffset.get(i);
             }
             return;
         }
@@ -579,23 +589,25 @@ public class CPM implements PolynomialModel {
             //logger.info("maximum wtest statistic range = {} for window number: {} "+ maxWinP+ index.getQuick(winP));
 
             /** use summed wTest in Azimuth and Range direction for outlier detection */
-            DMatrixRMaj wTestSum = new DMatrixRMaj(numObservations);
+            DMatrixRMaj wTestSum = new DMatrixRMaj(numObservations, 1);
             for (int i = 0; i < numObservations; i++) {
                 wTestSum.set(i, FastMath.pow(wTest_L.get(i), 2) + FastMath.pow(wTest_P.get(i), 2));
             }
 
             // Select the observation to remove in the next iteration: the one with the
-            // largest w-test statistic (the worst outlier). This assignment is essential -
+            // largest summed w-test statistic wTestL^2 + wTestP^2 (Doris COREGPM), so that
+            // azimuth as well as range outliers are removed. This assignment is essential -
             // without it maxWSum_idx stays 0 and the loop removes the head of the GCP list
             // each iteration instead of the actual outlier. Because the slave GCP group is
             // populated by CrossCorrelationOp worker threads in non-deterministic order,
             // removing the head makes the surviving GCP set - and therefore the warp and the
             // interferogram phase - non-deterministic between runs. See CPMTest.
-            maxWSum_idx = absArgmax(wTest_P);
+            maxWSum_idx = absArgmax(wTestSum);
 
             /** Test if we are estimationDone yet */
             // check on number of observations
-            if (numObservations <= numUnknowns) {
+            // removing another outlier would leave no redundancy (and a division by zero in the model test)
+            if (numObservations <= numUnknowns + 1) {
                 logger.warning("NO redundancy!  Exiting iterations.");
                 estimationDone = true;// cannot remove more than this
             }

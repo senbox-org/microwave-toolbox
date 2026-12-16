@@ -5,8 +5,6 @@ import org.esa.snap.engine_utilities.datamodel.PosVector;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 
 public final class OrbitStateVectors {
 
@@ -14,10 +12,15 @@ public final class OrbitStateVectors {
     public PosVector[] sensorPosition = null; // sensor position for all range lines
     public PosVector[] sensorVelocity = null; // sensor velocity for all range lines
     private double dt = 0.0;
-    // ConcurrentHashMap: getPositionVelocity is called from JAI tile threads in parallel
-    // from every geocoding operator. An unsynchronized HashMap here can corrupt the
-    // internal table during resize, lose entries, or throw ConcurrentModificationException.
-    private final Map<Double, PositionVelocity> timeMap = new ConcurrentHashMap<>();
+    // Bounded, lock-free memo of getPositionVelocity: a direct-mapped table of immutable entries.
+    // It used to be an unbounded ConcurrentHashMap keyed by every time ever asked for, which grows
+    // for the life of the instance (one entry per range line from the constructor, plus one per
+    // Newton/bisection iteration of every geocoded pixel for getZeroDopplerTime callers).
+    // Called from JAI tile threads in parallel: a slot is replaced with a fully built entry and
+    // read once, and the entry's final fields make its PositionVelocity safely visible.
+    static final int CACHE_BITS = 12;
+    static final int CACHE_SIZE = 1 << CACHE_BITS;
+    private final CacheEntry[] cache = new CacheEntry[CACHE_SIZE];
 
     private static final int nv = 8;
 
@@ -67,9 +70,12 @@ public final class OrbitStateVectors {
 
     public PositionVelocity getPositionVelocity(final Double time) {
 
-        PositionVelocity cachedPosVel = timeMap.get(time);
-        if(cachedPosVel != null) {
-            return cachedPosVel;
+        // same key equality as Double.equals (the former map key)
+        final long key = Double.doubleToLongBits(time);
+        final int slot = cacheSlot(key);
+        final CacheEntry cached = cache[slot];
+        if (cached != null && cached.key == key) {
+            return cached.pv;
         }
 
         int i0, iN;
@@ -105,8 +111,34 @@ public final class OrbitStateVectors {
             pv.velocity.z += weight * orbI.z_vel;
         }
 
-        timeMap.put(time, pv);
+        cache[slot] = new CacheEntry(key, pv);
         return pv;
+    }
+
+    /** Fibonacci hash of the time's bits: consecutive line times differ only in low mantissa bits. */
+    static int cacheSlot(final long key) {
+        return (int) ((key * 0x9E3779B97F4A7C15L) >>> (64 - CACHE_BITS));
+    }
+
+    /** Number of occupied cache slots (for tests); never exceeds {@link #CACHE_SIZE}. */
+    int cachedEntryCount() {
+        int n = 0;
+        for (CacheEntry e : cache) {
+            if (e != null) {
+                n++;
+            }
+        }
+        return n;
+    }
+
+    private static final class CacheEntry {
+        final long key;
+        final PositionVelocity pv;
+
+        CacheEntry(final long key, final PositionVelocity pv) {
+            this.key = key;
+            this.pv = pv;
+        }
     }
 
     PosVector getPosition(final double time, final PosVector position) {

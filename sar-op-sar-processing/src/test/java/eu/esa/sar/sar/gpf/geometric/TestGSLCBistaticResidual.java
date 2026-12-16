@@ -15,77 +15,75 @@
  */
 package eu.esa.sar.sar.gpf.geometric;
 
+import com.bc.ceres.annotation.STTM;
+import eu.esa.sar.commons.S1BistaticCorrection;
 import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 
 /**
- * The bistatic azimuth residual must not be applied twice.
+ * The Sentinel-1 bistatic azimuth residual must be applied exactly once.
  * <p>
  * {@code Sentinel1Level1Directory} sets {@code bistatic_correction_applied = 1} for every Sentinel-1
- * product, so this operator's range-dependent residual branch is ALWAYS live — it is the one
- * correction here not gated behind a parameter that defaults to false. ETAD's azimuth layers carry
- * the same term.
+ * product, so GSLC's residual ({@link S1BistaticCorrection}, rank*PRI - (tau + tau_mid)/2) is always live
+ * unless ETAD already resampled an azimuth correction into the pixels: ETAD's {@code bistaticCorrectionAz}
+ * layer is the same quantity (it matches the model to &lt; 1 ns, see {@code TestS1BistaticCorrection}).
  * <p>
- * Measured on a real S1B IW product ({@code ETADBistaticMeasurement}): ETAD's
- * {@code bistaticCorrectionAz} spans -0.1700 ms across the sub-swath, this operator's
- * {@code (rFar - rNear)/c} residual spans 0.1687 ms — the same quantity to within 0.8%. Roughly
- * 1.15 m, or ~0.08 output pixels, and being range-dependent-only it is common-mode, so it degrades
- * exactly the absolute geolocation ETAD is applied to improve.
+ * Updated for the corrected model: this test formerly pinned {@code resolveBistaticCorrectionRefRange},
+ * which returned the near range for the old {@code (R - R_near)/c} residual. That residual had the wrong
+ * sign, reference and no per-sub-swath constant; the gate it encoded (S1 only, IPF bulk correction
+ * recorded, not after ETAD azimuth) is unchanged and asserted here on {@link S1BistaticCorrection#residualApplies}.
  * <p>
- * Hermetic: the decision is a pure function of four inputs, so no product, orbit or DEM is needed.
+ * Hermetic: the decision is a pure function of three inputs, so no product, orbit or DEM is needed.
  */
 public class TestGSLCBistaticResidual {
 
-    private static final double R_NEAR = 800_400.0;   // m, from the reference IW1 fixture
-
-    /** The pre-existing behaviour for a normal Sentinel-1 product must be untouched. */
+    /** A normal Sentinel-1 product gets the residual. */
     @Test
-    public void sentinel1WithoutEtadUsesNearRangeAsReference() {
-        assertEquals(R_NEAR, GSLCGeocodingOp.resolveBistaticCorrectionRefRange(
-                true, "SENTINEL-1B", R_NEAR, false), 0.0);
+    public void sentinel1WithoutEtadAppliesTheResidual() {
+        assertTrue(S1BistaticCorrection.residualApplies(true, "SENTINEL-1B", false));
     }
 
-    /** THE FIX: an ETAD azimuth correction in the pixels suppresses our residual. */
+    /** An ETAD azimuth correction in the pixels suppresses our residual. */
     @Test
     public void etadAzimuthCorrectionSuppressesTheResidual() {
-        assertEquals("ETAD already applied the same range-dependent bistatic term",
-                0.0, GSLCGeocodingOp.resolveBistaticCorrectionRefRange(
-                        true, "SENTINEL-1B", R_NEAR, true), 0.0);
-    }
-
-    /**
-     * ETAD in grids-only mode moves no pixels, so {@code etad_azimuth_applied} is 0 there and the
-     * residual must still be applied. Guards against suppressing on the mere presence of ETAD.
-     */
-    @Test
-    public void etadWithoutAzimuthResamplingLeavesTheResidualInPlace() {
-        assertEquals(R_NEAR, GSLCGeocodingOp.resolveBistaticCorrectionRefRange(
-                true, "SENTINEL-1A", R_NEAR, false), 0.0);
+        assertFalse("ETAD already applied the same bistatic term",
+                S1BistaticCorrection.residualApplies(true, "SENTINEL-1B", true));
     }
 
     /** No IPF bulk correction recorded means no residual to apply, ETAD or not. */
     @Test
     public void noBulkCorrectionMeansNoResidual() {
-        assertEquals(0.0, GSLCGeocodingOp.resolveBistaticCorrectionRefRange(
-                false, "SENTINEL-1B", R_NEAR, false), 0.0);
-        assertEquals(0.0, GSLCGeocodingOp.resolveBistaticCorrectionRefRange(
-                false, "SENTINEL-1B", R_NEAR, true), 0.0);
+        assertFalse(S1BistaticCorrection.residualApplies(false, "SENTINEL-1B", false));
+        assertFalse(S1BistaticCorrection.residualApplies(false, "SENTINEL-1B", true));
     }
 
     /** The residual models a Sentinel-1 IPF behaviour and must not leak to other missions. */
     @Test
     public void nonSentinel1MissionsGetNoResidual() {
-        assertEquals(0.0, GSLCGeocodingOp.resolveBistaticCorrectionRefRange(
-                true, "RADARSAT-2", R_NEAR, false), 0.0);
-        assertEquals(0.0, GSLCGeocodingOp.resolveBistaticCorrectionRefRange(
-                true, "ENVISAT", R_NEAR, false), 0.0);
+        assertFalse(S1BistaticCorrection.residualApplies(true, "RADARSAT-2", false));
+        assertFalse(S1BistaticCorrection.residualApplies(true, "ENVISAT", false));
     }
 
     /** A missing mission string must not NPE. */
     @Test
     public void nullMissionIsSafe() {
-        assertEquals(0.0, GSLCGeocodingOp.resolveBistaticCorrectionRefRange(
-                true, null, R_NEAR, false), 0.0);
+        assertFalse(S1BistaticCorrection.residualApplies(true, null, false));
+    }
+
+    /** Mission names are matched regardless of case. */
+    @Test
+    @STTM("SNAP-4397")
+    public void missionMatchIsCaseInsensitive() {
+        assertTrue(S1BistaticCorrection.residualApplies(true, "Sentinel-1A", false));
+    }
+
+    /** GSLC reads the flag S1ETADCorrectionOp writes. */
+    @Test
+    @STTM("SNAP-4397")
+    public void gslcUsesTheEtadFlagName() {
+        assertEquals("etad_azimuth_applied", GSLCGeocodingOp.ETAD_AZIMUTH_APPLIED);
     }
 }

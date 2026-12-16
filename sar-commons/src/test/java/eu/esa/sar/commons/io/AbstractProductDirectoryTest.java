@@ -15,6 +15,7 @@
  */
 package eu.esa.sar.commons.io;
 
+import com.bc.ceres.annotation.STTM;
 import org.esa.snap.core.datamodel.MetadataAttribute;
 import org.esa.snap.core.datamodel.MetadataElement;
 import org.esa.snap.core.datamodel.Product;
@@ -98,6 +99,56 @@ public class AbstractProductDirectoryTest {
         assertEquals("value", AbstractProductDirectory.getString(element, "test"));
     }
 
+
+    /** Stream whose close() fails or records that it was closed. */
+    private static final class TrackingStream extends javax.imageio.stream.MemoryCacheImageInputStream {
+        final boolean failOnClose;
+        boolean closeCalled;
+
+        TrackingStream(boolean failOnClose) {
+            super(new java.io.ByteArrayInputStream(new byte[1]));
+            this.failOnClose = failOnClose;
+        }
+
+        @Override
+        public void close() throws IOException {
+            closeCalled = true;
+            super.close();
+            if (failOnClose) {
+                throw new IOException("close failed");
+            }
+        }
+    }
+
+    @Test
+    @STTM("SNAP-4396")
+    public void close_closesAllBandsWhenOneFails() throws IOException {
+        final TrackingStream failing = new TrackingStream(true);
+        final TrackingStream ok1 = new TrackingStream(false);
+        final TrackingStream ok2 = new TrackingStream(false);
+        // TreeMap order: "a" (fails) is closed first
+        productDirectory.bandImageFileMap.put("a", new ImageIOFile("a", failing, null, 1, 1, ProductData.TYPE_INT32, null));
+        productDirectory.bandImageFileMap.put("b", new ImageIOFile("b", ok1, null, 1, 1, ProductData.TYPE_INT32, null));
+        productDirectory.bandImageFileMap.put("c", new ImageIOFile("c", ok2, null, 1, 1, ProductData.TYPE_INT32, null));
+        try {
+            productDirectory.close();
+            fail("expected the first close failure to be reported");
+        } catch (IOException expected) {
+            assertEquals("close failed", expected.getMessage());
+        }
+        assertTrue(failing.closeCalled);
+        assertTrue(ok1.closeCalled);
+        assertTrue(ok2.closeCalled);
+    }
+
+    @Test
+    @STTM("SNAP-4396")
+    public void close_withoutFailures() throws IOException {
+        final TrackingStream ok = new TrackingStream(false);
+        productDirectory.bandImageFileMap.put("a", new ImageIOFile("a", ok, null, 1, 1, ProductData.TYPE_INT32, null));
+        productDirectory.close();
+        assertTrue(ok.closeCalled);
+    }
 
     private static class TestDirectory extends JSONProductDirectory {
 

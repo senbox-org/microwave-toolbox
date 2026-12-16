@@ -212,4 +212,16 @@ public class TestS1ETADProvenance {
             assertTrue(e.getMessage().contains("IW"));
         }
     }
+
+    /**
+     * Only the bistatic layer and the sum of azimuth corrections contain the bistatic shift. The
+     * geodetic or FM-mismatch layers alone must not suppress the geocoder's bistatic residual.
+     */
+    @Test
+    public void onlyBistaticBearingLayersCountAsBistaticAzimuth() {
+        assertTrue(S1ETADCorrectionOp.bistaticAzimuthSelected(true, false));
+        assertTrue(S1ETADCorrectionOp.bistaticAzimuthSelected(false, true));
+        assertTrue(S1ETADCorrectionOp.bistaticAzimuthSelected(true, true));
+        assertEquals(false, S1ETADCorrectionOp.bistaticAzimuthSelected(false, false));
+    }
 }

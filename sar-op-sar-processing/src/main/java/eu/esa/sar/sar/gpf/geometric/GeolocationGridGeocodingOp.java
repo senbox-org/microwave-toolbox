@@ -17,6 +17,7 @@ package eu.esa.sar.sar.gpf.geometric;
 
 import com.bc.ceres.core.ProgressMonitor;
 import eu.esa.sar.commons.CRSGeoCodingHandler;
+import eu.esa.sar.commons.S1BistaticCorrection;
 import eu.esa.sar.commons.SARGeocoding;
 import org.esa.snap.core.datamodel.*;
 import org.esa.snap.core.dataop.resamp.Resampling;
@@ -59,12 +60,26 @@ import java.util.Map;
  * (7.2) Determine the 4 cells in the source image that are immediately adjacent and enclose the point;
  * (7.3) Compute slant range r(i,j) for the point using bi-quadratic interpolation;
  * (7.4) Compute azimuth time t(i,j) for the point using bi-quadratic interpolation;
- * (7.5) Compute bias-corrected zero Doppler time tc(i,j) = t(i,j) + r(i,j)*2/c, where c is the light speed;
+ * (7.5) Compute the image azimuth time tc(i,j) = t(i,j) + dt(r(i,j)) (bistatic term, see below);
  * (7.6) Compute azimuth image index Ia using zero Doppler time tc(i,j);
  * (7.8) Compute range image index Ir using slant range r(i,j) or ground range;
  * (7.9) Compute pixel value x(Ia,Ir) using interpolation and save it for current sample.
  * <p/>
- * Reference: Guide to ASAR Geocoding, Issue 1.0, 19.03.2008
+ * Step (7.5), SNAP-4397. The geolocation grids of the providers are in zero-Doppler (monostatic) geometry,
+ * so the time read from the grid must be moved to where the target is in the image by the same bistatic rule
+ * Terrain-Correction applies ({@link S1BistaticCorrection#azimuthTimeOffsetDays}): R/c when
+ * {@code bistatic_correction_applied == 0}, the Sentinel-1 residual rank*PRI - (tau + tau_mid)/2 for
+ * Sentinel-1, nothing for other missions that report the flag. This replaces the former fixed 2R/c (for all
+ * missions except a TSX/RS2/"CSKS" list that got nothing). Evidence, measured by
+ * {@code GeolocationGridConsistencyMeasurement} (grid row vs the range-Doppler model): the grid differs from
+ * the pure zero-Doppler position by -0.07..+0.07 lines for S1 IW GRD (3 products), -0.02 / +0.01 lines for
+ * ASAR IMS / WSM, -0.9 lines (0.26 ms) for TSX SSC and +0.5 lines for RS2, i.e. none carries a 2R/c term; and on
+ * the Rosamond IW GRD (annotation orbit) the JPL corner reflectors 13..27 moved from -46 m along track (2R/c)
+ * to -3.1 m (sd 0.5 m) ({@code GeolocationGridCRMeasurement}); the rest is the grid's own accuracy (0.3 line).
+ * <p/>
+ * Reference: Guide to ASAR Geocoding, Issue 1.0, 19.03.2008 (its "tc = t + 2r/c" is not used: SNAP's
+ * Terrain-Correction, validated on ASAR and Sentinel-1, adds the one-way R/c for products without a bistatic
+ * correction, and the measurement above confirms it for the ASAR grid).
  */
 
 @OperatorMetadata(alias = "Ellipsoid-Correction-GG",
@@ -114,7 +129,9 @@ public final class GeolocationGridGeocodingOp extends Operator {
     private Resampling imgResampling = null;
 
     private boolean nearRangeOnLeft = true;
-    private boolean unBiasedZeroDoppler = false;
+    // bistatic azimuth term by the Terrain-Correction rule (class doc, step 7.5)
+    private boolean bulkBistaticApplied = false;
+    private S1BistaticCorrection bistaticResidual = null;
 
     private static final String PRODUCT_SUFFIX = "_EC";
 
@@ -178,8 +195,10 @@ public final class GeolocationGridGeocodingOp extends Operator {
             srgrConvParams = AbstractMetadata.getSRGRCoefficients(absRoot);
         }
 
-        if (mission.contains("CSKS") || mission.contains("TSX") || mission.equals("RS2")) {
-            unBiasedZeroDoppler = true;
+        bulkBistaticApplied = absRoot.getAttributeInt(AbstractMetadata.bistatic_correction_applied, 0) == 1;
+        if (bulkBistaticApplied) {
+            bistaticResidual = S1BistaticCorrection.createForGeocoding(absRoot,
+                    AbstractMetadata.getOriginalProductMetadata(sourceProduct), mission, "Ellipsoid-Correction-GG");
         }
 
         final TiePointGrid incidenceAngle = OperatorUtils.getIncidenceAngle(sourceProduct);
@@ -316,7 +335,7 @@ public final class GeolocationGridGeocodingOp extends Operator {
          * (7.2) Determine the 4 cells in the source image that are immediately adjacent and enclose the point;
          * (7.3) Compute slant range r(i,j) for the point using bi-quadratic interpolation;
          * (7.4) Compute azimuth time t(i,j) for the point using bi-quadratic interpolation;
-         * (7.5) Compute bias-corrected zero Doppler time tc(i,j) = t(i,j) + r(i,j)*2/c, where c is the light speed;
+         * (7.5) Compute the image azimuth time tc(i,j) = t(i,j) + dt(r(i,j)) (bistatic term, see class doc);
          * (7.6) Compute azimuth image index Ia using zero Doppler time tc(i,j);
          * (7.8) Compute range image index Ir using slant range r(i,j) or ground range;
          * (7.9) Compute pixel value x(Ia,Ir) using interpolation and save it for current sample.
@@ -375,16 +394,10 @@ public final class GeolocationGridGeocodingOp extends Operator {
                     final double slantRange = slantRangeTime.getPixelDouble(pixPos.x, pixPos.y) * oneBillionthHalfSpeedLight;
 
                     final double zeroDopplerTime = computeZeroDopplerTime(pixPos);
-                    double azimuthIndex = 0.0;
-                    double rangeIndex = 0.0;
-                    if (unBiasedZeroDoppler) {
-                        azimuthIndex = (zeroDopplerTime - firstLineUTC) / lineTimeInterval;
-                        rangeIndex = computeRangeIndex(zeroDopplerTime, slantRange);
-                    } else {
-                        final double zeroDopplerTimeWithoutBias = zeroDopplerTime + slantRange / Constants.halfLightSpeed / Constants.secondsInDay;
-                        azimuthIndex = (zeroDopplerTimeWithoutBias - firstLineUTC) / lineTimeInterval;
-                        rangeIndex = computeRangeIndex(zeroDopplerTimeWithoutBias, slantRange);
-                    }
+                    final double imageTime = zeroDopplerTime + S1BistaticCorrection.azimuthTimeOffsetDays(
+                            bulkBistaticApplied, bistaticResidual, slantRange);
+                    final double azimuthIndex = (imageTime - firstLineUTC) / lineTimeInterval;
+                    final double rangeIndex = computeRangeIndex(imageTime, slantRange);
 
                     if (rangeIndex < 0.0 || rangeIndex >= srcMaxRange ||
                             azimuthIndex < 0.0 || azimuthIndex >= srcMaxAzimuth) {

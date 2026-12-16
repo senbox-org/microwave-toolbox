@@ -24,6 +24,7 @@ import org.esa.snap.core.gpf.annotations.Parameter;
 import org.esa.snap.core.gpf.annotations.SourceProduct;
 import org.esa.snap.core.gpf.annotations.TargetProduct;
 import org.esa.snap.core.util.ProductUtils;
+import org.esa.snap.core.util.SystemUtils;
 import org.esa.snap.core.util.io.FileDownloader;
 import org.esa.snap.dataio.envi.EnviProductReaderPlugIn;
 import org.esa.snap.engine_utilities.datamodel.Unit;
@@ -56,7 +57,7 @@ public class BatchSnaphuUnwrapOp extends Operator {
             label="Snaphu Export folder")
     protected File snaphuProcessingLocation;
 
-    @Parameter(description = "Directory to install the SNAPHU binary to",
+    @Parameter(description = "The SNAPHU executable, or a folder that holds it or that SNAPHU is downloaded into",
             label="Snaphu Install Location")
     protected File snaphuInstallLocation;
 
@@ -64,6 +65,12 @@ public class BatchSnaphuUnwrapOp extends Operator {
     @TargetProduct
     private Product trgProduct;
 
+    // Unw* bands created in initialize() so that downstream operators see them; doExecute points
+    // their source images at SNAPHU's output.
+    private final List<Band> unwrappedPlaceholders = new ArrayList<>();
+
+    // SNAPHU output products backing the unwrapped bands; kept open until dispose().
+    private final List<Product> enviProducts = new ArrayList<>();
 
 
     @Override
@@ -99,37 +106,65 @@ public class BatchSnaphuUnwrapOp extends Operator {
         if(!Files.isWritable(snaphuProcessingLocation.toPath())){
             throw new OperatorException("Path provided for Snaphu processing is not writeable.");
         }
-        if (!isSnaphuBinary(snaphuInstallLocation) &&
-                !Files.isWritable(snaphuInstallLocation.toPath())){
-            throw new OperatorException("Path provided for Snaphu install is not writeable.");
-        }
+        // The install location needs to be writable only if SNAPHU has to be downloaded into it (checked in
+        // downloadSnaphu): a read-only system folder that already holds snaphu is fine.
 
         trgProduct = new Product(sourceProduct.getName(), sourceProduct.getProductType(), sourceProduct.getSceneRasterWidth(), sourceProduct.getSceneRasterHeight());
         trgProduct.setSceneGeoCoding(sourceProduct.getSceneGeoCoding());
         trgProduct.setName(sourceProduct.getName() + "_snaphu");
         for (Band b: sourceProduct.getBands()){
-            Band aBand = new Band(b.getName(), b.getDataType(), b.getRasterWidth(), b.getRasterHeight());
-            aBand.setUnit(b.getUnit());
-            if(b.getUnit().equals(Unit.PHASE)){
-                aBand.setName("Unw"+ b.getName());
+            if (Unit.PHASE.equals(b.getUnit())) {
+                // Wrapped phase is replaced by the unwrapped band read back from SNAPHU's output.
+                Band aBand = new Band("Unw" + b.getName(), b.getDataType(), b.getRasterWidth(), b.getRasterHeight());
+                aBand.setUnit(Unit.ABS_PHASE);
+                trgProduct.addBand(aBand);
+                unwrappedPlaceholders.add(aBand);
+            } else {
+                // Coherence and other bands pass through so the output can feed SBAS / PyRate.
+                ProductUtils.copyBand(b.getName(), sourceProduct, trgProduct, true);
             }
-            trgProduct.addBand(aBand);
         }
         ProductUtils.copyProductNodes(sourceProduct, trgProduct);
         setTargetProduct(trgProduct);
 
     }
 
+    // exact name: the Linux archive also holds src/snaphu.c, snaphu.h, man/snaphu.1, config/snaphu.conf.*
+    private static boolean isWindows() {
+        return System.getProperty("os.name").toLowerCase().startsWith("windows");
+    }
+
+    private static String snaphuBinaryName() {
+        return isWindows() ? "snaphu.exe" : "snaphu";
+    }
+
+    /** An executable the user named directly. On Windows every file reports as executable, so it must be a .exe. */
+    static boolean isUserSnaphuExecutable(final File file) {
+        return file.isFile() && file.canExecute()
+                && (!isWindows() || file.getName().toLowerCase().endsWith(".exe"));
+    }
+
     boolean isSnaphuBinary(File file){
-        if(System.getProperty("os.name").toLowerCase().startsWith("windows")){
-            return ! file.isDirectory() &&
-                    file.canExecute() &&
-                    file.getName().equals("snaphu.exe");
-        }else{
-            return ! file.isDirectory() &&
-                    file.canExecute() &&
-                    file.getName().startsWith("snaphu");
+        return ! file.isDirectory() &&
+                file.canExecute() &&
+                file.getName().equals(snaphuBinaryName());
+    }
+
+    /**
+     * Like {@link #findSnaphuBinary}, but also accepts a binary that lacks the execute permission and grants it:
+     * zip entries carry no Unix permissions, so a freshly unzipped Linux binary is never executable.
+     */
+    File findOrMakeExecutableSnaphuBinary(File rootDir) {
+        final File binary = findSnaphuBinary(rootDir);
+        if (binary != null) {
+            return binary;
         }
+        for (File file : FileUtils.listFiles(rootDir, TrueFileFilter.INSTANCE, TrueFileFilter.INSTANCE)) {
+            if (file.getName().equals(snaphuBinaryName()) && file.setExecutable(true) && isSnaphuBinary(file)) {
+                return file;
+            }
+        }
+        return null;
     }
 
     File findSnaphuBinary(File rootDir){
@@ -146,7 +181,7 @@ public class BatchSnaphuUnwrapOp extends Operator {
     private int getNumBands(Product product, String unit){
         int numBands = 0;
         for (Band b: product.getBands()){
-            if(b.getUnit().contains(unit)){
+            if(b.getUnit() != null && b.getUnit().contains(unit)){
                 numBands++;
             }
         }
@@ -168,11 +203,25 @@ public class BatchSnaphuUnwrapOp extends Operator {
         return configFiles.toArray(new File[0]);
     }
 
-    File downloadSnaphu(File snaphuInstallLocation) throws IOException {
-        final String linuxDownloadPath = "http://step.esa.int/thirdparties/snaphu/1.4.2-2/snaphu-v1.4.2_linux.zip";
-        final String windowsDownloadPath = "http://step.esa.int/thirdparties/snaphu/2.0.4/snaphu-v2.0.4_win64.zip";
-        final String windows32DownloadPath = "http://step.esa.int/thirdparties/snaphu/1.4.2-2/snaphu-v1.4.2_win32.zip";
+    private static final String LINUX_DOWNLOAD_PATH = "https://step.esa.int/thirdparties/snaphu/1.4.2-2/snaphu-v1.4.2_linux.zip";
+    private static final String WINDOWS64_DOWNLOAD_PATH = "https://step.esa.int/thirdparties/snaphu/2.0.4/snaphu-v2.0.4_win64.zip";
+    private static final String WINDOWS32_DOWNLOAD_PATH = "https://step.esa.int/thirdparties/snaphu/1.4.2-2/snaphu-v1.4.2_win32.zip";
 
+    /**
+     * @return the SNAPHU archive for this platform, or null when no build is published for it (macOS).
+     */
+    static String getSnaphuDownloadUrl(String osName, String osArch) {
+        final String os = osName.toLowerCase();
+        if (os.contains("windows")) {
+            return osArch.equals("amd64") ? WINDOWS64_DOWNLOAD_PATH : WINDOWS32_DOWNLOAD_PATH;
+        }
+        if (os.contains("mac") || os.contains("darwin")) {
+            return null;
+        }
+        return LINUX_DOWNLOAD_PATH;
+    }
+
+    File downloadSnaphu(File snaphuInstallLocation) throws IOException {
         boolean isDownloaded;
         File snaphuBinaryLocation;
 
@@ -181,27 +230,53 @@ public class BatchSnaphuUnwrapOp extends Operator {
             snaphuBinaryLocation = snaphuInstallLocation;
             return snaphuBinaryLocation;
         }
-        // We have checked the passed in folder and it does not contain the SNAPHU binary.
-        String operatingSystem = System.getProperty("os.name");
-        String downloadPath;
-
-        if(operatingSystem.toLowerCase().contains("windows")){
-            // Using Windows
-            boolean bitDepth64 = System.getProperty("os.arch").equals("amd64");
-            if(bitDepth64){
-                downloadPath = windowsDownloadPath;
-            }else{
-                downloadPath = windows32DownloadPath;
+        // A file is the user's own binary (the usual set-up on macOS, where nothing is downloaded): never
+        // download into it. Any name is accepted (e.g. snaphu-2.0.6); the exact-name rule is only for searching
+        // a folder, where src/snaphu.c and the like must be skipped. A "snaphu" copy that lost its execute bit
+        // is repaired, anything else is reported.
+        if (snaphuInstallLocation.isFile()) {
+            if (isUserSnaphuExecutable(snaphuInstallLocation)) {
+                return snaphuInstallLocation;
+            }
+            if (snaphuInstallLocation.getName().equals(snaphuBinaryName())
+                    && snaphuInstallLocation.setExecutable(true) && isSnaphuBinary(snaphuInstallLocation)) {
+                return snaphuInstallLocation;
+            }
+            throw new IOException("Snaphu Install Location " + snaphuInstallLocation + " is not executable"
+                    + (isWindows() ? " (expected a .exe file)" : "; make it executable (chmod +x)")
+                    + ", or set the location to the folder that holds " + snaphuBinaryName() + ".");
+        }
+        // Reuse a binary downloaded by an earlier run instead of downloading it again.
+        if (snaphuInstallLocation.isDirectory()) {
+            final File existing = findOrMakeExecutableSnaphuBinary(snaphuInstallLocation);
+            if (existing != null) {
+                return existing;
             }
         }
-        else{
-            // Using MacOS or Linux
-            downloadPath = linuxDownloadPath;
+        String operatingSystem = System.getProperty("os.name");
+        final String downloadPath = getSnaphuDownloadUrl(operatingSystem, System.getProperty("os.arch"));
+        if (downloadPath == null) {
+            throw new IOException("No SNAPHU build can be downloaded for " + operatingSystem
+                    + ". Install SNAPHU and set the Snaphu Install Location to the snaphu executable or its folder.");
+        }
+        // checked before the download starts: otherwise it fails afterwards with a bare FileNotFoundException,
+        // or offline with a network error that hides the real problem
+        if (!snaphuInstallLocation.exists()) {
+            throw new IOException("Snaphu Install Location " + snaphuInstallLocation + " does not exist. Select the "
+                    + "snaphu executable, or an existing folder to download SNAPHU into.");
+        }
+        if (!Files.isWritable(snaphuInstallLocation.toPath())) {
+            throw new IOException("Snaphu Install Location " + snaphuInstallLocation + " holds no " +
+                    snaphuBinaryName() + " and is not writeable, so SNAPHU cannot be downloaded into it.");
         }
         File zipFile = FileDownloader.downloadFile(new URL(downloadPath), snaphuInstallLocation, null);
         ZipUtils.unzip(zipFile.toPath(), snaphuInstallLocation.toPath(), true);
-        snaphuBinaryLocation = findSnaphuBinary(snaphuInstallLocation);
-
+        snaphuBinaryLocation = findOrMakeExecutableSnaphuBinary(snaphuInstallLocation);
+        if (snaphuBinaryLocation == null) {
+            throw new IOException("No executable " + snaphuBinaryName() + " found in " + snaphuInstallLocation
+                    + " after downloading " + downloadPath + ". Install SNAPHU and set the Snaphu Install Location"
+                    + " to the snaphu executable or its folder.");
+        }
 
         return snaphuBinaryLocation;
     }
@@ -238,23 +313,26 @@ public class BatchSnaphuUnwrapOp extends Operator {
                 }
             }
         }
-        if (snaphuArgs != null && !snaphuArgs.isEmpty()) {
-            // Build the argv list explicitly so paths containing spaces in the binary
-            // location don't get fragmented by string-form whitespace tokenization.
-            final List<String> argv = new ArrayList<>();
-            argv.add(snaphuBinary.toString());
-            argv.addAll(snaphuArgs);
-            final ProcessBuilder pb = new ProcessBuilder(argv);
-            pb.directory(workingDir);
-            pb.redirectErrorStream(true);
-            final Process proc = pb.start();
-
+        // Without arguments SNAPHU would not run, and a stale output of an earlier run would be read instead.
+        if (snaphuArgs == null || snaphuArgs.isEmpty()) {
+            throw new IOException("No snaphu command on line 7 of SNAPHU config file " + configFile
+                    + "; run Snaphu Export again.");
+        }
+        // Build the argv list explicitly so paths containing spaces in the binary
+        // location don't get fragmented by string-form whitespace tokenization.
+        final List<String> argv = new ArrayList<>();
+        argv.add(snaphuBinary.toString());
+        argv.addAll(snaphuArgs);
+        final ProcessBuilder pb = new ProcessBuilder(argv);
+        pb.directory(workingDir);
+        pb.redirectErrorStream(true);
+        final Process proc = pb.start();
+        try {
             try (BufferedReader stdInput = new BufferedReader(new InputStreamReader(proc.getInputStream()));
                  FileWriter logWriter = new FileWriter(logFile, true)) {
                 String s;
                 while ((s = stdInput.readLine()) != null) {
                     if (pm.isCanceled()) {
-                        proc.destroy();
                         throw new IOException("SNAPHU unwrap cancelled by user");
                     }
                     logWriter.write(s);
@@ -268,49 +346,98 @@ public class BatchSnaphuUnwrapOp extends Operator {
                 final int exitCode = proc.waitFor();
                 if (exitCode != 0) {
                     throw new IOException("SNAPHU exited with code " + exitCode
-                            + " for config " + configFile.getName());
+                            + " for config " + configFile.getName() + "; see " + logFile);
                 }
             } catch (InterruptedException e) {
-                proc.destroy();
                 Thread.currentThread().interrupt();
                 throw new IOException("Interrupted while waiting for SNAPHU", e);
+            }
+        } finally {
+            // on cancel, interrupt or any I/O error SNAPHU must not keep running in the background
+            if (proc.isAlive()) {
+                proc.destroyForcibly();
             }
         }
     }
 
+    /** Progress (out of 100, after the first 1) once {@code done} of {@code total} configurations have run. */
+    static int progressAfter(final int done, final int total) {
+        return total <= 0 ? 0 : (int) (98L * done / total);
+    }
+
 
     /**
-     * Copy unwrapped phase bands from each ENVI file directly into the supplied target
-     * product. Previously this method mutated the OPERATOR'S INPUT product (removing
-     * wrapped bands and inserting unwrapped ones), which violates GPF's immutable-source
-     * contract and corrupts any downstream graph node that still holds a reference to
-     * the source. We now write to the target and close each ENVI reader so file handles
-     * don't accumulate.
+     * Copy unwrapped phase bands from each ENVI file into the supplied target product.
+     * The target bands share the ENVI bands' reader-backed source images, so the ENVI products
+     * stay open until {@link #dispose()}: disposing them here left the bands all zero.
+     * An Unw* band that already exists in the target (created in initialize) is kept as the same
+     * Band object, because downstream operators initialised after this one hold a reference to it.
+     *
+     * @return the target bands that now carry SNAPHU output
      */
-    void assembleUnwrappedFilesIntoSingularProduct(File directory, Product targetProduct) throws IOException {
+    List<Band> assembleUnwrappedFilesIntoSingularProduct(File directory, Product targetProduct) throws IOException {
         File [] fileNames = directory.listFiles((dir, name) -> name.startsWith("UnwPhase") && name.endsWith(".hdr"));
         if (fileNames == null) {
             throw new IOException("Unable to list SNAPHU output directory: " + directory);
         }
+        final List<Band> filled = new ArrayList<>();
         final EnviProductReaderPlugIn readerPlugIn = new EnviProductReaderPlugIn();
         for (File fileName : fileNames) {
             final ProductReader enviProductReader = readerPlugIn.createReaderInstance();
-            Product enviProduct = null;
+            final Product enviProduct;
             try {
                 enviProduct = enviProductReader.readProductNodes(fileName, null);
-                final String unwrappedPhaseBandName = enviProduct.getBands()[0].getName().replace(".snaphu.hdr", "");
-                ProductUtils.copyBand(unwrappedPhaseBandName, enviProduct, targetProduct, true);
-            } finally {
-                if (enviProduct != null) {
-                    enviProduct.dispose();
-                }
-                try {
-                    enviProductReader.close();
-                } catch (IOException ignore) {
-                    // best-effort close
-                }
+            } catch (IOException | RuntimeException e) {
+                closeQuietly(enviProductReader);
+                throw e;
+            }
+            enviProducts.add(enviProduct); // disposed in dispose(), after the target has been written
+
+            final Band enviBand = enviProduct.getBands()[0];
+            final String unwrappedPhaseBandName = enviBand.getName().replace(".snaphu.hdr", "");
+            Band unwBand = targetProduct.getBand(unwrappedPhaseBandName);
+            if (unwBand != null && (unwBand.getDataType() != enviBand.getDataType()
+                    || unwBand.getRasterWidth() != enviBand.getRasterWidth()
+                    || unwBand.getRasterHeight() != enviBand.getRasterHeight())) {
+                targetProduct.removeBand(unwBand);
+                unwBand = null;
+            }
+            final boolean isNew = unwBand == null;
+            if (isNew) {
+                unwBand = new Band(unwrappedPhaseBandName, enviBand.getDataType(),
+                        enviBand.getRasterWidth(), enviBand.getRasterHeight());
+            }
+            ProductUtils.copyRasterDataNodeProperties(enviBand, unwBand);
+            unwBand.setUnit(Unit.ABS_PHASE);
+            unwBand.setDescription("Unwrapped phase");
+            unwBand.setSourceImage(enviBand.getSourceImage());
+            if (isNew) {
+                targetProduct.addBand(unwBand);
+            }
+            filled.add(unwBand);
+        }
+        return filled;
+    }
+
+    private static void closeQuietly(ProductReader reader) {
+        try {
+            reader.close();
+        } catch (IOException ignore) {
+            // best-effort close
+        }
+    }
+
+    @Override
+    public void dispose() {
+        for (Product enviProduct : enviProducts) {
+            final ProductReader reader = enviProduct.getProductReader();
+            enviProduct.dispose();
+            if (reader != null) {
+                closeQuietly(reader);
             }
         }
+        enviProducts.clear();
+        super.dispose();
     }
 
     @Override
@@ -329,8 +456,7 @@ public class BatchSnaphuUnwrapOp extends Operator {
             // Find all SNAPHU configuration files and execute them.
             File [] configFiles = getSnaphuConfigFiles(snaphuProcessingLocation);
 
-            // Move progress bar for each product processed.
-            int work = (int) ((1.0 / configFiles.length) * 100) - 1;
+            SystemUtils.LOG.info("BatchSnaphuUnwrap: using " + snaphuBinary);
 
             for (int x = 0; x < configFiles.length; x++){
                 // Display current product indicator on the progress monitor.
@@ -338,22 +464,31 @@ public class BatchSnaphuUnwrapOp extends Operator {
                 // Add prefix to progress monitor to indicate which product we are currently on.
                 String prefix = "(" + count + "/" + configFiles.length + "): ";
                 callSnaphuUnwrap(snaphuBinary, configFiles[x], snaphuLogFile, pm, prefix);
-                pm.worked(work);
+                // Move progress bar for each product processed (never backwards, also for more than 100 pairs).
+                pm.worked(progressAfter(count, configFiles.length) - progressAfter(x, configFiles.length));
             }
 
-            // Reset the target product's bands (placeholder bands from initialize), then
-            // copy the assembled unwrapped phase bands directly into the target — no
-            // mutation of the source product.
+            // Point the Unw* bands from initialize at SNAPHU's output; coherence and other
+            // pass-through bands are kept. A missing output is an error: a downstream operator
+            // initialised earlier already holds the Unw* band and would write it as all zeros.
             final Product targetProduct = getTargetProduct();
-            for (Band b : targetProduct.getBands()) {
-                targetProduct.removeBand(b);
+            final List<Band> filled = assembleUnwrappedFilesIntoSingularProduct(snaphuProcessingLocation, targetProduct);
+            final List<String> missing = new ArrayList<>();
+            for (Band b : unwrappedPlaceholders) {
+                if (!filled.contains(b)) {
+                    missing.add(b.getName() + ".snaphu.hdr");
+                }
             }
-            assembleUnwrappedFilesIntoSingularProduct(snaphuProcessingLocation, targetProduct);
+            if (!missing.isEmpty()) {
+                throw new OperatorException("SNAPHU output not found in " + snaphuProcessingLocation + ": "
+                        + String.join(", ", missing) + ". Run Snaphu Export on this product and unwrap every interferogram.");
+            }
 
         } catch (IOException e) {
-            throw new RuntimeException(e);
+            throw new OperatorException(e.getMessage(), e);
+        } finally {
+            pm.done();
         }
-        pm.done();
     }
 
     /**

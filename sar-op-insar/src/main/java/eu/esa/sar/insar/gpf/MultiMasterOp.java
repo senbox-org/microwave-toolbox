@@ -26,12 +26,16 @@ import org.esa.snap.core.gpf.annotations.Parameter;
 import org.esa.snap.core.gpf.annotations.SourceProduct;
 import org.esa.snap.core.gpf.annotations.TargetProduct;
 import org.esa.snap.core.util.ProductUtils;
+import org.esa.snap.core.util.SystemUtils;
 import org.esa.snap.core.util.ThreadExecutor;
 import org.esa.snap.core.util.ThreadRunnable;
 import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import org.esa.snap.engine_utilities.gpf.InputProductValidator;
 import org.esa.snap.engine_utilities.gpf.StackUtils;
 
+import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -73,23 +77,49 @@ public class MultiMasterOp extends Operator{
     @Override
     public void initialize() throws OperatorException {
 
-        try{
-            final InputProductValidator validator = new InputProductValidator(sourceProduct);
-            targetProduct = sourceProduct;
-            validator.checkIfCoregisteredStack();
-            //splitSingleMasterProduct();
-
-        } catch (Throwable t) {
-            throw new OperatorException(t);
+        final InputProductValidator validator = new InputProductValidator(sourceProduct);
+        validator.checkIfCoregisteredStack();
+        validateOutputFolder();
+        // The target is the source itself. Bind each band's own image first: a band without one
+        // would get this operator's image, which computes through doExecute and deadlocks the
+        // pair writes that read it.
+        for (Band band : sourceProduct.getBands()) {
+            band.getSourceImage();
         }
+        targetProduct = sourceProduct;
+    }
+
+    /**
+     * The pair products are written straight to outputFolder (there is no Write node), so the
+     * folder must be set and usable before processing starts; it is created if missing.
+     */
+    private void validateOutputFolder() throws OperatorException {
+        if (outputFolder == null || outputFolder.trim().isEmpty()) {
+            throw new OperatorException("Output folder must be set");
+        }
+        final File folder = new File(outputFolder.trim());
+        if (folder.exists() && !folder.isDirectory()) {
+            throw new OperatorException("Output folder " + folder + " is not a folder");
+        }
+        if (!folder.exists() && !folder.mkdirs() && !folder.isDirectory()) {
+            throw new OperatorException("Output folder " + folder + " could not be created");
+        }
+        if (!Files.isWritable(folder.toPath())) {
+            throw new OperatorException("Output folder " + folder + " is not writable");
+        }
+        outputFolder = folder.getPath();
     }
 
     @Override
     public void doExecute(ProgressMonitor pm) throws OperatorException {
         try {
             splitSingleMasterProduct(pm);
+        } catch (OperatorException e) {
+            throw e;
         } catch (Exception e) {
-            e.printStackTrace();
+            throw new OperatorException("Splitting the stack into pair products failed: " + e.getMessage(), e);
+        } finally {
+            pm.done();
         }
     }
 
@@ -141,51 +171,38 @@ public class MultiMasterOp extends Operator{
         ThreadExecutor te = new ThreadExecutor();
 
         final int worked = 100 / (dates.size() - 1);
-        final Product [] toOpenInSnap = new Product[dates.size() - 1];
         // Worker threads append concurrently; use a synchronized list.
         final List<String> writtenProductPaths = Collections.synchronizedList(new ArrayList<>());
+        final List<ThreadRunnable> runnables = new ArrayList<>();
 
         for (int x = 0; x < dates.size() - 1; x++){
-            int dateRef = dates.get(x);
-            int dateSec = dates.get(x + 1);
-            String productName = singleReference_MultiSecondary.getProductType() + "_" + dateRef + "_" + dateSec;
-            Product tmp = new Product(productName,singleReference_MultiSecondary.getProductType());
-            ProductUtils.copyProductNodes(singleReference_MultiSecondary, tmp);
-            final Product p = cleanProduct(tmp);
-            MetadataElement root = p.getMetadataRoot();
-            MetadataElement absMetadata = new MetadataElement("Abstracted_Metadata");// date_metadatapairs.get(dateMst);
-            ProductUtils.copyMetadata(referenceAbstractedMetadata, absMetadata);
-            root.addElement(absMetadata);
-            MetadataAttribute multireference = new MetadataAttribute("multireference_split", ProductData.TYPE_UINT8);
-            absMetadata.addAttribute(multireference);
-            //absMetadata.removeElement(absMetadata.getElement("Orbit_State_Vectors"));
-            //absMetadata.addElement(refOrbitData);
-            try{
-                MetadataElement original_product_metadata = rootMetadata.getElement("Original_Product_Metadata");
-                root.addElement(original_product_metadata);
-            } catch(Exception e){
-                e.printStackTrace();
-            }
-
-            absMetadata.setAttributeInt(AbstractMetadata.coregistered_stack, 1);
-            MetadataElement secondary_data = new MetadataElement(AbstractMetadata.SECONDARY_METADATA_ROOT);
-
-            secondary_data.addElement(date_metadatapairs.get(dateRef));
-            secondary_data.addElement(date_metadatapairs.get(dateSec));
-
-
-            root.addElement(secondary_data);
-            refBands = date_bandpairs.get(dateRef);
+            final int dateRef = dates.get(x);
+            final int dateSec = dates.get(x + 1);
+            final String productName = singleReference_MultiSecondary.getProductType() + "_" + dateRef + "_" + dateSec;
+            final ArrayList<Band> finalRefBands = date_bandpairs.get(dateRef);
             final ArrayList<Band> secBands = date_bandpairs.get(dateSec);
-            final ArrayList<Band> finalRefBands = refBands;
-            GeoCoding g = singleReference_MultiSecondary.getSceneGeoCoding();
-            //p.setSceneGeoCoding(g);
-            final int finalX = x;
+            final MetadataElement refDateMetadata = date_metadatapairs.get(dateRef);
+            final MetadataElement secDateMetadata = date_metadatapairs.get(dateSec);
             final ThreadRunnable runnable = new ThreadRunnable() {
 
                 @Override
-                public void process() {
+                public void process() throws Exception {
                     try {
+                        buildAndWritePair();
+                    } catch (Error e) {
+                        // ThreadRunnable records only Exceptions: an Error (e.g. OutOfMemoryError) would end this
+                        // worker unrecorded and the missing pair would be reported as success
+                        throw new IOException("Pair " + productName + " failed: " + e, e);
+                    }
+                }
+
+                private void buildAndWritePair() throws Exception {
+                    // Each pair carries its own copy of the source metadata (tens of MB for S1), so build it here,
+                    // per worker: building every pair up front kept N copies alive until the end.
+                    final Product p;
+                    synchronized (singleReference_MultiSecondary) {
+                        p = createPairProduct(singleReference_MultiSecondary, productName,
+                                referenceAbstractedMetadata, refDateMetadata, secDateMetadata);
                         for (Band b: finalRefBands){
                             ProductUtils.copyBand(b.getName(), singleReference_MultiSecondary, p, true);
                             p.getBand(b.getName()).setName(b.getName().replace("sec", "ref").replace("slv", "ref"));
@@ -194,25 +211,69 @@ public class MultiMasterOp extends Operator{
                             ProductUtils.copyBand(b.getName(), singleReference_MultiSecondary, p, true);
                             p.getBand(b.getName()).setName(b.getName().replace("ref", "sec").replace("mst", "sec"));
                         }
-
-                        ProductIO.writeProduct(p, outputFolder + "/" + p.getName(), "BEAM-DIMAP");
-                        toOpenInSnap[finalX] = p;
-                        writtenProductPaths.add(outputFolder + "/" + p.getName());
-
-
-
-                        pm.worked(worked);
-                    } catch (Exception e) {
-                        e.printStackTrace();
                     }
+
+                    // p is not disposed: its bands share the source's images (Band.dispose would dispose them),
+                    // and nothing else references it, so it becomes collectable once written.
+                    final File pairFile = new File(outputFolder, p.getName());
+                    ProductIO.writeProduct(p, pairFile, "BEAM-DIMAP", false);
+                    writtenProductPaths.add(pairFile.getPath());
+
+                    pm.worked(worked);
                 }
 
             };
+            runnables.add(runnable);
             te.execute(runnable);
         }
+        // ThreadExecutor.complete() only rethrows the error of the last submitted runnable, so
+        // check every pair: a failed write must not be reported as success
         te.complete();
-
+        for (ThreadRunnable r : runnables) {
+            if (r.hasError()) {
+                throw r.getException();
+            }
+        }
+        // second guard: a worker that died without a recorded error still leaves its pair missing
+        if (writtenProductPaths.size() != runnables.size()) {
+            throw new OperatorException("Only " + writtenProductPaths.size() + " of " + runnables.size() +
+                    " pair products were written to " + outputFolder);
+        }
     }
+    /**
+     * A pair product with the source's product nodes and its own copies of the source metadata it needs.
+     * The copies matter: addElement takes ownership, so attaching the source's elements re-parents them
+     * and lets every pair (and the source) share and edit one metadata tree.
+     */
+    private static Product createPairProduct(final Product source, final String productName,
+                                             final MetadataElement referenceAbstractedMetadata,
+                                             final MetadataElement refDateMetadata,
+                                             final MetadataElement secDateMetadata) {
+        final Product tmp = new Product(productName, source.getProductType());
+        ProductUtils.copyProductNodes(source, tmp);
+        final Product p = cleanProduct(tmp);
+        final MetadataElement root = p.getMetadataRoot();
+        final MetadataElement absMetadata = new MetadataElement("Abstracted_Metadata");
+        ProductUtils.copyMetadata(referenceAbstractedMetadata, absMetadata);
+        root.addElement(absMetadata);
+        absMetadata.addAttribute(new MetadataAttribute("multireference_split", ProductData.TYPE_UINT8));
+
+        final MetadataElement original_product_metadata = source.getMetadataRoot().getElement("Original_Product_Metadata");
+        if (original_product_metadata != null) {
+            root.addElement(original_product_metadata.createDeepClone());
+        } else {
+            SystemUtils.LOG.warning("MultiMasterStackGenerator: source product has no Original_Product_Metadata; "
+                    + productName + " is written without it");
+        }
+
+        absMetadata.setAttributeInt(AbstractMetadata.coregistered_stack, 1);
+        final MetadataElement secondary_data = new MetadataElement(AbstractMetadata.SECONDARY_METADATA_ROOT);
+        secondary_data.addElement(refDateMetadata.createDeepClone());
+        secondary_data.addElement(secDateMetadata.createDeepClone());
+        root.addElement(secondary_data);
+        return p;
+    }
+
     private int strDatetoInt(String date){
         String [] tmp = date.split("-");
         if ("JAN".equals(tmp[1])) {
@@ -243,7 +304,7 @@ public class MultiMasterOp extends Operator{
         date = tmp[2] + tmp[1] + tmp[0];
         return Integer.parseInt(date);
     }
-    private Product cleanProduct(Product origProduct){
+    private static Product cleanProduct(Product origProduct){
         for(Band b: origProduct.getBands()){
             origProduct.removeBand(b);
         }
