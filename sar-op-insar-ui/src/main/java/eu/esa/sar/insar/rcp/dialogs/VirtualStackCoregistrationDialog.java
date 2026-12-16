@@ -16,6 +16,7 @@
 package eu.esa.sar.insar.rcp.dialogs;
 
 import org.esa.snap.core.datamodel.Product;
+import org.esa.snap.core.gpf.OperatorException;
 import org.esa.snap.core.util.io.FileUtils;
 import org.esa.snap.engine_utilities.gpf.CommonReaders;
 import org.esa.snap.graphbuilder.rcp.dialogs.BatchGraphDialog;
@@ -78,6 +79,27 @@ public class VirtualStackCoregistrationDialog extends BatchGraphDialog {
      * The folder of the stacks: the target folder if one was set, otherwise the directory chosen in the Write tab
      * of the graph.
      */
+    /**
+     * The output format: the one chosen in the Write tab of the graph (all stacks use the same).
+     */
+    private String getTargetFormat() {
+        final String panelFormat = productSetPanel.getTargetFormat();
+        if (panelFormat != null) {
+            return panelFormat;
+        }
+        if (!graphExecutorList.isEmpty()) {
+            for (GraphNode n : graphExecutorList.get(0).getGraphNodes()) {
+                if ("Write".equals(n.getOperatorName()) && n.getOperatorUI() != null) {
+                    final Object format = n.getOperatorUIParameterMap().get("formatName");
+                    if (format != null) {
+                        return format.toString();
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
     private File getTargetDirectory() {
         final File folder = getTargetFolder();
         if (folder != null) {
@@ -128,6 +150,9 @@ public class VirtualStackCoregistrationDialog extends BatchGraphDialog {
 
         final File referenceFile = fileList[0];
         final File[] secondaryList = getSecondaryFileList();
+        if (secondaryList == null || secondaryList.length == 0) {
+            throw new OperatorException("Select a reference product and at least one secondary product");
+        }
 
         final File targetFolder = getTargetDirectory();
         int graphIndex = 0;
@@ -150,7 +175,7 @@ public class VirtualStackCoregistrationDialog extends BatchGraphDialog {
                 name = FileUtils.getFilenameWithoutExtension(secondaryFile);
             }
             final File targetFile = new File(targetFolder, name);
-            final String targetFormat = productSetPanel.getTargetFormat();
+            final String targetFormat = getTargetFormat();
 
             setIO(graphExecutorList.get(graphIndex),
                   referenceFile, targetFile, targetFormat);
