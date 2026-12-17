@@ -39,11 +39,11 @@ public class TestBiomassLutRegistration {
     public void scsFirstPixelTakesTheLutValueAtTheFirstLine() throws Exception {
         final Product p = open(TestBiomassProductReader.input_L1A_SCS);
         try {
-            // first line = referenceAzimuthTime, first sample 0.004824448270315294 s
-            assertEquals(10.954998331944285, tpg(p, OperatorUtils.TPG_LATITUDE).getPixelDouble(0.5, 0.5), 1e-5);
-            assertEquals(-4.7163284187250465, tpg(p, OperatorUtils.TPG_LONGITUDE).getPixelDouble(0.5, 0.5), 1e-5);
-            assertEquals(20.786677563324375, tpg(p, OperatorUtils.TPG_INCIDENT_ANGLE).getPixelDouble(0.5, 0.5), 1e-4);
-            assertEquals(0.42639297430844997, tpg(p, "gammaNought").getPixelDouble(0.5, 0.5), 1e-6);
+            // first line = referenceAzimuthTime, first sample 0.0048379308685237935 s
+            assertEquals(-3.9495838345379877, tpg(p, OperatorUtils.TPG_LATITUDE).getPixelDouble(0.5, 0.5), 1e-5);
+            assertEquals(-60.8969326627596, tpg(p, OperatorUtils.TPG_LONGITUDE).getPixelDouble(0.5, 0.5), 1e-5);
+            assertEquals(23.132720152295846, tpg(p, OperatorUtils.TPG_INCIDENT_ANGLE).getPixelDouble(0.5, 0.5), 1e-4);
+            assertEquals(0.4483980261496274, tpg(p, "gammaNought").getPixelDouble(0.5, 0.5), 1e-6);
         } finally {
             p.dispose();
         }
@@ -54,11 +54,11 @@ public class TestBiomassLutRegistration {
         final Product p = open(TestBiomassProductReader.input_L1B_DGM);
         try {
             final TiePointGrid lat = tpg(p, OperatorUtils.TPG_LATITUDE);
-            assertEquals(10.957097525350726, lat.getPixelDouble(0.5, 0.5), 1e-5);
-            // node (32, 32) of the 64 x 64 grid: column 32*2138/63, row 32*6320/63
-            final double col = 32 * 2138 / 63.0 + 0.5, row = 32 * 6320 / 63.0 + 0.5;
-            assertEquals(11.542545367395643, lat.getPixelDouble(col, row), 2e-4);
-            assertEquals(22.76933712819806, tpg(p, OperatorUtils.TPG_INCIDENT_ANGLE).getPixelDouble(col, row), 5e-3);
+            assertEquals(-3.94744932945639, lat.getPixelDouble(0.5, 0.5), 1e-5);
+            // mid-scene pixel (1237, 3160): ground range 1237 * 25 m through groundToSlantCoefficients
+            final double col = 1237.5, row = 3160.5;
+            assertEquals(-3.3757322771060543, lat.getPixelDouble(col, row), 2e-4);
+            assertEquals(25.6755468224936, tpg(p, OperatorUtils.TPG_INCIDENT_ANGLE).getPixelDouble(col, row), 5e-3);
         } finally {
             p.dispose();
         }

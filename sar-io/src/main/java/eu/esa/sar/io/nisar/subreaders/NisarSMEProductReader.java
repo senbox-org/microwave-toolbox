@@ -110,7 +110,7 @@ public class NisarSMEProductReader extends NisarSubReader {
         // for operators that look at that flag without the isSARProduct() check.
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.abs_calibration_flag, 1);
 
-        // Parse start/end times from filename (e.g. ...20190829T180759_20190829T180809...).
+        // Parse start/end times from filename (e.g. ...20261021T173144_20261021T173203...).
         try {
             final String name = product.getName();
             final java.util.regex.Matcher m = java.util.regex.Pattern.compile(

@@ -49,9 +49,6 @@ public class TestNisarL1Geolocation {
     /** Current RSLC carrying frequency B only (VV, 25 m slant range); the grid starts 2.5 km before the image in range. */
     private static final File RSLC_B_ONLY = new File(NISAR_DIR,
             "NISAR_L1_PR_RSLC_036_079_D_076_0005_NASV_A_20261122T163605_20261122T163610_P05036_N_P_J_001.h5");
-    /** Simulated 2008 RSLC, frequency A only. */
-    private static final File RSLC_SIM = new File(NISAR_DIR,
-            "NISAR_L1_PR_RSLC_001_005_A_219_2005_DHDH_A_20081012T060910_20081012T060926_P01101_F_N_J_001.h5");
 
     /** 1e-5 degrees is about a metre. */
     private static final double TOLERANCE_DEG = 1e-5;
@@ -214,13 +211,5 @@ public class TestNisarL1Geolocation {
             sub.dispose();
             FileUtils.deleteTree(dir);
         }
-    }
-
-    @Test
-    @STTM("SNAP-4384")
-    public void simulatedRslcIsGeolocatedFromTheGridAtTheEllipsoid() throws Exception {
-        final GeoCoding gc = open(RSLC_SIM, "i_HH");
-        assertGeoPos(gc, 0, 0, 34.2400446, -118.2472204);
-        assertGeoPos(gc, 15270, 2162, 34.7817296, -118.0992090);
     }
 }

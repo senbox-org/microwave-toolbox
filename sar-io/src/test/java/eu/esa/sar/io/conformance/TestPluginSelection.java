@@ -65,7 +65,7 @@ public class TestPluginSelection {
             {"Synspective/GRD/STRIX-A_SM_GRD_GeoTIFF_202111_044_2021-11-11T133724Z/PAR-20211111133724_SMGRD.xml", "StriXGRDProductReaderPlugIn"},
             {"TerraSAR-X/Uluru_SlidingSpotlight/TSX1_SAR__SSC______HS_S_SRA_20090212T204239_20090212T204240/TSX1_SAR__SSC______HS_S_SRA_20090212T204239_20090212T204240.xml", "TerraSarXProductReaderPlugIn"},
             {"TanDEM-X/HintonTDX_20110829/TDM1_SAR__COS_BIST_SM_S_SRA_20110829T013013_20110829T013021.xml", "TerraSarXProductReaderPlugIn"},
-            {"NISAR/NISAR_L1_PR_RIFG_001_005_A_219_220_4020_SH_20081012T060910_20081012T060926_20081127T060959_20081127T061015_P01101_M_F_J_001.h5", "NisarProductReaderPlugIn"},
+            {"NISAR/NISAR_L1_PR_RIFG_035_056_A_045_036_7700_SH_20261109T020117_20261109T020123_20261121T020117_20261121T020124_P05036_N_P_J_001.h5", "NisarProductReaderPlugIn"},
     };
 
     /** Annotation files inside a product must not be claimed as products of their own. */

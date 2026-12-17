@@ -1,9 +1,0 @@
-{
-  "description": "NISAR L1 RSLC (2008 ALOS-based simulation), frequencyA HH: compound {r, i} float16 (NISAR RSLC Product Specification, JPL D-102268). Rows = zeroDopplerTime (increasing), columns = slantRange (increasing): no flips, no transpose. i = r, q = i.",
-  "tolerance": 0, "relativeTolerance": 0,
-  "points": {"count": 24, "seed": 9, "avoidZero": "i_HH"},
-  "bands": {
-    "i_HH": {"source": "hdf5", "file": "NISAR/NISAR_L1_PR_RSLC_001_005_A_219_2005_DHDH_A_20081012T060910_20081012T060926_P01101_F_N_J_001.h5", "dataset": "/science/LSAR/RSLC/swaths/frequencyA/HH", "component": "real"},
-    "q_HH": {"source": "hdf5", "file": "NISAR/NISAR_L1_PR_RSLC_001_005_A_219_2005_DHDH_A_20081012T060910_20081012T060926_P01101_F_N_J_001.h5", "dataset": "/science/LSAR/RSLC/swaths/frequencyA/HH", "component": "imag"}
-  }
-}

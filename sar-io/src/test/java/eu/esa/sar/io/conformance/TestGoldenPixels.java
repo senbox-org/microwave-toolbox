@@ -76,12 +76,6 @@ public class TestGoldenPixels {
     }
 
     @Test
-    public void nisarRslcSimulated() throws Exception {
-        check("NISAR/NISAR_L1_PR_RSLC_001_005_A_219_2005_DHDH_A_20081012T060910_20081012T060926_P01101_F_N_J_001.h5",
-                eu.esa.sar.io.nisar.NisarProductReaderPlugIn.class, "nisar_rslc_sim_pixels.json");
-    }
-
-    @Test
     public void nisarRslcLeftDescending() throws Exception {
         check("NISAR/NISAR_L1_PR_RSLC_036_083_D_080_2005_SHSH_A_20261122T231741_20261122T231746_P05036_N_P_J_001.h5",
                 eu.esa.sar.io.nisar.NisarProductReaderPlugIn.class, "nisar_rslc_2026_pixels.json");

@@ -31,7 +31,6 @@ import eu.esa.sar.io.risat1.Risat1ProductReaderPlugIn;
 import eu.esa.sar.io.spacety.SpacetyProductReaderPlugIn;
 import eu.esa.sar.io.strix.StriXProductReaderPlugIn;
 import eu.esa.sar.io.terrasarx.TerraSarXProductReaderPlugIn;
-import eu.esa.sar.io.uavsar.UAVSARReaderPlugIn;
 import org.esa.snap.core.dataio.ProductReaderPlugIn;
 import org.junit.Assume;
 import org.junit.Before;
@@ -96,13 +95,12 @@ public class TestReaderFileRelease {
                 {"K5 HDF5", new Kompsat5ReaderPlugIn(), k5, "K5_20170125111222_000000_18823_A_UH28_HH_SCS_B_L1A.h5",
                         "K5_20170125111222_000000_18823_A_UH28_HH_SCS_B_L1A.h5"},
                 {"NISAR RSLC", new NisarProductReaderPlugIn(), "NISAR",
-                        "NISAR_L1_PR_RSLC_001_005_A_219_2005_DHDH_A_20081012T060910_20081012T060926_P01101_F_N_J_001.h5",
-                        "NISAR_L1_PR_RSLC_001_005_A_219_2005_DHDH_A_20081012T060910_20081012T060926_P01101_F_N_J_001.h5"},
+                        "NISAR_L1_PR_RSLC_036_079_D_076_0005_NASV_A_20261122T163605_20261122T163610_P05036_N_P_J_001.h5",
+                        "NISAR_L1_PR_RSLC_036_079_D_076_0005_NASV_A_20261122T163605_20261122T163610_P05036_N_P_J_001.h5"},
                 {"PCIDSK", new PCIReaderPlugIn(), "pcidsk", "kompsat2_pcidsk_msc.pix", "kompsat2_pcidsk_msc.pix"},
                 {"Spacety SLC", new SpacetyProductReaderPlugIn(), "Spacety/SLC/BC1_NS_SLC_1SSV_20210326T012419_000395_00018B",
                         "manifest.safe", null},
-                {"UAVSAR", new UAVSARReaderPlugIn(), "UAVSAR/UA_HaitiQ_05701_10011_008_100127_L090_CX_01",
-                        "HaitiQ_05701_10011_008_100127_L090HHHH_CX_01.mlc", null},
+                // UAVSAR: no product in the test tree
         });
     }
 
