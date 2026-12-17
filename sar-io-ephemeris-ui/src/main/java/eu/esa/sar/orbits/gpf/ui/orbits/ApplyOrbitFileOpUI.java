@@ -99,11 +99,10 @@ public class ApplyOrbitFileOpUI extends BaseOperatorUI {
                 populateOrbitTypes("Sentinel");
                 setSelectedOrbitType(SentinelPODOrbitFile.PRECISE);
             } else if (mission.equals("BIOMASS")) {
-                // BIOMASS orbits ship inside the L1 annotation (read into AbstractMetadata
-                // by BiomassProductDirectory). ApplyOrbitFileOp.initialize() short-circuits
-                // for BIOMASS and just passes the product through; only an external precise
-                // ephemeris (BiomassPODOrbitFile, when a service becomes available) would
-                // have anything to apply.
+                // BIOMASS orbits ship inside the L1 annotation (read into AbstractMetadata by
+                // BiomassProductDirectory). With this type selected ApplyOrbitFileOp applies the
+                // precise AUX_ORB orbit from ESA MAAP when an offline token is configured, and
+                // otherwise keeps the annotation orbit (see ApplyOrbitFileOp.initialize()).
                 populateOrbitTypes("BIOMASS");
                 setSelectedOrbitType(BiomassPODOrbitFile.PRECISE);
             }

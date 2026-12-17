@@ -145,17 +145,24 @@ public final class ApplyOrbitFileOp extends Operator {
             getSourceMetadata();
 
             // BIOMASS orbits ship inside the L1 annotation and are populated into
-            // AbstractMetadata.orbit_state_vectors by BiomassProductDirectory at read time.
-            // There is no external precise/restituted ephemeris service for BIOMASS yet
-            // (when one becomes available, route it through BiomassPODOrbitFile below).
-            // Until then, running ApplyOrbitFileOp on a BIOMASS product is a no-op:
-            // pass the source through unchanged.
+            // AbstractMetadata.orbit_state_vectors by BiomassProductDirectory at read time. The
+            // precise orbit (AUX_ORB) is fetched from ESA MAAP only when explicitly selected and an
+            // ESA MAAP offline token is configured; otherwise the annotation orbit is kept and the
+            // source passes through unchanged.
             if (mission.equals("BIOMASS")) {
-                SystemUtils.LOG.info("BIOMASS orbits are sourced from the product annotation by the reader; "
-                        + "ApplyOrbitFileOp has nothing to apply. Passing source through.");
-                createTargetProduct();
-                productUpdated = true;
-                return;
+                final boolean preciseSelected = orbitType != null && orbitType.startsWith(BiomassPODOrbitFile.PRECISE);
+                if (!preciseSelected || !BiomassPODOrbitFile.isMaapConfigured()) {
+                    if (preciseSelected) {
+                        SystemUtils.LOG.warning(BiomassPODOrbitFile.PRECISE + " selected but no ESA MAAP offline "
+                                + "token is configured; keeping the orbit from the product annotation");
+                    } else {
+                        SystemUtils.LOG.info("BIOMASS: keeping the orbit from the product annotation. Select "
+                                + BiomassPODOrbitFile.PRECISE + " to apply the precise orbit from ESA MAAP.");
+                    }
+                    createTargetProduct();
+                    productUpdated = true;
+                    return;
+                }
             }
 
             if (orbitType == null) {
@@ -188,6 +195,8 @@ public final class ApplyOrbitFileOp extends Operator {
                 if (!orbitType.startsWith(K5OrbitFile.PRECISE)) {
                     orbitType = K5OrbitFile.PRECISE;
                 }
+            } else if (mission.equals("BIOMASS")) {
+                // only reached with BiomassPODOrbitFile.PRECISE selected, see above
             } else {
                 throw new OperatorException(orbitType + " is not suitable for a " + mission + " product");
             }

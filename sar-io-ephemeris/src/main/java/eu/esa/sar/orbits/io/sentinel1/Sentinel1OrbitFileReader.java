@@ -52,11 +52,15 @@ public class Sentinel1OrbitFileReader {
 
         final Document doc;
         if (orbitFile.getName().toLowerCase().endsWith(".zip")) {
-            final ZipFile productZip = new ZipFile(orbitFile, ZipFile.OPEN_READ);
-            final Enumeration<? extends ZipEntry> entries = productZip.entries();
-            final ZipEntry zipEntry = entries.nextElement();
-
-            doc = XMLSupport.LoadXML(productZip.getInputStream(zipEntry));
+            // closed after parsing: an open ZipFile keeps the cached file locked on Windows
+            try (ZipFile productZip = new ZipFile(orbitFile, ZipFile.OPEN_READ)) {
+                final Enumeration<? extends ZipEntry> entries = productZip.entries();
+                if (!entries.hasMoreElements()) {
+                    throw new java.io.IOException("Empty orbit archive " + orbitFile.getName());
+                }
+                final ZipEntry zipEntry = entries.nextElement();
+                doc = XMLSupport.LoadXML(productZip.getInputStream(zipEntry));
+            }
         } else {
             doc = XMLSupport.LoadXML(orbitFile.getPath());
         }
@@ -238,8 +242,9 @@ public class Sentinel1OrbitFileReader {
         return ProductData.UTC.parse(convertUTC(str), orbitDateFormat);
     }
 
+    /** Creator version from the fixed header, or null if the file has none. */
     public String getFileVersion() {
-        return fixedHeader.version;
+        return fixedHeader == null ? null : fixedHeader.version;
     }
 
     private static final class FixedHeader {

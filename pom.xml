@@ -52,7 +52,7 @@
         <mockito.version>5.22.0</mockito.version>
 
         <json-simple.version>1.1.1</json-simple.version>
-        <jackson.version>2.22.3</jackson.version>
+        <jackson.version>2.22.4</jackson.version>
 
         <apache-httpclient.version>4.5.14</apache-httpclient.version>
         <apache-httpcore.version>4.4.16</apache-httpcore.version>
