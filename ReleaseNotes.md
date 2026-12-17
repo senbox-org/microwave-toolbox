@@ -1,5 +1,44 @@
 # Microwave Toolbox 14
 
+## 14.0.3
+
+### Results that change: reprocess if you compare with earlier versions
+* [SNAP-4377] Calibration to Beta0/Gamma0 wrote Sigma0 values for many sensors; Terrain Flattening gave wrong levels on subsets
+* [SNAP-4397] Fix Sentinel-1 bistatic azimuth correction 
+* [SNAP-4392] More accurate orbit interpolation in Apply Orbit File
+* [SNAP-4365] Improved Sentinel-1 and RCM thermal noise removal and S-1 GRD border noise removal. 
+* SAOCOM Thermal Noise Removal: preserve the SLC phase
+* Polarimetric Calibration: corrected distortion estimation
+* Polarimetric Parameters: Span is half its earlier value, RVI is corrected, and ratios and indices use power instead of amplitude
+* Horizontal/Vertical Motion: sign corrected; uplift and eastward motion are now positive
+* Phase to Elevation: heights from bistatic TanDEM-X stacks were half the true relief
+* Stack Averaging: corrected coefficient of variation; no-data dates are ignored
+* Cross-Channel SNR Correction, van Zyl and Cameron decompositions corrected
+* Wind Field Estimation: remove a bias of about +0.6 m/s
+* Offset Tracking: results no longer depend on thread order
+* Copernicus DEM heights now use the EGM2008 geoid
+
+### Fixes
+* Create Stack, Coherence and TOPS Demodulation/Remodulation: fix dual-pol stacks
+* Enhanced Spectral Diversity: lower memory use; running out of memory is now reported instead of giving partial results
+* Warp: stop with an error when there are too few GCPs, instead of writing zeros
+* Cross-Correlation: "Apply Fine Registration" and "Optimize for InSAR" are now honoured for SLC data
+* InSAR orbit fitting corrected, with the largest effect on BIOMASS
+* Slice Assembly: fix crash on Sentinel-1 Stripmap SLC
+* Batch SNAPHU Unwrapping: fix empty output bands and the Linux installation
+* ALOS-4: fix pixel spacing and slant range (#154)
+* ALOS PALSAR: fix tie-point grids
+* NISAR: fix geocoding of L2 products and opening of dual-frequency GSLC
+* [SNAP-4230] Fix the Create Project dialog
+
+### New and improved
+* [SNAP-4384] NISAR GCOV products with C2/C3 matrices for polarimetric processing
+* RCM and SAOCOM Thermal Noise Removal added to the Radiometric menu
+* [SNAP-4396] Lower memory use when reading Sentinel-1 GRD
+* [SNAP-4398] Faster ground range conversion in terrain correction
+* Improved Sentinel-1 OCN and ETAD display in WorldWind
+* Revised and extended help
+
 ## 14.0.2
 * GeoCoded SLC 
 * Fix for large Cosmo-Skymed products
