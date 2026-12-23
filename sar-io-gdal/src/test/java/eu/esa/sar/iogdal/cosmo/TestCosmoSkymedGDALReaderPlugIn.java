@@ -15,6 +15,7 @@
  */
 package eu.esa.sar.iogdal.cosmo;
 
+import com.bc.ceres.annotation.STTM;
 import eu.esa.sar.iogdal.AbstractProductReaderPlugInGDALTest;
 import org.esa.snap.core.dataio.ProductReader;
 import org.junit.Test;
@@ -63,5 +64,34 @@ public class TestCosmoSkymedGDALReaderPlugIn extends AbstractProductReaderPlugIn
         isValidDecodeQualification(TestCosmoSkymedGDALReader.inputSM_GeoTiff_1C_tif);
         isValidDecodeQualification(TestCosmoSkymedGDALReader.inputSC_GeoTiff_DGM_tif);
         isValidDecodeQualification(TestCosmoSkymedGDALReader.inputSC_GeoTiff_GEC_tif);
+    }
+
+    @Test
+    @STTM("SNAP-4407")
+    public void testGeoTiffNeedsItsMetadataFile() throws Exception {
+        final java.io.File dir = java.nio.file.Files.createTempDirectory("cosmo").toFile();
+        try {
+            // products processed and exported to GeoTIFF keep the name; the reader would parse the image as XML
+            isInValidDecodeQualification(create(dir, "CSKS2_SCS_B_20200101_TC.tif"));
+            final java.io.File image = create(dir, "CSG_A.IMG.tif");
+            isInValidDecodeQualification(image);
+            isValidDecodeQualification(create(dir, "CSG_A.attribs.xml"));
+            isValidDecodeQualification(image);
+            create(dir, "csg_b.attribs.xml");
+            isValidDecodeQualification(create(dir, "csg_b.img.tif"));
+            create(dir, "CSG_D.ATTRIBS.XML");
+            isValidDecodeQualification(create(dir, "CSG_D.IMG.TIF"));
+        } finally {
+            for (java.io.File f : dir.listFiles()) {
+                f.delete();
+            }
+            dir.delete();
+        }
+    }
+
+    private static java.io.File create(final java.io.File dir, final String name) throws java.io.IOException {
+        final java.io.File file = new java.io.File(dir, name);
+        assertTrue(file.createNewFile());
+        return file;
     }
 }

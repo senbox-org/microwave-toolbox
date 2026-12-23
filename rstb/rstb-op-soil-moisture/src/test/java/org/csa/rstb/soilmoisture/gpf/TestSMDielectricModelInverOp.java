@@ -24,6 +24,7 @@ import org.esa.snap.core.datamodel.ProductData;
 import org.esa.snap.core.gpf.OperatorSpi;
 import org.esa.snap.core.gpf.annotations.OperatorMetadata;
 import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
+import org.esa.snap.engine_utilities.datamodel.Unit;
 import org.esa.snap.engine_utilities.eo.Constants;
 import org.esa.snap.engine_utilities.util.TestUtils;
 import org.junit.Test;
@@ -344,5 +345,29 @@ public class TestSMDielectricModelInverOp {
             }
         }
 
+    }
+
+    @Test
+    public void testOutputLandCover() {
+        for (boolean outputLandCover : new boolean[]{true, false}) {
+            final Product sourceProduct = createTestProductForHallikainen(2, 3);
+            // AddLandCover gives the soil percentages the unit "percent", the classes "class"
+            sourceProduct.getBand("Sand").setName("land_cover_AAFC Canada Sand Pct");
+            sourceProduct.getBand("Clay").setName("land_cover_AAFC Canada Clay Pct");
+            sourceProduct.getBand("land_cover_AAFC Canada Sand Pct").setUnit("percent");
+            sourceProduct.getBand("land_cover_AAFC Canada Clay Pct").setUnit("percent");
+            sourceProduct.addBand("classes", ProductData.TYPE_INT16).setUnit(Unit.CLASS);
+
+            final SMDielectricModelInverOp op = (SMDielectricModelInverOp) spi.createOperator();
+            op.setSourceProduct(sourceProduct);
+            op.setParameterDefaultValues();
+            op.setParameter("outputLandCover", outputLandCover);
+            final Product targetProduct = op.getTargetProduct();
+            for (String name : new String[]{"land_cover_AAFC Canada Sand Pct", "land_cover_AAFC Canada Clay Pct", "classes"}) {
+                assertEquals(name, outputLandCover, targetProduct.containsBand(name));
+            }
+            assertTrue("other bands are always copied", targetProduct.containsBand("rms"));
+            op.dispose();
+        }
     }
 }
