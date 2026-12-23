@@ -26,6 +26,7 @@ import org.esa.snap.core.gpf.OperatorException;
 import org.esa.snap.dem.dataio.DEMFactory;
 import org.esa.snap.engine_utilities.datamodel.Unit;
 import org.esa.snap.engine_utilities.gpf.TileGeoreferencing;
+import org.jlinda.core.geom.DemReadException;
 
 import java.awt.*;
 
@@ -120,15 +121,11 @@ public class ProjectedDEM {
 
             double[][] localDEM = new double[h + 2][w + 2];
 
-            final boolean valid = DEMFactory.getLocalDEM(
+            DEMFactory.getLocalDEM(
                     dem, demNoDataValue, demResamplingMethod, tileGeoRef, x0, y0, w, h, sourceProduct,
                     false, localDEM);
-            if (!valid) {
-                return;
-            }
 
             ProductData demBuffer = ProductData.createInstance(ProductData.TYPE_FLOAT32, elevationBand.getRasterWidth() * elevationBand.getRasterHeight());
-
             // getLocalDEM (nodataValueAtSea false) has already filled sea pixels with the DEM's geoid height
             final int maxY = y0 + h;
             final int maxX = x0 + w;
@@ -149,6 +146,7 @@ public class ProjectedDEM {
             localDEM = null;
 
         } catch (Throwable e) {
+            DemReadException.rethrow(e);
             throw new OperatorException(e);
         }
     }
