@@ -1,5 +1,6 @@
 package eu.esa.sar.commons;
 
+import com.bc.ceres.annotation.STTM;
 import org.esa.snap.core.datamodel.ProductData;
 import org.esa.snap.engine_utilities.datamodel.OrbitStateVector;
 import org.esa.snap.engine_utilities.datamodel.PosVector;
@@ -36,6 +37,7 @@ public class SARGeocodingTest {
 
     /** A point without elevation (NaN) has no zero-Doppler time; the search for it never ended. */
     @Test(timeout = 10000)
+    @STTM("SNAP-4411")
     public void testZeroDopplerTimeOfUndefinedPoint() {
         final PosVector[] position = new PosVector[11], velocity = new PosVector[11];
         for (int i = 0; i < position.length; i++) {

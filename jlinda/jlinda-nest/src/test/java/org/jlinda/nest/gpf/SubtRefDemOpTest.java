@@ -101,6 +101,7 @@ public class SubtRefDemOpTest {
 
     /** A DEM that cannot be read must stop the run instead of leaving the interferogram empty. */
     @Test
+    @STTM("SNAP-4411")
     public void testDemFailureStopsTheRun() throws Exception {
         final ElevationModelDescriptor[] descriptor = new ElevationModelDescriptor[1];
         final InvocationHandler handler = (proxy, m, args) -> {

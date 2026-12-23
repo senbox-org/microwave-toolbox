@@ -15,6 +15,7 @@
  */
 package eu.esa.sar.sar.gpf.geometric;
 
+import com.bc.ceres.annotation.STTM;
 import org.esa.snap.core.datamodel.Band;
 import org.esa.snap.core.datamodel.GeoPos;
 import org.esa.snap.core.datamodel.MetadataElement;
@@ -121,6 +122,7 @@ public class TestDemFailures {
     }
 
     @Test
+    @STTM("SNAP-4411")
     public void testMissingElevationModelIsNamed() throws Exception {
         final File missing = new File("target/missing_dem.tif");
         for (final File external : new File[]{null, missing}) {
@@ -138,6 +140,7 @@ public class TestDemFailures {
     }
 
     @Test
+    @STTM("SNAP-4411")
     public void testFailedReadAndCancellation() throws Exception {
         for (final Operator op : operators()) {
             failure = new IOException("tile download failed");
@@ -161,6 +164,7 @@ public class TestDemFailures {
 
     /** Pixels without elevation, such as open sea, must be no-data and not the position 0 N, 0 E. */
     @Test(timeout = 60000)
+    @STTM("SNAP-4411")
     public void testGeoReferenceWithoutElevation() throws Exception {
         final float[] onLand = read(new UpdateGeoRefOp(), DEM_NAME, null);
         assertEquals(LAT, onLand[SIZE * SIZE / 2 + SIZE / 2], 0.1);
@@ -186,6 +190,7 @@ public class TestDemFailures {
 
     /** The overlap of the tiles is searched with DEM heights: its no-data value is not one of them. */
     @Test
+    @STTM("SNAP-4411")
     public void testFlatteningOverlapSkipsMissingElevation() throws Exception {
         final TerrainFlatteningOp op = new TerrainFlatteningOp();
         read(op, DEM_NAME, null);
@@ -206,6 +211,7 @@ public class TestDemFailures {
 
     /** At a steep coast the search steps over the shore into the sea: it must step back and find the land position. */
     @Test(timeout = 60000)
+    @STTM("SNAP-4411")
     public void testFlatteningOverlapStepsBackFromTheSea() throws Exception {
         final TerrainFlatteningOp op = new TerrainFlatteningOp();
         read(op, DEM_NAME, null);
@@ -224,6 +230,7 @@ public class TestDemFailures {
 
     /** Operators that read a geocoded SLC tolerate some failures, but must recognise one of the DEM. */
     @Test
+    @STTM("SNAP-4411")
     public void testGslcReportsDemFailures() throws Exception {
         final Product scene = scene();
         final GSLCGeocodingOp op = new GSLCGeocodingOp();

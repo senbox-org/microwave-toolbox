@@ -15,6 +15,7 @@
  */
 package eu.esa.sar.insar.gpf.coregistration;
 
+import com.bc.ceres.annotation.STTM;
 import com.bc.ceres.core.ProgressMonitor;
 import org.esa.snap.core.datamodel.MetadataElement;
 import org.esa.snap.core.datamodel.Product;
@@ -88,6 +89,7 @@ public class TestCreateStackDemFailure {
     }
 
     @Test
+    @STTM("SNAP-4411")
     public void testDemFailureDuringBiasEstimation() throws Exception {
         final DemReadException failure = new DemReadException(new IOException("tile download failed"));
         backGeocodingFailure = new OperatorException("Back-Geocoding", failure);
@@ -114,6 +116,7 @@ public class TestCreateStackDemFailure {
     }
 
     @Test
+    @STTM("SNAP-4411")
     public void testCancellationDuringBiasEstimation() throws Exception {
         final CancellationException cancellation = new CancellationException();
         backGeocodingFailure = new OperatorException("Back-Geocoding", cancellation);
@@ -128,6 +131,7 @@ public class TestCreateStackDemFailure {
     }
 
     @Test
+    @STTM("SNAP-4411")
     public void testDemFailureWhileGeocodingWithTheBias() throws Exception {
         shift = 1.5;
         terrainCorrectionFailure = new DemReadException(new IOException("tile download failed"));
@@ -143,6 +147,7 @@ public class TestCreateStackDemFailure {
 
     /** A single burst has no overlaps to estimate from, for example. */
     @Test
+    @STTM("SNAP-4411")
     public void testOtherFailuresAreTolerated() throws Exception {
         backGeocodingFailure = new OperatorException("no burst overlaps");
         final CreateStackOp op = stack();

@@ -15,6 +15,7 @@
  */
 package eu.esa.sar.insar.gpf;
 
+import com.bc.ceres.annotation.STTM;
 import com.bc.ceres.core.ProgressMonitor;
 import eu.esa.sar.commons.test.TestData;
 import eu.esa.sar.insar.gpf.coregistration.DEMAssistedCoregistrationOp;
@@ -184,6 +185,7 @@ public class TestDemReadFailure {
     }
 
     @Test
+    @STTM("SNAP-4411")
     public void testClassicInterferogramFailsWithTheDem() throws Exception {
         readClassic(new InterferogramOp(), "i_ifg");
         assertTrue(dem.reads.get() > 0);
@@ -192,6 +194,7 @@ public class TestDemReadFailure {
     }
 
     @Test
+    @STTM("SNAP-4411")
     public void testClassicCoherenceFailsWithTheDem() throws Exception {
         readClassic(new CoherenceOp(), "coh");
         assertTrue(dem.reads.get() > 0);
@@ -201,6 +204,7 @@ public class TestDemReadFailure {
 
     /** The burst path, on a real single-burst Sentinel-1 stack. */
     @Test
+    @STTM("SNAP-4411")
     public void testBurstInterferogramAndCoherenceFailWithTheDem() throws Exception {
         assumeTrue(TestData.inputStackS1 + " not found", TestData.inputStackS1.exists());
         for (final String prefix : new String[]{"i_ifg", "coh"}) {
@@ -245,6 +249,7 @@ public class TestDemReadFailure {
     }
 
     @Test
+    @STTM("SNAP-4411")
     public void testDemWithoutPositionsIsNamedAsTheProblem() throws Exception {
         dem.invalidPositions = true;
         for (final Run run : new Run[]{() -> readClassic(new InterferogramOp(), "i_ifg"),
@@ -259,12 +264,14 @@ public class TestDemReadFailure {
     }
 
     @Test
+    @STTM("SNAP-4411")
     public void testReferencePhaseNodesFailWithTheDem() throws Exception {
         dem.failAtRead = 1;
         assertIfgFails();
     }
 
     @Test
+    @STTM("SNAP-4411")
     public void testPerPixelTopoCorrectionFailsWithTheDem() throws Exception {
         readIfg(interferogram().getTargetProduct());
         final int reads = dem.reads.getAndSet(0);
@@ -274,6 +281,7 @@ public class TestDemReadFailure {
     }
 
     @Test
+    @STTM("SNAP-4411")
     public void testNoElevationIsHeightZero() throws Exception {
         dem.height = 0;
         final float[] sea = readIfg(interferogram().getTargetProduct());
@@ -285,6 +293,7 @@ public class TestDemReadFailure {
 
     /** The optional seam measurement skips what it cannot measure, but not a DEM that cannot be read. */
     @Test
+    @STTM("SNAP-4411")
     public void testSeamMeasurementFailsWithTheDem() throws Exception {
         // 1: pass orientation; 3: search of the seam row, inside a measurement window
         for (final int failAt : new int[]{1, 3}) {
@@ -298,6 +307,7 @@ public class TestDemReadFailure {
     }
 
     @Test
+    @STTM("SNAP-4411")
     public void testSeamMeasurementStaysOptional() throws Exception {
         // the bands are smaller than the scene given below: every window fails and is skipped
         final InterferogramOp op = seamOperator();
@@ -320,6 +330,7 @@ public class TestDemReadFailure {
 
     /** Any no-data value must mark the missing part of the DEM, not only whole numbers. */
     @Test
+    @STTM("SNAP-4411")
     public void testTopoPhaseIgnoresMissingElevation() throws Exception {
         dem.hills = true;
         topoPhase(NO_DATA);
@@ -371,6 +382,7 @@ public class TestDemReadFailure {
     }
 
     @Test
+    @STTM("SNAP-4411")
     public void testTopoPhaseDemTileFailsWithTheDem() throws Exception {
         assertNotNull(demTile());
         final int reads = dem.reads.get();
@@ -381,6 +393,7 @@ public class TestDemReadFailure {
     }
 
     @Test
+    @STTM("SNAP-4411")
     public void testTopoPhaseDemTileWithoutElevation() throws Exception {
         dem.height = Double.NaN;
         final DemTile tile = demTile();
@@ -394,6 +407,7 @@ public class TestDemReadFailure {
 
     /** The CPM may fall back to a plain polynomial, but not because the DEM cannot be read. */
     @Test
+    @STTM("SNAP-4411")
     public void testWarpDemRefinementFailsWithTheDem() throws Exception {
         dem.failAtRead = 1;
         assertFails(() -> warp(12, 0));
@@ -401,6 +415,7 @@ public class TestDemReadFailure {
 
     /** GCPs without elevation are not refined: the DEM's no-data value is not a height. */
     @Test
+    @STTM("SNAP-4411")
     public void testWarpWithoutElevationIsNotRefined() throws Exception {
         dem.height = 0;
         final float[] unrefined = warp(12, 0);
@@ -413,6 +428,7 @@ public class TestDemReadFailure {
 
     /** With the DEM readable, a CPM that fails for another reason still falls back. */
     @Test
+    @STTM("SNAP-4411")
     public void testWarpStillFallsBackForOtherFailures() throws Exception {
         warp(7, 7);
         assertEquals("Polynomial", warpMethod);
@@ -460,6 +476,7 @@ public class TestDemReadFailure {
 
     /** The StaMPS export must not report success without its DEM. */
     @Test
+    @STTM("SNAP-4411")
     public void testStampsExportFailsWithTheDem() throws Exception {
         final Product src = slcStack();
         final MetadataElement abs = AbstractMetadata.getAbstractedMetadata(src);
@@ -544,6 +561,7 @@ public class TestDemReadFailure {
 
     /** How tolerant code, such as the bias estimation of a stack, tells a DEM failure from its own. */
     @Test
+    @STTM("SNAP-4411")
     public void testDemFailureIsFoundInTheCauses() {
         DemReadException.rethrow(new OperatorException("ESD failed", new RuntimeException("no overlap")));
         final DemReadException failure = new DemReadException(new IOException(TestDem.FAILURE));
@@ -562,6 +580,7 @@ public class TestDemReadFailure {
 
     /** Every tile must fail, naming the DEM that was asked for. */
     @Test
+    @STTM("SNAP-4411")
     public void testCoregistrationFailsWithoutElevationModel() throws Exception {
         final File missing = new File(temp.getRoot(), "missing_dem.tif");
         for (final boolean external : new boolean[]{false, true}) {

@@ -15,6 +15,7 @@
  */
 package eu.esa.sar.sentinel1.gpf;
 
+import com.bc.ceres.annotation.STTM;
 import eu.esa.sar.commons.Sentinel1Utils;
 import org.esa.snap.core.dataop.dem.ElevationModel;
 import org.esa.snap.core.dataop.dem.ElevationModelDescriptor;
@@ -44,6 +45,7 @@ import static org.mockito.Mockito.when;
 public class TestBackGeocodingDemFailure {
 
     @Test
+    @STTM("SNAP-4411")
     public void testMissingElevationModelIsNamed() throws Exception {
         final File missing = new File("target/missing_dem.tif");
         for (final File external : new File[]{null, missing}) {
@@ -63,6 +65,7 @@ public class TestBackGeocodingDemFailure {
     }
 
     @Test
+    @STTM("SNAP-4411")
     public void testFailedReadAndCancellation() throws Exception {
         final BackGeocodingOp op = new BackGeocodingOp();
         final ElevationModel dem = mock(ElevationModel.class);
