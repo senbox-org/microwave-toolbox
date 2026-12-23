@@ -101,10 +101,12 @@ public final class PrareOrbitReader {
                 } else {
                     // open zip
                     ZipUtils.unzip(file.toPath(), tempFolder.toPath(), false);
-                    final File[] files = tempFolder.listFiles();
-                    if(files != null && files.length > 0) {
-                        filePath = files[0].getAbsolutePath();
+                    // files only: another process extracting the same orbit has a temporary folder there
+                    final File[] files = tempFolder.listFiles(File::isFile);
+                    if (files == null || files.length == 0) {
+                        throw new IOException("no orbit file in the archive");
                     }
+                    filePath = files[0].getAbsolutePath();
                 }
             } catch (Exception e) {
                 throw new IOException(e.getMessage() + ": " + file.getAbsolutePath());

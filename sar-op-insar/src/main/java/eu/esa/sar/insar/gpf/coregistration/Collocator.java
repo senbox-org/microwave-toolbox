@@ -20,7 +20,7 @@ import org.esa.snap.core.dataop.resamp.Resampling;
 import org.esa.snap.core.gpf.Operator;
 import org.esa.snap.core.gpf.OperatorException;
 import org.esa.snap.core.gpf.Tile;
-import org.esa.snap.core.util.ProductUtils;
+import org.esa.snap.engine_utilities.gpf.SourcePixelLocator;
 import org.esa.snap.engine_utilities.gpf.TileIndex;
 
 import java.awt.*;
@@ -36,17 +36,35 @@ public class Collocator {
 
     public Collocator(final Operator op, final Product srcProduct, final Product trgProduct, final Rectangle trgRectangle) {
         this.operator = op;
-        sourcePixelPositions = ProductUtils.computeSourcePixelCoordinates(
-                srcProduct.getSceneGeoCoding(),
-                srcProduct.getSceneRasterWidth(),
-                srcProduct.getSceneRasterHeight(),
-                trgProduct.getSceneGeoCoding(),
-                trgRectangle);
+        sourcePixelPositions = computeSourcePixelPositions(srcProduct, trgProduct.getSceneGeoCoding(), trgRectangle);
 
         sourceRectangle = getBoundingBox(
                 sourcePixelPositions,
                 srcProduct.getSceneRasterWidth(),
                 srcProduct.getSceneRasterHeight());
+    }
+
+    /**
+     * As ProductUtils.computeSourcePixelCoordinates, but also for a target across the antimeridian, whose longitudes
+     * run beyond 180 degrees.
+     */
+    private static PixelPos[] computeSourcePixelPositions(final Product srcProduct, final GeoCoding trgGeoCoding,
+                                                          final Rectangle trgRectangle) {
+        final SourcePixelLocator locator = new SourcePixelLocator(srcProduct);
+        final PixelPos[] positions = new PixelPos[trgRectangle.width * trgRectangle.height];
+        final PixelPos pixelPos = new PixelPos();
+        final GeoPos geoPos = new GeoPos();
+        int index = 0;
+        for (int y = trgRectangle.y; y < trgRectangle.y + trgRectangle.height; ++y) {
+            for (int x = trgRectangle.x; x < trgRectangle.x + trgRectangle.width; ++x, ++index) {
+                pixelPos.setLocation(x + 0.5, y + 0.5);
+                trgGeoCoding.getGeoPos(pixelPos, geoPos);
+                if (locator.getPixelPos(geoPos, pixelPos)) {
+                    positions[index] = new PixelPos(pixelPos.x, pixelPos.y);
+                }
+            }
+        }
+        return positions;
     }
 
     public void collocateSourceBand(final RasterDataNode sourceBand,

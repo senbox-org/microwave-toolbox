@@ -15,6 +15,7 @@
  */
 package eu.esa.sar.insar.gpf.coregistration;
 
+import com.bc.ceres.annotation.STTM;
 import com.bc.ceres.core.ProgressMonitor;
 import eu.esa.sar.commons.test.ProcessorTest;
 import org.esa.snap.core.datamodel.Band;
@@ -874,5 +875,95 @@ public class TestCreateStackOp extends ProcessorTest {
             }
         }
         return null;
+    }
+
+    private static final double CODE_OFFSET = 1000;    // 0 is the no-data value
+
+    /** 1 x 1 degree; VV holds the longitude (0..360) of each pixel, VH the latitude */
+    private static Product createTiePointProduct(final String name, final double west) {
+        final int size = 100, grid = 11;
+        final Product product = new Product(name, "t", size, size);
+        final float[] lats = new float[grid * grid];
+        final float[] lons = new float[grid * grid];
+        for (int i = 0; i < grid; i++) {
+            for (int j = 0; j < grid; j++) {
+                final double lon = west + j / 10.0;
+                lats[i * grid + j] = (float) (10 - i / 10.0);
+                lons[i * grid + j] = (float) (lon > 180 ? lon - 360 : lon);
+            }
+        }
+        final org.esa.snap.core.datamodel.TiePointGrid lat = new org.esa.snap.core.datamodel.TiePointGrid(
+                "latitude", grid, grid, 0.5, 0.5, 9.9, 9.9, lats);
+        final org.esa.snap.core.datamodel.TiePointGrid lon = new org.esa.snap.core.datamodel.TiePointGrid(
+                "longitude", grid, grid, 0.5, 0.5, 9.9, 9.9, lons, org.esa.snap.core.datamodel.TiePointGrid.DISCONT_AT_180);
+        product.addTiePointGrid(lat);
+        product.addTiePointGrid(lon);
+        product.setSceneGeoCoding(new org.esa.snap.core.datamodel.TiePointGeoCoding(lat, lon));
+        final double[] lonCode = new double[size * size];
+        final double[] latCode = new double[size * size];
+        for (int y = 0; y < size; y++) {
+            for (int x = 0; x < size; x++) {
+                final org.esa.snap.core.datamodel.GeoPos pos = product.getSceneGeoCoding().getGeoPos(
+                        new org.esa.snap.core.datamodel.PixelPos(x + 0.5, y + 0.5), null);
+                lonCode[y * size + x] = CODE_OFFSET + (pos.lon + 360) % 360;
+                latCode[y * size + x] = CODE_OFFSET + pos.lat;
+            }
+        }
+        addAmplitudeBand(product, "Amplitude_VV", lonCode);
+        addAmplitudeBand(product, "Amplitude_VH", latCode);
+        final MetadataElement root = AbstractMetadata.addAbstractedMetadataHeader(product.getMetadataRoot());
+        AbstractMetadata.setAttribute(root, AbstractMetadata.PRODUCT, name);
+        AbstractMetadata.setAttribute(root, AbstractMetadata.range_spacing, 1100);
+        AbstractMetadata.setAttribute(root, AbstractMetadata.azimuth_spacing, 1100);
+        return product;
+    }
+
+    private static void addAmplitudeBand(final Product product, final String name, final double[] data) {
+        final Band band = product.addBand(name, ProductData.TYPE_FLOAT64);
+        band.setUnit(Unit.AMPLITUDE);
+        band.setRasterData(ProductData.createInstance(data));
+    }
+
+    /** a stack of maximum extent holds every pixel of both products at its place */
+    private static void assertMaxExtentStackIsComplete(final double refWest, final double secWest) throws Exception {
+        final CreateStackOp op = (CreateStackOp) spi.createOperator();
+        op.setParameterDefaultValues();
+        op.setSourceProducts(createTiePointProduct("ref", refWest), createTiePointProduct("sec", secWest));
+        op.setParameter("resamplingType", ResamplingFactory.NEAREST_NEIGHBOUR_NAME);
+        op.setTestParameters(CreateStackOp.MAX_EXTENT, CreateStackOp.INITIAL_OFFSET_GEOLOCATION);
+        final Product target = op.getTargetProduct();
+        final int w = target.getSceneRasterWidth(), h = target.getSceneRasterHeight();
+        assertTrue("not around the globe: " + w, w < 400);
+        final double[] data = new double[w * h];
+        int bands = 0;
+        for (Band band : target.getBands()) {
+            band.readPixels(0, 0, w, h, data, ProgressMonitor.NULL);
+            int count = 0;
+            for (int y = 0; y < h; y++) {
+                for (int x = 0; x < w; x++) {
+                    if (data[y * w + x] == 0) {
+                        continue;
+                    }
+                    count++;
+                    final org.esa.snap.core.datamodel.GeoPos pos = target.getSceneGeoCoding().getGeoPos(
+                            new org.esa.snap.core.datamodel.PixelPos(x + 0.5, y + 0.5), null);
+                    final double expected = band.getName().contains("VV") ? (pos.lon + 360) % 360 : pos.lat;
+                    // half a source pixel of 0.01 degrees and a little
+                    assertEquals(band.getName() + ' ' + x + ',' + y, expected, data[y * w + x] - CODE_OFFSET, 0.0075);
+                }
+            }
+            assertTrue(refWest + "/" + secWest + ' ' + band.getName() + ": " + count, count > 9700);
+            bands++;
+        }
+        assertEquals(4, bands);
+    }
+
+    @Test
+    @STTM("SNAP-4407")
+    public void testCreateStackMaxExtentAcrossTheAntimeridian() throws Exception {
+        assertMaxExtentStackIsComplete(78.9, 79.4);     // the same elsewhere
+        for (double[] west : new double[][]{{178.9, -179.9}, {178.8, 179.4}, {179.3, 178.7}, {-179.9, 178.9}}) {
+            assertMaxExtentStackIsComplete(west[0], west[1]);
+        }
     }
 }

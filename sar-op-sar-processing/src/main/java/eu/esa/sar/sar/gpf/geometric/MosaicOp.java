@@ -35,6 +35,7 @@ import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import org.esa.snap.engine_utilities.datamodel.Unit;
 import org.esa.snap.engine_utilities.eo.Constants;
 import org.esa.snap.engine_utilities.gpf.OperatorUtils;
+import org.esa.snap.engine_utilities.gpf.SourcePixelLocator;
 import org.esa.snap.engine_utilities.gpf.TileGeoreferencing;
 import org.esa.snap.engine_utilities.gpf.TileIndex;
 import org.geotools.geometry.jts.ReferencedEnvelope;
@@ -253,7 +254,7 @@ public class MosaicOp extends Operator {
 
     private Band[] getSourceBands() throws OperatorException {
         final List<Band> bandList = new ArrayList<>(20);
-        final Set<Product> selectedProductSet = new HashSet<>(sourceProduct.length);
+        final Set<Product> selectedProductSet = new LinkedHashSet<>(sourceProduct.length);
 
         if (sourceBandNames == null || sourceBandNames.length == 0) {
             for (final Product srcProduct : sourceProduct) {
@@ -433,8 +434,10 @@ public class MosaicOp extends Operator {
 
             final List<PixelPos[]> srcPixelCoords = new ArrayList<>(validProducts.size());
             final int numPixelPos = targetRectangle.width * targetRectangle.height;
+            final List<SourcePixelLocator> locators = new ArrayList<>(validProducts.size());
             for (Product validProduct : validProducts) {
                 srcPixelCoords.add(new PixelPos[numPixelPos]);
+                locators.add(new SourcePixelLocator(validProduct));
             }
 
             int coordIndex = 0;
@@ -445,7 +448,7 @@ public class MosaicOp extends Operator {
 
                     prodIndex = 0;
                     for (final Product srcProduct : validProducts) {
-                        srcProduct.getSceneGeoCoding().getPixelPos(geoPos, pixelPos);
+                        locators.get(prodIndex).getPixelPos(geoPos, pixelPos);
 
                         if (pixelPos.x >= feather && pixelPos.y >= feather &&
                                 pixelPos.x < srcProduct.getSceneRasterWidth() - feather &&
@@ -480,6 +483,7 @@ public class MosaicOp extends Operator {
                 for (final Product srcProduct : validProducts) {
                     final Band srcBand = srcProduct.getBand(trgBandName);
                     if (srcBand == null) {
+                        ++prodIndex;
                         continue;
                     }
 
@@ -573,8 +577,8 @@ public class MosaicOp extends Operator {
                                         srcDat.srcRasterWidth - sourcePixelPos.x) *
                                         Math.min(sourcePixelPos.y + 1,
                                                 srcDat.srcRasterHeight - sourcePixelPos.y));
-                                numSamples++;
                             }
+                            numSamples++;
                         }
                     }
 
@@ -685,6 +689,7 @@ public class MosaicOp extends Operator {
             for (final Product srcProduct : validProducts) {
                 final Band srcBand = srcProduct.getBand(trgBandName);
                 if (srcBand == null) {
+                    ++prodIndex;
                     continue;
                 }
 
