@@ -1183,7 +1183,7 @@ public class SARSimTerrainCorrectionOp extends Operator {
             return firstLineUTC + lowerBound * lineTimeInterval;
         } else if (Double.compare(upperBoundFreq, 0.0) == 0) {
             return firstLineUTC + upperBound * lineTimeInterval;
-        } else if (lowerBoundFreq * upperBoundFreq > 0.0) {
+        } else if (!(lowerBoundFreq * upperBoundFreq <= 0.0)) {    // or NaN, which the search would never leave
             return NonValidZeroDopplerTime;
         }
 
