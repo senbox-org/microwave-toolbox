@@ -27,6 +27,7 @@ import org.jlinda.core.Constants;
 import org.jlinda.core.Orbit;
 import org.jlinda.core.SLCImage;
 import org.jlinda.core.Window;
+import org.jlinda.core.geom.DemReadException;
 import org.jlinda.core.geom.DemTile;
 import org.jlinda.core.geom.TopoPhase;
 import org.jlinda.core.utils.BandUtilsDoris;
@@ -580,9 +581,6 @@ public final class SubtRefDemOp extends Operator {
 
             DemTile demTile = TopoPhase.getDEMTile(
                     tileWindow, targetMap, dem, demNoDataValue, demSamplingLat, demSamplingLon, tileExtensionPercent);
-            if(demTile == null) {
-                return;
-            }
 
             Band topoPhaseBand, targetBand_I, targetBand_Q, elevBand, latBand, lonBand;
 
@@ -643,6 +641,7 @@ public final class SubtRefDemOp extends Operator {
             }
 
         } catch (Exception e) {
+            DemReadException.rethrow(e);
             throw new OperatorException(e);
         }
     }
