@@ -20,7 +20,6 @@ import org.esa.snap.core.gpf.OperatorException;
 import org.esa.snap.core.util.io.FileUtils;
 import org.esa.snap.engine_utilities.gpf.CommonReaders;
 import org.esa.snap.graphbuilder.rcp.dialogs.BatchGraphDialog;
-import org.esa.snap.graphbuilder.rcp.dialogs.support.GraphExecuter;
 import org.esa.snap.graphbuilder.rcp.dialogs.support.GraphNode;
 import org.esa.snap.ui.AppContext;
 
@@ -48,37 +47,14 @@ public class VirtualStackCoregistrationDialog extends BatchGraphDialog {
                         "MultiOutputCoregister.xml");
     }
 
+    /**
+     * One graph per secondary product; all use the parameters shown in the tabs.
+     */
     @Override
     protected void cloneGraphs() throws Exception {
-        final GraphExecuter graphEx = graphExecutorList.get(0);
-        for (int graphIndex = 1; graphIndex < graphExecutorList.size(); ++graphIndex) {
-            final GraphExecuter cloneGraphEx = graphExecutorList.get(graphIndex);
-            cloneGraphEx.clearGraph();
-        }
-        graphExecutorList.clear();
-        graphExecutorList.add(graphEx);
-
-        final File[] fileList = productSetPanel.getFileList();
-        for (int graphIndex = 1; graphIndex < fileList.length - 1; ++graphIndex) {
-
-            final GraphExecuter cloneGraphEx = new GraphExecuter();
-            loadGraph(cloneGraphEx, graphFile, false);
-            graphExecutorList.add(cloneGraphEx);
-
-            // copy UI parameter to clone
-            final GraphNode[] cloneGraphNodes = cloneGraphEx.getGraphNodes();
-            for (GraphNode cloneNode : cloneGraphNodes) {
-                final GraphNode node = graphEx.getGraphNodeList().findGraphNode(cloneNode.getID());
-                //               if (node != null)
-                //                   cloneNode.setOperatorUI(node.getOperatorUI());
-            }
-        }
+        cloneGraphs(productSetPanel.getFileList().length - 1);
     }
 
-    /**
-     * The folder of the stacks: the target folder if one was set, otherwise the directory chosen in the Write tab
-     * of the graph.
-     */
     /**
      * The output format: the one chosen in the Write tab of the graph (all stacks use the same).
      */
@@ -100,6 +76,10 @@ public class VirtualStackCoregistrationDialog extends BatchGraphDialog {
         return null;
     }
 
+    /**
+     * The folder of the stacks: the target folder if one was set, otherwise the directory chosen in the Write tab
+     * of the graph.
+     */
     private File getTargetDirectory() {
         final File folder = getTargetFolder();
         if (folder != null) {

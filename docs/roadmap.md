@@ -715,3 +715,19 @@ Review round 5 (2026-11-25), minor, not fixed:
 - [ ] **[Hygiene] [Cross-repo]** snap-engine: the descriptor-only `DEMFactory.getGeoidModel(ElevationModelDescriptor)` ignores a model's fixed geoid (no production caller; document or deprecate); the per-model geoid keeps each product consistent, but two operators in one graph with their own models can differ if the EGM2008 retry succeeds between them; the EGM96 failure cache now also delays the non-Copernicus DEMs (ACE, ASTER, CDEM, SRTM, external files) for up to 10 minutes because their tiles load EGM96 in the constructor even when the conversion is off (load lazily, as the Copernicus tile now does); a corrupt EGM96 zip throws a NullPointerException and is never fetched again; `getLocalDEM` swallows exceptions without logging, so a missing DEM or geoid gives empty tiles silently.
 - [ ] **[Hygiene]** Tests: `testLocalDEMSeaFillUsesEGM2008ForCopernicus` and `testReprojectedTileAddsEGM2008` use a fake model, so they do not exercise the per-model choice (only the direct tile is tested with a real Copernicus model); `ElevationTileGetSamplesTest` skips the Copernicus case when EGM96 is unavailable, which it no longer needs.
 - [ ] **[Bug]** `ProjectedDEM.computeTile` builds a buffer for the whole band and calls `elevationBand.setData` on every tile, each time with only that tile filled. Pre-existing. It also writes missing heights as 0 while the band declares the no-data value of the DEM (added 2026-12-23, review of branch `dem-fixes`).
+
+---
+
+## 12. Graph Builder features (snap-desktop `snap-graph-builder`)
+
+From the review of the Graph Builder (2026-12-24, `snap-desktop/docs/GraphBuilder-Review.md`). To start once the fixes of the `graph-builder-fixes` branches are merged. In order of value for users; suggested first: undo, operator search and node status.
+
+- [ ] **[Cross-repo]** Undo/redo for nodes, connections and parameters, with an unsaved-changes marker in the title (the question before unsaved changes are lost is already part of the fixes).
+- [ ] **[Cross-repo]** Quick operator search: type to filter and add an operator instead of browsing the nested Add menu (SNAP-832).
+- [ ] **[Cross-repo]** Canvas: automatic layout (SNAP-824), zoom (SNAP-830), multi-selection (SNAP-831), copy and paste of nodes with their parameters (SNAP-829).
+- [ ] **[Cross-repo]** Node status: colour for valid, warning, error, running and done, with the operator's message on hover, instead of one status line for the whole graph.
+- [ ] **[Cross-repo]** Summary before a run: inputs, targets, bands and size of each output, estimated disk space, existing targets.
+- [ ] **[Cross-repo]** Batch results table: status, duration, target and error per product, with *Re-run failed* and a choice whether results are opened.
+- [ ] **[Cross-repo]** Graph variables: ask for the values of `$variables` at Run, and *Copy as gpt command* with the matching `-P` options.
+- [ ] **[Cross-repo]** Run to this node: process and open the result of an intermediate node as a preview, optionally on a subset (SNAP-806).
+- [ ] **[Cross-repo]** Smaller ones: per-band resampling methods of a graph loaded into the Resample table; Band Maths table for several bands and variables; tie-point grids and *full swath* in Subset; *Name from source* option in Write; import and export of Quantization intervals; virtual bands (SNAP-506) and an RGB operator (SNAP-488).
