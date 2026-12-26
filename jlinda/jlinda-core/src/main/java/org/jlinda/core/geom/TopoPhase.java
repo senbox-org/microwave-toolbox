@@ -15,6 +15,7 @@ import org.jlinda.core.utils.ProductContainer;
 import java.awt.*;
 import java.util.*;
 import java.util.List;
+import java.util.concurrent.CancellationException;
 import java.util.logging.Logger;
 
 public class TopoPhase {
@@ -148,7 +149,7 @@ public class TopoPhase {
                 demLatitude[i][j] = phi;
                 demLongitude[i][j] = lambda;
 
-                if (height != dem.noDataValue) {
+                if (height != dem.noDataValue && !Double.isNaN(height)) {
 
                     double[] phi_lam_height = {phi, lambda, height};
                     Point sarPoint = masterOrbit.ell2lp(phi_lam_height, masterMeta);
@@ -403,13 +404,13 @@ public class TopoPhase {
             int nLonPixels = (int) Math.abs(pixelCorners[1].x - pixelCorners[0].x);
 
             if(!upperLeftGeo.isValid()) {
-                return null;
+                throw new OperatorException("The selected DEM has no overlap with the image or is invalid.");
             }
 
             DemTile demTile = new DemTile(upperLeftGeo.lat * org.jlinda.core.Constants.DTOR,
                     upperLeftGeo.lon * org.jlinda.core.Constants.DTOR,
                     nLatPixels, nLonPixels, Math.abs(demSamplingLat),
-                    Math.abs(demSamplingLon), (long)demNoDataValue);
+                    Math.abs(demSamplingLon), demNoDataValue);
 
             int startX = (int) pixelCorners[0].x;
             int endX = startX + nLonPixels;
@@ -419,23 +420,18 @@ public class TopoPhase {
             double[][] elevation = new double[nLatPixels][nLonPixels];
             for (int y = startY, i = 0; y < endY; y++, i++) {
                 for (int x = startX, j = 0; x < endX; x++, j++) {
-                    try {
-                        double elev = dem.getSample(x, y);
-                        if (Double.isNaN(elev)) {
-                            elev = demNoDataValue;
-                        }
-                        elevation[i][j] = elev;
-                    } catch (Exception e) {
-                        elevation[i][j] = demNoDataValue;
-                    }
+                    final double elev = DemReader.getSample(dem, x, y);
+                    elevation[i][j] = Double.isNaN(elev) ? demNoDataValue : elev;
                 }
             }
 
             demTile.setData(elevation);
 
             return demTile;
+        } catch (OperatorException | CancellationException e) {
+            throw e;
         } catch (Exception e) {
-            return null;
+            throw new OperatorException("The selected DEM has no overlap with the image or is invalid: " + e, e);
         }
     }
 
@@ -529,13 +525,9 @@ public class TopoPhase {
 
         // then for number of extra points
         for (int[] point : points) {
-            try {
-                Double height = dem.getSample(point[1], point[0]);
-                if (!Double.isNaN(height) && !height.equals(demNoDataValue)) {
-                    heights.add(height);
-                }
-            } catch (Exception e) {
-                // don't add height
+            final double height = DemReader.getSample(dem, point[1], point[0]);
+            if (!Double.isNaN(height) && height != demNoDataValue) {
+                heights.add(height);
             }
         }
 

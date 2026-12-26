@@ -254,7 +254,7 @@ public class CPM implements PolynomialModel {
             Double height = heightMaster[i];
 
             Point delta;
-            if (height.equals(demNoDataValue)) {
+            if (height.isNaN() || height == demNoDataValue) {
 
                 // skip this offset if corresponding height is no-data-value
                 delta = new Point(0, 0);

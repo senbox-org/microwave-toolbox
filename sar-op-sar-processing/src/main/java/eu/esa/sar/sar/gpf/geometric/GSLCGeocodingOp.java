@@ -51,6 +51,7 @@ import org.esa.snap.engine_utilities.gpf.OperatorUtils;
 import org.esa.snap.engine_utilities.gpf.ReaderUtils;
 import org.esa.snap.engine_utilities.gpf.TileGeoreferencing;
 import org.esa.snap.engine_utilities.gpf.TileIndex;
+import org.jlinda.core.geom.DemReadException;
 import org.opengis.referencing.crs.CoordinateReferenceSystem;
 
 import java.awt.*;
@@ -1281,14 +1282,20 @@ public class GSLCGeocodingOp extends Operator {
 
     private synchronized void getElevationModel() throws Exception {
         if (isElevationModelAvailable) return;
-        if (demName.contains(externalDEMStr) && externalDEMFile != null) {
-            dem = new FileElevationModel(externalDEMFile, demResamplingMethod, externalDEMNoDataValue);
-            ((FileElevationModel) dem).applyEarthGravitionalModel(externalDEMApplyEGM);
-            demNoDataValue = externalDEMNoDataValue;
-            demName = externalDEMFile.getName();
-        } else {
-            dem = DEMFactory.createElevationModel(demName, demResamplingMethod);
-            demNoDataValue = dem.getDescriptor().getNoDataValue();
+        try {
+            if (demName.contains(externalDEMStr) && externalDEMFile != null) {
+                dem = new FileElevationModel(externalDEMFile, demResamplingMethod, externalDEMNoDataValue);
+                ((FileElevationModel) dem).applyEarthGravitionalModel(externalDEMApplyEGM);
+                demNoDataValue = externalDEMNoDataValue;
+                demName = externalDEMFile.getName();
+            } else {
+                dem = DEMFactory.createElevationModel(demName, demResamplingMethod);
+                demNoDataValue = dem.getDescriptor().getNoDataValue();
+            }
+        } catch (Exception e) {
+            DemReadException.rethrow(e);
+            throw new DemReadException("Unable to load elevation model '" +
+                    (externalDEMFile != null ? externalDEMFile.getPath() : demName) + "': " + e.getMessage(), e);
         }
 
         if (elevationBand != null) {
@@ -1923,7 +1930,20 @@ public class GSLCGeocodingOp extends Operator {
                 computeTileStackSM(targetTiles, targetRectangle);
             }
         } catch (Throwable e) {
+            DemReadException.rethrow(e);
             OperatorUtils.catchOperatorException(getId(), e);
+        }
+    }
+
+    /** A failure must be recognisable as one of the DEM by operators that read this product and tolerate others. */
+    private boolean readLocalDEM(final TileGeoreferencing tileGeoRef, final int x0, final int y0, final int w,
+                                 final int h, final double[][] localDEM) {
+        try {
+            return DEMFactory.getLocalDEM(dem, demNoDataValue, demResamplingMethod, tileGeoRef, x0, y0, w, h,
+                    sourceProduct, nodataValueAtSea, localDEM);
+        } catch (Exception e) {
+            DemReadException.rethrow(e);
+            throw new DemReadException(e);
         }
     }
 
@@ -1937,9 +1957,7 @@ public class GSLCGeocodingOp extends Operator {
             final TileGeoreferencing tileGeoRef = new TileGeoreferencing(targetProduct, x0 - 1, y0 - 1, w + 2, h + 2);
 
             double[][] localDEM = new double[h + 2][w + 2];
-            final boolean valid = DEMFactory.getLocalDEM(
-                    dem, demNoDataValue, demResamplingMethod, tileGeoRef, x0, y0, w, h, sourceProduct,
-                    nodataValueAtSea, localDEM);
+            final boolean valid = readLocalDEM(tileGeoRef, x0, y0, w, h, localDEM);
 
             if (!valid && nodataValueAtSea) {
                 fillTilesAsNoSource(targetTiles);
@@ -2218,9 +2236,7 @@ public class GSLCGeocodingOp extends Operator {
         final TileGeoreferencing tileGeoRef = new TileGeoreferencing(targetProduct, x0 - 1, y0 - 1, w + 2, h + 2);
 
         double[][] localDEM = new double[h + 2][w + 2];
-        final boolean valid = DEMFactory.getLocalDEM(
-                dem, demNoDataValue, demResamplingMethod, tileGeoRef, x0, y0, w, h, sourceProduct,
-                nodataValueAtSea, localDEM);
+        final boolean valid = readLocalDEM(tileGeoRef, x0, y0, w, h, localDEM);
 
         if (!valid && nodataValueAtSea) {
             fillAllNoData(targetTiles);

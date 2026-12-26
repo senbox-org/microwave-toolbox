@@ -46,9 +46,10 @@ public class CosmoSkymedGDALReader extends SARReader {
 
             final File metadataFile;
             if (inputFile.getName().toLowerCase().endsWith(".tif")) {
-                metadataFile = inputPath.getParent()
-                        .resolve(inputFile.getName().replace(".IMG.tif", ".attribs.xml"))
-                        .toFile();
+                metadataFile = CosmoSkymedGDALReaderPlugIn.findMetadataFile(inputFile);
+                if (metadataFile == null) {
+                    throw new IOException("No .attribs.xml metadata file found for " + inputFile);
+                }
             } else {
                 metadataFile = inputFile;
             }

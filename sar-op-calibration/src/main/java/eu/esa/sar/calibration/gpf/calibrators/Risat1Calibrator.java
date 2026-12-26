@@ -204,7 +204,7 @@ public class Risat1Calibrator extends BaseCalibrator implements Calibrator {
         final Unit.UnitType srcBandUnit = Unit.getUnitType(sourceBand1);
 
         // copy band if unit is phase
-        if (tgtBandUnit == Unit.UnitType.PHASE) {
+        if (tgtBandUnit == Unit.UnitType.PHASE || tgtBandUnit == Unit.UnitType.ABS_PHASE) {
             targetTile.setRawSamples(sourceRaster1.getRawSamples());
             return;
         }

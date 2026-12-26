@@ -55,7 +55,9 @@ mvn-deploy-release:
 # make the flags explicit in case a runner's Maven predates MAVEN_ARGS support
 windows:
   script:
-    - mvn --batch-mode --no-transfer-progress clean package
+    # -U: this runner keeps its local repository between jobs, and Maven looks for new snapshots only once
+    # a day, so a snap-engine or snap-desktop snapshot published later the same day was not picked up
+    - mvn -U --batch-mode --no-transfer-progress clean package
 
 macos:
   script:

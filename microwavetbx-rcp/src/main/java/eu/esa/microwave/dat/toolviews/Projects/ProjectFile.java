@@ -21,7 +21,6 @@ import org.esa.snap.graphbuilder.rcp.dialogs.support.GPFProcessor;
 import org.esa.snap.rcp.util.Dialogs;
 
 import java.io.File;
-import java.io.FileReader;
 
 /**
  * Defines a File in a Project
@@ -44,7 +43,8 @@ public class ProjectFile {
         folderType = folder;
         if (folderType == ProjectSubFolder.FolderType.GRAPH) {
             try {
-                Graph graph = GPFProcessor.readGraph(new FileReader(file), null);
+                // graphs are written in UTF-8 by the Graph Builder
+                Graph graph = GPFProcessor.readGraph(new java.io.InputStreamReader(new java.io.FileInputStream(file), java.nio.charset.StandardCharsets.UTF_8), null);
                 if (graph != null) {
                     XppDom presXML = graph.getApplicationData("Presentation");
                     if (presXML != null) {

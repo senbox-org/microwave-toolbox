@@ -176,7 +176,7 @@ public class TestGslcFlattenedStack {
      * TOPS carrier models exp(+j m) (GSLCGeocodingOp convention, see TestCarrierDiffSign) and the
      * azimuthCarrierPhase bands that describe them.
      */
-    private static Product newStack(final Boolean refFlattened, final Boolean secFlattened,
+    static Product newStack(final Boolean refFlattened, final Boolean secFlattened,
                                     final boolean withCarrier) throws Exception {
         final Product p = new Product("gslcStack", "GSLC", SIZE, SIZE);
         final ProductData.UTC t0 = AbstractMetadata.parseUTC(T0);

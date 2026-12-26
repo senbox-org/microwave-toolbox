@@ -49,6 +49,8 @@ import org.esa.snap.engine_utilities.eo.GeoUtils;
 import org.esa.snap.engine_utilities.gpf.*;
 import org.jlinda.core.delaunay.GridTriangleInterpolator;
 import org.jlinda.core.delaunay.TriangleInterpolator;
+import org.jlinda.core.geom.DemReadException;
+import org.jlinda.core.geom.DemReader;
 
 import java.awt.*;
 import java.io.File;
@@ -266,6 +268,7 @@ public final class BackGeocodingOp extends Operator {
             }
 
         } catch (Throwable e) {
+            DemReadException.rethrow(e);
             OperatorUtils.catchOperatorException(getId(), e);
         }
     }
@@ -302,8 +305,14 @@ public final class BackGeocodingOp extends Operator {
 
         TPGManager.instance().removeAllTPGs(); // need this line, otherwise cached data from previous run is used
 
-        final ElevationModel dem = DEMFactory.createElevationModel("Copernicus 90m Global DEM",
-                ResamplingFactory.BILINEAR_INTERPOLATION_NAME);
+        final String demName = "Copernicus 90m Global DEM";
+        final ElevationModel dem;
+        try {
+            dem = DEMFactory.createElevationModel(demName, ResamplingFactory.BILINEAR_INTERPOLATION_NAME);
+        } catch (Exception e) {
+            DemReadException.rethrow(e);
+            throw new DemReadException("Unable to load elevation model '" + demName + "': " + e.getMessage(), e);
+        }
         final double demNoDataValue = dem.getDescriptor().getNoDataValue();
         final double demSamplingLat = (double)dem.getDescriptor().getTileWidthInDegrees() /
                 (double)dem.getDescriptor().getTileWidth();
@@ -704,7 +713,7 @@ public final class BackGeocodingOp extends Operator {
                 lat[l][p] = gp.lat;
                 lon[l][p] = gp.lon;
 
-                Double alt = dem.getElevation(gp);
+                Double alt = DemReader.getElevation(dem, gp);
                 if (alt.equals(demNoDataValue) && !maskOutAreaWithoutElevation) { // get corrected elevation for 0
                     alt = (double)egm.getEGM(gp.lat, gp.lon, egmWorkspace);
                 }
@@ -1141,6 +1150,7 @@ public final class BackGeocodingOp extends Operator {
             }
 
         } catch (Throwable e) {
+            DemReadException.rethrow(e);
             OperatorUtils.catchOperatorException(getId(), e);
         } finally {
             pm.done();
@@ -1177,9 +1187,11 @@ public final class BackGeocodingOp extends Operator {
                         (double)dem.getDescriptor().getTileWidth();
                 demSamplingLon = demSamplingLat;
             }
-        } catch (Throwable t) {
+        } catch (Exception e) {
+            DemReadException.rethrow(e);
             // Do NOT flag the DEM as available — downstream callers dereference `dem` and would NPE silently.
-            throw new OperatorException("Unable to load elevation model '" + demName + "': " + t.getMessage(), t);
+            throw new DemReadException("Unable to load elevation model '" +
+                    (externalDEMFile != null ? externalDEMFile.getPath() : demName) + "': " + e.getMessage(), e);
         }
         isElevationModelAvailable = true;
     }
@@ -1198,7 +1210,7 @@ public final class BackGeocodingOp extends Operator {
                     final double lat = mSubSwath[subSwathIndex - 1].latitude[i][j];
                     final double lon = mSubSwath[subSwathIndex - 1].longitude[i][j];
                     demGeoPos.setLocation(lat, lon);
-                    final double alt = dem.getElevation(demGeoPos);
+                    final double alt = DemReader.getElevation(dem, demGeoPos);
                     if (Double.isNaN(alt) || alt == demNoDataValue) {
                         continue;
                     }
@@ -1256,6 +1268,7 @@ public final class BackGeocodingOp extends Operator {
             burstOffsetComputed = true;
 
         } catch (Throwable t) {
+            DemReadException.rethrow(t);
             // Previously swallowed via printStackTrace(); that left burstOffsetComputed=false and the next
             // invocation re-ran the same broken computation. Surface as an OperatorException instead.
             throw new OperatorException("computeBurstOffset failed: " + t.getMessage(), t);
@@ -1326,7 +1339,7 @@ public final class BackGeocodingOp extends Operator {
                 final double lat = mSU.getLatitude(azTime, rgTime, subSwathIndex);
                 final double lon = mSU.getLongitude(azTime, rgTime, subSwathIndex);
                 geoPos.setLocation(lat, lon);
-                Double alt = dem.getElevation(geoPos);
+                Double alt = DemReader.getElevation(dem, geoPos);
                 if (alt.equals(demNoDataValue)) {
                     alt = (double)egm.getEGM(lat, lon, egmWorkspace);
                 }
@@ -1547,7 +1560,7 @@ public final class BackGeocodingOp extends Operator {
                     lat[l][p] = gp.lat;
                     lon[l][p] = gp.lon;
 
-                    Double alt = dem.getElevation(gp);
+                    Double alt = DemReader.getElevation(dem, gp);
                     if (alt.equals(demNoDataValue) && !maskOutAreaWithoutElevation) { // get corrected elevation for 0
                         alt = (double)egm.getEGM(gp.lat, gp.lon, egmWorkspace);
                     }
@@ -1613,7 +1626,7 @@ public final class BackGeocodingOp extends Operator {
                     } else {
                         if (maskOutAreaWithoutElevation || elevation != null) {
                             demGeoPos.setLocation(latArray[yy][xx], lonArray[yy][xx]);
-                            final double alt = dem.getElevation(demGeoPos);
+                            final double alt = DemReader.getElevation(dem, demGeoPos);
                             if(elevation != null) {
                                 elevation[yy][xx] = alt;
                             }
@@ -1634,6 +1647,7 @@ public final class BackGeocodingOp extends Operator {
             return !allElementsAreNull;
 
         } catch (Throwable e) {
+            DemReadException.rethrow(e);
             OperatorUtils.catchOperatorException("computeSecondaryPixPos", e);
         }
 

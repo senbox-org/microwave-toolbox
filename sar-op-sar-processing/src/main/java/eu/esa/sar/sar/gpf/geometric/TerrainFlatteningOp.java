@@ -48,6 +48,7 @@ import org.esa.snap.engine_utilities.eo.Constants;
 import org.esa.snap.engine_utilities.eo.GeoUtils;
 import org.esa.snap.engine_utilities.gpf.*;
 import org.esa.snap.engine_utilities.util.Maths;
+import org.jlinda.core.geom.DemReadException;
 
 import java.awt.*;
 import java.io.File;
@@ -258,6 +259,7 @@ public final class TerrainFlatteningOp extends Operator {
             aBeta = azimuthSpacing * rangeSpacing;
 
         } catch (Throwable e) {
+            DemReadException.rethrow(e);
             OperatorUtils.catchOperatorException(getId(), e);
         }
     }
@@ -547,6 +549,7 @@ public final class TerrainFlatteningOp extends Operator {
             }
 
         } catch (Throwable e) {
+            DemReadException.rethrow(e);
             OperatorUtils.catchOperatorException(getId(), e);
         }
     }
@@ -716,6 +719,7 @@ public final class TerrainFlatteningOp extends Operator {
             }
 
         } catch (Throwable e) {
+            DemReadException.rethrow(e);
             OperatorUtils.catchOperatorException(getId(), e);
         }
         return true;
@@ -968,6 +972,7 @@ public final class TerrainFlatteningOp extends Operator {
                 }
             }
         } catch (Throwable e) {
+            DemReadException.rethrow(e);
             OperatorUtils.catchOperatorException(getId(), e);
         }
     }
@@ -1047,6 +1052,7 @@ public final class TerrainFlatteningOp extends Operator {
                 }
             }
         } catch (Throwable e) {
+            DemReadException.rethrow(e);
             OperatorUtils.catchOperatorException(getId(), e);
         }
     }
@@ -1070,8 +1076,11 @@ public final class TerrainFlatteningOp extends Operator {
                 dem = DEMFactory.createElevationModel(demName, demResamplingMethod);
                 demNoDataValue = dem.getDescriptor().getNoDataValue();
             }
-        } catch (Throwable t) {
-            t.printStackTrace();
+        } catch (Exception e) {
+            DemReadException.rethrow(e);
+            // do not flag the DEM as available: the tiles would be computed without it
+            throw new DemReadException("Unable to load elevation model '" +
+                    (externalDEMFile != null ? externalDEMFile.getPath() : demName) + "': " + e.getMessage(), e);
         }
         isElevationModelAvailable = true;
     }
@@ -1142,8 +1151,7 @@ public final class TerrainFlatteningOp extends Operator {
                 final PixelPos tmpEndPixelPos = new PixelPos();
                 final GeoPos tmpGeoPos = new GeoPos();
                 tmpErr2 = computeError(tmpStartPixelPos, tmpGeoPos, tmpEndPixelPos, srcGeoCoding, x0, y0);
-                if (tmpErr2 == -1) continue;
-                if (tmpErr2 < err2) {
+                if (tmpErr2 != -1 && tmpErr2 < err2) {
                     errX = tmpErrX;
                     errY = tmpErrY;
                     break;
@@ -1152,7 +1160,7 @@ public final class TerrainFlatteningOp extends Operator {
                 }
             }
 
-            if (tmpErr2 < err2) {
+            if (tmpErr2 != -1 && tmpErr2 < err2) {
                 startPixelPos.x += errX;
                 startPixelPos.y += errY;
             } else {
@@ -1183,7 +1191,7 @@ public final class TerrainFlatteningOp extends Operator {
 
         srcGeoCoding.getGeoPos(startPixelPos, geoPos);
         final double alt = dem.getElevation(geoPos);
-        if (noDataValue.equals(alt))
+        if (Double.isNaN(alt) || alt == demNoDataValue)
             return -1;
 
         if (!getPixPos(geoPos.lat, geoPos.lon, alt, endPixelPos))

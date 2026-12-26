@@ -45,6 +45,7 @@ import org.jlinda.core.GeoPoint;
 import org.jlinda.core.Orbit;
 import org.jlinda.core.Point;
 import org.jlinda.core.SLCImage;
+import org.jlinda.core.geom.DemReadException;
 import org.jlinda.core.geom.DemTile;
 import org.jlinda.core.geom.TopoPhase;
 import org.jlinda.core.utils.*;
@@ -238,6 +239,7 @@ public class CoherenceOp extends Operator {
             }
 
         } catch (Throwable e) {
+            DemReadException.rethrow(e);
             OperatorUtils.catchOperatorException(getId(), e);
         }
     }
@@ -251,6 +253,7 @@ public class CoherenceOp extends Operator {
             }
             pm.worked(1);
         } catch (Throwable e) {
+            DemReadException.rethrow(e);
             OperatorUtils.catchOperatorException(getId(), e);
         } finally {
             pm.done();
@@ -723,6 +726,7 @@ public class CoherenceOp extends Operator {
                 }
             }
         } catch (Throwable e) {
+            DemReadException.rethrow(e);
             OperatorUtils.catchOperatorException(getId(), e);
         }
     }
@@ -866,6 +870,7 @@ public class CoherenceOp extends Operator {
             }
 
         } catch (Throwable e) {
+            DemReadException.rethrow(e);
             OperatorUtils.catchOperatorException(getId(), e);
         } finally {
             pm.done();
@@ -1003,6 +1008,7 @@ public class CoherenceOp extends Operator {
             }
 
         } catch (Throwable e) {
+            DemReadException.rethrow(e);
             OperatorUtils.catchOperatorException(getId(), e);
         } finally {
             pm.done();
@@ -1038,10 +1044,6 @@ public class CoherenceOp extends Operator {
             if (subtractTopographicPhase) {
                 demTile = TopoPhase.getDEMTile(tileWindow, refMeta, refOrbit, dem,
                         demNoDataValue, demSamplingLat, demSamplingLon, tileExtensionPercent);
-
-                if (demTile == null) {
-                    throw new OperatorException("The selected DEM has no overlap with the image or is invalid.");
-                }
 
                 if (demTile.getData().length < 3 || demTile.getData()[0].length < 3) {
                     throw new OperatorException("The resolution of the selected DEM is too low, " +
@@ -1110,6 +1112,7 @@ public class CoherenceOp extends Operator {
             }
 
         } catch (Throwable e) {
+            DemReadException.rethrow(e);
             OperatorUtils.catchOperatorException(getId(), e);
         }
     }

@@ -96,4 +96,16 @@ public class MosaicWizardBatchPanel extends WizardPanel {
             batchDlg.loadGraph(graphFile);
         }
     }
+
+    /**
+     * Cancels processing still running in the embedded dialog and releases its resources when the wizard is
+     * closed or the panel is replaced.
+     */
+    @Override
+    public void dispose() {
+        if (batchDlg != null) {
+            batchDlg.cancelAndRelease();
+        }
+        super.dispose();
+    }
 }

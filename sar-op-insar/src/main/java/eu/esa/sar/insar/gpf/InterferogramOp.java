@@ -44,6 +44,8 @@ import org.ejml.data.DMatrixRMaj;
 import org.jlinda.core.*;
 import org.jlinda.core.Point;
 import org.jlinda.core.Window;
+import org.jlinda.core.geom.DemReadException;
+import org.jlinda.core.geom.DemReader;
 import org.jlinda.core.geom.DemTile;
 import org.jlinda.core.geom.TopoPhase;
 import org.jlinda.core.utils.*;
@@ -605,6 +607,7 @@ public class InterferogramOp extends Operator {
             createTargetProduct();
 
         } catch (Throwable e) {
+            DemReadException.rethrow(e);
             OperatorUtils.catchOperatorException(getId(), e);
         }
     }
@@ -1193,12 +1196,8 @@ public class InterferogramOp extends Operator {
         gslcGeoCoding.getGeoPos(new PixelPos(px + 0.5, py + 0.5), geo);
         double height = 0.0;
         if (subtractTopographicPhase && dem != null) {
-            try {
-                final double e = dem.getElevation(geo);
-                if (!Double.isNaN(e) && e != demNoDataValue) height = e;
-            } catch (Exception ignore) {
-                height = 0.0;
-            }
+            final double e = DemReader.getElevation(dem, geo, demNoDataValue);
+            if (!Double.isNaN(e)) height = e;
         }
         final Point xyz = Ellipsoid.ell2xyz(Math.toRadians(geo.lat), Math.toRadians(geo.lon), height);
         return gslcRefOrbit.xyz2t(xyz, gslcRefSLC).y;
@@ -1250,6 +1249,7 @@ public class InterferogramOp extends Operator {
                     gslcBurstLabelling[p] = labelling;
                     gslcSeamStepsPerPair[p] = measureGslcSeamSteps(p, labelling);
                 } catch (Throwable t) {
+                    DemReadException.rethrow(t);
                     SystemUtils.LOG.warning("GSLC seam steps: measurement failed for pair " + p
                             + " (" + t + ") - seam correction skipped for this pair.");
                 }
@@ -1323,6 +1323,7 @@ public class InterferogramOp extends Operator {
                         oriented = true;
                     }
                 } catch (Throwable ignored) {
+                    DemReadException.rethrow(ignored);
                 }
             }
             if (!oriented) {
@@ -1405,6 +1406,7 @@ public class InterferogramOp extends Operator {
                         wt[wdx] = conc;
                         used++;
                     } catch (Throwable t) {
+                        DemReadException.rethrow(t);
                         SystemUtils.LOG.fine("GSLC seam steps: window " + wdx + " of seam " + k
                                 + " failed (" + t + ") — window skipped.");
                     }
@@ -1426,6 +1428,7 @@ public class InterferogramOp extends Operator {
             SystemUtils.LOG.info(lg.toString());
             return new GslcSeamSteps(tabs);
         } catch (Throwable t) {
+            DemReadException.rethrow(t);
             SystemUtils.LOG.warning("GSLC seam steps: measurement failed for pair " + p + ": "
                     + t.getMessage() + " — seam-step removal skipped.");
             return null;
@@ -1557,6 +1560,7 @@ public class InterferogramOp extends Operator {
             try {
                 return gslcBurstAt(x, row, ramp);
             } catch (Throwable t) {
+                DemReadException.rethrow(t);
                 return -1;
             }
         }, k, 8, h - 8);
@@ -1693,6 +1697,7 @@ public class InterferogramOp extends Operator {
                 }
             }
         } catch (Throwable e) {
+            DemReadException.rethrow(e);
             OperatorUtils.catchOperatorException(getId(), e);
         }
     }
@@ -1827,12 +1832,8 @@ public class InterferogramOp extends Operator {
 
                     double height = 0.0;
                     if (useDem) {
-                        try {
-                            final double e = dem.getElevation(geo);
-                            if (!Double.isNaN(e) && e != demNoData) height = e;
-                        } catch (Exception ignore) {
-                            height = 0.0;
-                        }
+                        final double e = DemReader.getElevation(dem, geo, demNoData);
+                        if (!Double.isNaN(e)) height = e;
                     }
                     final Point xyz = Ellipsoid.ell2xyz(Math.toRadians(geo.lat), Math.toRadians(geo.lon), height);
                     final Point tpRef = gslcRefOrbit.xyz2t(xyz, gslcRefSLC);
@@ -1894,13 +1895,8 @@ public class InterferogramOp extends Operator {
                 if (nodeDphiDh != null) {
                     pix.setLocation(x0 + x + 0.5, y0 + y + 0.5);
                     gslcGeoCoding.getGeoPos(pix, geo);
-                    double hPx = Double.NaN;
-                    try {
-                        final double e = dem.getElevation(geo);
-                        if (!Double.isNaN(e) && e != demNoData) hPx = e;
-                    } catch (Exception ignore) {
-                        // keep NaN -> no correction for this pixel
-                    }
+                    // NaN (no elevation here) -> no correction for this pixel
+                    final double hPx = DemReader.getElevation(dem, geo, demNoData);
                     if (!Double.isNaN(hPx)) {
                         final double h0 = nodeH[j0][i0] + (nodeH[j0][i0 + 1] - nodeH[j0][i0]) * tx;
                         final double h1 = nodeH[j0 + 1][i0] + (nodeH[j0 + 1][i0 + 1] - nodeH[j0 + 1][i0]) * tx;
@@ -3025,6 +3021,7 @@ public class InterferogramOp extends Operator {
                 }
             }
         } catch (Throwable e) {
+            DemReadException.rethrow(e);
             OperatorUtils.catchOperatorException(getId(), e);
         } finally {
             pm.done();
@@ -3322,6 +3319,7 @@ public class InterferogramOp extends Operator {
             }
 
         } catch (Throwable e) {
+            DemReadException.rethrow(e);
             OperatorUtils.catchOperatorException(getId(), e);
         } finally {
             pm.done();
@@ -3349,10 +3347,6 @@ public class InterferogramOp extends Operator {
             if (subtractTopographicPhase) {
                 demTile = TopoPhase.getDEMTile(tileWindow, refMeta, refOrbit, dem,
                         demNoDataValue, demSamplingLat, demSamplingLon, tileExtensionPercent);
-
-                if (demTile == null) {
-                    throw new OperatorException("The selected DEM has no overlap with the image or is invalid.");
-                }
 
                 if (demTile.getData().length < 3 || demTile.getData()[0].length < 3) {
                     throw new OperatorException("The resolution of the selected DEM is too low, " +
@@ -3500,6 +3494,7 @@ public class InterferogramOp extends Operator {
             }
 
         } catch (Throwable e) {
+            DemReadException.rethrow(e);
             OperatorUtils.catchOperatorException(getId(), e);
         }
     }

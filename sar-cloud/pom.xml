@@ -31,10 +31,7 @@
             <artifactId>snap-core</artifactId>
         </dependency>
 
-        <dependency>
-            <groupId>com.fasterxml.jackson.core</groupId>
-            <artifactId>jackson-databind</artifactId>
-        </dependency>
+        <!-- Jackson comes from snap-core, which bundles and exports it: declaring it here would bundle a second copy. -->
         <dependency>
             <groupId>com.networknt</groupId>
             <artifactId>json-schema-validator</artifactId>
@@ -54,10 +51,6 @@
                 </exclusion>
             </exclusions>
         </dependency>
-        <dependency>
-            <groupId>commons-io</groupId>
-            <artifactId>commons-io</artifactId>
-        </dependency>
 
         <dependency>
             <groupId>org.jasypt</groupId>
@@ -72,11 +65,10 @@
                 <artifactId>nbm-maven-plugin</artifactId>
                 <configuration>
                     <publicPackages>
-                        <publicPackage>eu.esa.sar.*</publicPackage>
-                        <publicPackage>com.fasterxml.jackson.*</publicPackage>
-                        <publicPackage>javax.xml.stream.*</publicPackage>
-                        <publicPackage>org.jasypt.*</publicPackage>
-                        <publicPackage>org.apache.*</publicPackage>
+                        <publicPackage>eu.esa.sar.cloud.*</publicPackage>
+                        <!-- CredentialsManager and MaapBiomassOrbitAccess take and return UsernamePasswordCredentials.
+                             Jackson and org.apache.commons are exported by snap-core; jasypt is internal. -->
+                        <publicPackage>org.apache.http.*</publicPackage>
                     </publicPackages>
                 </configuration>
             </plugin>

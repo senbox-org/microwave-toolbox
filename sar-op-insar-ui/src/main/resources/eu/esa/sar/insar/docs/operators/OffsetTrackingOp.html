@@ -46,6 +46,8 @@ user specified maximum velocity will be marked as outlier.<br>
   <li>Fill holes caused by the outliers. Offset and velocity will be calculated using weighted average. <br>
   </li>
   <li>Finally, compute the velocity for all pixels in the reference image from the velocity on GCP grid by interpolation.<br>
+  Interpolation can overshoot near sharp changes. The output speed is limited to the interval
+  from zero to Max Velocity (m/day). Signed offsets are unaffected.<br>
   </li>
 </ol>
 <h4>Offset Tracking with SNAP</h4>

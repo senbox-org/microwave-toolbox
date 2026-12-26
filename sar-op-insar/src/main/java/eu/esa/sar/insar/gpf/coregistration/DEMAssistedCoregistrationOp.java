@@ -48,6 +48,7 @@ import org.esa.snap.engine_utilities.gpf.ReaderUtils;
 import org.esa.snap.engine_utilities.gpf.StackUtils;
 import org.esa.snap.engine_utilities.gpf.TileIndex;
 import org.jlinda.core.delaunay.TriangleInterpolator;
+import org.jlinda.core.geom.DemReadException;
 
 import java.awt.*;
 import java.io.File;
@@ -180,6 +181,7 @@ public final class DEMAssistedCoregistrationOp extends Operator {
             noDataValue = referenceProduct.getBandAt(0).getNoDataValue();
 
         } catch (Throwable e) {
+            DemReadException.rethrow(e);
             OperatorUtils.catchOperatorException(getId(), e);
         }
     }
@@ -456,6 +458,7 @@ public final class DEMAssistedCoregistrationOp extends Operator {
                 performInterpolation(tx0, ty0, tw, th, sourceRectangle, targetTileMap, secondaryPixPos, secondaryMetadata);
             }
         } catch (Throwable e) {
+            DemReadException.rethrow(e);
             OperatorUtils.catchOperatorException(getId(), e);
         } finally {
             pm.done();
@@ -479,8 +482,11 @@ public final class DEMAssistedCoregistrationOp extends Operator {
                 dem = DEMFactory.createElevationModel(demName, demResamplingMethod);
                 demNoDataValue = dem.getDescriptor().getNoDataValue();
             }
-        } catch (Throwable t) {
-            t.printStackTrace();
+        } catch (Exception e) {
+            DemReadException.rethrow(e);
+            // do not flag the DEM as available: the tiles would be computed without it
+            throw new DemReadException("Unable to load elevation model '" +
+                    (externalDEMFile != null ? externalDEMFile.getPath() : demName) + "': " + e.getMessage(), e);
         }
         isElevationModelAvailable = true;
     }
@@ -654,6 +660,7 @@ public final class DEMAssistedCoregistrationOp extends Operator {
             return secondaryPixelPos;
 
         } catch (Throwable e) {
+            DemReadException.rethrow(e);
             OperatorUtils.catchOperatorException("computeSecondaryPixPos", e);
         }
 

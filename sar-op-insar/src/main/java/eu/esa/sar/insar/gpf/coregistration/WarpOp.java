@@ -49,6 +49,8 @@ import org.jlinda.core.coregistration.SimpleLUT;
 import org.jlinda.core.coregistration.warp.WarpTablePlanner;
 import org.jlinda.core.coregistration.warp.WarpTableMath;
 import org.jlinda.core.coregistration.warp.WarpTile;
+import org.jlinda.core.geom.DemReadException;
+import org.jlinda.core.geom.DemReader;
 
 import javax.media.jai.Interpolation;
 import javax.media.jai.InterpolationTable;
@@ -534,6 +536,7 @@ public class WarpOp extends Operator {
             }
 
         } catch (Throwable e) {
+            DemReadException.rethrow(e);
             OperatorUtils.catchOperatorException(getId(), e);
         } finally {
             pm.done();
@@ -725,7 +728,7 @@ public class WarpOp extends Operator {
             double[] phiLamPoint = masterOrbit.lph2ell(mGCPPos.y, mGCPPos.x, 0, masterMeta);
             PixelPos demIndexPoint = dem.getIndex(new GeoPos((phiLamPoint[0] * org.jlinda.core.Constants.RTOD), (phiLamPoint[1] * org.jlinda.core.Constants.RTOD)));
 
-            double height = dem.getSample(demIndexPoint.x, demIndexPoint.y);
+            double height = DemReader.getSample(dem, demIndexPoint.x, demIndexPoint.y);
 
             if (Double.isNaN(height)) {
                 height = demNoDataValue;
@@ -804,6 +807,7 @@ public class WarpOp extends Operator {
                     SystemUtils.LOG.warning("WarpOp: " + slaveGCPGroup.getNodeCount() + " GCPs leave no redundancy " +
                             "for the CPM of " + srcBand.getName() + "; using a plain polynomial fit for this band");
                 } catch (Exception e) {
+                    DemReadException.rethrow(e);
                     // only this Secondary falls back: the others keep their CPM
                     SystemUtils.LOG.warning("WarpOp: the CPM of " + srcBand.getName() + " failed (" +
                             e.getMessage() + "); using a plain polynomial fit for this band" +
