@@ -76,14 +76,7 @@ public abstract class PolClassifierBase {
      * @return The source tile rectangle.
      */
     protected Rectangle getSourceRectangle(final int tx0, final int ty0, final int tw, final int th) {
-
-        final int x0 = Math.max(0, tx0 - halfWindowSizeX);
-        final int y0 = Math.max(0, ty0 - halfWindowSizeY);
-        final int xMax = Math.min(tx0 + tw - 1 + halfWindowSizeX, srcWidth);
-        final int yMax = Math.min(ty0 + th - 1 + halfWindowSizeY, srcHeight);
-        final int w = xMax - x0 + 1;
-        final int h = yMax - y0 + 1;
-        return new Rectangle(x0, y0, w, h);
+        return getSourceRectangle(tx0, ty0, tw, th, windowSizeX, windowSizeY, srcWidth, srcHeight);
     }
 
     public static Rectangle getSourceRectangle(final int tx0, final int ty0, final int tw, final int th,
