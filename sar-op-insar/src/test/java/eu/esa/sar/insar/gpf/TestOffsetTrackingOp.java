@@ -15,6 +15,7 @@
  */
 package eu.esa.sar.insar.gpf;
 
+import org.esa.snap.core.dataop.resamp.Resampling;
 import org.esa.snap.core.gpf.annotations.OperatorMetadata;
 import org.junit.Test;
 
@@ -25,6 +26,51 @@ import static org.junit.Assert.assertNotNull;
  * Unit tests for {@link OffsetTrackingOp}.
  */
 public class TestOffsetTrackingOp {
+
+    @Test
+    public void testSpeedAcrossSmoothedFront() throws Exception {
+        // A 5-cell box average of a step from 0.01 to 4.99 m/day, repeated along azimuth.
+        final double[] row = {0.01, 0.01, 0.01, 0.01, 1.006, 2.002, 2.998, 3.994, 4.99, 4.99, 4.99, 4.99};
+        final double[][] grid = {row, row, row, row, row, row};
+        final Resampling.Raster raster = new Resampling.Raster() {
+            @Override
+            public int getWidth() { return row.length; }
+
+            @Override
+            public int getHeight() { return grid.length; }
+
+            @Override
+            public boolean getSamples(int[] x, int[] y, double[][] samples) {
+                for (int i = 0; i < y.length; i++) {
+                    for (int j = 0; j < x.length; j++) {
+                        samples[i][j] = grid[y[i]][x[j]];
+                    }
+                }
+                return true;
+            }
+        };
+        for (Resampling method : new Resampling[]{Resampling.BICUBIC_INTERPOLATION,
+                Resampling.CUBIC_CONVOLUTION, Resampling.BISINC_5_POINT_INTERPOLATION}) {
+            final Resampling.Index index = method.createIndex();
+            for (int p = 80; p <= 360; p++) {
+                final double x = p / 40.0;
+                method.computeCornerBasedIndex(x, 2.25, row.length, grid.length, index);
+                final double raw = method.resample(raster, index);
+                final double speed = OffsetTrackingOp.resampleSpeed(method, raster, index, 5.0);
+                assertEquals(method.getName() + " at " + x, Math.max(0, Math.min(5, raw)), speed, 0);
+            }
+        }
+
+        // A different ceiling and a flat plateau must not depend on the default threshold.
+        final Resampling method = Resampling.BICUBIC_INTERPOLATION;
+        final Resampling.Index index = method.createIndex();
+        method.computeCornerBasedIndex(8.5, 2.25, row.length, grid.length, index);
+        assertEquals(4.99, OffsetTrackingOp.resampleSpeed(method, raster, index, 4.99), 0);
+        method.computeCornerBasedIndex(2.5, 2.25, row.length, grid.length, index);
+        assertEquals(0.0, OffsetTrackingOp.resampleSpeed(method, raster, index, 4.99), 0);
+        java.util.Arrays.fill(row, Double.NaN);
+        assertEquals(Double.NaN, OffsetTrackingOp.resampleSpeed(method, raster, index, 4.99), 0);
+    }
 
     @Test
     public void testSpiCreatesOperator() {
