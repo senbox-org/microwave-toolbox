@@ -18,12 +18,15 @@ package eu.esa.sar.sentinel1.gpf;
 import com.bc.ceres.annotation.STTM;
 import eu.esa.sar.commons.test.TestData;
 import org.esa.snap.core.datamodel.Product;
+import org.esa.snap.core.gpf.OperatorException;
 import org.esa.snap.engine_utilities.util.TestUtils;
 import org.junit.Test;
 
 import java.io.File;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 import static org.junit.Assume.assumeTrue;
 
 /**
@@ -46,22 +49,40 @@ public class TestETADSearch {
         }
     }
 
+    private static String productType(final String mode) {
+        return ETADSearch.getETADProductType(mode, "", "product");
+    }
+
     @Test
     public void testETADProductType() {
-        ETADSearch etadSearch = new ETADSearch();
-        String productType = etadSearch.getETADProductType("IW");
-        assertEquals("IW_ETA__AX", productType);
+        assertEquals("IW_ETA__AX", productType("IW"));
+        assertEquals("EW_ETA__AX", productType("EW"));
+        assertEquals("WV_ETA__AX", productType("WV"));
+        assertEquals("IW_ETA__AX", productType("XX"));
+    }
 
-        productType = etadSearch.getETADProductType("EW");
-        assertEquals("EW_ETA__AX", productType);
+    /** The catalogue has S1_ETA__AX ... S6_ETA__AX and no SM_ETA__AX (checked live 2026-12-26). */
+    @Test
+    @STTM("SNAP-4410")
+    public void testStripmapETADProductTypeIsPerBeam() {
+        for (int beam = 1; beam <= 6; beam++) {
+            assertEquals("S" + beam + "_ETA__AX", ETADSearch.getETADProductType("SM", "S" + beam, "renamed"));
+        }
+        // no usable swath: the beam comes from the product name
+        final String name = "subset_0_of_S1B_S4_SLC__1SDV_20200827T014634_20200827T014658_023102_02BDCF_DB58";
+        for (String swath : new String[]{null, "", "-", "99999"}) {
+            assertEquals("S4_ETA__AX", ETADSearch.getETADProductType("SM", swath, name));
+        }
+    }
 
-        productType = etadSearch.getETADProductType("SM");
-        assertEquals("SM_ETA__AX", productType);
-
-        productType = etadSearch.getETADProductType("WV");
-        assertEquals("WV_ETA__AX", productType);
-
-        productType = etadSearch.getETADProductType("XX");
-        assertEquals("IW_ETA__AX", productType);
+    @Test
+    @STTM("SNAP-4410")
+    public void testStripmapWithUnknownBeamIsAnError() {
+        try {
+            ETADSearch.getETADProductType("SM", "", "renamed");
+            fail("searching with a wrong product type would only report 'ETAD product not found'");
+        } catch (OperatorException e) {
+            assertTrue(e.getMessage(), e.getMessage().contains("Stripmap beam"));
+        }
     }
 }

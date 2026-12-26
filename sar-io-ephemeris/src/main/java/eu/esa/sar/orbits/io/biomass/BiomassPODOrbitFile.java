@@ -33,12 +33,18 @@ import java.io.FilenameFilter;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.text.DateFormat;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Calendar;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -104,42 +110,116 @@ public class BiomassPODOrbitFile extends BaseOrbitFile implements OrbitFile {
         return new String[]{PRECISE};
     }
 
+    /** An orbit file that cannot be parsed or holds no vectors: the file itself is bad. */
+    private static final class UnreadableOrbitException extends IOException {
+        final transient File file;
+
+        UnreadableOrbitException(final File file, final String message, final Throwable cause) {
+            super(message, cause);
+            this.file = file;
+        }
+    }
+
+    /**
+     * Uses the cached files if they cover the acquisition, else fetches them. A cached file is only
+     * ever deleted when it is unreadable <em>and</em> a usable replacement has been fetched; a cache
+     * that is merely unsuitable (coverage, too few vectors for the polynomial degree) is left alone.
+     */
     @Override
     public File retrieveOrbitFile(final String orbitType) throws Exception {
+        if (polyDegree < 1) {
+            throw new IOException("The polynomial degree must be at least 1 to interpolate BIOMASS orbits, got "
+                    + polyDegree);
+        }
         final ProductData.UTC[] window = acquisitionWindow(absRoot);
         final ProductData.UTC windowStart = window[0];
         final ProductData.UTC windowEnd = window[1];
         final Calendar calendar = windowStart.getAsCalendar();
         final File localFolder = getDestFolder(calendar.get(Calendar.YEAR), calendar.get(Calendar.MONTH) + 1);
 
-        List<File> files = findCachedOrbitFiles(localFolder, windowStart, windowEnd);
-        if (!files.isEmpty()) {
+        final Set<File> unreadable = new LinkedHashSet<>();
+        IOException cacheError = null;
+        while (true) {
+            final List<File> cached = findCachedOrbitFiles(localFolder, windowStart, windowEnd, unreadable);
+            if (cached.isEmpty()) {
+                break;
+            }
             try {
-                load(files, windowStart, windowEnd);
+                load(cached, windowStart, windowEnd);
                 return orbitFile;
+            } catch (UnreadableOrbitException e) {
+                SystemUtils.LOG.warning("Ignoring cached BIOMASS orbit file: " + e.getMessage());
+                cacheError = e;
+                unreadable.add(e.file);     // look again without it: another cached file may do
             } catch (IOException e) {
-                // a cached file that cannot be used must not poison every later run: replace it
-                SystemUtils.LOG.warning("Cached BIOMASS orbit unusable (" + e.getMessage() + "); downloading again");
-                for (File f : files) {
-                    Files.deleteIfExists(f.toPath());
-                }
+                SystemUtils.LOG.warning("Cached BIOMASS orbit not usable for this acquisition: " + e.getMessage());
+                cacheError = e;
+                break;
             }
         }
 
-        files = source.fetch(windowStart, windowEnd, localFolder);
-        if (files == null || files.isEmpty()) {
-            throw new IOException("No BIOMASS AUX_ORB file found on ESA MAAP for " + windowStart.format()
-                    + " - " + windowEnd.format());
-        }
+        // out of the way, or the download would reuse an unreadable file of the same name
+        final Map<Path, Path> setAside = setAside(unreadable);
+        boolean replaced = false;
         try {
-            load(files, windowStart, windowEnd);
+            final List<File> fetched = source.fetch(windowStart, windowEnd, localFolder);
+            if (fetched == null || fetched.isEmpty()) {
+                throw new IOException("No BIOMASS AUX_ORB file found on ESA MAAP for " + windowStart.format()
+                        + " - " + windowEnd.format());
+            }
+            try {
+                load(fetched, windowStart, windowEnd);
+            } catch (UnreadableOrbitException e) {
+                Files.deleteIfExists(e.file.toPath());   // the next run downloads it again
+                throw e;
+            }
+            replaced = true;
+            return orbitFile;
         } catch (IOException e) {
-            for (File f : files) {
-                Files.deleteIfExists(f.toPath());   // not reusable: the next run downloads again
+            if (cacheError != null && cacheError != e) {
+                e.addSuppressed(cacheError);
             }
             throw e;
+        } finally {
+            for (Map.Entry<Path, Path> entry : setAside.entrySet()) {
+                putBackOrDelete(entry.getKey(), entry.getValue(), replaced);
+            }
         }
-        return orbitFile;
+    }
+
+    /**
+     * Rename unreadable downloads to {@code <name>.unreadable}; returns original to new path. ZIP
+     * archives stay: downloads are always .EOF, so a ZIP was put there by the user and is in
+     * nobody's way.
+     */
+    private static Map<Path, Path> setAside(final Set<File> unreadable) {
+        final Map<Path, Path> moved = new LinkedHashMap<>();
+        for (File f : unreadable) {
+            if (f.getName().toUpperCase(Locale.ROOT).endsWith(".ZIP")) {
+                continue;
+            }
+            final Path original = f.toPath();
+            final Path aside = original.resolveSibling(f.getName() + ".unreadable");
+            try {
+                Files.move(original, aside, StandardCopyOption.REPLACE_EXISTING);
+                moved.put(original, aside);
+            } catch (IOException e) {
+                SystemUtils.LOG.warning("Cannot rename unreadable BIOMASS orbit file " + f + ": " + e);
+            }
+        }
+        return moved;
+    }
+
+    private static void putBackOrDelete(final Path original, final Path aside, final boolean replaced) {
+        try {
+            if (replaced || Files.exists(original)) {
+                Files.deleteIfExists(aside);
+            } else {
+                Files.move(aside, original);
+            }
+        } catch (IOException e) {
+            SystemUtils.LOG.warning("Cannot clean up " + aside + ": " + e);
+        }
     }
 
     /**
@@ -202,11 +282,12 @@ public class BiomassPODOrbitFile extends BaseOrbitFile implements OrbitFile {
                 reader.read();
                 vectors = reader.getOrbitStateVectors();
             } catch (Exception e) {
-                throw new IOException("BIOMASS orbit file " + f.getName() + " could not be read as an Earth "
-                        + "Explorer orbit file: " + e, e);
+                throw new UnreadableOrbitException(f, "BIOMASS orbit file " + f.getName()
+                        + " could not be read as an Earth Explorer orbit file: " + e, e);
             }
             if (vectors == null || vectors.isEmpty()) {
-                throw new IOException("BIOMASS orbit file " + f.getName() + " holds no state vectors");
+                throw new UnreadableOrbitException(f, "BIOMASS orbit file " + f.getName()
+                        + " holds no state vectors", null);
             }
             merged.addAll(vectors);
             if (version == null) {
@@ -223,7 +304,8 @@ public class BiomassPODOrbitFile extends BaseOrbitFile implements OrbitFile {
         }
         if (unique.size() < polyDegree + 1) {
             throw new IOException("BIOMASS orbit file(s) " + names(files) + " hold " + unique.size()
-                    + " state vectors; at least " + (polyDegree + 1) + " are needed");
+                    + " state vectors; at least " + (polyDegree + 1) + " are needed for polynomial degree "
+                    + polyDegree);
         }
         checkCoverage(unique, start, end, names(files));
         osvList = unique;
@@ -311,7 +393,6 @@ public class BiomassPODOrbitFile extends BaseOrbitFile implements OrbitFile {
         final double t0 = osvList.get(0).utcMJD;
 
         final int numVecPolyFit = polyDegree + 1;
-        final int halfNumVecPolyFit = numVecPolyFit / 2;
         final int[] vectorIndices = new int[numVecPolyFit];
 
         // index of the last vector at or before utc (merged lists are not exactly uniform)
@@ -325,13 +406,9 @@ public class BiomassPODOrbitFile extends BaseOrbitFile implements OrbitFile {
                 hi = mid - 1;
             }
         }
-        final int vecIdx = lo;
-        if (vecIdx <= halfNumVecPolyFit - 1) {
-            for (int i = 0; i < numVecPolyFit; i++) vectorIndices[i] = i;
-        } else if (vecIdx >= numVectors - halfNumVecPolyFit) {
-            for (int i = 0; i < numVecPolyFit; i++) vectorIndices[i] = numVectors - numVecPolyFit + i;
-        } else {
-            for (int i = 0; i < numVecPolyFit; i++) vectorIndices[i] = vecIdx - halfNumVecPolyFit + 1 + i;
+        final int firstVector = firstFitVector(lo, polyDegree, numVectors);
+        for (int i = 0; i < numVecPolyFit; i++) {
+            vectorIndices[i] = firstVector + i;
         }
 
         final double[] timeArray = new double[numVecPolyFit];
@@ -395,9 +472,10 @@ public class BiomassPODOrbitFile extends BaseOrbitFile implements OrbitFile {
     /**
      * Cached files that together cover [start, end] (by the validity in their names): one file if
      * it covers the window, else a chain of adjacent ones; empty if the cache does not cover it.
-     * Files that are not plausible orbit files (empty, HTML error page) are ignored.
+     * Files that are not plausible orbit files (empty, HTML error page) or in {@code exclude} are ignored.
      */
-    static List<File> findCachedOrbitFiles(final File folder, final ProductData.UTC start, final ProductData.UTC end) {
+    static List<File> findCachedOrbitFiles(final File folder, final ProductData.UTC start, final ProductData.UTC end,
+                                           final Set<File> exclude) {
         final List<File> chain = new ArrayList<>();
         final File[] files = folder.exists() ? folder.listFiles(new EofFilter()) : null;
         if (files == null || files.length == 0) {
@@ -408,7 +486,7 @@ public class BiomassPODOrbitFile extends BaseOrbitFile implements OrbitFile {
         final List<Cached> cached = new ArrayList<>();
         for (File f : files) {
             final double[] validity = validity(f.getName());
-            if (validity != null && MaapBiomassOrbitAccess.isPlausibleOrbitFile(f)) {
+            if (validity != null && !exclude.contains(f) && MaapBiomassOrbitAccess.isPlausibleOrbitFile(f)) {
                 cached.add(new Cached(f, validity[0], validity[1]));
             }
         }

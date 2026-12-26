@@ -44,14 +44,15 @@ public class ApplyOrbitFileOpUI extends BaseOperatorUI {
 
     private Boolean continueOnFail = true;
 
-    private final static String[] ORBIT_TYPES = new String[] {
+    /** Each entry must be in the value set of the operator's orbitType parameter. */
+    final static String[] ORBIT_TYPES = new String[] {
             SentinelPODOrbitFile.PRECISE + " (Auto Download)",
             SentinelPODOrbitFile.RESTITUTED + " (Auto Download)",
             DorisOrbitFile.DORIS_POR + " (ENVISAT)",
             DorisOrbitFile.DORIS_VOR + " (ENVISAT)" + " (Auto Download)",
             DelftOrbitFile.DELFT_PRECISE + " (ENVISAT, ERS1&2)" + " (Auto Download)",
             PrareOrbitFile.PRARE_PRECISE + " (ERS1&2)" + " (Auto Download)",
-            BiomassPODOrbitFile.PRECISE + " (BIOMASS)" + " (Auto Download)",
+            BiomassPODOrbitFile.PRECISE + " (Auto Download)",
             //K5OrbitFile.PRECISE
     };
 
@@ -103,7 +104,7 @@ public class ApplyOrbitFileOpUI extends BaseOperatorUI {
                 // BiomassProductDirectory). With this type selected ApplyOrbitFileOp applies the
                 // precise AUX_ORB orbit from ESA MAAP when an offline token is configured, and
                 // otherwise keeps the annotation orbit (see ApplyOrbitFileOp.initialize()).
-                populateOrbitTypes("BIOMASS");
+                populateOrbitTypes("Biomass");
                 setSelectedOrbitType(BiomassPODOrbitFile.PRECISE);
             }
 //            } else if (mission.startsWith("Kompsat5")) {

@@ -15,6 +15,7 @@
  */
 package eu.esa.sar.orbits.io.biomass;
 
+import com.bc.ceres.annotation.STTM;
 import org.esa.snap.core.datamodel.MetadataElement;
 import org.esa.snap.core.datamodel.ProductData;
 import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
@@ -29,6 +30,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.Assert.*;
@@ -292,7 +294,7 @@ public class TestBiomassPODOrbitFile {
         final File html = new File(monthFolder(), "BIO_AUX_ORB____20261214T204700_20261214T210100_01_HTML00.EOF");
         Files.write(html.toPath(), "<!DOCTYPE html><html>login</html>".getBytes(StandardCharsets.UTF_8));
         assertTrue(BiomassPODOrbitFile.findCachedOrbitFiles(monthFolder(),
-                utc("2026-12-14 20:50:00"), utc("2026-12-14 20:51:00")).isEmpty());
+                utc("2026-12-14 20:50:00"), utc("2026-12-14 20:51:00"), Set.of()).isEmpty());
     }
 
     @Test
@@ -310,6 +312,131 @@ public class TestBiomassPODOrbitFile {
         for (String source : new String[]{"BIO", "AUX_ORB", " ", "other.EOF"}) {
             product.setAttributeString(AbstractMetadata.VECTOR_SOURCE, source);
             assertFalse(source, orbit.isOrbitAlreadyApplied(product));
+        }
+    }
+
+    // ------------------------------------------------------------------ the cache is not destroyed
+
+    private static final BiomassPODOrbitFile.OrbitSource OFFLINE = (s, e, f) -> {
+        throw new IOException("no network");
+    };
+
+    private BiomassPODOrbitFile orbit(final String first, final String last, final int degree,
+                                      final BiomassPODOrbitFile.OrbitSource source) throws Exception {
+        return new BiomassPODOrbitFile(absRoot(first, last, null), degree, source, tmp.getRoot());
+    }
+
+    private static void assertFails(final BiomassPODOrbitFile orbit, final String message) throws Exception {
+        try {
+            orbit.retrieveOrbitFile(BiomassPODOrbitFile.PRECISE);
+            fail("expected: " + message);
+        } catch (IOException e) {
+            assertTrue(e.toString(), e.getMessage().contains(message));
+        }
+    }
+
+    private File unreadable(final String name) throws IOException {
+        monthFolder().mkdirs();
+        final File f = new File(monthFolder(), name);
+        Files.write(f.toPath(), "<Earth_Explorer_File/>".getBytes(StandardCharsets.UTF_8));
+        return f;
+    }
+
+    private void assertFolderHolds(final File... files) {
+        final Set<String> expected = new java.util.TreeSet<>();
+        for (File f : files) {
+            expected.add(f.getName());
+        }
+        assertEquals(expected, new java.util.TreeSet<>(List.of(monthFolder().list())));
+    }
+
+    @Test
+    @STTM("SNAP-4410")
+    public void testFailedDownloadLeavesTheCacheUntouched() throws Exception {
+        final File good = orbitFile(monthFolder(), "2026-12-14 20:47:00", "2026-12-14 21:01:00", "GOOD00");
+        final File bad = unreadable("BIO_AUX_ORB____20261214T210000_20261214T211400_01_BAD000.EOF");
+        final byte[] badContent = Files.readAllBytes(bad.toPath());
+        assertFails(orbit("2026-12-14 20:59:00", "2026-12-14 21:03:00", 3, OFFLINE), "no network");
+        assertFolderHolds(good, bad);
+        assertArrayEquals(badContent, Files.readAllBytes(bad.toPath()));
+    }
+
+    @Test
+    @STTM("SNAP-4410")
+    public void testOnlyTheUnreadableFileOfAChainIsReplaced() throws Exception {
+        final File good = orbitFile(monthFolder(), "2026-12-14 20:47:00", "2026-12-14 21:01:00", "GOOD00");
+        final File bad = unreadable("BIO_AUX_ORB____20261214T210000_20261214T211400_01_SAME00.EOF");
+        // like the real download: a file already there under the final name is reused
+        final BiomassPODOrbitFile orbit = orbit("2026-12-14 20:59:00", "2026-12-14 21:03:00", 3, (s, e, folder) -> {
+            assertFalse("would be reused by the download", bad.exists());
+            try {
+                return List.of(good, orbitFile(folder, "2026-12-14 21:00:00", "2026-12-14 21:14:00", "SAME00"));
+            } catch (Exception ex) {
+                throw new IOException(ex);
+            }
+        });
+        orbit.retrieveOrbitFile(BiomassPODOrbitFile.PRECISE);
+        assertEquals(List.of(good, bad), orbit.getOrbitFiles());
+        assertFolderHolds(good, bad);
+        // and the repaired cache now works offline
+        orbit("2026-12-14 20:59:00", "2026-12-14 21:03:00", 3, OFFLINE).retrieveOrbitFile(BiomassPODOrbitFile.PRECISE);
+    }
+
+    @Test
+    @STTM("SNAP-4410")
+    public void testAnotherCachedFileIsUsedInsteadOfAnUnreadableOne() throws Exception {
+        final File good = orbitFile(monthFolder(), "2026-12-14 20:47:00", "2026-12-14 21:01:00", "AAAAAA");
+        final File bad = unreadable("BIO_AUX_ORB____20261214T204700_20261214T210100_01_ZZZZZZ.EOF");
+        assertEquals(good, orbit("2026-12-14 20:50:00", "2026-12-14 20:51:00", 3, NO_DOWNLOAD)
+                .retrieveOrbitFile(BiomassPODOrbitFile.PRECISE));
+        assertFolderHolds(good, bad);
+    }
+
+    @Test
+    @STTM("SNAP-4410")
+    public void testUnreadableZipIsNeverDeleted() throws Exception {
+        monthFolder().mkdirs();
+        final File zip = new File(monthFolder(), "BIO_AUX_ORB____20261214T204700_20261214T210100_01_USER00.ZIP");
+        try (java.util.zip.ZipOutputStream out = new java.util.zip.ZipOutputStream(Files.newOutputStream(zip.toPath()))) {
+            out.putNextEntry(new java.util.zip.ZipEntry("product/"));
+        }
+        final BiomassPODOrbitFile orbit = orbit("2026-12-14 20:50:00", "2026-12-14 20:51:00", 3, (s, e, folder) -> {
+            try {
+                return List.of(orbitFile(folder, "2026-12-14 20:47:00", "2026-12-14 21:01:00", "FRESH0"));
+            } catch (Exception ex) {
+                throw new IOException(ex);
+            }
+        });
+        final File used = orbit.retrieveOrbitFile(BiomassPODOrbitFile.PRECISE);
+        assertFolderHolds(used, zip);
+    }
+
+    @Test
+    @STTM("SNAP-4410")
+    public void testTooHighPolynomialDegreeDeletesNothing() throws Exception {
+        final File good = orbitFile(monthFolder(), "2026-12-14 20:47:00", "2026-12-14 21:01:00", "GOOD00");
+        assertFails(orbit("2026-12-14 20:50:00", "2026-12-14 20:51:00", 800, OFFLINE), "no network");
+        assertFolderHolds(good);
+        assertFails(orbit("2026-12-14 20:50:00", "2026-12-14 20:51:00", 800, (s, e, f) -> List.of(good)),
+                "polynomial degree 800");
+        assertFolderHolds(good);
+        assertFails(orbit("2026-12-14 20:50:00", "2026-12-14 20:51:00", 0, OFFLINE), "at least 1");
+    }
+
+    // ------------------------------------------------------------------ interpolation
+
+    @Test
+    @STTM("SNAP-4410")
+    public void testEveryPolynomialDegreeWorksUpToBothEnds() throws Exception {
+        orbitFile(monthFolder(), "2026-12-14 20:47:00", "2026-12-14 21:01:00", "GOOD00");
+        for (int degree = 1; degree <= 6; degree++) {
+            final BiomassPODOrbitFile orbit = orbit("2026-12-14 20:47:00", "2026-12-14 21:00:59", degree, NO_DOWNLOAD);
+            orbit.retrieveOrbitFile(BiomassPODOrbitFile.PRECISE);
+            for (int second = -5; second <= 14 * 60 + 5; second++) {
+                final double t = 47 * 60 + second;
+                final Orbits.OrbitVector v = orbit.getOrbitData(epoch() + t / SECONDS_PER_DAY);
+                assertEquals("degree " + degree + " at " + second, X0 + VX * t, v.xPos, 0.05);
+            }
         }
     }
 }

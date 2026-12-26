@@ -15,6 +15,7 @@
  */
 package eu.esa.sar.orbits.gpf;
 
+import eu.esa.sar.cloud.opendata.MaapBiomassOrbitAccess;
 import eu.esa.sar.orbits.io.OrbitFile;
 import eu.esa.sar.orbits.io.biomass.BiomassPODOrbitFile;
 import eu.esa.sar.orbits.io.delft.DelftOrbitFile;
@@ -45,6 +46,8 @@ import org.jlinda.core.Point;
 import org.jlinda.core.SLCImage;
 
 import java.io.File;
+import java.util.function.BiFunction;
+import java.util.function.BooleanSupplier;
 
 /**
  * This operator applies orbit file to a given product.
@@ -113,6 +116,10 @@ public final class ApplyOrbitFileOp extends Operator {
     private OrbitFile orbitProvider = null;
     private boolean productUpdated = false;
 
+    // replaceable in tests, which must not depend on the user's token, cache or the network
+    BooleanSupplier maapConfigured = BiomassPODOrbitFile::isMaapConfigured;
+    BiFunction<MetadataElement, Integer, OrbitFile> biomassOrbits = BiomassPODOrbitFile::new;
+
     private static final String PRODUCT_SUFFIX = "_Orb";
 
     /**
@@ -151,13 +158,14 @@ public final class ApplyOrbitFileOp extends Operator {
             // source passes through unchanged.
             if (mission.equals("BIOMASS")) {
                 final boolean preciseSelected = orbitType != null && orbitType.startsWith(BiomassPODOrbitFile.PRECISE);
-                if (!preciseSelected || !BiomassPODOrbitFile.isMaapConfigured()) {
+                if (!preciseSelected || !maapConfigured.getAsBoolean()) {
                     if (preciseSelected) {
                         SystemUtils.LOG.warning(BiomassPODOrbitFile.PRECISE + " selected but no ESA MAAP offline "
-                                + "token is configured; keeping the orbit from the product annotation");
+                                + "token is configured (" + MaapBiomassOrbitAccess.OFFLINE_TOKEN_PROPERTY
+                                + " in snap.properties); keeping the orbit from the product annotation");
                     } else {
-                        SystemUtils.LOG.info("BIOMASS: keeping the orbit from the product annotation. Select "
-                                + BiomassPODOrbitFile.PRECISE + " to apply the precise orbit from ESA MAAP.");
+                        SystemUtils.LOG.info("BIOMASS: keeping the orbit from the product annotation. Select '"
+                                + BiomassPODOrbitFile.PRECISE + " (Auto Download)' to apply the precise orbit from ESA MAAP.");
                     }
                     createTargetProduct();
                     productUpdated = true;
@@ -212,7 +220,7 @@ public final class ApplyOrbitFileOp extends Operator {
             } else if (orbitType.contains("Kompsat5")) {
                 orbitProvider = new K5OrbitFile(absRoot, polyDegree);
             } else if (orbitType.startsWith(BiomassPODOrbitFile.PRECISE)) {
-                orbitProvider = new BiomassPODOrbitFile(absRoot, polyDegree);
+                orbitProvider = biomassOrbits.apply(absRoot, polyDegree);
             }
 
             createTargetProduct();

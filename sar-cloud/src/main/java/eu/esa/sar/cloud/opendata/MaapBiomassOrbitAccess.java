@@ -533,9 +533,8 @@ public class MaapBiomassOrbitAccess {
         }
         if (offlineToken == null) {
             throw new IOException("ESA MAAP offline token not configured. Get one at "
-                    + "https://portal.maap.eo.esa.int/ini/services/auth/token/90dToken.php and either add a SNAP "
-                    + "Product Library credential under repository \"" + MAAP_REPO + "\" with the token as password, "
-                    + "or set " + OFFLINE_TOKEN_PROPERTY + " in snap.properties.");
+                    + "https://portal.maap.eo.esa.int/ini/services/auth/token/90dToken.php and set "
+                    + OFFLINE_TOKEN_PROPERTY + " to it in snap.properties.");
         }
         if (accessToken != null && System.currentTimeMillis() < accessTokenExpiresAt - TOKEN_RENEW_MARGIN_MS) {
             return accessToken;
