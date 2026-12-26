@@ -165,6 +165,36 @@ public class TestPolClassifierBase {
     // ---------- ClusterInfo ----------
 
     @Test
+    public void testClusterLogDetIsInvariantToCorrelationPhase() {
+        // Both matrices have eigenvalues 1, 1 + 0.8 and 1 - 0.8.
+        final PolClassifierBase.ClusterInfo center = new PolClassifierBase.ClusterInfo();
+        final double[][] real = {{1, 0, 0.8}, {0, 1, 0}, {0.8, 0, 1}};
+        final double[][] imag = new double[3][3];
+        center.setClusterCenter(1, real, imag, 1);
+        assertEquals(Math.log(0.36), center.logDet, 1e-12);
+
+        real[0][2] = real[2][0] = 0;
+        imag[0][2] = 0.8;
+        imag[2][0] = -0.8;
+        center.setClusterCenter(1, real, imag, 1);
+        assertEquals(Math.log(0.36), center.logDet, 1e-12);
+    }
+
+    @Test
+    public void testWishartPrefersMatchingComplexCenterOverIdentity() {
+        final double[][] real = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
+        final double[][] imag = {{0, 0, 0.8}, {0, 0, 0}, {-0.8, 0, 0}};
+        final PolClassifierBase.ClusterInfo matching = new PolClassifierBase.ClusterInfo();
+        final PolClassifierBase.ClusterInfo identity = new PolClassifierBase.ClusterInfo();
+        matching.setClusterCenter(1, real, imag, 1);
+        identity.setClusterCenter(2, real, new double[3][3], 1);
+
+        // Both trace terms are 3. Only the matching center has a negative log determinant.
+        assertEquals(1, HAlphaWishart.findZoneIndex(real, imag,
+                new PolClassifierBase.ClusterInfo[]{matching, identity}));
+    }
+
+    @Test
     public void testClusterInfoSetClusterCenter3x3RecordsZoneAndSize() {
         final PolClassifierBase.ClusterInfo info = new PolClassifierBase.ClusterInfo();
         final double[][] mr = {
