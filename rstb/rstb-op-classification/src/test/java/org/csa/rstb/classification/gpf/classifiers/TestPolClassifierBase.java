@@ -224,6 +224,16 @@ public class TestPolClassifierBase {
     // ---------- getSourceRectangle via instance probe ----------
 
     @Test
+    public void testInstanceSourceRectangleClampsRightAndBottomEdges() {
+        // A 5x5 window adds a two-pixel halo within the 50x50 source.
+        final ProbeBase probe = new ProbeBase(Collections.emptyMap());
+        assertEquals(new Rectangle(47, 8, 3, 8), probe.sourceRect(49, 10, 1, 4));
+        assertEquals(new Rectangle(8, 47, 8, 3), probe.sourceRect(10, 49, 4, 1));
+        assertEquals(new Rectangle(47, 47, 3, 3), probe.sourceRect(49, 49, 1, 1));
+        assertEquals(new Rectangle(0, 0, 50, 50), probe.sourceRect(0, 0, 50, 50));
+    }
+
+    @Test
     public void testInstanceGetSourceRectangleReachable() {
         final HashMap<Band, PolBandUtils.PolSourceBand> empty = new HashMap<>();
         final ProbeBase p = new ProbeBase(empty);
