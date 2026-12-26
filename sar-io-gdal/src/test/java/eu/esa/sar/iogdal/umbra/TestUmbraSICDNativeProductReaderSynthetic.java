@@ -162,10 +162,11 @@ public class TestUmbraSICDNativeProductReaderSynthetic {
         SyntheticSicdNitf.write(g, "SICD000", "Umbra-05", "SICD: test_Umbra-05", new int[]{ROWS}, COLS,
                 "RE32F_IM32F", "NC", reversedColumnXml(ROWS, COLS));
         Product flipped = open(g);
-        // ReaderUtils.addGeoCoding spans tie points over y in [0.5, H + 0.5], so its mirror is y -> H + 1 - y
+        // ReaderUtils.addGeoCoding spans tie points over the pixel centres y in [0.5, H - 0.5], so its mirror is
+        // y -> H - y (re-baselined: it spanned [0.5, H + 0.5] before snap-engine P3h)
         for (double[] xy : new double[][]{{0.5, 1.5}, {5.5, 1.5}, {0.5, 9.5}, {3.0, 2.0}}) {
             GeoPos a = flipped.getSceneGeoCoding().getGeoPos(new PixelPos(xy[0], xy[1]), null);
-            GeoPos b = normal.getSceneGeoCoding().getGeoPos(new PixelPos(xy[0], COLS + 1 - xy[1]), null);
+            GeoPos b = normal.getSceneGeoCoding().getGeoPos(new PixelPos(xy[0], COLS - xy[1]), null);
             assertEquals(b.getLat(), a.getLat(), 1e-6);
             assertEquals(b.getLon(), a.getLon(), 1e-6);
         }

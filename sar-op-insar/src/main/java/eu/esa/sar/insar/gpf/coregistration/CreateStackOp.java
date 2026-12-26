@@ -61,6 +61,7 @@ import org.esa.snap.engine_utilities.gpf.TileIndex;
 import org.jlinda.core.Orbit;
 import org.jlinda.core.Point;
 import org.jlinda.core.SLCImage;
+import org.jlinda.core.geom.DemReadException;
 
 import java.awt.Rectangle;
 import java.io.IOException;
@@ -301,7 +302,7 @@ public class CreateStackOp extends Operator {
             }
         }
         deferredDisposeProducts.clear();
-        releaseReloadedMasterSlc();
+        releaseAutoCoregistrationProducts();    // still queued when doExecute() failed
         restoreGpfExecutor();
         super.dispose();
     }
@@ -313,7 +314,7 @@ public class CreateStackOp extends Operator {
     }
 
     /**
-     * Frees what {@link #maybeAutoGeocodeAgainstReference} built when initialize() fails: the bias=0
+     * Frees what {@link #maybeAutoGeocodeAgainstReference} built when initialize() or doExecute() fails: the bias=0
      * placeholder GSLCs, the secondary SLCs reloaded from disk and the reloaded reference SLC.
      * OperatorContext never disposes an operator whose initialize() failed, so nothing else would.
      */
@@ -683,6 +684,7 @@ public class CreateStackOp extends Operator {
                                 (rangePoly != null || azimuthPoly != null)
                                         ? " + spatially-varying offset field" : ""));
                     } catch (Throwable t) {
+                        DemReadException.rethrow(t);
                         SystemUtils.LOG.warning("CreateStack: bias estimation failed for '" +
                                 job.slaveSlc.getName() + "': " + t.getMessage() +
                                 " — keeping placeholder (zero bias).");
@@ -754,6 +756,7 @@ public class CreateStackOp extends Operator {
                         sourceProduct[job.slaveIdx] = corrected;
                         job.placeholderSlaveGslc.dispose();
                     } catch (Throwable t) {
+                        DemReadException.rethrow(t);
                         SystemUtils.LOG.warning("CreateStack: failed to rebuild GSLC for '" +
                                 job.slaveSlc.getName() + "' with bias: " + t.getMessage() +
                                 " — keeping placeholder.");
@@ -2255,13 +2258,15 @@ public class CreateStackOp extends Operator {
      * output) whose {@code Overall_Range_Azimuth_Shift} is the residual to feed GSLC's scalar
      * offset parameters. Invoked through the SPI registry (Back-Geocoding/ESD live in
      * sar-op-sentinel1, which depends on this module, so they can't be imported directly).
-     * Falls back to zero bias (warned) when ESD cannot run (e.g. a single burst — no overlaps).
+     * Falls back to zero bias (warned) when ESD cannot run (e.g. a single burst — no overlaps), but not
+     * when the DEM cannot be read or the run is cancelled.
      */
     private static double[] estimateTopsBias(final Product masterSlc, final Product slaveSlc,
                                              final ProgressMonitor pm) {
+        final String bgDemName = "Copernicus 30m Global DEM";
         try {
             final java.util.Map<String, Object> bgParams = new HashMap<>();
-            bgParams.put("demName", "Copernicus 30m Global DEM");
+            bgParams.put("demName", bgDemName);
             bgParams.put("resamplingType", "BISINC_5_POINT_INTERPOLATION");
             final Product stack = createOperatorTargetProduct(
                     "Back-Geocoding", bgParams, masterSlc, slaveSlc);
@@ -2287,6 +2292,13 @@ public class CreateStackOp extends Operator {
                     slaveSlc.getName(), off[0], off[1]));
             return off;
         } catch (Throwable t) {
+            try {
+                DemReadException.rethrow(t);
+            } catch (DemReadException e) {
+                throw new DemReadException("The TOPS bias estimation for '" + slaveSlc.getName() + "' needs the " +
+                        bgDemName + ". " + e.getMessage() + ". Skip the GSLC bias estimation (skipBiasEstimation) " +
+                        "to coregister by geometry only.", e);
+            }
             SystemUtils.LOG.warning("CreateStack: TOPS bias estimation failed for '" +
                     slaveSlc.getName() + "': " + t.getMessage() +
                     " — using zero bias (geometric coregistration only).");
