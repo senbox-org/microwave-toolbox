@@ -39,7 +39,7 @@ public class TestDataSpacesLongTest {
     @Test
     public void testDataSpaces() throws Exception {
         final DataSpaces dataSpaces = new DataSpaces();
-        assumeTrue("DataSpaces credentials not found", dataSpaces.hasToken());
+        assumeTrue("DataSpaces credentials not found", dataSpaces.hasCredentials());
 
         String query = dataSpaces.constructQuery("SENTINEL-1", "IW_ETA__AX",
                 "2024-05-03T00:50:00.000Z", "2024-05-03T00:51:00.000Z");
@@ -51,5 +51,10 @@ public class TestDataSpacesLongTest {
         File outputFolder = Files.createTempDirectory("etad").toFile();
         File file = dataSpaces.download(results[0], outputFolder);
         assertTrue(file.exists());
+        // a real product, not an error body: ZIP signature and, when the catalogue gives it, the exact size
+        assertTrue(HttpSupport.looksLikeZip(file.toPath()));
+        if (results[0].getContentLength() >= 0) {
+            assertTrue(file.length() == results[0].getContentLength());
+        }
     }
 }

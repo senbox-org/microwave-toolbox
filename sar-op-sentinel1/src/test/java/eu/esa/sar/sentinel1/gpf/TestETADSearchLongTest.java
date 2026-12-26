@@ -57,7 +57,7 @@ public class TestETADSearchLongTest {
         assumeTrue(S1_SLC_IW2 + " not found", S1_SLC_IW2.exists());
 
         final DataSpaces dataSpaces = new DataSpaces();
-        assumeTrue("DataSpaces credentials not found", dataSpaces.hasToken());
+        assumeTrue("DataSpaces credentials not found", dataSpaces.hasCredentials());
     }
 
     @Test

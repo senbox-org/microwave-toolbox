@@ -17,6 +17,7 @@ package eu.esa.sar.sentinel1.gpf;
 
 import org.esa.snap.core.datamodel.*;
 import eu.esa.sar.cloud.opendata.DataSpaces;
+import org.esa.snap.core.gpf.OperatorException;
 import org.esa.snap.core.util.SystemUtils;
 import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import org.esa.snap.engine_utilities.gpf.InputProductValidator;
@@ -26,6 +27,8 @@ import java.io.File;
 import java.text.DateFormat;
 import java.util.Calendar;
 import java.util.Date;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 public class ETADSearch {
 
@@ -43,7 +46,8 @@ public class ETADSearch {
 
         MetadataElement absRoot = AbstractMetadata.getAbstractedMetadata(product);
         final String acquisitionMode = absRoot.getAttributeString(AbstractMetadata.ACQUISITION_MODE);
-        final String productType = getETADProductType(acquisitionMode);
+        final String productType = getETADProductType(acquisitionMode,
+                absRoot.getAttributeString(AbstractMetadata.SWATH, ""), product.getName());
 
         SystemUtils.LOG.info("Searching for ETAD product type: " + productType + " for product: " + product.getName());
         SystemUtils.LOG.info("Start time: " + product.getStartTime() + " End time: " + product.getEndTime());
@@ -61,13 +65,29 @@ public class ETADSearch {
         return dataSpaces.download(result, outputFolder);
     }
 
-    String getETADProductType(final String acquisitionMode) {
+    private static final Pattern STRIPMAP_BEAM = Pattern.compile("S[1-6]");
+    private static final Pattern STRIPMAP_NAME = Pattern.compile("S1[A-D]_(S[1-6])_");
+
+    /**
+     * Catalogue product type of the ETAD product for an acquisition. Stripmap ETAD products are
+     * catalogued per beam (S1_ETA__AX to S6_ETA__AX; there is no SM_ETA__AX), so for "SM" the beam is
+     * taken from the swath, else from the product name.
+     */
+    static String getETADProductType(final String acquisitionMode, final String swath, final String productName) {
         if (acquisitionMode.equals("IW")) {
             return "IW_ETA__AX";
         } else if (acquisitionMode.equals("EW")) {
             return "EW_ETA__AX";
         } else if (acquisitionMode.equals("SM")) {
-            return "SM_ETA__AX";
+            if (swath != null && STRIPMAP_BEAM.matcher(swath.trim()).matches()) {
+                return swath.trim() + "_ETA__AX";
+            }
+            final Matcher name = STRIPMAP_NAME.matcher(productName == null ? "" : productName);
+            if (name.find()) {
+                return name.group(1) + "_ETA__AX";
+            }
+            throw new OperatorException("ETAD search: cannot tell the Stripmap beam (S1 to S6) of " + productName
+                    + " from its swath '" + swath + "' or its name");
         } else if (acquisitionMode.equals("WV")) {
             return "WV_ETA__AX";
         }

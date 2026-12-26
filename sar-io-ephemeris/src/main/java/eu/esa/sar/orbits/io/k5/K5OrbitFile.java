@@ -170,22 +170,12 @@ public class K5OrbitFile extends BaseOrbitFile implements OrbitFile {
         final double tN = osvList.get(numVectors - 1).utcMJD;
 
         final int numVecPolyFit = polyDegree + 1; //4;
-        final int halfNumVecPolyFit = numVecPolyFit / 2;
         final int[] vectorIndices = new int[numVecPolyFit];
 
         final int vecIdx = (int) ((utc - t0) / (tN - t0) * (numVectors - 1));
-        if (vecIdx <= halfNumVecPolyFit - 1) {
-            for (int i = 0; i < numVecPolyFit; i++) {
-                vectorIndices[i] = i;
-            }
-        } else if (vecIdx >= numVectors - halfNumVecPolyFit) {
-            for (int i = 0; i < numVecPolyFit; i++) {
-                vectorIndices[i] = numVectors - numVecPolyFit + i;
-            }
-        } else {
-            for (int i = 0; i < numVecPolyFit; i++) {
-                vectorIndices[i] = vecIdx - halfNumVecPolyFit + 1 + i;
-            }
+        final int firstVector = firstFitVector(vecIdx, polyDegree, numVectors);
+        for (int i = 0; i < numVecPolyFit; i++) {
+            vectorIndices[i] = firstVector + i;
         }
 
         double[] timeArray = new double[numVecPolyFit];
