@@ -158,7 +158,7 @@ public abstract class PolClassifierBase {
         final double cof02I = Tr[1][0] * Ti[2][1] + Ti[1][0] * Tr[2][1] - Tr[1][1] * Ti[2][0] - Ti[1][1] * Tr[2][0];
 
         final double detR = Tr[0][0] * cof00R - Ti[0][0] * cof00I - Tr[0][1] * cof01R +
-                Ti[0][1] * cof01I + Tr[0][2] * cof02R + Ti[0][2] * cof02I;
+                Ti[0][1] * cof01I + Tr[0][2] * cof02R - Ti[0][2] * cof02I;
 
         final double detI = Tr[0][0] * cof00I + Ti[0][0] * cof00R - Tr[0][1] * cof01I -
                 Ti[0][1] * cof01R + Tr[0][2] * cof02I + Ti[0][2] * cof02R;
