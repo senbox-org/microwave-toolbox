@@ -178,6 +178,14 @@ Sources: [`docs/reviews/javahelp-2026-11-12/phase8-parked-and-release-notes.md`]
     - slant-range spacing: 25 m vs 3.1 m.
   - Testing still to do: run RSLC frequency B through Calibration and Terrain Correction; this needs the metadata item first.
   - Test products in `E:\TestData\s1tbx\SAR\NISAR\`: the DHDH/QPDH GCOV, the Rosamond GSLC, and the dual-frequency RSLC `..._RSLC_036_083_D_080_2005_SHSH_...` (A+B).
+- [ ] **[Bug] [Cross-repo]** Subset of NISAR products with frequencies A and B gives wrong positions or fails (added 2026-12-25). The cause is in snap-engine (`ProductSubsetBuilder`, `SubsetOp`): the tie-point grids and pixels of one frequency are used for the other. Measured with snap-engine master `7f1937b069`:
+  - RSLC, any subset, also without a region: the geocoding of the scene comes from the frequency B grids. The far corner of the complete scene is about 660 km off. The bands themselves are correct.
+  - RSLC, geographic region with no tie-point grids selected: the frequency A bands are 128 km off as well.
+  - RSLC, polygon without a reference band: the `_S` bands are cut with the pixels of frequency A.
+  - GCOV, polygon or pixel region without a reference band: fails with an `ArrayIndexOutOfBoundsException`.
+  - Until it is fixed: select a reference band and keep all tie-point grids. The bands are then correct; the scene geocoding of an RSLC is not.
+  - A tested fix exists in the local snap-engine branch `graph-builder-fixes` (`a1ffb009d0`, SNAP-4409; not pushed). That branch also changes `Read`, `Write` and polygons. Propose only the NISAR part, as a small PR of its own with `testLocationOfASubsetWithSeveralTiePointGeoCodings`, `testTiePointGridsOfAnotherRaster` and `testSceneOfACompleteSwathProduct`, and compare TOPSAR-Split on a real S1 IW SLC before and after.
+  - Test products in `E:\TestData\s1tbx\SAR\NISAR\`: `..._RSLC_036_083_D_080_2005_SHSH_...` and `..._GCOV_036_066_A_004_2005_DHDH_...`. Check the scene geocoding at the far corner, not only the bands.
 - [ ] **[Bug]** NISAR L1 RIFG/RUNW/ROFF have no geocoding for polar products (added 2026-11-24). The tie-point path in `NisarSubReader` converts with `UTM2LatLon` only, so EPSG 3413 (north polar stereographic) and 3031 (south) get none. Fix: transform any EPSG with GeoTools. Test products in `E:\TestData\s1tbx\SAR\NISAR\` (`..._RIFG_035_056_...`, `..._RUNW_035_056_...`, `..._ROFF_033_044_...`); `TestNisarCurrentProducts` marks them as known issues.
 - [ ] **[Bug]** NISAR SME2 reader fails on current products (added 2026-11-24): NPE, no raster variables. The operational (provisional) SME2 layout changed completely: layers are now under `grids/algorithmCandidates/{DSG,PMI,TSR}/` (`soilMoisture`, `soilMoistureUncertainty`, `retrievalQualityFlag`, …), while the reader expects the pre-launch `Waterbody_fraction`/`Landcover`. Needs a redesign of `NisarSMEProductReader`. Test product: `NISAR_L3_PR_SME2_033_137_D_116_...h5`.
 - [ ] **[Bug]** NISAR readers log about 50 "Error reading metadata Unknown type. Cannot create product data instance" warnings per current product (added 2026-11-24). Some HDF5 attribute or dataset types are not mapped to `ProductData`, so those metadata items are dropped. Find which types and map them.
@@ -715,3 +723,19 @@ Review round 5 (2026-11-25), minor, not fixed:
 - [ ] **[Hygiene] [Cross-repo]** snap-engine: the descriptor-only `DEMFactory.getGeoidModel(ElevationModelDescriptor)` ignores a model's fixed geoid (no production caller; document or deprecate); the per-model geoid keeps each product consistent, but two operators in one graph with their own models can differ if the EGM2008 retry succeeds between them; the EGM96 failure cache now also delays the non-Copernicus DEMs (ACE, ASTER, CDEM, SRTM, external files) for up to 10 minutes because their tiles load EGM96 in the constructor even when the conversion is off (load lazily, as the Copernicus tile now does); a corrupt EGM96 zip throws a NullPointerException and is never fetched again; `getLocalDEM` swallows exceptions without logging, so a missing DEM or geoid gives empty tiles silently.
 - [ ] **[Hygiene]** Tests: `testLocalDEMSeaFillUsesEGM2008ForCopernicus` and `testReprojectedTileAddsEGM2008` use a fake model, so they do not exercise the per-model choice (only the direct tile is tested with a real Copernicus model); `ElevationTileGetSamplesTest` skips the Copernicus case when EGM96 is unavailable, which it no longer needs.
 - [ ] **[Bug]** `ProjectedDEM.computeTile` builds a buffer for the whole band and calls `elevationBand.setData` on every tile, each time with only that tile filled. Pre-existing. It also writes missing heights as 0 while the band declares the no-data value of the DEM (added 2026-12-23, review of branch `dem-fixes`).
+
+---
+
+## 12. Graph Builder features (snap-desktop `snap-graph-builder`)
+
+From the review of the Graph Builder (2026-12-24, `snap-desktop/docs/GraphBuilder-Review.md`). To start once the fixes of the `graph-builder-fixes` branches are merged. In order of value for users; suggested first: undo, operator search and node status.
+
+- [ ] **[Cross-repo]** Undo/redo for nodes, connections and parameters, with an unsaved-changes marker in the title (the question before unsaved changes are lost is already part of the fixes).
+- [ ] **[Cross-repo]** Quick operator search: type to filter and add an operator instead of browsing the nested Add menu (SNAP-832).
+- [ ] **[Cross-repo]** Canvas: automatic layout (SNAP-824), zoom (SNAP-830), multi-selection (SNAP-831), copy and paste of nodes with their parameters (SNAP-829).
+- [ ] **[Cross-repo]** Node status: colour for valid, warning, error, running and done, with the operator's message on hover, instead of one status line for the whole graph.
+- [ ] **[Cross-repo]** Summary before a run: inputs, targets, bands and size of each output, estimated disk space, existing targets.
+- [ ] **[Cross-repo]** Batch results table: status, duration, target and error per product, with *Re-run failed* and a choice whether results are opened.
+- [ ] **[Cross-repo]** Graph variables: ask for the values of `$variables` at Run, and *Copy as gpt command* with the matching `-P` options.
+- [ ] **[Cross-repo]** Run to this node: process and open the result of an intermediate node as a preview, optionally on a subset (SNAP-806).
+- [ ] **[Cross-repo]** Smaller ones: per-band resampling methods of a graph loaded into the Resample table; Band Maths table for several bands and variables; tie-point grids and *full swath* in Subset; *Name from source* option in Write; import and export of Quantization intervals; virtual bands (SNAP-506) and an RGB operator (SNAP-488).

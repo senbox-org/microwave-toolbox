@@ -88,4 +88,16 @@ public class PolSARWizardProcessPanel extends WizardPanel {
 
         this.add(graphDialog.getContent(), BorderLayout.CENTER);
     }
+
+    /**
+     * Cancels processing still running in the embedded dialog and releases its resources when the wizard is
+     * closed or the panel is replaced.
+     */
+    @Override
+    public void dispose() {
+        if (graphDialog != null) {
+            graphDialog.cancelAndRelease();
+        }
+        super.dispose();
+    }
 }
