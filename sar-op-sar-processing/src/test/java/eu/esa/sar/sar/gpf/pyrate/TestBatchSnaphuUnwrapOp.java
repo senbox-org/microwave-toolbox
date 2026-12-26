@@ -324,6 +324,14 @@ public class TestBatchSnaphuUnwrapOp {
         }
     }
 
+    /** Without a SNAPHU build to download (macOS), the error says so, whatever is wrong with the folder. */
+    private static void assertInstallFolderError(final String expected, final IOException e) {
+        final boolean canDownload = BatchSnaphuUnwrapOp.getSnaphuDownloadUrl(
+                System.getProperty("os.name"), System.getProperty("os.arch")) != null;
+        final String message = canDownload ? expected : "No SNAPHU build can be downloaded";
+        assertTrue(e.getMessage(), e.getMessage().contains(message));
+    }
+
     /** A location that does not exist is reported before any download (which then failed with a bare error). */
     @Test
     public void testMissingInstallLocationIsReported() {
@@ -332,7 +340,7 @@ public class TestBatchSnaphuUnwrapOp {
             op.downloadSnaphu(missing);
             org.junit.Assert.fail("expected IOException");
         } catch (IOException e) {
-            assertTrue(e.getMessage(), e.getMessage().contains("does not exist"));
+            assertInstallFolderError("does not exist", e);
         }
         assertFalse("nothing is created", missing.exists());
     }
@@ -348,7 +356,7 @@ public class TestBatchSnaphuUnwrapOp {
             op.downloadSnaphu(dir);
             org.junit.Assert.fail("expected IOException");
         } catch (IOException e) {
-            assertTrue(e.getMessage(), e.getMessage().contains("not writeable"));
+            assertInstallFolderError("not writeable", e);
         } finally {
             dir.setWritable(true);
         }

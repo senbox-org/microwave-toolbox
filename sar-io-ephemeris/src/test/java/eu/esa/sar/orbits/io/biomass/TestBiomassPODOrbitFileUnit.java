@@ -60,4 +60,14 @@ public class TestBiomassPODOrbitFileUnit {
     public void malformedName_returnsFalse() throws Exception {
         assertFalse(BiomassPODOrbitFile.isWithinRange("not-an-orbit-file.EOF", utc("2025-05-01 12:00:00")));
     }
+
+    /** Layout of the ids served by the ESA MAAP catalogue (observed 2026-12), saved as {@code <id>.EOF}. */
+    @Test
+    public void maapCatalogueName() throws Exception {
+        final String name = "BIO_AUX_ORB____20261214T204741_20261214T210159_01_E2GRVT.EOF";
+        assertTrue(BiomassPODOrbitFile.isWithinRange(name, utc("2026-12-14 20:50:00")));
+        assertTrue(BiomassPODOrbitFile.isWithinRange(name, utc("2026-12-14 20:47:41")));
+        assertFalse(BiomassPODOrbitFile.isWithinRange(name, utc("2026-12-14 20:47:40")));
+        assertFalse(BiomassPODOrbitFile.isWithinRange(name, utc("2026-12-14 21:01:59")));
+    }
 }

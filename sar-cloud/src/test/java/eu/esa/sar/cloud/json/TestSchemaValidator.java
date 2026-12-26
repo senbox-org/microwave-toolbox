@@ -17,9 +17,17 @@ package eu.esa.sar.cloud.json;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.networknt.schema.JsonSchema;
+import com.networknt.schema.ValidationMessage;
+import com.sun.net.httpserver.HttpServer;
 import org.json.simple.JSONObject;
 import org.junit.Before;
 import org.junit.Test;
+
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.Assert.*;
 
@@ -54,31 +62,101 @@ public class TestSchemaValidator {
         validator.validate("test-schema.json", json);
     }
 
-    @Test(expected = Exception.class)
+    @Test
     public void testValidateInvalidJsonMissingRequired() throws Exception {
         JSONObject json = new JSONObject();
         json.put("name", "John");
-        // missing required "age" field
-
-        validator.validate("test-schema.json", json);
+        assertInvalid(json, "age");
     }
 
-    @Test(expected = Exception.class)
+    @Test
     public void testValidateInvalidJsonWrongType() throws Exception {
         JSONObject json = new JSONObject();
         json.put("name", "John");
         json.put("age", "not_a_number");
-
-        validator.validate("test-schema.json", json);
+        assertInvalid(json, "integer");
     }
 
     @Test
-    public void testValidateSilentMode() throws Exception {
+    public void testValidateSilentModeReturnsErrors() throws Exception {
         JSONObject json = new JSONObject();
         json.put("name", "John");
-        // missing required "age" — silent mode should NOT throw
+        // missing required "age" — silent mode reports instead of throwing
+        Set<ValidationMessage> errors = validator.validate("test-schema.json", json, true);
+        assertEquals(1, errors.size());
+        assertTrue(errors.iterator().next().getMessage().contains("age"));
+    }
 
-        validator.validate("test-schema.json", json, true);
+    @Test
+    public void testValidReturnsNoErrors() throws Exception {
+        JSONObject json = new JSONObject();
+        json.put("name", "John");
+        json.put("age", 30L);
+        assertTrue(validator.validate("test-schema.json", json, false).isEmpty());
+    }
+
+    private void assertInvalid(JSONObject json, String expectedInMessage) throws Exception {
+        try {
+            validator.validate("test-schema.json", json);
+            fail("expected ValidationException");
+        } catch (SchemaValidator.ValidationException e) {
+            assertFalse(e.getErrors().isEmpty());
+            assertTrue(e.getMessage(), e.getMessage().contains(expectedInMessage));
+            assertTrue(e.getMessage(), e.getMessage().contains("test-schema.json"));
+        }
+    }
+
+    @Test
+    public void testMissingSchemaNamesTheResource() throws Exception {
+        try {
+            validator.validate("does/not/exist.json", new JSONObject());
+            fail("expected IllegalArgumentException");
+        } catch (IllegalArgumentException e) {
+            assertTrue(e.getMessage(), e.getMessage().contains("does/not/exist.json"));
+        }
+    }
+
+    @Test
+    public void testSchemaIsCompiledOnce() {
+        assertSame(validator.getJsonSchemaFromClasspath("test-schema.json"),
+                new SchemaValidator().getJsonSchemaFromClasspath("test-schema.json"));
+    }
+
+    @Test
+    public void testLargeIntegerIsAnInteger() throws Exception {
+        JSONObject json = new JSONObject();
+        json.put("name", "John");
+        json.put("age", 5_000_000_000L);
+        assertTrue(validator.validate("test-schema.json", json, true).isEmpty());
+    }
+
+    @Test
+    public void testRemoteRefIsNeverFetched() throws Exception {
+        final AtomicInteger hits = new AtomicInteger();
+        final HttpServer server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        server.createContext("/", ex -> {
+            hits.incrementAndGet();
+            final byte[] body = "{\"type\":\"string\"}".getBytes(StandardCharsets.UTF_8);
+            ex.sendResponseHeaders(200, body.length);
+            ex.getResponseBody().write(body);
+            ex.close();
+        });
+        server.start();
+        try {
+            final String schema = "{\"$schema\":\"http://json-schema.org/draft-07/schema#\",\"type\":\"object\","
+                    + "\"properties\":{\"a\":{\"$ref\":\"http://127.0.0.1:" + server.getAddress().getPort() + "/evil.json\"},"
+                    + "\"b\":{\"$ref\":\"file:///etc/passwd\"}}}";
+            try {
+                final JsonSchema compiled = validator.getJsonSchemaFromStringContent(schema);
+                compiled.validate(validator.getJsonNodeFromStringContent("{\"a\":\"x\",\"b\":\"y\"}"));
+                fail("remote $ref must be refused");
+            } catch (RuntimeException expected) {
+                // refused by the loader
+            }
+            assertEquals("no request may reach the remote schema host", 0, hits.get());
+        } finally {
+            server.stop(0);
+        }
     }
 
     @Test
@@ -111,7 +189,7 @@ public class TestSchemaValidator {
         assertEquals(0, node.size());
     }
 
-    @Test(expected = Exception.class)
+    @Test(expected = java.io.IOException.class)
     public void testGetJsonNodeFromStringContentInvalid() throws Exception {
         validator.getJsonNodeFromStringContent("not valid json");
     }
@@ -154,20 +232,113 @@ public class TestSchemaValidator {
 
     // --- validate with negative age (violates minimum constraint) ---
 
-    @Test(expected = Exception.class)
+    @Test
     public void testValidateNegativeAge() throws Exception {
         JSONObject json = new JSONObject();
         json.put("name", "John");
         json.put("age", -1);
-
-        validator.validate("test-schema.json", json);
+        assertInvalid(json, "minimum");
     }
 
     // --- validate empty object ---
 
-    @Test(expected = Exception.class)
+    @Test
     public void testValidateEmptyObject() throws Exception {
         JSONObject json = new JSONObject();
-        validator.validate("test-schema.json", json);
+
+        assertInvalid(json, "name");
+    }
+
+    // --- round 2 ---
+
+    @Test
+    public void testFileRefIsRefusedTyped() {
+        try {
+            validator.getJsonSchemaFromStringContent("{\"type\":\"object\",\"properties\":{\"b\":{\"$ref\":\"file:///etc/passwd\"}}}");
+            fail("file: $ref must be refused");
+        } catch (IllegalArgumentException e) {
+            assertTrue(e.getMessage(), e.getMessage().contains("not allowed"));
+        }
+    }
+
+    @Test
+    public void testClasspathRefAndNewerDialectsWork() throws Exception {
+        final JsonSchema s = validator.getJsonSchemaFromStringContent("{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\","
+                + "\"type\":\"object\",\"properties\":{\"p\":{\"$ref\":\"classpath:test-schema.json\"}}}");
+        assertTrue(s.validate(validator.getJsonNodeFromStringContent("{\"p\":{\"name\":\"n\",\"age\":1}}")).isEmpty());
+        assertFalse(s.validate(validator.getJsonNodeFromStringContent("{\"p\":{\"name\":\"n\"}}")).isEmpty());
+    }
+
+    @Test
+    public void testMissingSchemaMessageIsDirect() {
+        try {
+            validator.getJsonSchemaFromClasspath("nope.json");
+            fail();
+        } catch (IllegalArgumentException e) {
+            assertTrue(e.getMessage(), e.getMessage().startsWith("JSON schema resource not found"));
+        }
+    }
+
+    // --- round 3 ---
+
+    @Test
+    public void testSchemaIsCheckedAgainstItsMetaSchema() {
+        for (String schema : new String[]{"{\"type\":\"bogus\"}",
+                "{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"strng\"}",
+                "{\"properties\":{\"a\":{\"minimum\":\"zero\"}}}"}) {
+            try {
+                validator.getJsonSchemaFromStringContent(schema);
+                fail("invalid schema accepted: " + schema);
+            } catch (IllegalArgumentException e) {
+                assertTrue(e.getMessage(), e.getMessage().startsWith("Invalid JSON schema"));
+            }
+        }
+    }
+
+    @Test
+    public void testBrokenClasspathSchemaFailsEveryTimeAndIsNotCached() {
+        for (int i = 0; i < 2; i++) {
+            try {
+                validator.getJsonSchemaFromClasspath("broken-schema.json");
+                fail("broken schema must fail on every call");
+            } catch (IllegalArgumentException e) {
+                assertTrue(e.getMessage(), e.getMessage().contains("broken-schema.json"));
+            }
+        }
+    }
+
+    @Test
+    public void testValidationErrorsAreImmutable() throws Exception {
+        final JSONObject doc = new JSONObject();
+        doc.put("name", "n");
+        try {
+            validator.validate("test-schema.json", doc);
+            fail();
+        } catch (SchemaValidator.ValidationException e) {
+            assertFalse(e.getErrors().isEmpty());
+            try {
+                e.getErrors().clear();
+                fail("errors must be unmodifiable");
+            } catch (UnsupportedOperationException expected) {
+                // ok
+            }
+        }
+    }
+
+    @Test
+    public void testConcurrentLoadsYieldOneCachedSchema() throws Exception {
+        final java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(8);
+        try {
+            final java.util.List<java.util.concurrent.Future<JsonSchema>> f = new java.util.ArrayList<>();
+            for (int i = 0; i < 16; i++) {
+                f.add(pool.submit(() -> validator.getJsonSchemaFromClasspath("test-schema.json")));
+            }
+            final JsonSchema first = f.get(0).get();
+            for (java.util.concurrent.Future<JsonSchema> x : f) {
+                assertSame(first, x.get());
+            }
+        } finally {
+            pool.shutdownNow();
+        }
     }
 }

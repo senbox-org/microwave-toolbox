@@ -15,6 +15,7 @@
  */
 package eu.esa.sar.orbits.gpf;
 
+import eu.esa.sar.cloud.opendata.MaapBiomassOrbitAccess;
 import eu.esa.sar.orbits.io.OrbitFile;
 import eu.esa.sar.orbits.io.biomass.BiomassPODOrbitFile;
 import eu.esa.sar.orbits.io.delft.DelftOrbitFile;
@@ -45,6 +46,8 @@ import org.jlinda.core.Point;
 import org.jlinda.core.SLCImage;
 
 import java.io.File;
+import java.util.function.BiFunction;
+import java.util.function.BooleanSupplier;
 
 /**
  * This operator applies orbit file to a given product.
@@ -113,6 +116,10 @@ public final class ApplyOrbitFileOp extends Operator {
     private OrbitFile orbitProvider = null;
     private boolean productUpdated = false;
 
+    // replaceable in tests, which must not depend on the user's token, cache or the network
+    BooleanSupplier maapConfigured = BiomassPODOrbitFile::isMaapConfigured;
+    BiFunction<MetadataElement, Integer, OrbitFile> biomassOrbits = BiomassPODOrbitFile::new;
+
     private static final String PRODUCT_SUFFIX = "_Orb";
 
     /**
@@ -145,17 +152,25 @@ public final class ApplyOrbitFileOp extends Operator {
             getSourceMetadata();
 
             // BIOMASS orbits ship inside the L1 annotation and are populated into
-            // AbstractMetadata.orbit_state_vectors by BiomassProductDirectory at read time.
-            // There is no external precise/restituted ephemeris service for BIOMASS yet
-            // (when one becomes available, route it through BiomassPODOrbitFile below).
-            // Until then, running ApplyOrbitFileOp on a BIOMASS product is a no-op:
-            // pass the source through unchanged.
+            // AbstractMetadata.orbit_state_vectors by BiomassProductDirectory at read time. The
+            // precise orbit (AUX_ORB) is fetched from ESA MAAP only when explicitly selected and an
+            // ESA MAAP offline token is configured; otherwise the annotation orbit is kept and the
+            // source passes through unchanged.
             if (mission.equals("BIOMASS")) {
-                SystemUtils.LOG.info("BIOMASS orbits are sourced from the product annotation by the reader; "
-                        + "ApplyOrbitFileOp has nothing to apply. Passing source through.");
-                createTargetProduct();
-                productUpdated = true;
-                return;
+                final boolean preciseSelected = orbitType != null && orbitType.startsWith(BiomassPODOrbitFile.PRECISE);
+                if (!preciseSelected || !maapConfigured.getAsBoolean()) {
+                    if (preciseSelected) {
+                        SystemUtils.LOG.warning(BiomassPODOrbitFile.PRECISE + " selected but no ESA MAAP offline "
+                                + "token is configured (" + MaapBiomassOrbitAccess.OFFLINE_TOKEN_PROPERTY
+                                + " in snap.properties); keeping the orbit from the product annotation");
+                    } else {
+                        SystemUtils.LOG.info("BIOMASS: keeping the orbit from the product annotation. Select '"
+                                + BiomassPODOrbitFile.PRECISE + " (Auto Download)' to apply the precise orbit from ESA MAAP.");
+                    }
+                    createTargetProduct();
+                    productUpdated = true;
+                    return;
+                }
             }
 
             if (orbitType == null) {
@@ -188,6 +203,8 @@ public final class ApplyOrbitFileOp extends Operator {
                 if (!orbitType.startsWith(K5OrbitFile.PRECISE)) {
                     orbitType = K5OrbitFile.PRECISE;
                 }
+            } else if (mission.equals("BIOMASS")) {
+                // only reached with BiomassPODOrbitFile.PRECISE selected, see above
             } else {
                 throw new OperatorException(orbitType + " is not suitable for a " + mission + " product");
             }
@@ -203,7 +220,7 @@ public final class ApplyOrbitFileOp extends Operator {
             } else if (orbitType.contains("Kompsat5")) {
                 orbitProvider = new K5OrbitFile(absRoot, polyDegree);
             } else if (orbitType.startsWith(BiomassPODOrbitFile.PRECISE)) {
-                orbitProvider = new BiomassPODOrbitFile(absRoot, polyDegree);
+                orbitProvider = biomassOrbits.apply(absRoot, polyDegree);
             }
 
             createTargetProduct();
