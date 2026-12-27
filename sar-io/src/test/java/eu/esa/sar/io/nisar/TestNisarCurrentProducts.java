@@ -53,7 +53,7 @@ public class TestNisarCurrentProducts {
                 {"GCOV-QPDH", "NISAR_L2_PR_GCOV_036_076_A_020_2005_QPDH_A_20261122T110437_20261122T110441_P05036_N_P_J_001.h5", true, null},
                 {"GUNW", "NISAR_L2_PR_GUNW_035_064_D_097_036_4000_SH_20261109T154941_20261109T154944_20261121T154941_20261121T154944_P05036_N_P_J_001.h5", true, null},
                 {"GOFF", "NISAR_L2_UR_GOFF_033_004_A_016_035_4000_SH_20261012T111038_20261012T111044_20261105T111039_20261105T111045_P05023_F_P_J_001.h5", true, null},
-                {"SME2", "NISAR_L3_PR_SME2_033_137_D_116_0005_NASV_A_20261021T173144_20261021T173203_P05023_N_P_J_001.h5", false, "SME2 layout changed: layers are now under grids/algorithmCandidates/{DSG,PMI,TSR}"},
+                {"SME2", "NISAR_L3_PR_SME2_033_137_D_116_0005_NASV_A_20261021T173144_20261021T173203_P05023_N_P_J_001.h5", false, null},
         });
     }
 
@@ -63,6 +63,7 @@ public class TestNisarCurrentProducts {
         POLAR_CENTRES.put("RIFG", new double[]{77.02, -34.89});
         POLAR_CENTRES.put("RUNW", new double[]{77.02, -34.89});
         POLAR_CENTRES.put("ROFF", new double[]{-69.88, 161.06});
+        POLAR_CENTRES.put("SME2", new double[]{-55.10, 4.67}); // EASE-Grid 2.0 (EPSG 6933)
     }
 
     private final String type;
@@ -112,6 +113,33 @@ public class TestNisarCurrentProducts {
         final int w = Math.min(64, band.getRasterWidth()), h = Math.min(64, band.getRasterHeight());
         final float[] v = new float[w * h];
         band.readPixels((band.getRasterWidth() - w) / 2, (band.getRasterHeight() - h) / 2, w, h, v);
+
+        if (type.equals("SME2")) {
+            assertEquals(2700, product.getSceneRasterWidth());
+            // pixel (2000, 900) of the file's own longitude and latitude axes (h5py)
+            final org.esa.snap.core.datamodel.GeoPos pos = product.getSceneGeoCoding().getGeoPos(
+                    new org.esa.snap.core.datamodel.PixelPos(2000.5, 900.5), null);
+            assertEquals(-56.029121, pos.lat, 2e-5);
+            assertEquals(6.017635, pos.lon, 2e-5);
+            final Band soilMoisture = product.getBand("soilMoisture");
+            assertNotNull("no soilMoisture", soilMoisture);
+            assertEquals(-9999, soilMoisture.getNoDataValue(), 0);
+            for (String name : new String[]{"DSG_soilMoisture", "PMI_soilMoisture", "TSR_soilMoisture",
+                    "retrievalQualityFlag", "TSR_retrievalQualityFlag", "frequencyB_sigma0VV", "localIncidenceAngle"}) {
+                assertNotNull("no " + name, product.getBand(name));
+            }
+            assertEquals(-127, product.getBand("landCover").getNoDataValue(), 0);
+            // the granule is mostly fill: the ancillary layers hold values somewhere
+            final float[] row = new float[2700];
+            boolean land = false;
+            for (int y = 0; y < product.getSceneRasterHeight() && !land; y += 25) {
+                product.getBand("waterbodyFraction").readPixels(0, y, 2700, 1, row);
+                for (float f : row) {
+                    land |= f >= 0 && f <= 1;
+                }
+            }
+            assertTrue("no water fraction value in 0..1", land);
+        }
 
         assertEquals("is a SAR product (radar_frequency set)", sar, new InputProductValidator(product).isSARProduct());
     }

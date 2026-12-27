@@ -15,12 +15,15 @@
  */
 package eu.esa.sar.calibration.gpf.calibrators;
 
+import com.bc.ceres.annotation.STTM;
 import org.esa.snap.core.datamodel.MetadataElement;
 import org.esa.snap.core.datamodel.Product;
 import org.esa.snap.core.gpf.OperatorException;
 import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
+import org.esa.snap.engine_utilities.datamodel.Unit;
 import org.junit.Test;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
@@ -28,6 +31,7 @@ import static org.junit.Assert.fail;
 public class TestCosmoSkymedCalibratorGeoTiff {
 
     @Test
+    @STTM("SNAP-4412")
     public void geoTiffProductIsRefusedWithAClearMessage() {
         final Product product = new Product("csg", "DGM", 4, 4);
         final MetadataElement abs = AbstractMetadata.addAbstractedMetadataHeader(product.getMetadataRoot());
@@ -41,5 +45,57 @@ public class TestCosmoSkymedCalibratorGeoTiff {
         } catch (OperatorException e) {
             assertTrue(String.valueOf(e.getMessage()), String.valueOf(e.getMessage()).contains("not supported"));
         }
+    }
+
+    /** Second generation, in the GeoTIFF reader's layout: attribute names with spaces below HDF5Attributes. */
+    private static Product csg(final String constantApplied, final Double rescalingFactor) {
+        final Product product = new Product("csg", "DGM", 4, 4);
+        final MetadataElement abs = AbstractMetadata.addAbstractedMetadataHeader(product.getMetadataRoot());
+        AbstractMetadata.setAttribute(abs, AbstractMetadata.MISSION, "CSK");
+        AbstractMetadata.setAttribute(abs, AbstractMetadata.PRODUCT_TYPE, "DGM_B");
+        AbstractMetadata.setAttribute(abs, AbstractMetadata.SAMPLE_TYPE, "DETECTED");
+        // as annotated: compensated, so the first-generation formula would correct them again
+        AbstractMetadata.setAttribute(abs, AbstractMetadata.range_spread_comp_flag, 1);
+        AbstractMetadata.setAttribute(abs, AbstractMetadata.inc_angle_comp_flag, 1);
+        if (rescalingFactor != null) {
+            AbstractMetadata.setAttribute(abs, AbstractMetadata.rescaling_factor, rescalingFactor);
+        }
+        final MetadataElement attributes = new MetadataElement("HDF5Attributes");
+        final MetadataElement root = new MetadataElement("_ROOT_");
+        root.setAttributeString("Mission ID", "CSG");
+        root.setAttributeString("Calibration Constant Compensation Flag", constantApplied);
+        attributes.addElement(root);
+        AbstractMetadata.addOriginalProductMetadata(product.getMetadataRoot()).addElement(attributes);
+        return product;
+    }
+
+    private static double calibrate(final Product product, final double amplitude) {
+        final CosmoSkymedCalibrator calibrator = new CosmoSkymedCalibrator();
+        calibrator.initialize(null, product, product, false, true);
+        return calibrator.applyCalibration(amplitude, 0, 0, 0, 0, 0, 0, "Amplitude_HH", "HH",
+                Unit.UnitType.AMPLITUDE, new int[1]);
+    }
+
+    @Test
+    @STTM("SNAP-4412")
+    public void secondGenerationIsTheSquaredAmplitudeOverTheSquaredFactor() {
+        assertEquals(0.09, calibrate(csg("1", 1.0), 0.3), 1e-12);
+        assertEquals(0.09, calibrate(csg("1", 0.002), 0.3 * 0.002), 1e-12);
+    }
+
+    private static void assertRefused(final Product product, final String message) {
+        try {
+            calibrate(product, 0.3);
+            fail("calibrated");
+        } catch (OperatorException e) {
+            assertTrue(String.valueOf(e.getMessage()), String.valueOf(e.getMessage()).contains(message));
+        }
+    }
+
+    @Test
+    @STTM("SNAP-4412")
+    public void secondGenerationWithoutAnAppliedConstantOrFactorIsRefused() {
+        assertRefused(csg("0", 1.0), "constant is not applied");
+        assertRefused(csg("1", null), "no rescaling factor");
     }
 }

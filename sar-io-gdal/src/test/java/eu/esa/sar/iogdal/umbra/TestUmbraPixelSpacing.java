@@ -15,6 +15,7 @@
  */
 package eu.esa.sar.iogdal.umbra;
 
+import com.bc.ceres.annotation.STTM;
 import org.esa.snap.core.datamodel.CrsGeoCoding;
 import org.geotools.referencing.CRS;
 import org.junit.Test;
@@ -28,6 +29,7 @@ import static org.junit.Assert.assertEquals;
 public class TestUmbraPixelSpacing {
 
     @Test
+    @STTM("SNAP-4412")
     public void spacingOfARotatedUtmRaster() throws Exception {
         // 0.40 m columns, 0.60 m rows, rotated 36 degrees from north (as Umbra's image-orientation rasters)
         final double a = Math.toRadians(36), sx = 0.40, sy = 0.60;

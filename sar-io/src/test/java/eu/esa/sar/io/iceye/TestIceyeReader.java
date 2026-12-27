@@ -16,6 +16,7 @@
 package eu.esa.sar.io.iceye;
 
 
+import com.bc.ceres.annotation.STTM;
 import static org.junit.Assume.assumeTrue;
 import eu.esa.sar.commons.test.ProductValidator;
 import eu.esa.sar.commons.test.ReaderTest;
@@ -69,6 +70,7 @@ public class TestIceyeReader extends ReaderTest {
 
     /** Sub-sampled SLC reads return the full-resolution pixels at the sampled positions (review X2). */
     @Test
+    @STTM("SNAP-4412")
     public void testSteppedReadSL_SLC() throws Exception {
         assumeTrue(TestData.checkAvailable(SL_SLC_ImageFile));
         final Product prod = testReader(SL_SLC_ImageFile.toPath());

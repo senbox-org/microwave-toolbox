@@ -15,6 +15,7 @@
  */
 package eu.esa.sar.iogdal.conformance;
 
+import com.bc.ceres.annotation.STTM;
 import com.bc.ceres.test.LongTestRunner;
 import eu.esa.sar.commons.test.PluginSelection;
 import eu.esa.sar.commons.test.TestData;
@@ -62,6 +63,7 @@ public class TestPluginSelection {
     };
 
     @Test
+    @STTM("SNAP-4412")
     public void eachProductHasExactlyTheExpectedIntendedReader() {
         final List<String> problems = new ArrayList<>();
         int checked = 0;
@@ -94,6 +96,7 @@ public class TestPluginSelection {
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void iceyeSlcXmlHasOneOwner() throws Exception {
         // the XML of an HDF5 SLC is the sar-io ICEYE reader's; the GDAL COG reader needs the .tif beside it (review X4)
         final File xml = new File(TestData.inputSAR

@@ -15,6 +15,7 @@
  */
 package eu.esa.sar.io.polsarpro;
 
+import com.bc.ceres.annotation.STTM;
 import org.esa.snap.core.datamodel.MetadataElement;
 import org.esa.snap.core.datamodel.Product;
 import org.esa.snap.core.datamodel.ProductData;
@@ -46,6 +47,7 @@ public class TestPolsarProPolarType {
     private static final String[] C2 = {"C11", "C12_real", "C12_imag", "C22"};
 
     @Test
+    @STTM("SNAP-4412")
     public void dualPolS2() throws IOException {
         assertEquals("pp1", PolsarProProductWriter.getPolarType(product(new String[]{"i_HH", "q_HH", "i_HV", "q_HV"}, "HH", "HV")));
         assertEquals("pp2", PolsarProProductWriter.getPolarType(product(new String[]{"i_VH", "q_VH", "i_VV", "q_VV"}, "VH", "VV")));
@@ -53,6 +55,7 @@ public class TestPolsarProPolarType {
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void c2TakesThePairFromTheMetadata() throws IOException {
         assertEquals("pp1", PolsarProProductWriter.getPolarType(product(C2, "HH", "HV")));
         assertEquals("pp2", PolsarProProductWriter.getPolarType(product(C2, "VV", "VH")));
@@ -60,12 +63,14 @@ public class TestPolsarProPolarType {
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void fullPol() throws IOException {
         assertEquals("full", PolsarProProductWriter.getPolarType(
                 product(new String[]{"C11", "C22", "C33"}, "HH", "HV", "VH", "VV")));
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void c2WithoutAPairIsRefused() {
         try {
             PolsarProProductWriter.getPolarType(product(C2, "RH", "RV"));

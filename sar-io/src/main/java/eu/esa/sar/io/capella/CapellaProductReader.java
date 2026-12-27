@@ -131,8 +131,11 @@ public class CapellaProductReader extends SARReader {
         final ImageIOFile.BandInfo bandInfo = dataDir.getBandInfo(destBand);
 
         final Rectangle destRect = new Rectangle(destOffsetX, destOffsetY, destWidth, destHeight);
-        final DataCache.DataKey datakey = new DataCache.DataKey(bandInfo.img, destRect);
-        DataCache.Data cachedData = cache.get(datakey);
+        // keyed per sample (I and Q differ), full resolution only: a key without the step returned the full-resolution
+        // tile for a stepped read of the same rectangle
+        final DataCache.DataKey datakey = sourceStepX == 1 && sourceStepY == 1
+                ? new DataCache.DataKey(bandInfo.img, destRect, bandInfo.bandSampleOffset) : null;
+        DataCache.Data cachedData = datakey == null ? null : cache.get(datakey);
         if (cachedData != null && cachedData.valid) {
             srcArray = cachedData.intArray;
         } else {

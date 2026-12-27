@@ -15,6 +15,7 @@
  */
 package eu.esa.sar.io.conformance;
 
+import com.bc.ceres.annotation.STTM;
 import com.bc.ceres.test.LongTestRunner;
 import eu.esa.sar.commons.test.ReaderConformance;
 import eu.esa.sar.commons.test.TestData;
@@ -186,6 +187,7 @@ public class TestReaderConformanceMatrix {
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void sentinel1StripmapSlc() {
         final String safe = "S1/Stripmap/S1A_S1_SLC__1SSV_20140807T142342_20140807T142411_001835_001BC1_05AA.SAFE";
         new Case("S1 SM SLC", new Sentinel1ProductReaderPlugIn(), safe + "/manifest.safe", "i_VV", "q_VV")
@@ -196,6 +198,7 @@ public class TestReaderConformanceMatrix {
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void cosmoSkymedScs() {
         new Case("CSK SCS", new CosmoSkymedReaderPlugIn(),
                 "Cosmo/level1B/hdf5/EL20100624_102783_1129476.6.2/CSKS2_SCS_B_S2_01_VV_RA_SF_20100623045532_20100623045540.h5",
@@ -207,6 +210,7 @@ public class TestReaderConformanceMatrix {
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void nisarRslc() {
         final String file = "NISAR_L1_PR_RSLC_036_083_D_080_2005_SHSH_A_20261122T231741_20261122T231746_P05036_N_P_J_001.h5";
         new Case("NISAR RSLC", new NisarProductReaderPlugIn(), "NISAR/" + file, "i_HH", "q_HH")
@@ -216,6 +220,7 @@ public class TestReaderConformanceMatrix {
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void terraSarXSsc() {
         final String folder = "TerraSAR-X/Uluru_SlidingSpotlight/TSX1_SAR__SSC______HS_S_SRA_20090212T204239_20090212T204240";
         new Case("TSX SSC", new TerraSarXProductReaderPlugIn(),
@@ -227,6 +232,7 @@ public class TestReaderConformanceMatrix {
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void ersCeosSlc() {
         final String scene = "ERS/ERS_Tandem_Etna/ERS1_SLCI_VMP_CEOS_01081995_orbit_21159_frame_0747_IPAF/SCENE1";
         new Case("ERS CEOS SLC", new ERSProductReaderPlugIn(), scene + "/VDF_DAT.001", "i", "q")

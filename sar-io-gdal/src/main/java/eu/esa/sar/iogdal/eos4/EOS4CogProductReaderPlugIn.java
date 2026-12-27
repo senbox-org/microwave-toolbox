@@ -21,7 +21,6 @@ import org.esa.snap.core.dataio.DecodeQualification;
 import org.esa.snap.core.dataio.ProductReader;
 import org.esa.snap.core.util.io.SnapFileFilter;
 import org.esa.snap.engine_utilities.gpf.ReaderUtils;
-import org.esa.snap.engine_utilities.util.ZipUtils;
 
 import java.io.File;
 import java.nio.file.Path;
@@ -40,7 +39,7 @@ public class EOS4CogProductReaderPlugIn implements SARProductReaderPlugIn {
 
     static final String BAND_HEADER_NAME = "BAND_META.txt";
     private static final String[] FORMAT_NAMES = {"EOS-04"};
-    private static final String[] FORMAT_FILE_EXTENSIONS = {".txt", ".zip"};
+    private static final String[] FORMAT_FILE_EXTENSIONS = {".txt"};
     private static final String PLUGIN_DESCRIPTION = "EOS-04 / RISAT COG Products";
     private static final Class[] VALID_INPUT_TYPES = new Class[]{Path.class, File.class, String.class};
 
@@ -66,13 +65,9 @@ public class EOS4CogProductReaderPlugIn implements SARProductReaderPlugIn {
             }
         }
 
-        // Check ZIP files
+        // the reader needs the unzipped folder: it never opened a zip, and one lying in a product folder is not the product
         if (file.isFile() && file.getName().toLowerCase().endsWith(".zip")) {
-            // RISAT-1 zips also hold a BAND_META.txt: check its SatID as for a folder (review X4)
-            final java.util.zip.ZipEntry entry = ZipUtils.findInZip(file, "", BAND_HEADER_NAME, "");
-            if (entry != null && isEOS04SatId(readSatIdFromZip(file, entry))) {
-                return DecodeQualification.INTENDED;
-            }
+            return DecodeQualification.UNABLE;
         }
 
         file = findMetadataFile(path.getParent());
@@ -100,16 +95,6 @@ public class EOS4CogProductReaderPlugIn implements SARProductReaderPlugIn {
         }
         final String upper = satId.toUpperCase();
         return upper.contains("EOS") || (!upper.contains("RISAT"));
-    }
-
-    private static String readSatIdFromZip(final File zip, final java.util.zip.ZipEntry entry) {
-        try (java.util.zip.ZipFile zf = new java.util.zip.ZipFile(zip);
-             java.io.BufferedReader reader = new java.io.BufferedReader(
-                     new java.io.InputStreamReader(zf.getInputStream(entry), java.nio.charset.StandardCharsets.US_ASCII))) {
-            return readSatId(reader);
-        } catch (Exception e) {
-            return null;
-        }
     }
 
     /**

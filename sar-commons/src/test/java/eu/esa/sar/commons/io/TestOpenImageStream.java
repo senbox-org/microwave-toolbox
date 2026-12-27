@@ -15,6 +15,7 @@
  */
 package eu.esa.sar.commons.io;
 
+import com.bc.ceres.annotation.STTM;
 import org.esa.snap.core.datamodel.MetadataElement;
 import org.esa.snap.core.datamodel.Product;
 import org.junit.Assume;
@@ -102,6 +103,7 @@ public class TestOpenImageStream {
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void zipEntries() throws Exception {
         final byte[] tiff = tiff();
         final long ifd = ByteBuffer.wrap(tiff, 4, 4).order(tiff[0] == 'I' ? ByteOrder.LITTLE_ENDIAN : ByteOrder.BIG_ENDIAN)
@@ -134,6 +136,7 @@ public class TestOpenImageStream {
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void emptyFileInAFolder() throws Exception {
         final File folder = tmp.newFolder("product");
         Files.write(new File(folder, "good.tif").toPath(), tiff());

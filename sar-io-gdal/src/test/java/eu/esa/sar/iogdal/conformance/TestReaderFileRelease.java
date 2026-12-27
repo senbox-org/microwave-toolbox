@@ -15,6 +15,7 @@
  */
 package eu.esa.sar.iogdal.conformance;
 
+import com.bc.ceres.annotation.STTM;
 import eu.esa.sar.commons.test.ReaderConformance;
 import eu.esa.sar.commons.test.TestData;
 import eu.esa.sar.commons.test.TruncatedProduct;
@@ -90,6 +91,7 @@ public class TestReaderFileRelease {
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void disposeReleasesFiles() throws Exception {
         assumeTrue(TestData.checkAvailable(folder.resolve(input).toFile()));
         try (TruncatedProduct mirror = TruncatedProduct.mirrorOf(folder, WORK)) {
@@ -98,6 +100,7 @@ public class TestReaderFileRelease {
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void failureReleasesFiles() throws Exception {
         assumeTrue(damaged != null && TestData.checkAvailable(folder.resolve(input).toFile()));
         final File target = folder.resolve(damaged).toFile();

@@ -62,9 +62,7 @@ the imagery must be GeoTIFF files with <code>imagery</code> in their names, insi
 <ul>
   <li>EOS-04 products in CEOS format are not read: the RISAT-1 reader rejects them by their
       <code>SatID</code>, and the EOS-04 reader needs GeoTIFF imagery.</li>
-  <li>Both readers claim any <code>.zip</code> that contains a <code>BAND_META.txt</code>, so a zipped
-      EOS-04 product may be opened by the RISAT-1 reader. Unzip EOS-04 products and select
-      <code>BAND_META.txt</code>.</li>
+  <li>Zipped EOS-04 products are not read. Unzip them and select <code>BAND_META.txt</code>.</li>
   <li>Apply Orbit File has no RISAT-1 or EOS-04 orbit source; the orbit comes from the product.</li>
 </ul>
 

@@ -15,6 +15,7 @@
  */
 package eu.esa.sar.io.conformance;
 
+import com.bc.ceres.annotation.STTM;
 import eu.esa.sar.io.ceos.alos.AlosPalsarProductReaderPlugIn;
 import eu.esa.sar.io.ceos.basic.BasicCeosProductReaderPlugIn;
 import eu.esa.sar.io.ceos.jers.JERSProductReaderPlugIn;
@@ -71,6 +72,7 @@ public class TestPluginQualification {
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void alos1ZipNeedsAnAlos1Volume() throws Exception {
         final AlosPalsarProductReaderPlugIn plugIn = new AlosPalsarProductReaderPlugIn();
         assertEquals(DecodeQualification.UNABLE, plugIn.getDecodeQualification(
@@ -80,6 +82,7 @@ public class TestPluginQualification {
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void jersZipNeedsAJersVolume() throws Exception {
         final JERSProductReaderPlugIn plugIn = new JERSProductReaderPlugIn();
         assertEquals(DecodeQualification.UNABLE, plugIn.getDecodeQualification(zip("J1_photos.zip", "a.jpg")));
@@ -88,14 +91,39 @@ public class TestPluginQualification {
     }
 
     @Test
-    public void gaofen3ZipNeedsMetadata() throws Exception {
-        final Gaofen3ProductReaderPlugIn plugIn = new Gaofen3ProductReaderPlugIn();
-        assertEquals(DecodeQualification.UNABLE, plugIn.getDecodeQualification(zip("GF3_notes.zip", "readme.txt")));
-        assertEquals(DecodeQualification.INTENDED, plugIn.getDecodeQualification(
+    @STTM("SNAP-4412")
+    public void readersThatNeedAFolderDeclineZips() throws Exception {
+        // both claimed their zips and then failed to open them
+        final Gaofen3ProductReaderPlugIn gaofen3 = new Gaofen3ProductReaderPlugIn();
+        assertEquals(DecodeQualification.UNABLE, gaofen3.getDecodeQualification(zip("GF3_notes.zip", "readme.txt")));
+        assertEquals(DecodeQualification.UNABLE, gaofen3.getDecodeQualification(
                 zip("GF3_SAY_FSI_001.zip", "GF3_SAY_FSI_001/GF3_SAY_FSI_001.meta.xml")));
+        final String capella = "CAPELLA_C02_SM_SLC_HH_20201118185123_20201118185127";
+        assertEquals(DecodeQualification.UNABLE, new eu.esa.sar.io.capella.CapellaProductReaderPlugIn()
+                .getDecodeQualification(zip(capella + ".zip", capella + ".json", capella + ".tif")));
     }
 
     @Test
+    @STTM("SNAP-4412")
+    public void risat1ZipIsNotAnEos04Zip() throws Exception {
+        final eu.esa.sar.io.risat1.Risat1ProductReaderPlugIn plugIn = new eu.esa.sar.io.risat1.Risat1ProductReaderPlugIn();
+        assertEquals(DecodeQualification.INTENDED, plugIn.getDecodeQualification(bandMetaZip("risat1.zip", "SatID=RISAT-1")));
+        assertEquals(DecodeQualification.INTENDED, plugIn.getDecodeQualification(bandMetaZip("legacy.zip", "Sensor=SAR")));
+        assertEquals(DecodeQualification.UNABLE, plugIn.getDecodeQualification(bandMetaZip("eos04.zip", "SatID=EOS-04")));
+    }
+
+    private File bandMetaZip(final String name, final String line) throws IOException {
+        final File f = new File(tmp.newFolder(), name);
+        try (ZipOutputStream out = new ZipOutputStream(new FileOutputStream(f))) {
+            out.putNextEntry(new ZipEntry("product/BAND_META.txt"));
+            out.write((line + "\n").getBytes());
+            out.closeEntry();
+        }
+        return f;
+    }
+
+    @Test
+    @STTM("SNAP-4412")
     public void genericCeosReadersNeedAVolumeDescriptor() throws Exception {
         // a CEOS product folder holds volume, leader, data and null files (folders of <= 3 entries are descended into)
         final File notCeos = tmp.newFolder("notCeos");
@@ -117,6 +145,7 @@ public class TestPluginQualification {
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void gtopo30NeedsItsHeaderAndLeavesGammaDems() throws Exception {
         final GTOPO30ReaderPlugIn plugIn = new GTOPO30ReaderPlugIn();
         final File gamma = tmp.newFolder("gamma");

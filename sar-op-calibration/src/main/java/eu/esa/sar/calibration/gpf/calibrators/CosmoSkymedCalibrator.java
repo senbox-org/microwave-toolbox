@@ -53,6 +53,7 @@ public class CosmoSkymedCalibrator extends BaseCalibrator implements Calibrator 
     private boolean applyRangeSpreadingLossCorrection = false;
     private boolean applyIncidenceAngleCorrection = false;
     private boolean applyConstantCorrection = false;
+    private boolean secondGeneration = false;
 
     /**
      * Default constructor. The graph processing framework
@@ -101,16 +102,22 @@ public class CosmoSkymedCalibrator extends BaseCalibrator implements Calibrator 
             if (productType.equals("SCS_U"))
                 throw new OperatorException(productType + " calibration is not supported");
 
-            if (origMetadataRoot.getElement("Global_Attributes") == null) {
-                // the GeoTIFF reader (attribs.xml, element HDF5Attributes) has no reference slant range, exponent or
-                // incidence angle, which this calibration needs: refused instead of an NPE (IO review)
-                throw new OperatorException("Calibration of COSMO-SkyMed GeoTIFF products is not supported: they"
-                        + " carry no reference slant range or incidence angle");
-            }
-            getCalibrationFlags();
+            final MetadataElement productAttributes = getProductAttributes();
+            secondGeneration = isSecondGeneration(productAttributes);
+            if (secondGeneration) {
+                initializeSecondGeneration(productAttributes);
+            } else {
+                if (origMetadataRoot.getElement("Global_Attributes") == null) {
+                    // the GeoTIFF reader (attribs.xml, element HDF5Attributes) has no reference slant range, exponent
+                    // or incidence angle, which the first-generation formula needs
+                    throw new OperatorException("Calibration of first-generation COSMO-SkyMed GeoTIFF products is not"
+                            + " supported: they carry no reference slant range or incidence angle");
+                }
+                getCalibrationFlags();
 
-            getCalibrationFactors();
-            checkReferenceValues();
+                getCalibrationFactors();
+                checkReferenceValues();
+            }
 
             getSampleType();
 
@@ -131,6 +138,60 @@ public class CosmoSkymedCalibrator extends BaseCalibrator implements Calibrator 
         final MetadataElement abs = AbstractMetadata.getAbstractedMetadata(targetProduct);
         if (abs != null) {
             abs.getAttribute(AbstractMetadata.abs_calibration_flag).getData().setElemBoolean(true);
+        }
+    }
+
+    /** The attributes at the root of the product: the HDF5 reader's, or the GeoTIFF reader's (attribs.xml). */
+    private MetadataElement getProductAttributes() {
+        final MetadataElement globalElem = origMetadataRoot.getElement("Global_Attributes");
+        if (globalElem != null) {
+            return globalElem;
+        }
+        final MetadataElement hdf5Attributes = origMetadataRoot.getElement("HDF5Attributes");
+        if (hdf5Attributes == null) {
+            return null;
+        }
+        final MetadataElement rootElem = hdf5Attributes.getElement("_Root_");
+        return rootElem != null ? rootElem : hdf5Attributes.getElement("_ROOT_");
+    }
+
+    /** Attribute names have spaces in the product and underscores in the HDF5 reader's metadata. */
+    private static String getProductAttribute(final MetadataElement elem, final String name) {
+        for (String key : new String[]{name, name.replace(' ', '_')}) {
+            if (elem.containsAttribute(key)) {
+                return elem.getAttribute(key).getData().getElemString().trim();
+            }
+        }
+        return "";
+    }
+
+    private static boolean isSecondGeneration(final MetadataElement productAttributes) {
+        return productAttributes != null
+                && getProductAttribute(productAttributes, "Mission ID").equalsIgnoreCase("CSG");
+    }
+
+    /**
+     * COSMO-SkyMed Second Generation: the range spreading loss, incidence angle, antenna pattern and calibration
+     * constant are already applied, so sigma0 = DN^2 / F^2 (e-geos "CSK and CSG Image Calibration"; ASI
+     * CE-UOT-2021-002, "Rescaling Factor"). F multiplied the amplitude at processing time. It is 1 in most products
+     * but not in all: early ScanSAR ones have 0.0024, which is 52 dB.
+     */
+    private void initializeSecondGeneration(final MetadataElement productAttributes) {
+        if (absRoot.getAttribute(AbstractMetadata.abs_calibration_flag).getData().getElemBoolean()) {
+            if (outputImageInComplex) {
+                throw new OperatorException("Absolute radiometric calibration has already been applied to the product");
+            }
+            inputSigma0 = true;
+        }
+        final String constantApplied = getProductAttribute(productAttributes, "Calibration Constant Compensation Flag");
+        if (!constantApplied.equals("1")) {
+            throw new OperatorException("COSMO-SkyMed Second Generation calibration is not supported for this product:"
+                    + " its calibration constant is not applied (Calibration Constant Compensation Flag '"
+                    + constantApplied + "')");
+        }
+        rescalingFactor = absRoot.getAttributeDouble(AbstractMetadata.rescaling_factor);
+        if (isMissing(rescalingFactor) || rescalingFactor == 0.0) {
+            throw new OperatorException("COSMO-SkyMed Second Generation calibration: no rescaling factor");
         }
     }
 
@@ -169,9 +230,8 @@ public class CosmoSkymedCalibrator extends BaseCalibrator implements Calibrator 
 
     /**
      * The first-generation formula needs the reference slant range, exponent and incidence angle and the rescaling
-     * factor. Second-generation (CSG) products carry none of them at the root: the reader leaves NO_METADATA (99999),
-     * and the range spreading term became 99999^199998 = Inf on every pixel (IO review). Refused until CSG
-     * calibration is implemented from its product specification.
+     * factor. The reader leaves NO_METADATA (99999) when one is absent, and the range spreading term then became
+     * 99999^199998 = Inf on every pixel (IO review). Second-generation products do not come here.
      */
     private void checkReferenceValues() {
         final java.util.List<String> missing = new java.util.ArrayList<>();
@@ -188,8 +248,8 @@ public class CosmoSkymedCalibrator extends BaseCalibrator implements Calibrator 
             missing.add("calibration constant");
         }
         if (!missing.isEmpty()) {
-            throw new OperatorException("COSMO-SkyMed calibration is not supported for this product (COSMO-SkyMed"
-                    + " Second Generation?): no " + String.join(", ", missing));
+            throw new OperatorException("COSMO-SkyMed calibration is not supported for this product: no "
+                    + String.join(", ", missing));
         }
     }
 

@@ -15,6 +15,7 @@
  */
 package eu.esa.sar.io.gaofen3;
 
+import com.bc.ceres.annotation.STTM;
 import org.esa.snap.core.datamodel.ProductData;
 import org.junit.Test;
 
@@ -24,6 +25,7 @@ import static org.junit.Assert.assertEquals;
 public class TestGaofen3OrbitTime {
 
     @Test
+    @STTM("SNAP-4412")
     public void secondsSinceIsContinuousAcrossMidnight() throws Exception {
         final ProductData.UTC before = ProductData.UTC.parse("31-DEC-2020 23:59:59.500000");
         final ProductData.UTC after = ProductData.UTC.parse("01-JAN-2021 00:00:00.750000");
@@ -32,6 +34,7 @@ public class TestGaofen3OrbitTime {
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void secondsSinceKeepsMicroseconds() throws Exception {
         final ProductData.UTC ref = ProductData.UTC.parse("15-JUN-2021 10:00:00.000001");
         final ProductData.UTC t = ProductData.UTC.parse("15-JUN-2021 10:00:12.345678");

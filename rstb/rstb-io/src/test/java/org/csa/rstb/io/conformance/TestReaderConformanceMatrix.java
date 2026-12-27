@@ -15,6 +15,7 @@
  */
 package org.csa.rstb.io.conformance;
 
+import com.bc.ceres.annotation.STTM;
 import com.bc.ceres.test.LongTestRunner;
 import eu.esa.sar.commons.test.ReaderConformance;
 import eu.esa.sar.commons.test.TestData;
@@ -173,6 +174,7 @@ public class TestReaderConformanceMatrix {
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void radarsat2SlcDescending() {
         final String folder = "RS2/RS2_OK76385_PK678063_DK606752_FQ2_20080415_143807_HH_VV_HV_VH_SLC";
         new Case("RS2 SLC descending", new Radarsat2ProductReaderPlugIn(), folder + "/product.xml", "i_HH", "q_HH")
@@ -184,6 +186,7 @@ public class TestReaderConformanceMatrix {
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void radarsat2SlcAscending() {
         final String folder = "RS2/RS2_OK2084_PK24911_DK25857_FQ14_20080802_225909_HH_VV_HV_VH_SLC";
         new Case("RS2 SLC ascending", new Radarsat2ProductReaderPlugIn(), folder + "/product.xml", "i_HH", "q_HH")
@@ -195,6 +198,7 @@ public class TestReaderConformanceMatrix {
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void rcmSlc() {
         final String folder = "RCM/OpenData/Winnipeg/RCM1_OK1050595_PK1051816_1_3MCP24_20200219_123901_CH_CV_SLC";
         new Case("RCM SLC", new RCMProductReaderPlugIn(), folder + "/manifest.safe", "i_RCH", "q_RCH")
@@ -206,6 +210,7 @@ public class TestReaderConformanceMatrix {
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void radarsat1Sgf() {
         final String folder = "RS1/RS1_m0700850_S7_20121103_232202_HH_SGF";
         new Case("RS1 SGF", new RadarsatProductReaderPlugIn(), folder + "/RS1_m0700850_S7_20121103_232202_HH_SGF.vol",

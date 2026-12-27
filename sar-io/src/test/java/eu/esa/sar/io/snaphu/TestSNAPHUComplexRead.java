@@ -15,6 +15,7 @@
  */
 package eu.esa.sar.io.snaphu;
 
+import com.bc.ceres.annotation.STTM;
 import com.bc.ceres.core.ProgressMonitor;
 import org.esa.snap.core.datamodel.Band;
 import org.esa.snap.core.datamodel.Product;
@@ -60,6 +61,7 @@ public class TestSNAPHUComplexRead {
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void complexFloat64() throws Exception {
         final Product p = open();
         try {

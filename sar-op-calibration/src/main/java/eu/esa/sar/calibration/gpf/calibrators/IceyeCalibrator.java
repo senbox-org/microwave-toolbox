@@ -99,9 +99,7 @@ public class IceyeCalibrator extends BaseCalibrator implements Calibrator {
 
             getCalibrationFactor();
 
-            if (isComplex) {
-                getTiePointGridData(sourceProduct);
-            }
+            getTiePointGridData(sourceProduct);
 
             if (mustUpdateMetadata) {
                 updateTargetProductMetadata();
@@ -126,10 +124,20 @@ public class IceyeCalibrator extends BaseCalibrator implements Calibrator {
      * @param sourceProduct the source
      */
     private void getTiePointGridData(Product sourceProduct) {
+        // a detected product needs the grid only for the local incidence angle normalisation of terrain correction
+        // (checked in applyCalibration): Calibration itself works without it
         incidenceAngle = OperatorUtils.getIncidenceAngle(sourceProduct);
-        if (incidenceAngle == null) {
+        if (incidenceAngle == null && isComplex) {
             throw new OperatorException("Incidence angle tie point grid is not available");
         }
+    }
+
+    private double sinEllipsoidIncidence(final double x, final double y) {
+        if (incidenceAngle == null) {
+            throw new OperatorException("ICEYE: the incidence angle tie point grid is needed to normalise by the"
+                    + " local incidence angle, and the product has none");
+        }
+        return Math.sin(incidenceAngle.getPixelDouble(x, y) * Constants.DTOR);
     }
 
     /**
@@ -290,35 +298,29 @@ public class IceyeCalibrator extends BaseCalibrator implements Calibrator {
         // sigma0 on the ellipsoid exactly as computeTile computes it: K*DN^2 for GRD, K*|DN|^2*sin(theta_e) for SLC
         // (K*|DN|^2 is beta0 there). Review 2i: the ellipsoid branch returned DN^2 / K, and the DEM branch skipped
         // the GRD ellipsoid normalisation.
-        final double sinEllipsoid = Math.sin(incidenceAngle.getPixelDouble(rangeIndex, azimuthIndex) * Constants.DTOR);
         final double sigma0Ellipsoid;
         if (inputSigma0) {
             sigma0Ellipsoid = sigma;
         } else if (isComplex) {
-            sigma0Ellipsoid = calibrationFactor * sigma * sinEllipsoid;
+            sigma0Ellipsoid = calibrationFactor * sigma * sinEllipsoidIncidence(rangeIndex, azimuthIndex);
         } else {
             sigma0Ellipsoid = calibrationFactor * sigma;
         }
 
         if (incidenceAngleSelection.contains(USE_INCIDENCE_ANGLE_FROM_DEM)) {
-            return sigma0Ellipsoid / sinEllipsoid * Math.sin(localIncidenceAngle * Constants.DTOR);
+            return sigma0Ellipsoid / sinEllipsoidIncidence(rangeIndex, azimuthIndex) * Math.sin(localIncidenceAngle * Constants.DTOR);
         } else { // USE_INCIDENCE_ANGLE_FROM_ELLIPSOID
             return sigma0Ellipsoid;
         }
     }
 
     /**
-     * Undoes the calibration of an already calibrated (sigma0, ellipsoid) value, so that applyCalibration
-     * recalibrates it: applyCalibration(applyRetroCalibration(v)) = v with the ellipsoid incidence angle.
+     * Nothing to undo: the terrain correction operators call this on the product's own (raw or already sigma0) values
+     * and then {@link #applyCalibration}, and ICEYE products carry no radiometric correction to remove first. Dividing
+     * by the calibration factor here cancelled the calibration.
      */
     public double applyRetroCalibration(int x, int y, double v, String bandPolar, final Unit.UnitType bandUnit, int[] subSwathIndex) {
-        if (inputSigma0) {
-            return v;
-        }
-        if (isComplex) {
-            return v / (calibrationFactor * Math.sin(incidenceAngle.getPixelDouble(x, y) * Constants.DTOR));
-        }
-        return v / calibrationFactor;
+        return v;
     }
 
     public void removeFactorsForCurrentTile(Band targetBand, Tile targetTile, String srcBandName) throws OperatorException {

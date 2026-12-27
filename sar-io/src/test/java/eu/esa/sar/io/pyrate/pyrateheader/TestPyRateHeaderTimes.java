@@ -15,6 +15,7 @@
  */
 package eu.esa.sar.io.pyrate.pyrateheader;
 
+import com.bc.ceres.annotation.STTM;
 import org.esa.snap.core.datamodel.MetadataElement;
 import org.junit.Test;
 
@@ -24,12 +25,14 @@ import static org.junit.Assert.assertEquals;
 public class TestPyRateHeaderTimes {
 
     @Test
+    @STTM("SNAP-4412")
     public void clockTimeBecomesSecondsOfDay() {
         assertEquals("31510.858421   s", PyRateHeaderWriter.utcDateToGAMMATime("09-MAR-2003 08:45:10.858421"));
         assertEquals("0.000001   s", PyRateHeaderWriter.utcDateToGAMMATime("09-MAR-2003 00:00:00.000001"));
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void centerTimeIsTheMidpointWithMicroseconds() {
         final MetadataElement root = new MetadataElement("Abstracted_Metadata");
         root.setAttributeString("first_line_time", "09-MAR-2003 08:45:10.858421");

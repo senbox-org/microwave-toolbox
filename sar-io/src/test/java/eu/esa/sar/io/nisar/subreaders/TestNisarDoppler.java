@@ -15,6 +15,7 @@
  */
 package eu.esa.sar.io.nisar.subreaders;
 
+import com.bc.ceres.annotation.STTM;
 import eu.esa.sar.commons.test.TestData;
 import eu.esa.sar.io.nisar.NisarProductReaderPlugIn;
 import org.esa.snap.core.datamodel.Product;
@@ -37,6 +38,7 @@ public class TestNisarDoppler {
     private static final double C = 299792458.0;
 
     @Test
+    @STTM("SNAP-4412")
     public void fitRecoversACubic() {
         final double[] x = new double[50], y = new double[50];
         for (int i = 0; i < x.length; i++) {
@@ -51,6 +53,7 @@ public class TestNisarDoppler {
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void rslcDopplerPolynomialsReproduceTheLut() throws Exception {
         assumeTrue(RSLC + " not found", TestData.checkAvailable(RSLC));
         final Product product = new NisarProductReaderPlugIn().createReaderInstance().readProductNodes(RSLC, null);

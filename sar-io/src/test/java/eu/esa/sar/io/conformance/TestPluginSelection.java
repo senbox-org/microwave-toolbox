@@ -15,6 +15,7 @@
  */
 package eu.esa.sar.io.conformance;
 
+import com.bc.ceres.annotation.STTM;
 import com.bc.ceres.test.LongTestRunner;
 import eu.esa.sar.commons.test.KnownDefect;
 import eu.esa.sar.commons.test.PluginSelection;
@@ -75,6 +76,7 @@ public class TestPluginSelection {
     };
 
     @Test
+    @STTM("SNAP-4412")
     public void eachProductHasExactlyTheExpectedIntendedReader() {
         final List<String> problems = new ArrayList<>();
         int checked = 0;
@@ -107,6 +109,7 @@ public class TestPluginSelection {
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void saocomDeliveryZipIsReadable() throws Exception {
         // CONAE delivers <id>.zip = {.xemt, inner .zip}; no reader claims it, users must unpack first (N2)
         final File zip = new File(TestData.inputSAR + "SAOCOM/Stripmap/GEC/SinglePol/EOL1CSARSAO1A198523.zip");

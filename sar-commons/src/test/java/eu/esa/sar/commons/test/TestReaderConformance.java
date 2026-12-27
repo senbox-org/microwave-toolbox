@@ -15,6 +15,7 @@
  */
 package eu.esa.sar.commons.test;
 
+import com.bc.ceres.annotation.STTM;
 import eu.esa.sar.commons.test.SyntheticReaderPlugIn.Mode;
 import org.esa.snap.core.datamodel.Product;
 import org.junit.Rule;
@@ -78,11 +79,13 @@ public class TestReaderConformance {
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void regionSubsetPassesForCorrectReader() throws Exception {
         ReaderConformance.assertRegionSubset(new SyntheticReaderPlugIn(Mode.CORRECT), fullInput(), REGION);
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void regionSubsetCatchesIgnoredSubset() throws Exception {
         final Path input = fullInput();
         assertFailsWith(unchecked(() -> ReaderConformance.assertRegionSubset(
@@ -90,11 +93,13 @@ public class TestReaderConformance {
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void subSamplingPassesForCorrectReader() throws Exception {
         ReaderConformance.assertSubSampling(new SyntheticReaderPlugIn(Mode.CORRECT), fullInput(), REGION, 3);
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void subSamplingCatchesIgnoredSubset() throws Exception {
         final Path input = fullInput();
         assertFailsWith(unchecked(() -> ReaderConformance.assertSubSampling(
@@ -102,6 +107,7 @@ public class TestReaderConformance {
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void directReadMatchesImageAtEdge() throws Exception {
         final Product product = ReaderConformance.open(new SyntheticReaderPlugIn(Mode.CORRECT), fullInput(), null);
         try {
@@ -113,12 +119,14 @@ public class TestReaderConformance {
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void concurrentReadsConsistent() throws Exception {
         ReaderConformance.assertConcurrentReadsConsistent(new SyntheticReaderPlugIn(Mode.CORRECT), fullInput(),
                 8, 32, 9);
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void spreadTilesCoverCorners() throws Exception {
         final Product product = ReaderConformance.open(new SyntheticReaderPlugIn(Mode.CORRECT), fullInput(), null);
         try {
@@ -147,6 +155,7 @@ public class TestReaderConformance {
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void cacheParityPassesForCorrectReader() throws Exception {
         ReaderConformance.assertCacheParity(new SyntheticReaderPlugIn(Mode.CORRECT), fullInput(), syntheticCache(),
                 new Rectangle[]{new Rectangle(0, 0, 20, 20)});
@@ -154,6 +163,7 @@ public class TestReaderConformance {
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void cacheParityCatchesCacheBug() throws Exception {
         final Path input = fullInput();
         assertFailsWith(unchecked(() -> ReaderConformance.assertCacheParity(new SyntheticReaderPlugIn(Mode.CACHE_BUG),
@@ -162,12 +172,14 @@ public class TestReaderConformance {
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void truncatedDataPassesWhenReaderRaises() throws Exception {
         final Path input = syntheticInput(SyntheticReaderPlugIn.ROW_BYTES * 50L);
         ReaderConformance.assertTruncatedDataFails(new SyntheticReaderPlugIn(Mode.CORRECT), input);
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void truncatedDataCatchesSwallowedErrors() throws Exception {
         final Path input = syntheticInput(SyntheticReaderPlugIn.ROW_BYTES * 50L);
         assertFailsWith(() -> ReaderConformance.assertTruncatedDataFails(
@@ -175,12 +187,14 @@ public class TestReaderConformance {
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void compareReportsZeroedPixels() {
         assertFailsWith(() -> ReaderConformance.compare("x", new double[]{1, 2, 3}, new double[]{1, 0, 0}, 3),
                 "2 returned as zero");
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void compareTreatsNaNAsEqual() {
         ReaderConformance.compare("x", new double[]{Double.NaN, 2}, new double[]{Double.NaN, 2}, 2);
     }

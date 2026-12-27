@@ -15,6 +15,7 @@
  */
 package eu.esa.sar.io.ceos;
 
+import com.bc.ceres.annotation.STTM;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
@@ -36,6 +37,7 @@ public class TestCEOSFileParseOrClose {
     public TemporaryFolder tmp = new TemporaryFolder();
 
     @Test
+    @STTM("SNAP-4412")
     public void streamIsClosedWhenParsingFails() throws Exception {
         final File led = tmp.newFile("LED-TRUNCATED");
         Files.write(led.toPath(), new byte[]{1, 2, 3});
@@ -60,11 +62,52 @@ public class TestCEOSFileParseOrClose {
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void successReturnsTheParsedFile() throws Exception {
         final File led = tmp.newFile("LED-OK");
         Files.write(led.toPath(), new byte[]{0, 0, 0, 7});
         try (FileImageInputStream stream = new FileImageInputStream(led)) {
             assertEquals(Integer.valueOf(7), CEOSProductDirectory.parseOrClose(stream, s -> s.readInt()));
         }
+    }
+
+    /** Files QGIS, GDAL or a viewer leave beside the CEOS files share their names: they are not images. */
+    @Test
+    @STTM("SNAP-4412")
+    public void sidecarFilesAreNotImages() throws Exception {
+        final File dir = tmp.newFolder("product");
+        for (String name : new String[]{"DAT_01.001", "DAT_01.001.aux.xml", "DAT_01.001.ovr", "DAT_01.hdr", "IMG-HH.jpg",
+                "IMG-HH-ALPSRP123456789-H1.1__A", "LEA_01.001", "NUL_DAT.001", "VDF_DAT.001", "scene.SARD"}) {
+            Files.write(new File(dir, name).toPath(), new byte[]{1, 2, 3});
+        }
+        final CEOSProductDirectory directory = new CEOSProductDirectory() {
+            {
+                productDir = com.bc.ceres.core.VirtualDir.create(dir);
+            }
+
+            @Override
+            protected void readProductDirectory() {
+            }
+
+            @Override
+            public org.esa.snap.core.datamodel.Product createProduct() {
+                return null;
+            }
+
+            @Override
+            public CEOSImageFile getImageFile(final org.esa.snap.core.datamodel.Band band) {
+                return null;
+            }
+
+            @Override
+            public void close() {
+            }
+        };
+        final java.util.Set<String> names = new java.util.TreeSet<>();
+        for (CEOSProductDirectory.CeosFile f : directory.getCEOSFile(new String[]{"DAT", "IM", "SARD"})) {
+            names.add(f.fileName);
+            f.imgInputStream.close();
+        }
+        assertEquals("[DAT_01.001, IMG-HH-ALPSRP123456789-H1.1__A, scene.SARD]", names.toString());
     }
 }

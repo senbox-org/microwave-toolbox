@@ -15,6 +15,7 @@
  */
 package eu.esa.sar.io.uavsar;
 
+import com.bc.ceres.annotation.STTM;
 import org.esa.snap.core.datamodel.Band;
 import org.esa.snap.core.datamodel.ProductData;
 import org.junit.Test;
@@ -57,12 +58,14 @@ public class TestUAVSARComplexRead {
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void fullResolution() throws Exception {
         assertArrayEquals(new float[]{11, 12, 13, 21, 22, 23}, read(true, 1, 1, 3, 2, 1), 0f);
         assertArrayEquals(new float[]{-11.5f, -12.5f, -13.5f, -21.5f, -22.5f, -23.5f}, read(false, 1, 1, 3, 2, 1), 0f);
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void subSampled() throws Exception {
         // columns 0, 2, 4, 6 of rows 0 and 2
         assertArrayEquals(new float[]{0, 2, 4, 6, 20, 22, 24, 26}, read(true, 0, 0, 7, 3, 2), 0f);

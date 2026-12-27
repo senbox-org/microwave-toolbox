@@ -15,6 +15,7 @@
  */
 package org.csa.rstb.io.radarsat2;
 
+import com.bc.ceres.annotation.STTM;
 import com.bc.ceres.test.LongTestRunner;
 import eu.esa.sar.commons.test.TestData;
 import org.esa.snap.core.dataio.ProductIO;
@@ -68,6 +69,7 @@ public class TestRadarsat2CalibrationLUTs {
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void calibrationLutsMatchTheirFiles() throws Exception {
         final File productXml = new File(FOLDER, "product.xml");
         assumeTrue(TestData.checkAvailable(productXml));

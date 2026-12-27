@@ -46,7 +46,7 @@ public class TestNISARReader extends ReaderTest {
     public final static File input_L2_GOFF_H5 = new File(TestData.inputSAR + "NISAR/NISAR_L2_UR_GOFF_033_004_A_016_035_4000_SH_20261012T111038_20261012T111044_20261105T111039_20261105T111045_P05023_F_P_J_001.h5");
     public final static File input_L2_GUNW_H5 = new File(TestData.inputSAR + "NISAR/NISAR_L2_PR_GUNW_035_064_D_097_036_4000_SH_20261109T154941_20261109T154944_20261121T154941_20261121T154944_P05036_N_P_J_001.h5");
 
-    /** Operational SME2: the plug-in claims it, but its layout is not read yet (see TestNisarCurrentProducts). */
+    /** Operational SME2 (science/LSAR/SME2/grids layout), read by TestNisarCurrentProducts. */
     public final static File input_L3_SME2_H5 = new File(TestData.inputSAR + "NISAR/NISAR_L3_PR_SME2_033_137_D_116_0005_NASV_A_20261021T173144_20261021T173203_P05023_N_P_J_001.h5");
 
     public final static String inputNISAR = SARTests.inputPathProperty + "SAR/NISAR/";
@@ -134,5 +134,5 @@ public class TestNISARReader extends ReaderTest {
     }
 
     // RSLC/GCOV/GSLC: covered by TestNisarCurrentProducts (RSLC-AB for frequencies A+B, GCOV-DHDH, GSLC).
-    // SME2: the operational layout (grids/algorithmCandidate*) is not read yet; TestNisarCurrentProducts records it.
+    // SME2: covered by TestNisarCurrentProducts as well.
 }

@@ -589,6 +589,19 @@ public abstract class CEOSProductDirectory {
         }
     }
 
+    private static final java.util.Set<String> SIDECAR_EXTENSIONS = new java.util.HashSet<>(java.util.Arrays.asList(
+            "XML", "OVR", "HDR", "JPG", "JPEG", "JGW", "PNG", "GIF", "BMP", "TIF", "TIFF", "TFW", "TXT", "KML", "KMZ",
+            "PDF", "HTM", "HTML", "MD5", "BAK"));
+
+    /**
+     * A file other software left beside a CEOS file under its name (DAT_01.001.aux.xml, DAT_01.001.ovr, IMG-HH.jpg).
+     * Taken for an image it made the product unreadable.
+     */
+    static boolean isSidecar(final String fileName) {
+        final int dot = fileName.lastIndexOf('.');
+        return dot >= 0 && SIDECAR_EXTENSIONS.contains(fileName.substring(dot + 1).toUpperCase(java.util.Locale.ROOT));
+    }
+
     protected CeosFile[] getCEOSFile(final String[] prefixList) throws IOException {
         final List<CeosFile> list = new ArrayList<>(4);
         String folder = "";
@@ -610,6 +623,9 @@ public abstract class CEOSProductDirectory {
         }
         for (String name : fileList) {
             String nameUp = name.toUpperCase();
+            if (isSidecar(nameUp)) {
+                continue;
+            }
             for (String prefix : prefixList) {
                 if (nameUp.startsWith(prefix) || nameUp.endsWith('.' + prefix)) {
                     try {

@@ -23,6 +23,16 @@ file per matrix element (<code>.bin</code>) with an ENVI header (<code>.bin.hdr<
 <h2>Supported data</h2>
 <p>PolSARPro output folders, for example <code>T3</code> or <code>C3</code> folders, and folders that SNAP
 wrote when it exported a product in PolSARPro format.</p>
+<p>SNAP exports a complex quad- or dual-polarisation product as an <code>S2</code> folder (Sinclair matrix) with one
+complex file per channel. PolSARPro numbers the channels receive, transmit; SNAP names polarisations transmit,
+receive:</p>
+<ul>
+  <li><code>s11.bin</code> is HH, <code>s21.bin</code> is HV, <code>s12.bin</code> is VH and <code>s22.bin</code> is
+      VV.</li>
+  <li>A dual-polarisation product has two of them: HH and HV (<code>pp1</code>), VV and VH (<code>pp2</code>) or HH and
+      VV (<code>pp3</code>).</li>
+  <li>Single-polarisation and compact-polarimetric products cannot be exported.</li>
+</ul>
 
 <h2>How to open</h2>
 <p>Select the folder's <code>config.txt</code> file or one of its <code>*.bin.hdr</code> header files. The
@@ -34,7 +44,8 @@ then loads every band in the folder that has a header and a data file.</p>
   <li>One band per <code>.bin</code> file, named from its ENVI header (normally the matrix
       element, for example <code>T11</code>, <code>T12_real</code>, <code>T12_imag</code>).</li>
   <li>Complex ENVI data are split into <code>i_</code> and <code>q_</code> bands with a virtual
-      intensity band.</li>
+      intensity band. The files of an <code>S2</code> folder get the names of their polarisations, for example
+      <code>i_HH</code> and <code>q_HH</code>.</li>
   <li>The product is marked as polarimetric data in its Abstracted Metadata.</li>
   <li>Geocoding from the ENVI <code>map info</code>, if the header has one.</li>
 </ul>

@@ -15,6 +15,7 @@
  */
 package org.csa.rstb.io.rcm;
 
+import com.bc.ceres.annotation.STTM;
 import eu.esa.sar.commons.test.ProductValidator;
 import eu.esa.sar.commons.test.ReaderTest;
 import eu.esa.sar.commons.test.TestData;
@@ -163,6 +164,7 @@ public class TestRCMProductReader extends ReaderTest {
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void testOpeningGRDZip() throws Exception {
         // the zip was required by setUp() but never opened
         Product prod = testReader(inputGRDZip.toPath());
@@ -175,6 +177,7 @@ public class TestRCMProductReader extends ReaderTest {
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void testOpeningCPGRCZip() throws Exception {
         Product prod = testReader(inputCPGRCZip.toPath());
 

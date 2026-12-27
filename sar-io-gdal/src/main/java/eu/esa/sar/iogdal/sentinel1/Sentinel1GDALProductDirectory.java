@@ -111,13 +111,14 @@ public class Sentinel1GDALProductDirectory extends XMLProductDirectory {
                 try (InputStream inStream = getInputStream(imgPath)) { // only probed: was left open (review X6)
                     hasData = inStream.available() > 0;
                 }
-                if (hasData) {
-                    ReaderData data = new ReaderData();
-                    data.reader = readerPlugin.createReaderInstance();
-                    data.bandProduct = data.reader.readProductNodes(productDir.getFile(imgPath), null);
-                    data.bandDimensions = getBandDimensions(newRoot, imgBandMetadataMap.get(name));
-                    bandProductMap.put(name, data);
+                if (!hasData) {
+                    throw new IOException("Product is corrupt or incomplete: " + imgPath + " is empty"); // was skipped
                 }
+                ReaderData data = new ReaderData();
+                data.reader = readerPlugin.createReaderInstance();
+                data.bandProduct = data.reader.readProductNodes(productDir.getFile(imgPath), null);
+                data.bandDimensions = getBandDimensions(newRoot, imgBandMetadataMap.get(name));
+                bandProductMap.put(name, data);
             } catch (Exception e) {
                 throw new IOException("Unable to read image file " + imgPath + ": " + e.getMessage(), e);
             }

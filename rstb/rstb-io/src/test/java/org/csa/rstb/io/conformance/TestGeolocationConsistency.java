@@ -15,6 +15,7 @@
  */
 package org.csa.rstb.io.conformance;
 
+import com.bc.ceres.annotation.STTM;
 import com.bc.ceres.test.LongTestRunner;
 import eu.esa.sar.commons.test.GeolocationCheck;
 import eu.esa.sar.commons.test.KnownDefect;
@@ -74,6 +75,7 @@ public class TestGeolocationConsistency {
     private static final String RS1_SCW = "RS1/RS1_A0631591_SCWA_20130328_113301_HH_SCW01f/RS1_A0631591_SCWA_20130328_113301_HH_SCW.vol";
 
     @Test
+    @STTM("SNAP-4412")
     public void radarsat1Sgf() throws Exception {
         // B25 (orbit Greenwich angle) + B26 (slant range sampled mid-swath) fixed: was ~7 km range, ~1.2 km
         // azimuth; now <= 93 m range, 12-41 m azimuth at the near and far columns
@@ -84,6 +86,7 @@ public class TestGeolocationConsistency {
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void radarsat1ScanSar() throws Exception {
         // B25 + B26 fixed: was ~87 km range, ~10 km azimuth; now <= 1.7 km range, ~1 km azimuth at the edge
         // columns and ~6 km in the middle column
@@ -92,11 +95,13 @@ public class TestGeolocationConsistency {
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void radarsat2Slc() throws Exception {
         check("RS2/RS2_OK76385_PK678063_DK606752_FQ2_20080415_143807_HH_VV_HV_VH_SLC/product.xml");
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void radarsat2Sgf() throws Exception {
         // 400-470 m in range, growing towards far range, while the RS2 SLC agrees to ~37 m. Terrain height
         // would shrink towards far range instead, so this points at the SGF ground-range (SRGR) metadata.
@@ -106,6 +111,7 @@ public class TestGeolocationConsistency {
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void rcmSlc() throws Exception {
         // Winnipeg: the geolocation grid is at terrain height, about 235 m above the ellipsoid
         check("RCM/OpenData/Winnipeg/RCM1_OK1050595_PK1051816_1_3MCP24_20200219_123901_CH_CV_SLC/manifest.safe",
@@ -113,6 +119,7 @@ public class TestGeolocationConsistency {
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void rcmGrc() throws Exception {
         // review B28 fixed: the GRC was flagged slant range (6.5 km near range falling to 0.4 km far range)
         check("RCM/OpenData/Winnipeg/RCM1_OK1052791_PK1052795_1_3MCP24_20200219_123901_CH_CV_GRC/manifest.safe",

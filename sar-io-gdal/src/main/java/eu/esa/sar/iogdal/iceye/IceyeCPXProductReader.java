@@ -23,15 +23,12 @@ public class IceyeCPXProductReader extends IceyeAMLCPXProductReader {
     }
 
     void addProductSpecificBands(Product product, String polarization) {
-        // Phase band from GDAL (band index 1)
-        Band gdalPhaseBand = bandProduct.getBandAt(IceyeConstants.PHASE_BAND_INDEX);
-
         final Band phaseBand = new Band(IceyeConstants.phase_band_prefix + polarization,
-                gdalPhaseBand.getDataType(), imageWidth, imageHeight);
+                tileImages.getDataType(IceyeConstants.PHASE_BAND_INDEX), imageWidth, imageHeight);
         phaseBand.setUnit(Unit.PHASE);
         phaseBand.setNoDataValue(99999.0);
         phaseBand.setNoDataValueUsed(true);
-        phaseBand.setSourceImage(transpose(gdalPhaseBand));
+        phaseBand.setSourceImage(transpose(IceyeConstants.PHASE_BAND_INDEX));
         product.addBand(phaseBand);
         bandMap.put(phaseBand, IceyeConstants.PHASE_BAND_INDEX);
 

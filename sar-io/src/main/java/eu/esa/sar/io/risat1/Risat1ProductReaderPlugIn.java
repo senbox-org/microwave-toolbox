@@ -53,8 +53,15 @@ public class Risat1ProductReaderPlugIn implements ProductReaderPlugIn {
             File file = path.toFile();
             if(file.isFile()) {
                 final String filename = file.getName().toLowerCase();
-                if (filename.endsWith(".zip") && ZipUtils.findInZip(file, "", Risat1Constants.BAND_HEADER_NAME, "") != null) {
-                    return DecodeQualification.INTENDED;
+                if (filename.endsWith(".zip")) {
+                    // an EOS-04 zip holds a BAND_META.txt too: check its SatID as for a folder
+                    final java.util.zip.ZipEntry entry = ZipUtils.findInZip(file, "", Risat1Constants.BAND_HEADER_NAME, "");
+                    if (entry != null) {
+                        final String satId = readSatId(file, entry);
+                        if (satId == null || satId.toUpperCase().contains("RISAT")) {
+                            return DecodeQualification.INTENDED;
+                        }
+                    }
                 }
             }
         }
@@ -68,14 +75,28 @@ public class Risat1ProductReaderPlugIn implements ProductReaderPlugIn {
      */
     static String readSatId(final File bandMetaFile) {
         try (java.io.BufferedReader reader = new java.io.BufferedReader(new java.io.FileReader(bandMetaFile))) {
-            String line;
-            while ((line = reader.readLine()) != null) {
-                if (line.startsWith("SatID=")) {
-                    return line.substring(6).trim();
-                }
-            }
+            return readSatId(reader);
         } catch (Exception e) {
-            // Cannot read file — let detection proceed without filtering
+            return null; // Cannot read file — let detection proceed without filtering
+        }
+    }
+
+    private static String readSatId(final File zip, final java.util.zip.ZipEntry entry) {
+        try (java.util.zip.ZipFile zf = new java.util.zip.ZipFile(zip);
+             java.io.BufferedReader reader = new java.io.BufferedReader(new java.io.InputStreamReader(
+                     zf.getInputStream(entry), java.nio.charset.StandardCharsets.US_ASCII))) {
+            return readSatId(reader);
+        } catch (Exception e) {
+            return null; // as above
+        }
+    }
+
+    private static String readSatId(final java.io.BufferedReader reader) throws java.io.IOException {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.startsWith("SatID=")) {
+                return line.substring(6).trim();
+            }
         }
         return null;
     }

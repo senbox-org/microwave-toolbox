@@ -15,6 +15,7 @@
  */
 package eu.esa.sar.io.uavsar;
 
+import com.bc.ceres.annotation.STTM;
 import org.esa.snap.core.datamodel.MetadataElement;
 import org.esa.snap.core.datamodel.ProductData;
 import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
@@ -26,6 +27,7 @@ import static org.junit.Assert.assertEquals;
 public class TestUAVSARConventions {
 
     @Test
+    @STTM("SNAP-4412")
     public void mlcBandsAreScaledToSnapC3Basis() {
         // SNAP C3 basis k = [HH, sqrt(2)·HV, VV]; UAVSAR MLC files hold lexicographic products
         final UAVSARReader.ProductTypes mlc = UAVSARReader.ProductTypes.MLC;
@@ -47,6 +49,7 @@ public class TestUAVSARConventions {
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void acquisitionTimeIsReadOnA24HourClock() {
         // readAnnotation joins the value tokens without spaces: "27-Jan-2010 12:31:05 UTC" -> "27-Jan-201012:31:05UTC";
         // with the 12-hour "hh" pattern 12:31 was read as 00:31

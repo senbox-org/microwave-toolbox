@@ -153,12 +153,18 @@ public class GammaProductWriter extends AbstractProductWriter {
 
                 //System.out.println(rect.toString());
             } else {
-                //todo
-                long outputPos = (long) sourceOffsetY * (long) sourceBandWidth + sourceOffsetX;
-                final long max = sourceHeight * sourceWidth;
-                for (int sourcePos = 0; sourcePos < max; sourcePos += sourceWidth) {
-                    sourceBuffer.writeTo(sourcePos, sourceWidth, outputStream, outputPos);
-                    outputPos += sourceBandWidth;
+                // float32, the type of a detected GAMMA image (header image_format FLOAT, REAL*4 for a DEM): the band's
+                // own type was written, which GAMMA and our reader then took for floats
+                final float[] line = new float[sourceWidth];
+                int srcCnt = 0;
+                for (long y = sourceOffsetY; y < (long) sourceOffsetY + sourceHeight; ++y) {
+                    for (int x = 0; x < sourceWidth; ++x) {
+                        line[x] = (float) (sourceBand.isScalingApplied()
+                                ? sourceBand.scale(sourceBuffer.getElemDoubleAt(srcCnt)) : sourceBuffer.getElemDoubleAt(srcCnt));
+                        srcCnt++;
+                    }
+                    outputStream.seek(4L * (y * sourceBandWidth + sourceOffsetX));
+                    outputStream.writeFloats(line, 0, sourceWidth);
                 }
             }
             pm.worked(1);
@@ -312,7 +318,7 @@ public class GammaProductWriter extends AbstractProductWriter {
             final long component = headerWriter.getHighestElemSize() >= 4 ? 4 : 2;
             return component * 2 * band.getRasterWidth() * (long) band.getRasterHeight();
         }
-        return (long) ProductData.getElemSize(band.getDataType()) *
+        return 4L * // float32
                 (long) band.getRasterWidth() *
                 (long) band.getRasterHeight();
     }

@@ -30,6 +30,7 @@ import java.io.File;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assume.assumeTrue;
@@ -49,6 +50,9 @@ public class TestCalibrationCSK extends ProcessorTest {
     // second generation (CSG): no reference slant range / incidence angle / root rescaling factor
     private final static File inputCSG_SCS = new File(TestData.inputSAR
             + "Cosmo/STRIPMAP/HH_Level_1A_hdf5/CSG_SSAR1_SCS_B_0101_STR_012_HH_RD_F_20200921215026_20200921215032_1_F_09S_Z19_N00.h5");
+
+    private final static File inputCSG_SC1 = new File(TestData.inputSAR
+            + "Cosmo/SCANSAR-1/HH_Level_1B_hdf5/CSG_SSAR1_DGM_B_0301_SC1_001_HH_RA_F_20200923102555_20200923102610_1_F_41N_Z18_N00.h5");
 
     /**
      * Per-class product cache. Read-only tests reuse a single loaded copy
@@ -96,18 +100,45 @@ public class TestCalibrationCSK extends ProcessorTest {
         assertFiniteSigma0(tgt);
     }
 
-    /** CSG calibration produced Inf on every pixel (99999^199998 from missing reference values): refused now. */
+    /** CSG calibration produced Inf on every pixel (99999^199998 from missing reference values). */
     @Test
-    public void testCSG_isRefusedInsteadOfInfinite() throws Exception {
-        final Product srcProduct = loadCached(inputCSG_SCS);
+    @STTM("SNAP-4412")
+    public void testCSG_sigma0IsTheSquaredAmplitude() throws Exception {
+        final double[] mean = assertCSGSigma0(inputCSG_SCS, 1.0);
+        assertTrue("sigma0 " + mean[0] + " dB", mean[0] > -20 && mean[0] < 0);
+    }
+
+    /** Its rescaling factor is not 1: ignoring it makes sigma0 52 dB too low. */
+    @Test
+    @STTM("SNAP-4412")
+    public void testCSG_rescalingFactorIsApplied() throws Exception {
+        assumeTrue(inputCSG_SC1 + " not found", inputCSG_SC1.exists());
+        final double[] mean = assertCSGSigma0(inputCSG_SC1, 0.0023942011051863994);
+        assertTrue("sigma0 " + mean[0] + " dB", mean[0] > -25 && mean[0] < 5);
+    }
+
+    private static double[] assertCSGSigma0(final File file, final double rescalingFactor) throws Exception {
+        final Product srcProduct = loadCached(file);
         final CalibrationOp op = (CalibrationOp) spi.createOperator();
         op.setSourceProduct(srcProduct);
-        try {
-            op.getTargetProduct();
-            org.junit.Assert.fail("calibrated a CSG product with the first-generation formula");
-        } catch (org.esa.snap.core.gpf.OperatorException e) {
-            assertTrue(e.getMessage(), e.getMessage().contains("reference slant range"));
+        final Product tgt = op.getTargetProduct();
+        assertFiniteSigma0(tgt);
+
+        final int w = 64, h = 64, x0 = tgt.getSceneRasterWidth() / 2, y0 = tgt.getSceneRasterHeight() / 2;
+        final float[] sigma0 = new float[w * h], a = new float[w * h], b = new float[w * h];
+        tgt.getBandAt(0).readPixels(x0, y0, w, h, sigma0);
+        final boolean complex = srcProduct.getBandAt(0).getName().startsWith("i_");
+        srcProduct.getBandAt(0).readPixels(x0, y0, w, h, a);
+        if (complex) {
+            srcProduct.getBandAt(1).readPixels(x0, y0, w, h, b);
         }
+        double sum = 0;
+        for (int k = 0; k < sigma0.length; k++) {
+            final double expected = ((double) a[k] * a[k] + (double) b[k] * b[k]) / (rescalingFactor * rescalingFactor);
+            assertEquals(expected, sigma0[k], 1e-5 * expected + 1e-12);
+            sum += sigma0[k];
+        }
+        return new double[]{10 * Math.log10(sum / sigma0.length)};
     }
 
     private static void assertFiniteSigma0(final Product tgt) {

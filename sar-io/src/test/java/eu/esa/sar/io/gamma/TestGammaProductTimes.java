@@ -15,6 +15,7 @@
  */
 package eu.esa.sar.io.gamma;
 
+import com.bc.ceres.annotation.STTM;
 import com.bc.ceres.test.LongTestRunner;
 import eu.esa.sar.commons.test.TestData;
 import org.esa.snap.core.dataio.ProductIO;
@@ -38,6 +39,7 @@ import static org.junit.Assume.assumeTrue;
 public class TestGammaProductTimes {
 
     @Test
+    @STTM("SNAP-4412")
     public void startAndEndTimeComeFromTheParFile() throws Exception {
         final File par = new File(TestData.inputSAR + "Gamma/rslc/20030309.rslc.par");
         assumeTrue(TestData.checkAvailable(par));

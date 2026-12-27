@@ -15,6 +15,7 @@
  */
 package org.csa.rstb.io.conformance;
 
+import com.bc.ceres.annotation.STTM;
 import com.bc.ceres.test.LongTestRunner;
 import eu.esa.sar.commons.test.PixelExpectations;
 import eu.esa.sar.commons.test.ProductValidator;
@@ -50,24 +51,28 @@ public class TestGoldenPixels {
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void radarsat2SlcDescending() throws Exception {
         check("RS2/RS2_OK76385_PK678063_DK606752_FQ2_20080415_143807_HH_VV_HV_VH_SLC/product.xml",
                 org.csa.rstb.io.radarsat2.Radarsat2ProductReaderPlugIn.class, "rs2_fq2_slc_desc_pixels.json");
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void radarsat2SlcAscending() throws Exception {
         check("RS2/RS2_OK2084_PK24911_DK25857_FQ14_20080802_225909_HH_VV_HV_VH_SLC/product.xml",
                 org.csa.rstb.io.radarsat2.Radarsat2ProductReaderPlugIn.class, "rs2_fq14_slc_asc_pixels.json");
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void rcmSlc() throws Exception {
         check("RCM/OpenData/Winnipeg/RCM1_OK1050595_PK1051816_1_3MCP24_20200219_123901_CH_CV_SLC/manifest.safe",
                 org.csa.rstb.io.rcm.RCMProductReaderPlugIn.class, "rcm_slc_pixels.json");
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void rcmGeocodedComplex() throws Exception {
         // GCC is complex: i/q (review B27, fixed; was Amplitude_<pol> = real part)
         check("RCM/OpenData/Winnipeg/RCM1_OK1052791_PK1052794_1_3MCP24_20200219_123901_CH_CV_GCC/manifest.safe",
@@ -75,6 +80,7 @@ public class TestGoldenPixels {
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void radarsat1Sgf() throws Exception {
         // record = 12-byte header + 180-byte prefix + data; pixels start at 192 (review N4)
         check("RS1/RS1_m0700850_S7_20121103_232202_HH_SGF/RS1_m0700850_S7_20121103_232202_HH_SGF.vol",

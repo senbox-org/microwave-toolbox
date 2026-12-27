@@ -41,6 +41,7 @@ import org.esa.snap.engine_utilities.gpf.ReaderUtils;
 import eu.esa.sar.io.netcdf.NetCDFCacheSupport;
 import ucar.ma2.Array;
 import ucar.ma2.InvalidRangeException;
+import ucar.nc2.Attribute;
 import ucar.nc2.NetcdfFile;
 import ucar.nc2.Variable;
 
@@ -119,6 +120,7 @@ public class CosmoSkymedNetCDFReader implements CosmoSkymedReader.CosmoReader {
         product.setFileLocation(inputPath.toFile());
 
         addMetadataToProduct();
+        addRescalingFactorOfImages(AbstractMetadata.getAbstractedMetadata(product), rasterVariables);
         addBandsToProduct(rasterVariables);
         addTiePointGridsToProduct(tiePointGridVariables);
         addGeoCodingToProduct(rasterDim);
@@ -651,6 +653,32 @@ public class CosmoSkymedNetCDFReader implements CosmoSkymedReader.CosmoReader {
         }
         isComplex = false;
         return "DETECTED";
+    }
+
+    /**
+     * First-generation products annotate the rescaling factor at the root of the file, second-generation (CSG) ones on
+     * each image. Only used when the root has none; images that disagree leave it unset, so that calibration refuses
+     * rather than scales one of them wrongly.
+     */
+    static void addRescalingFactorOfImages(final MetadataElement absRoot, final Variable[] images) {
+        if (absRoot.getAttributeDouble(AbstractMetadata.rescaling_factor) != AbstractMetadata.NO_METADATA) {
+            return;
+        }
+        Double factor = null;
+        for (Variable image : images) {
+            Attribute attribute = image.findAttribute("Rescaling Factor");
+            if (attribute == null) {
+                attribute = image.findAttribute("Rescaling_Factor");
+            }
+            final Number value = attribute == null ? null : attribute.getNumericValue();
+            if (value == null || (factor != null && factor != value.doubleValue())) {
+                return;
+            }
+            factor = value.doubleValue();
+        }
+        if (factor != null) {
+            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.rescaling_factor, factor);
+        }
     }
 
     private void addBandsToProduct(final Variable[] variables) {

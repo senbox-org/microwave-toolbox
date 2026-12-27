@@ -15,6 +15,7 @@
  */
 package eu.esa.sar.commons.io;
 
+import com.bc.ceres.annotation.STTM;
 import com.bc.ceres.core.ProgressMonitor;
 import org.esa.snap.core.dataio.ProductSubsetDef;
 import org.esa.snap.core.datamodel.Band;
@@ -52,7 +53,7 @@ public class TestSARReaderSubset {
     private static final double LON0 = 10.0, LAT0 = 50.0, DEG = 0.001; // pixel (x, y) centre: LON0 + x DEG, LAT0 - y DEG
 
     /** A detected slant-range scene, near range on the RIGHT (incidence falls with x), pixel = x + 1000 y. */
-    private static final class Reader extends SARReader {
+    private static class Reader extends SARReader {
         private final boolean timeDecreases;
         int closed;
 
@@ -129,6 +130,7 @@ public class TestSARReaderSubset {
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void regionAndSubSamplingAreAppliedWithSarMetadata() throws Exception {
         final Reader reader = new Reader(false);
         final Rectangle region = new Rectangle(10, 20, 62, 41);
@@ -168,6 +170,7 @@ public class TestSARReaderSubset {
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void timeRunningBackwardsKeepsItsDirection() throws Exception {
         final Rectangle region = new Rectangle(0, 30, W, 31);
         final Product sub = new Reader(true).readProductNodes(null, def(region, 2));
@@ -184,6 +187,7 @@ public class TestSARReaderSubset {
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void bandSelectionAloneIsApplied() throws Exception {
         final ProductSubsetDef def = new ProductSubsetDef();
         def.setNodeNames(new String[]{"Intensity_VV"});
@@ -198,6 +202,7 @@ public class TestSARReaderSubset {
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void bandSelectionWithSubSamplingKeepsNearRangeOnTheRight() throws Exception {
         // selecting bands used to drop incident_angle in stage 1, so stage 2 took near range to be on the left and
         // left slant_range_to_first_pixel (and snap-engine's corner/SRGR update) at the full product's value
@@ -226,6 +231,7 @@ public class TestSARReaderSubset {
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void geometryRegionIsCut() throws Exception {
         // ProductSubsetDef.getRegion() knows pixel regions only: a geometry region came back as the whole scene
         final org.locationtech.jts.geom.Geometry box = new org.locationtech.jts.geom.GeometryFactory().toGeometry(
@@ -244,6 +250,7 @@ public class TestSARReaderSubset {
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void requestedIncidenceGridIsKept() throws Exception {
         final ProductSubsetDef def = def(new Rectangle(0, 0, W, H), 2);
         def.setNodeNames(new String[]{"Intensity_VV", OperatorUtils.TPG_INCIDENT_ANGLE});
@@ -256,6 +263,7 @@ public class TestSARReaderSubset {
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void ignoreMetadataAloneLeavesTheProductAsRead() throws Exception {
         final ProductSubsetDef def = new ProductSubsetDef();
         def.setIgnoreMetadata(true);
@@ -267,6 +275,178 @@ public class TestSARReaderSubset {
             assertEquals(W, product.getSceneRasterWidth());
         } finally {
             product.dispose();
+        }
+    }
+
+    @Test
+    @STTM("SNAP-4412")
+    public void pixelRegionIsClippedToTheScene() throws Exception {
+        final Product sub = new Reader(false).readProductNodes(null, def(new Rectangle(90, 70, 40, 40), 1));
+        try {
+            assertEquals(10, sub.getSceneRasterWidth()); // beyond the scene edge the subset was padded with zeros
+            assertEquals(10, sub.getSceneRasterHeight());
+            final float[] px = new float[100];
+            sub.getBand("Amplitude_VV").readPixels(0, 0, 10, 10, px);
+            assertEquals(value(99, 79), px[99], 0f);
+        } finally {
+            sub.dispose();
+        }
+        try {
+            new Reader(false).readProductNodes(null, def(new Rectangle(W, 0, 10, 10), 1)).dispose();
+            org.junit.Assert.fail("a region outside the scene must raise");
+        } catch (IOException expected) {
+            assertTrue(expected.getMessage(), expected.getMessage().contains("outside"));
+        }
+    }
+
+    @Test
+    @STTM("SNAP-4412")
+    public void unsetMetadataIsNotScaled() throws Exception {
+        final Reader reader = new Reader(false) {
+            @Override
+            protected Product readProductNodesImpl() {
+                final Product p = super.readProductNodesImpl();
+                final MetadataElement abs = AbstractMetadata.getAbstractedMetadata(p);
+                for (String name : new String[]{AbstractMetadata.line_time_interval, AbstractMetadata.range_spacing,
+                        AbstractMetadata.azimuth_spacing, AbstractMetadata.slant_range_to_first_pixel}) {
+                    abs.setAttributeDouble(name, AbstractMetadata.NO_METADATA);
+                }
+                return p;
+            }
+        };
+        final Product sub = reader.readProductNodes(null, def(new Rectangle(10, 20, 60, 40), 2));
+        try {
+            final MetadataElement abs = AbstractMetadata.getAbstractedMetadata(sub);
+            for (String name : new String[]{AbstractMetadata.line_time_interval, AbstractMetadata.range_spacing,
+                    AbstractMetadata.azimuth_spacing, AbstractMetadata.slant_range_to_first_pixel}) {
+                assertEquals(name, AbstractMetadata.NO_METADATA, abs.getAttributeDouble(name), 0); // was 199998
+            }
+            assertEquals("no line interval to move the time by", FIRST_MJD * 86400.0,
+                    seconds(abs, AbstractMetadata.first_line_time), 1e-5);
+        } finally {
+            sub.dispose();
+        }
+    }
+
+    @Test
+    @STTM("SNAP-4412")
+    public void selectingAVirtualBandKeepsTheBandsItReads() throws Exception {
+        final Reader reader = new Reader(false) {
+            @Override
+            protected Product readProductNodesImpl() {
+                final Product p = super.readProductNodesImpl();
+                p.addBand(new org.esa.snap.core.datamodel.VirtualBand("twice", ProductData.TYPE_FLOAT32, W, H,
+                        "2 * Amplitude_VV"));
+                return p;
+            }
+        };
+        final ProductSubsetDef def = def(new Rectangle(10, 20, 30, 20), 1);
+        def.setNodeNames(new String[]{"twice"});
+        final Product sub = reader.readProductNodes(null, def);
+        try {
+            assertNull(sub.getBand("Intensity_VV"));
+            final float[] px = new float[1];
+            sub.getBand("twice").readPixels(0, 0, 1, 1, px);
+            assertEquals(2 * value(10, 20), px[0], 0f);
+        } finally {
+            sub.dispose();
+        }
+    }
+
+    /** The scene plus a swath of 60 x 40 pixels whose pixel (0, 0) is the scene's (40, 10), as Sentinel-1 TOPS bands. */
+    private static Reader swathReader() {
+        return new Reader(false) {
+            @Override
+            protected Product readProductNodesImpl() {
+                final Product p = super.readProductNodesImpl();
+                final int w = 60, h = 40;
+                final Band swath = new Band("i_IW2_VV", ProductData.TYPE_FLOAT32, w, h);
+                p.addBand(swath);
+                final float w0 = (float) (LON0 + 40 * DEG), e0 = (float) (w0 + (w - 1) * DEG);
+                final float n0 = (float) (LAT0 - 10 * DEG), s0 = (float) (n0 - (h - 1) * DEG);
+                final TiePointGrid lat = new TiePointGrid("IW2_latitude", 2, 2, 0.5, 0.5, w - 1, h - 1,
+                        new float[]{n0, n0, s0, s0});
+                final TiePointGrid lon = new TiePointGrid("IW2_longitude", 2, 2, 0.5, 0.5, w - 1, h - 1,
+                        new float[]{w0, e0, w0, e0});
+                final TiePointGrid inc = new TiePointGrid("IW2_incident_angle", 2, 2, 0.5, 0.5, w - 1, h - 1,
+                        new float[]{0, w - 1, 0, w - 1}); // = the swath column
+                p.addTiePointGrid(lat);
+                p.addTiePointGrid(lon);
+                p.addTiePointGrid(inc);
+                swath.setGeoCoding(new org.esa.snap.core.datamodel.TiePointGeoCoding(lat, lon));
+                return p;
+            }
+        };
+    }
+
+    private static void assertSwathCutAtTheSamePlace(final ProductSubsetDef def, final int sceneX, final int sceneY,
+                                                     final int w, final int h) throws Exception {
+        final Product sub = swathReader().readProductNodes(null, def);
+        try {
+            final Band swath = sub.getBand("i_IW2_VV");
+            assertEquals(w, swath.getRasterWidth(), 2);
+            assertEquals(h, swath.getRasterHeight(), 2);
+            final float[] px = new float[1];
+            swath.readPixels(0, 0, 1, 1, px); // the synthetic reader returns x + 1000 y of the swath's own pixels
+            final int x = Math.round(px[0]) % 1000, y = Math.round(px[0]) / 1000;
+            assertEquals("swath column", sceneX - 40, x, 1);
+            assertEquals("swath line", sceneY - 10, y, 1);
+            final org.esa.snap.core.datamodel.GeoPos pos = swath.getGeoCoding().getGeoPos(
+                    new org.esa.snap.core.datamodel.PixelPos(0.5, 0.5), null);
+            assertEquals(LON0 + (40 + x) * DEG, pos.lon, 0.1 * DEG);
+            assertEquals(LAT0 - (10 + y) * DEG, pos.lat, 0.1 * DEG);
+            assertEquals("the swath's grids move with it", x,
+                    sub.getTiePointGrid("IW2_incident_angle").getPixelDouble(0.5, 0.5), 0.01);
+            final Band scene = sub.getBand("Amplitude_VV");
+            scene.readPixels(0, 0, 1, 1, px);
+            final int x0 = Math.round(px[0]) % 1000, y0 = Math.round(px[0]) / 1000;
+            assertEquals(sceneX, x0, 1);
+            assertEquals(sceneY, y0, 1);
+
+            // the scene's own geocoding, corners, times and near range, not another swath's or the full product's
+            final org.esa.snap.core.datamodel.GeoPos origin = sub.getSceneGeoCoding().getGeoPos(
+                    new org.esa.snap.core.datamodel.PixelPos(10.5, 3.5), null);
+            assertEquals(LON0 + (x0 + 10) * DEG, origin.lon, 0.1 * DEG);
+            assertEquals(LAT0 - (y0 + 3) * DEG, origin.lat, 0.1 * DEG);
+            final MetadataElement abs = AbstractMetadata.getAbstractedMetadata(sub);
+            final int near = x0 + sub.getSceneRasterWidth() - 1; // near range is on the right
+            assertEquals(LAT0 - y0 * DEG, abs.getAttributeDouble(AbstractMetadata.first_near_lat), 0.1 * DEG);
+            assertEquals(LON0 + near * DEG, abs.getAttributeDouble(AbstractMetadata.first_near_long), 0.1 * DEG);
+            assertEquals(FIRST_MJD * 86400 + y0 * LTI, seconds(abs, AbstractMetadata.first_line_time), 0.1 * LTI);
+            assertEquals(NEAR_RANGE + (W - 1 - near) * RANGE_SPACING,
+                    abs.getAttributeDouble(AbstractMetadata.slant_range_to_first_pixel), 0.01);
+        } finally {
+            sub.dispose();
+        }
+    }
+
+    @Test
+    @STTM("SNAP-4412")
+    public void pixelRegionCutsEverySwathAtTheSamePlace() throws Exception {
+        assertSwathCutAtTheSamePlace(def(new Rectangle(55, 25, 20, 15), 1), 55, 25, 20, 15);
+        assertSwathCutAtTheSamePlace(def(new Rectangle(55, 25, 5, 4), 1), 55, 25, 5, 4); // engine outline step 0
+    }
+
+    @Test
+    @STTM("SNAP-4412")
+    public void geometryRegionCutsEverySwathAtTheSamePlace() throws Exception {
+        final ProductSubsetDef def = new ProductSubsetDef();
+        def.setSubsetRegion(new org.esa.snap.core.subset.GeometrySubsetRegion(
+                new org.locationtech.jts.geom.GeometryFactory().toGeometry(new org.locationtech.jts.geom.Envelope(
+                        LON0 + 55 * DEG, LON0 + 74 * DEG, LAT0 - 39 * DEG, LAT0 - 25 * DEG)), 0));
+        assertSwathCutAtTheSamePlace(def, 55, 25, 20, 15);
+    }
+
+    @Test
+    @STTM("SNAP-4412")
+    public void swathOutsideTheRegionIsLeftOut() throws Exception {
+        final Product sub = swathReader().readProductNodes(null, def(new Rectangle(0, 20, 30, 15), 1));
+        try {
+            assertNotNull(sub.getBand("Amplitude_VV"));
+            assertNull(sub.getBand("i_IW2_VV"));
+            assertEquals(30, sub.getSceneRasterWidth());
+        } finally {
+            sub.dispose();
         }
     }
 }

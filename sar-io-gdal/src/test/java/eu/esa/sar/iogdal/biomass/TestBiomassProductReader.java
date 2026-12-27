@@ -15,6 +15,7 @@
  */
 package eu.esa.sar.iogdal.biomass;
 
+import com.bc.ceres.annotation.STTM;
 import eu.esa.sar.commons.test.ProductValidator;
 import eu.esa.sar.commons.test.ReaderTest;
 import eu.esa.sar.commons.test.TestData;
@@ -113,6 +114,7 @@ public class TestBiomassProductReader extends ReaderTest {
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void testOpeningFile_L1C_STA() throws Exception {
         try(Product prod = testReader(input_L1C_STA.toPath())) {
 

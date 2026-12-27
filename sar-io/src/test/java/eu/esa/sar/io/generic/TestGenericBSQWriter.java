@@ -15,6 +15,7 @@
  */
 package eu.esa.sar.io.generic;
 
+import com.bc.ceres.annotation.STTM;
 import com.bc.ceres.core.ProgressMonitor;
 import org.esa.snap.core.dataio.ProductWriter;
 import org.esa.snap.core.datamodel.Band;
@@ -52,6 +53,7 @@ public class TestGenericBSQWriter {
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void interleavedTilesLandBandSequential() throws Exception {
         final Product product = new Product("p", "t", W, H);
         AbstractMetadata.addAbstractedMetadataHeader(product.getMetadataRoot());

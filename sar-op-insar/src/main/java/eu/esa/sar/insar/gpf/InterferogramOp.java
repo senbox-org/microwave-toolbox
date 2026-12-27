@@ -938,6 +938,10 @@ public class InterferogramOp extends Operator {
         final boolean refPhaseRequested = subtractFlatEarthPhase || subtractTopographicPhase;
         if (refPhaseRequested) {
             setupGSLCReferencePhase();
+        } else {
+            // The carrier-model difference is not a reference phase: carrier-free TOPS legs leave it in
+            // the conjugate product whatever is subtracted, so it is removed from the raw product too.
+            discoverGslcCarrierModelBands();
         }
         gslcRemoveRefPhase = refPhaseRequested && !stackFlattened;
         if (refPhaseRequested && stackFlattened) {
@@ -957,6 +961,50 @@ public class InterferogramOp extends Operator {
     static boolean isGslcStackFlattened(final Product product) {
         final MetadataElement absRoot = AbstractMetadata.getAbstractedMetadata(product);
         final boolean refFlattened = readGslcFlattenedStamp(absRoot);
+        final java.util.List<String> mismatched = mismatchedGslcLegs(product, "gslc_output_flattened", refFlattened);
+        if (!mismatched.isEmpty()) {
+            throw new OperatorException("GSLC interferogram: the stack mixes phase-flattened and natural-phase "
+                    + "legs (reference gslc_output_flattened=" + refFlattened + ", secondaries " + mismatched
+                    + " differ). Their conjugate product is meaningless. Geocode all products with the same "
+                    + "'Output phase-flattened complex data' setting.");
+        }
+        return refFlattened;
+    }
+
+    private static boolean readGslcFlattenedStamp(final MetadataElement abs) {
+        return readGslcStamp(abs, "gslc_output_flattened");
+    }
+
+    private static boolean readGslcStamp(final MetadataElement abs, final String stamp) {
+        if (abs == null) {
+            return false;
+        }
+        final String s = abs.getAttributeString(stamp, null);
+        return s != null && Boolean.parseBoolean(s.trim());
+    }
+
+    /**
+     * Whether every leg of a GSLC stack was written with its native TOPS azimuth carrier, from the
+     * {@code gslc_azimuth_carrier} stamps. A missing stamp or {@code "none"} (non-TOPS sensor) is not
+     * "restored".
+     *
+     * @throws OperatorException if the stack mixes carrier-restored and carrier-free legs
+     */
+    static boolean isGslcStackCarrierRestored(final Product product) {
+        final boolean refRestored = readGslcStamp(AbstractMetadata.getAbstractedMetadata(product), "gslc_azimuth_carrier");
+        final java.util.List<String> mismatched = mismatchedGslcLegs(product, "gslc_azimuth_carrier", refRestored);
+        if (!mismatched.isEmpty()) {
+            throw new OperatorException("GSLC interferogram: the stack mixes carrier-restored and carrier-free "
+                    + "legs (reference gslc_azimuth_carrier=" + refRestored + ", secondaries " + mismatched
+                    + " differ). Their conjugate product keeps a whole azimuth carrier. Geocode all products "
+                    + "with the same 'Restore TOPS azimuth carrier' setting.");
+        }
+        return refRestored;
+    }
+
+    /** Names of the secondaries whose boolean {@code stamp} differs from {@code expected}. */
+    private static java.util.List<String> mismatchedGslcLegs(final Product product, final String stamp,
+                                                             final boolean expected) {
         final java.util.List<String> mismatched = new ArrayList<>();
         final MetadataElement root = product.getMetadataRoot();
         MetadataElement secRoot = root.getElement(AbstractMetadata.SECONDARY_METADATA_ROOT);
@@ -968,26 +1016,12 @@ public class InterferogramOp extends Operator {
                 if (AbstractMetadata.ORIGINAL_PRODUCT_METADATA.equals(secAbs.getName())) {
                     continue;
                 }
-                if (readGslcFlattenedStamp(secAbs) != refFlattened) {
+                if (readGslcStamp(secAbs, stamp) != expected) {
                     mismatched.add(secAbs.getName());
                 }
             }
         }
-        if (!mismatched.isEmpty()) {
-            throw new OperatorException("GSLC interferogram: the stack mixes phase-flattened and natural-phase "
-                    + "legs (reference gslc_output_flattened=" + refFlattened + ", secondaries " + mismatched
-                    + " differ). Their conjugate product is meaningless. Geocode all products with the same "
-                    + "'Output phase-flattened complex data' setting.");
-        }
-        return refFlattened;
-    }
-
-    private static boolean readGslcFlattenedStamp(final MetadataElement abs) {
-        if (abs == null) {
-            return false;
-        }
-        final String s = abs.getAttributeString("gslc_output_flattened", null);
-        return s != null && Boolean.parseBoolean(s.trim());
+        return mismatched;
     }
 
     /**
@@ -1100,6 +1134,14 @@ public class InterferogramOp extends Operator {
             SystemUtils.LOG.info("GSLC carrier-difference: stripmap stack (no TOPS burst "
                     + "annotation) — model subtraction not applicable; any azimuthCarrierPhase "
                     + "bands are informational only.");
+            return;
+        }
+
+        // Legs written with their native carrier (GSLCGeocodingOp outputAzimuthCarrier=true) hold no
+        // exp(+j*m): ref*conj(sec) is already right and subtracting the difference would inject it.
+        if (isGslcStackCarrierRestored(sourceProduct)) {
+            SystemUtils.LOG.info("GSLC carrier-difference: the legs carry their native azimuth carrier "
+                    + "(gslc_azimuth_carrier=true) - nothing to subtract.");
             return;
         }
 

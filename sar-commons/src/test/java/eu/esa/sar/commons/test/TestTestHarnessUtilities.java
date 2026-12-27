@@ -15,6 +15,7 @@
  */
 package eu.esa.sar.commons.test;
 
+import com.bc.ceres.annotation.STTM;
 import eu.esa.sar.commons.test.SyntheticReaderPlugIn.Mode;
 import org.esa.snap.core.dataio.ProductIOPlugInManager;
 import org.esa.snap.core.datamodel.Band;
@@ -63,6 +64,7 @@ public class TestTestHarnessUtilities {
     // KnownDefect
 
     @Test
+    @STTM("SNAP-4412")
     public void knownDefectPassesWhileDefectReproduces() {
         KnownDefect.expectFailure("T1", () -> {
             throw new AssertionError("still broken");
@@ -70,6 +72,7 @@ public class TestTestHarnessUtilities {
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void knownDefectFailsOnceFixed() {
         try {
             KnownDefect.expectFailure("T1", () -> { });
@@ -83,6 +86,7 @@ public class TestTestHarnessUtilities {
     // TestData
 
     @Test
+    @STTM("SNAP-4412")
     public void checkAvailableSkipsWhenNotStrict() throws Exception {
         setStrict(false);
         assertFalse(TestData.checkAvailable(new File(tmp.getRoot(), "missing.zip")));
@@ -90,6 +94,7 @@ public class TestTestHarnessUtilities {
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void checkAvailableFailsWhenStrict() {
         setStrict(true);
         try {
@@ -115,6 +120,7 @@ public class TestTestHarnessUtilities {
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void pixelExpectationsMatch() throws Exception {
         final PixelExpectations exp = PixelExpectations.fromFile(writeExpectations(
                 "{\"data\":[[0,0," + SyntheticReaderPlugIn.value(0, 0) + "],[12,7," + SyntheticReaderPlugIn.value(12, 7) + "]]}"));
@@ -127,6 +133,7 @@ public class TestTestHarnessUtilities {
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void pixelExpectationsReportMismatch() throws Exception {
         final PixelExpectations exp = PixelExpectations.fromFile(writeExpectations("{\"data\":[[3,4,-1]]}"));
         final Product product = syntheticProduct();
@@ -143,6 +150,7 @@ public class TestTestHarnessUtilities {
     // ProductValidator.validateBandData
 
     @Test
+    @STTM("SNAP-4412")
     public void validateBandDataAcceptsRealData() throws Exception {
         final Product product = syntheticProduct();
         try {
@@ -153,6 +161,7 @@ public class TestTestHarnessUtilities {
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void validateBandDataRejectsAllZeroBand() throws Exception {
         final Product product = new Product("p", "t", 40, 30);
         final Band band = product.addBand("zeros", ProductData.TYPE_FLOAT32);
@@ -166,6 +175,7 @@ public class TestTestHarnessUtilities {
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void validateBandDataAllowsZeroMask() throws Exception {
         final Product product = new Product("p", "t", 40, 30);
         final Band band = product.addBand("layover_mask", ProductData.TYPE_INT8);
@@ -174,6 +184,7 @@ public class TestTestHarnessUtilities {
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void validateBandDataChecksVirtualBands() throws Exception {
         final Product product = syntheticProduct();
         try {
@@ -190,6 +201,7 @@ public class TestTestHarnessUtilities {
     // TruncatedProduct
 
     @Test
+    @STTM("SNAP-4412")
     public void truncatedProductMirrorsAndTruncates() throws Exception {
         final Path root = tmp.newFolder("product").toPath();
         Files.createDirectories(root.resolve("measurement"));
@@ -212,6 +224,7 @@ public class TestTestHarnessUtilities {
     // PluginSelection
 
     @Test
+    @STTM("SNAP-4412")
     public void pluginSelectionFindsRegisteredReader() throws Exception {
         final SyntheticReaderPlugIn plugIn = new SyntheticReaderPlugIn(Mode.CORRECT);
         final ProductIOPlugInManager manager = ProductIOPlugInManager.getInstance();
@@ -226,6 +239,7 @@ public class TestTestHarnessUtilities {
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void pluginSelectionReportsAmbiguity() {
         final SyntheticReaderPlugIn a = new SyntheticReaderPlugIn(Mode.CORRECT);
         final SyntheticReaderPlugIn b = new SyntheticReaderPlugIn(Mode.SWALLOW_ERRORS) {
@@ -245,6 +259,7 @@ public class TestTestHarnessUtilities {
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void detachedTiffDataOpensButFailsOnTrailingStrips() throws Exception {
         final Path dir = tmp.newFolder("tiffproduct").toPath();
         final java.awt.image.BufferedImage img =

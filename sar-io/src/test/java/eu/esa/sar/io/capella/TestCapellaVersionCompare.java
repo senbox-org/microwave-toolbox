@@ -15,6 +15,7 @@
  */
 package eu.esa.sar.io.capella;
 
+import com.bc.ceres.annotation.STTM;
 import org.junit.Test;
 
 import static org.junit.Assert.assertFalse;
@@ -24,6 +25,7 @@ import static org.junit.Assert.assertTrue;
 public class TestCapellaVersionCompare {
 
     @Test
+    @STTM("SNAP-4412")
     public void comparesNumerically() {
         assertTrue(CapellaProductDirectory.isVersionBefore("1.6.19", 1, 6, 20));
         assertTrue(CapellaProductDirectory.isVersionBefore("1.5", 1, 6, 20));
@@ -34,6 +36,7 @@ public class TestCapellaVersionCompare {
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void missingOrUnparsableVersionIsNotBefore() {
         assertFalse(CapellaProductDirectory.isVersionBefore(null, 1, 6, 20));
         assertFalse(CapellaProductDirectory.isVersionBefore("", 1, 6, 20));

@@ -229,7 +229,10 @@ public class StriXGRDProductDirectory extends XMLProductDirectory {
                     }
                 } else {
                     ImageInputStream imgStream = null;
-                    final Dimension bandDimensions = new Dimension(width, height);
+                    // the TIFF's own size: the "_warp" images are resampled to a map, the XML gives the size before that
+                    bandProduct = geoTiffPlugIn.createReaderInstance().readProductNodes(productDir.getFile(imgPath), null);
+                    final Dimension bandDimensions = new Dimension(bandProduct.getSceneRasterWidth(),
+                            bandProduct.getSceneRasterHeight());
                     final InputStream inStream = getInputStream(imgPath);
                     if (inStream.available() > 0) {
                         imgStream = checkImageExtent(ImageIOFile.createImageInputStream(inStream, bandDimensions), imgPath);
@@ -241,9 +244,6 @@ public class StriXGRDProductDirectory extends XMLProductDirectory {
                         final ImageIOFile img = new ImageIOFile(name, imgStream, GeoTiffUtils.getTiffIIOReader(imgStream),
                                 1, 1, ProductData.TYPE_UINT16, productInputFile);
                         bandImageFileMap.put(img.getName(), img);
-
-                        ProductReader reader = geoTiffPlugIn.createReaderInstance();
-                        bandProduct = reader.readProductNodes(productDir.getFile(imgPath), null);
                     }
                 }
             } catch (Exception e) {
@@ -304,7 +304,8 @@ public class StriXGRDProductDirectory extends XMLProductDirectory {
                         bandName = "Amplitude";
                         bandName += '_' + suffix;
                         // the GRD GeoTIFFs are uint16, as the unzipped path's band copied from the GeoTIFF product
-                        final Band band = new Band(bandName, ProductData.TYPE_UINT16, width, height);
+                        final Band band = new Band(bandName, ProductData.TYPE_UINT16,
+                                bandProduct.getSceneRasterWidth(), bandProduct.getSceneRasterHeight());
                         band.setUnit(Unit.AMPLITUDE);
                         band.setNoDataValueUsed(true);
                         band.setNoDataValue(0);

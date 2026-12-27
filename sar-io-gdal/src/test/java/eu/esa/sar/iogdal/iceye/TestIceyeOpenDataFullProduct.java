@@ -46,12 +46,8 @@ import static org.junit.Assume.assumeTrue;
  * the products have not been synced. The committed windows in
  * {@link TestIceyeOpenDataCOGReader} cover everything else.
  * <p>
- * Note what is deliberately not asserted: overviews on the full SLC. SNAP's own
- * GDAL multi-level source cannot build any pyramid level above 0 for a raster
- * 114636 samples wide - it exhausts the heap in
- * {@code AbstractMosaicSubsetMultiLevelSource.buildMosaicOp} - and that is true
- * with or without this reader's transpose. The GRD covers the transpose across
- * a real, working pyramid instead.
+ * The overviews of the full SLC and the time per tile are covered by
+ * {@link TestGDALTileImages}.
  *
  * @author Luis Veci
  */

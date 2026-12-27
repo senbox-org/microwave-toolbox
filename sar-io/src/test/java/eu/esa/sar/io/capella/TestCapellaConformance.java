@@ -15,6 +15,7 @@
  */
 package eu.esa.sar.io.capella;
 
+import com.bc.ceres.annotation.STTM;
 import com.bc.ceres.test.LongTestRunner;
 import eu.esa.sar.commons.io.GeoTiffCacheSupport;
 import eu.esa.sar.commons.test.PixelExpectations;
@@ -54,6 +55,7 @@ public class TestCapellaConformance {
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void slcPixelsMatchIndependentDecode() throws Exception {
         final PixelExpectations expected = PixelExpectations.fromResource(getClass(), "capella_sm_slc_pixels.json");
         final Product product = ReaderConformance.open(plugIn, SLC_TIF, null);
@@ -65,16 +67,19 @@ public class TestCapellaConformance {
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void regionSubset() throws Exception {
         ReaderConformance.assertRegionSubset(plugIn, SLC_TIF, REGION, SLC_BANDS);
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void subSampling() throws Exception {
         ReaderConformance.assertSubSampling(plugIn, SLC_TIF, REGION, 3, SLC_BANDS);
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void directReadMatchesImage() throws Exception {
         final Product product = ReaderConformance.open(plugIn, SLC_TIF, null);
         try {
@@ -86,11 +91,13 @@ public class TestCapellaConformance {
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void concurrentReads() throws Exception {
         ReaderConformance.assertConcurrentReadsConsistent(plugIn, SLC_TIF, 8, 256, 16, SLC_BANDS);
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void cacheParity() throws Exception {
         ReaderConformance.assertCacheParity(plugIn, SLC_TIF, new ReaderConformance.CacheSwitch() {
             @Override
@@ -106,11 +113,36 @@ public class TestCapellaConformance {
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void truncatedImageRaises() throws Exception {
         try (TruncatedProduct truncated = TruncatedProduct.create(SLC_FOLDER.toPath(), Paths.get("target"), 0.5,
                 SLC_TIF.toPath())) {
             final Path input = truncated.resolve(SLC_TIF.toPath());
             ReaderConformance.assertTruncatedDataFails(plugIn, input.toFile(), SLC_BANDS);
+        }
+    }
+
+    /** Two stepped reads of the same rectangle with different steps: the tile cache returned the first for both. */
+    @Test
+    @STTM("SNAP-4412")
+    public void steppedReadsAreNotMixedUp() throws Exception {
+        final Product product = ReaderConformance.open(plugIn, SLC_TIF, null);
+        try {
+            final org.esa.snap.core.datamodel.Band band = product.getBand("i_HH");
+            final CapellaProductReader reader = (CapellaProductReader) product.getProductReader();
+            final int n = 32;
+            for (int step : new int[]{2, 3}) {
+                final float[] stepped = new float[n];
+                reader.readBandRasterDataImpl(600 * step, 900 * step, n * step, step, step, step, band, 600, 900, n, 1,
+                        org.esa.snap.core.datamodel.ProductData.createInstance(stepped),
+                        com.bc.ceres.core.ProgressMonitor.NULL);
+                final double[] full = ReaderConformance.read(band, new Rectangle(600 * step, 900 * step, n * step, 1));
+                for (int i = 0; i < n; i++) {
+                    org.junit.Assert.assertEquals("step " + step + " pixel " + i, full[i * step], stepped[i], 1e-6);
+                }
+            }
+        } finally {
+            product.dispose();
         }
     }
 }

@@ -15,6 +15,7 @@
  */
 package eu.esa.sar.iogdal.conformance;
 
+import com.bc.ceres.annotation.STTM;
 import eu.esa.sar.iogdal.eos4.EOS4CogProductReaderPlugIn;
 import eu.esa.sar.iogdal.iceye.IceyeCOGReaderPlugIn;
 import org.esa.snap.core.dataio.DecodeQualification;
@@ -55,6 +56,7 @@ public class TestPluginQualification {
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void iceyeCogSidecarNeedsItsTif() throws Exception {
         final IceyeCOGReaderPlugIn plugIn = new IceyeCOGReaderPlugIn();
         final File h5Delivery = tmp.newFolder("h5");
@@ -69,9 +71,11 @@ public class TestPluginQualification {
     }
 
     @Test
-    public void eos04ZipIsNotARisat1Zip() throws Exception {
+    @STTM("SNAP-4412")
+    public void eos04ZipIsDeclined() throws Exception {
+        // the reader needs the unzipped folder: it claimed the zip and then failed to open it
         final EOS4CogProductReaderPlugIn plugIn = new EOS4CogProductReaderPlugIn();
         assertEquals(DecodeQualification.UNABLE, plugIn.getDecodeQualification(bandMetaZip("risat1.zip", "RISAT-1")));
-        assertEquals(DecodeQualification.INTENDED, plugIn.getDecodeQualification(bandMetaZip("eos04.zip", "EOS-04")));
+        assertEquals(DecodeQualification.UNABLE, plugIn.getDecodeQualification(bandMetaZip("eos04.zip", "EOS-04")));
     }
 }

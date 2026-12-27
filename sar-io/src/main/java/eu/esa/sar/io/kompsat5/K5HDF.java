@@ -889,25 +889,7 @@ public class K5HDF implements K5Format {
     }
 
     private MetadataElement getBandElement() {
-        final MetadataElement originalProductMetadata = AbstractMetadata.getOriginalProductMetadata(product);
-        final MetadataElement auxElem = originalProductMetadata.getElement("Auxiliary");
-        final MetadataElement rootElem = auxElem.getElement("Root");
-        final MetadataElement subSwathElem = rootElem.getElement("SubSwaths").getElement("SubSwath");
-        final MetadataElement sbiElem = subSwathElem.getElement("SBI");
-        final MetadataElement mbiElem = rootElem.getElement("MBI");
-
-        if (sbiElem == null && mbiElem == null) {
-            //
-        }
-
-        MetadataElement bandElem;
-        if (rootElem.getAttributeString("AcquisitionMode").equals("WIDE SWATH")
-                && (rootElem.getAttributeString("ProductType").contains("GEC") || rootElem.getAttributeString("ProductType").contains("GTC"))) {
-            bandElem = rootElem.getElement("MBI");
-        } else {
-            bandElem = subSwathElem.getElement("SBI");
-        }
-        return bandElem;
+        return K5Format.getBandElement(product);
     }
 
     private static void addGeocodingFromMetadata(final Product product, final MetadataElement bandElem) {

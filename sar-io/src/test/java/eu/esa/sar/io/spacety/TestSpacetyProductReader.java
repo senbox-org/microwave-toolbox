@@ -16,6 +16,7 @@
 package eu.esa.sar.io.spacety;
 
 
+import com.bc.ceres.annotation.STTM;
 import eu.esa.sar.commons.test.TestData;
 import eu.esa.sar.commons.test.ProductValidator;
 import eu.esa.sar.commons.test.ReaderTest;
@@ -211,6 +212,7 @@ public class TestSpacetyProductReader extends ReaderTest {
 
     /** Sub-sampled SLC and L2 reads return the same pixels as the full-resolution read (review X2). */
     @Test
+    @STTM("SNAP-4412")
     public void testSteppedReads() throws Exception {
         for (File input : new File[]{slc_sm1, slc_sp1_zip, l2_sm_zip}) {
             final Product prod = testReader(input.toPath());

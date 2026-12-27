@@ -15,6 +15,7 @@
  */
 package eu.esa.sar.iogdal.cosmo;
 
+import com.bc.ceres.annotation.STTM;
 import org.esa.snap.core.datamodel.MetadataElement;
 import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import org.junit.Test;
@@ -25,6 +26,7 @@ import static org.junit.Assert.assertEquals;
 public class TestCosmoSkymedGDALAttributes {
 
     @Test
+    @STTM("SNAP-4412")
     public void presentMissingAndMalformedAttributes() {
         final MetadataElement elem = new MetadataElement("attribs");
         elem.setAttributeString("Orbit Number", " 1234 ");
@@ -39,12 +41,14 @@ public class TestCosmoSkymedGDALAttributes {
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void noMetadataSurvivesUnitConversion() {
         assertEquals(AbstractMetadata.NO_METADATA, CosmoSkymedGDALProductDirectory.perMillion(AbstractMetadata.NO_METADATA), 0);
         assertEquals(3.0, CosmoSkymedGDALProductDirectory.perMillion(3e6), 0);
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void requiredAttributeRaises() throws Exception {
         final MetadataElement elem = new MetadataElement("attribs");
         elem.setAttributeString("Rescaling Factor", "2.5");

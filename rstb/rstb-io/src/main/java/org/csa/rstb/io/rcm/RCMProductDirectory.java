@@ -136,7 +136,7 @@ public class RCMProductDirectory extends XMLProductDirectory {
     }
 
     @Override
-    protected void addBands(final Product product) {
+    protected void addBands(final Product product) throws IOException {
 
         final MetadataElement absRoot = AbstractMetadata.getAbstractedMetadata(product);
         final int width = absRoot.getAttributeInt(AbstractMetadata.num_samples_per_line);
@@ -151,22 +151,18 @@ public class RCMProductDirectory extends XMLProductDirectory {
                 final String name = getImageName(img);
 
                 for (int i = 0; i < img.getNumImages(); ++i) {
-                    try {
-                        if (name.contains("_hh")) {
-                            addBand(product, img, width, height, "HH");
-                        } else if (name.contains("_hv")) {
-                            addBand(product, img, width, height, "HV");
-                        } else if (name.contains("_vv")) {
-                            addBand(product, img, width, height, "VV");
-                        } else if (name.contains("_vh")) {
-                            addBand(product, img, width, height, "VH");
-                        } else if (name.contains("_ch")) {
-                            addBand(product, img, width, height, "RCH");
-                        } else if (name.contains("_cv")) {
-                            addBand(product, img, width, height, "RCV");
-                        }
-                    } catch (IOException e) {
-                        SystemUtils.LOG.severe("Unable to read band " + name +" "+ e);
+                    if (name.contains("_hh")) {
+                        addBand(product, img, width, height, "HH");
+                    } else if (name.contains("_hv")) {
+                        addBand(product, img, width, height, "HV");
+                    } else if (name.contains("_vv")) {
+                        addBand(product, img, width, height, "VV");
+                    } else if (name.contains("_vh")) {
+                        addBand(product, img, width, height, "VH");
+                    } else if (name.contains("_ch")) {
+                        addBand(product, img, width, height, "RCH");
+                    } else if (name.contains("_cv")) {
+                        addBand(product, img, width, height, "RCV");
                     }
                 }
             }
@@ -190,24 +186,20 @@ public class RCMProductDirectory extends XMLProductDirectory {
         }
     }
 
-    private void addC2Bands(final Product product, final int width, final int height) {
+    private void addC2Bands(final Product product, final int width, final int height) throws IOException {
 
         final ImageIOFile imgCH = getImageFile("_ch");
         final ImageIOFile imgCX = getImageFile("_xc");
         final ImageIOFile imgCV = getImageFile("_cv");
 
         if(imgCH == null || imgCX == null || imgCV == null) {
-            SystemUtils.LOG.severe("Unable to read some band of this MLC product");
-            return;
+            throw new IOException("RCM MLC product " + product.getName() + " is incomplete: no " +
+                    (imgCH == null ? "CH" : imgCX == null ? "XC" : "CV") + " image in its imagery folder");
         }
-        try {
-            addBand(product, "C11", width, height, imgCH, 0, Unit.INTENSITY);
-            addBand(product, "C12_real", width, height, imgCX, 0, Unit.REAL);
-            addBand(product, "C12_imag", width, height, imgCX, 1, Unit.IMAGINARY);
-            addBand(product, "C22", width, height, imgCV, 0, Unit.INTENSITY);
-        } catch (IOException e) {
-            SystemUtils.LOG.severe("Unable to read some band of this MLC product " + e);
-        }
+        addBand(product, "C11", width, height, imgCH, 0, Unit.INTENSITY);
+        addBand(product, "C12_real", width, height, imgCX, 0, Unit.REAL);
+        addBand(product, "C12_imag", width, height, imgCX, 1, Unit.IMAGINARY);
+        addBand(product, "C22", width, height, imgCV, 0, Unit.INTENSITY);
     }
 
     private ImageIOFile getImageFile(final String pol) {
@@ -248,30 +240,42 @@ public class RCMProductDirectory extends XMLProductDirectory {
                          final ImageIOFile img, final int bandIndex, final String unit) throws IOException {
         File bandFile = getFile(img.getName());
         ProductReader reader = geotiffPlugIn.createReaderInstance();
-        Product bandProduct = reader.readProductNodes(bandFile, null);
-        if (bandProduct != null) {
-            bandProducts.add(bandProduct);
-            Band srcBand = bandProduct.getBandAt(bandIndex);
-            if (product.containsBand(name)) {
-                name += "2";
-            }
-            if (product.containsBand(name)) {
-                // ScanSAR SLC products deliver one image per burst (imagery/<id>_<pol>_<burst>.tif). Unchecked on
-                // purpose: addBands() logs and skips IOExceptions, which would leave a half-built product.
-                throw new UnsupportedOperationException("RCM product " + product.getName() +
-                        " has more than two images for band " + name.substring(0, name.length() - 1) +
-                        ": burst-mode (ScanSAR) SLC products are not supported");
-            }
-            Band band = new Band(name, srcBand.getDataType(), w, h);
-            band.setNoDataValue(0);
-            band.setNoDataValueUsed(true);
-            band.setUnit(unit);
-            band.setSourceImage(srcBand.getSourceImage());
-            product.addBand(band);
-
-            return band;
+        // an unreadable image raises: it was logged and the product opened without the band
+        final Product bandProduct;
+        try {
+            bandProduct = reader.readProductNodes(bandFile, null);
+        } catch (IOException | RuntimeException e) {
+            reader.close();
+            throw new IOException("RCM: unable to read " + img.getName() + " of " + product.getName() + ": "
+                    + e.getMessage(), e);
         }
-        return null;
+        if (bandProduct == null) {
+            reader.close();
+            throw new IOException("RCM: unable to read " + img.getName() + " of " + product.getName());
+        }
+        bandProducts.add(bandProduct);
+        if (bandIndex >= bandProduct.getNumBands()) {
+            throw new IOException("RCM: " + img.getName() + " of " + product.getName() + " has "
+                    + bandProduct.getNumBands() + " band(s), expected at least " + (bandIndex + 1));
+        }
+        Band srcBand = bandProduct.getBandAt(bandIndex);
+        if (product.containsBand(name)) {
+            name += "2";
+        }
+        if (product.containsBand(name)) {
+            // ScanSAR SLC products deliver one image per burst (imagery/<id>_<pol>_<burst>.tif)
+            throw new UnsupportedOperationException("RCM product " + product.getName() +
+                    " has more than two images for band " + name.substring(0, name.length() - 1) +
+                    ": burst-mode (ScanSAR) SLC products are not supported");
+        }
+        Band band = new Band(name, srcBand.getDataType(), w, h);
+        band.setNoDataValue(0);
+        band.setNoDataValueUsed(true);
+        band.setUnit(unit);
+        band.setSourceImage(srcBand.getSourceImage());
+        product.addBand(band);
+
+        return band;
     }
 
     @Override

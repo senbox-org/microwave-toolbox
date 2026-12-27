@@ -106,15 +106,27 @@ public final class TiffDataExtent {
             final long readLimit = known > 0 ? Math.min(seekLimit, known) : seekLimit;
             long end = 0;
             for (int n = 0; ifd != 0 && n < MAX_IFDS; n++) {
-                if (ifd > seekLimit) {
+                if (ifd > seekLimit || (n > 0 && (ifd < 0 || known > 0 && ifd >= known))) {
                     break; // later IFDs (e.g. overviews at the end) unchecked; the data end found so far stands
                 }
                 stream.seek(ifd);
-                final long entries = big ? stream.readLong() : stream.readUnsignedShort();
+                final long entries;
+                try {
+                    entries = big ? stream.readLong() : stream.readUnsignedShort();
+                } catch (java.io.EOFException e) {
+                    if (n > 0) {
+                        break; // a stray next-IFD offset, as below, on a stream that does not know its length
+                    }
+                    throw e;
+                }
                 if (entries < 0 || entries > MAX_ENTRIES) {
+                    if (n > 0) {
+                        break; // a stray next-IFD offset does not touch the image: its data end stands
+                    }
                     return 0; // corrupt: a 2^63 BigTIFF count looped for ever
                 }
                 long[] offsets = null, counts = null;
+                final Layout layout = new Layout();
                 try {
                     for (long e = 0; e < entries; e++) {
                         final long entryPos = ifd + (big ? 8 : 2) + e * (big ? 20 : 12);
@@ -124,17 +136,29 @@ public final class TiffDataExtent {
                             offsets = readValues(stream, big, readLimit, known);
                         } else if (tag == 279 || tag == 325) {
                             counts = readValues(stream, big, readLimit, known);
+                        } else if (Layout.isTag(tag)) {
+                            layout.set(tag, readValues(stream, big, readLimit, known));
                         }
                     }
                 } catch (BeyondSeekLimit e) {
                     break; // as above
+                } catch (java.io.EOFException e) {
+                    if (n > 0) {
+                        break; // an unreadable later IFD, as above
+                    }
+                    throw e;
                 }
                 stream.seek(ifd + (big ? 8 : 2) + entries * (big ? 20 : 12));
-                final long next = big ? stream.readLong() : stream.readUnsignedInt();
+                long next;
+                try {
+                    next = big ? stream.readLong() : stream.readUnsignedInt();
+                } catch (java.io.EOFException e) {
+                    next = 0; // the last IFD ends the file without its terminating offset
+                }
                 if (offsets != null && counts != null) {
                     for (int i = 0; i < Math.min(offsets.length, counts.length); i++) {
                         if (counts[i] > 0) {
-                            end = Math.max(end, offsets[i] + counts[i]);
+                            end = Math.max(end, offsets[i] + Math.min(counts[i], layout.bytesNeeded(i)));
                         }
                     }
                 }
@@ -144,6 +168,55 @@ public final class TiffDataExtent {
         } finally {
             stream.setByteOrder(order);
             stream.seek(pos);
+        }
+    }
+
+    /**
+     * How many bytes the rows of a strip or tile take when the data is not compressed. Some writers round StripByteCounts
+     * up (whole last strip, page padding): such a file ends before offset + count with every pixel present.
+     */
+    private static final class Layout {
+        private long width, height, samples = 1, bits = 1, compression = 1, planar = 1;
+        private long rowsPerStrip = Long.MAX_VALUE, tileWidth, tileHeight;
+
+        static boolean isTag(final int tag) {
+            return tag == 256 || tag == 257 || tag == 258 || tag == 259 || tag == 277 || tag == 278 || tag == 284
+                    || tag == 322 || tag == 323;
+        }
+
+        void set(final int tag, final long[] values) {
+            if (values == null) {
+                return;
+            }
+            final long v = values[0];
+            switch (tag) {
+                case 256: width = v; break;
+                case 257: height = v; break;
+                case 258: bits = java.util.Arrays.stream(values).max().getAsLong(); break;
+                case 259: compression = v; break;
+                case 277: samples = v; break;
+                case 278: rowsPerStrip = v; break;
+                case 284: planar = v; break;
+                case 322: tileWidth = v; break;
+                default: tileHeight = v;
+            }
+        }
+
+        /** Long.MAX_VALUE when the count has to be taken as it is: compressed data or an unusable header. */
+        long bytesNeeded(final int index) {
+            if (compression != 1 || width <= 0 || height <= 0 || samples <= 0 || bits <= 0) {
+                return Long.MAX_VALUE;
+            }
+            final boolean tiled = tileWidth > 0 && tileHeight > 0;
+            final long rows = tiled ? tileHeight : Math.min(rowsPerStrip, height);
+            if (rows <= 0) {
+                return Long.MAX_VALUE;
+            }
+            final long across = tiled ? (width + tileWidth - 1) / tileWidth : 1;
+            final long perPlane = across * ((height + rows - 1) / rows);
+            final long firstRow = index % perPlane / across * rows;
+            final long bitsPerRow = (tiled ? tileWidth : width) * bits * (planar == 2 ? 1 : samples);
+            return (bitsPerRow + 7) / 8 * Math.min(rows, height - firstRow);
         }
     }
 

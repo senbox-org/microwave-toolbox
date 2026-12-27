@@ -15,6 +15,7 @@
  */
 package eu.esa.sar.io.sentinel1;
 
+import com.bc.ceres.annotation.STTM;
 import org.esa.snap.core.datamodel.Band;
 import org.esa.snap.core.datamodel.Product;
 import org.esa.snap.core.datamodel.ProductData;
@@ -94,16 +95,19 @@ public class TestSentinel1ETADSwathIndex {
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void everyEwSwathReadsItsOwnLayer() throws Exception {
         readBands("EW");
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void iwSwathsStillRead() throws Exception {
         readBands("IW");
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void missingModeDoesNotThrow() throws Exception {
         readBands(null);
     }

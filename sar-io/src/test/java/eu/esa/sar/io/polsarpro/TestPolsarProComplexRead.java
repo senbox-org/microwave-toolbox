@@ -15,6 +15,7 @@
  */
 package eu.esa.sar.io.polsarpro;
 
+import com.bc.ceres.annotation.STTM;
 import com.bc.ceres.core.ProgressMonitor;
 import org.esa.snap.core.datamodel.Band;
 import org.esa.snap.core.datamodel.Product;
@@ -87,6 +88,7 @@ public class TestPolsarProComplexRead {
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void imaginaryBandHoldsImaginaryParts() throws Exception {
         final Product p = open();
         try {
@@ -109,6 +111,7 @@ public class TestPolsarProComplexRead {
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void columnSubSamplingStepsThroughPixels() throws Exception {
         final Product p = open();
         try {
@@ -118,5 +121,16 @@ public class TestPolsarProComplexRead {
         } finally {
             p.dispose();
         }
+    }
+
+    @Test
+    @STTM("SNAP-4412")
+    public void disposingReleasesTheComplexFiles() throws Exception {
+        final Product p = open();
+        final File file = new File(p.getFileLocation().getParentFile(), "s11.bin");
+        read(p, band(p, "real"), 0, 0, W, H, 1);
+        p.dispose();
+        Files.delete(file.toPath()); // an open handle blocks the delete on Windows
+        org.junit.Assert.assertFalse(file.exists());
     }
 }

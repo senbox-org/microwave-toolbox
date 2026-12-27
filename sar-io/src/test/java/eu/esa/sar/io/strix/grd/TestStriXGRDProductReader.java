@@ -2,6 +2,7 @@
 package eu.esa.sar.io.strix.grd;
 
 
+import com.bc.ceres.annotation.STTM;
 import eu.esa.sar.commons.test.TestData;
 import eu.esa.sar.commons.test.MetadataValidator;
 import eu.esa.sar.commons.test.ProductValidator;
@@ -64,6 +65,7 @@ public class TestStriXGRDProductReader extends ReaderTest {
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void smGrdRecordsProcessingTimeAndMapProjection() throws Exception {
         // review 3f: PROC_TIME was looked up on the wrong element; the warped GeoTIFF is EPSG:4326 on the ellipsoid
         final Product prod = testReader(inputSMGRDMeta.toPath());
@@ -118,6 +120,7 @@ public class TestStriXGRDProductReader extends ReaderTest {
      * The SL GRD folder is zipped into target/ and read back; its pixels must equal the unzipped product's.
      */
     @Test
+    @STTM("SNAP-4412")
     public void testZippedGRDReadsTheSamePixelsAsTheFolder() throws Exception {
         final java.nio.file.Path zip = java.nio.file.Paths.get("target", "strix-grd-zip-test", "PAR-20220215143910_SLGRD.zip");
         java.nio.file.Files.createDirectories(zip.getParent());

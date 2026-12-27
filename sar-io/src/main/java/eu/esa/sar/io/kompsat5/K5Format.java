@@ -17,6 +17,7 @@ package eu.esa.sar.io.kompsat5;
 
 import com.bc.ceres.core.ProgressMonitor;
 import org.esa.snap.core.datamodel.Band;
+import org.esa.snap.core.datamodel.MetadataElement;
 import org.esa.snap.core.datamodel.Product;
 import org.esa.snap.core.datamodel.ProductData;
 import org.esa.snap.core.dataop.downloadable.XMLSupport;
@@ -48,24 +49,51 @@ public interface K5Format {
     /**
      * True for the Level 1D GTC (Geocoded Terrain Corrected) product, which is orthorectified with a
      * DTM: its Ground Projection Reference Surface is "EGM96+EQPS+DTM", against "EGM96+EQPS" for the
-     * Level 1C GEC (ellipsoid corrected) product. SCS and GRD stay in radar geometry.
+     * Level 1C GEC (ellipsoid corrected) product. WTC is its wide swath form. SCS and GRD stay in radar geometry.
      */
     static boolean isTerrainCorrectedProductType(final String productType) {
-        return productType != null && productType.toUpperCase().contains("GTC");
+        if (productType == null) {
+            return false;
+        }
+        final String type = productType.toUpperCase();
+        return type.contains("GTC") || type.contains("WTC");
+    }
+
+    /** GEC / GTC, and WEC / WTC for wide swath: on a map grid. */
+    static boolean isMapProjectedProductType(final String productType) {
+        final String type = productType == null ? "" : productType.toUpperCase();
+        return type.contains("GEC") || type.contains("WEC") || isTerrainCorrectedProductType(type);
     }
 
     /**
-     * The map projection of a GEC (Level 1C, ellipsoid corrected) or GTC (Level 1D, terrain corrected)
+     * The element describing the image: the mosaic (MBI) of a map-projected wide swath product, the sub-swath's own
+     * (SBI) otherwise. The other one is taken when the expected one is missing.
+     */
+    static MetadataElement getBandElement(final Product product) {
+        final MetadataElement root = AbstractMetadata.getOriginalProductMetadata(product).getElement("Auxiliary")
+                .getElement("Root");
+        final MetadataElement subSwaths = root.getElement("SubSwaths");
+        final MetadataElement subSwath = subSwaths == null ? null : subSwaths.getElement("SubSwath");
+        final MetadataElement sbi = subSwath == null ? null : subSwath.getElement("SBI");
+        final MetadataElement mbi = root.getElement("MBI");
+        final boolean mosaic = "WIDE SWATH".equals(root.getAttributeString("AcquisitionMode", ""))
+                && isMapProjectedProductType(root.getAttributeString("ProductType", ""));
+        final MetadataElement element = mosaic ? (mbi != null ? mbi : sbi) : (sbi != null ? sbi : mbi);
+        if (element == null) {
+            throw new IllegalStateException("KOMPSAT-5: " + product.getName()
+                    + " has no image description (SBI or MBI) in its auxiliary metadata");
+        }
+        return element;
+    }
+
+    /**
+     * The map projection of a GEC / WEC (Level 1C, ellipsoid corrected) or GTC / WTC (Level 1D, terrain corrected)
      * product, which are on a map grid but get a tie-point geo-coding from this reader; {@code null}
      * for a product in radar geometry (SCS, DGM/GRD), whatever its projection annotation says.
      * Never empty for a map-grid product.
      */
     static String getMapProjectionName(final String productType, final String projectionId) {
-        if (productType == null) {
-            return null;
-        }
-        final String type = productType.trim().toUpperCase();
-        if (!(type.contains("GEC") || type.contains("GTC"))) {
+        if (!isMapProjectedProductType(productType)) {
             return null;
         }
         final String id = projectionId == null ? "" : projectionId.trim();

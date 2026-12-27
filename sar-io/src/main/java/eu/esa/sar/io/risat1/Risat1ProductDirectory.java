@@ -73,12 +73,13 @@ public class Risat1ProductDirectory extends PropertyMapProductDirectory {
     @Override
     protected void findImages(final MetadataElement newRoot) throws IOException {
         final String parentPath = getRelativePathToImageFolder();
-        findImages(parentPath + "scene_HH//", newRoot);
-        findImages(parentPath + "scene_HV//", newRoot);
-        findImages(parentPath + "scene_VV//", newRoot);
-        findImages(parentPath + "scene_VH//", newRoot);
-        findImages(parentPath + "scene_RH//", newRoot);
-        findImages(parentPath + "scene_RV//", newRoot);
+        // one slash: "scene_HH//" is found in a folder but not in a zip, which opened without any band
+        findImages(parentPath + "scene_HH/", newRoot);
+        findImages(parentPath + "scene_HV/", newRoot);
+        findImages(parentPath + "scene_VV/", newRoot);
+        findImages(parentPath + "scene_VH/", newRoot);
+        findImages(parentPath + "scene_RH/", newRoot);
+        findImages(parentPath + "scene_RV/", newRoot);
     }
 
     protected void addImageFile(final String imgPath, final MetadataElement newRoot) throws IOException {
@@ -115,12 +116,24 @@ public class Risat1ProductDirectory extends PropertyMapProductDirectory {
             }
         } else if (name.endsWith(".001") && name.contains("vdf_")) {
             final ProductReader ceosReader = ceosPlugIn.createReaderInstance();
-            Product bProduct = ceosReader.readProductNodes(new File(getBaseDir(), imgPath), null);
+            Product bProduct = ceosReader.readProductNodes(getCeosVolume(imgPath), null);
             int idx = imgPath.indexOf("scene_") + 6;
             String pol = imgPath.substring(idx, idx + 2);
             bProduct.setName(bProduct.getName() + "_" + pol);
             bandProductList.add(bProduct);
         }
+    }
+
+    /** The volume file; out of a zip together with the leader, data and null files the CEOS reader looks for beside it. */
+    private File getCeosVolume(final String imgPath) throws IOException {
+        if (!isCompressed()) {
+            return new File(getBaseDir(), imgPath);
+        }
+        final String folder = imgPath.substring(0, imgPath.lastIndexOf('/') + 1);
+        for (String name : productDir.list(folder)) {
+            productDir.getFile(folder + name);
+        }
+        return productDir.getFile(imgPath);
     }
 
     /** Also disposes the per-image band products, which hold the CEOS / GeoTIFF files open (review X6). */
@@ -229,7 +242,7 @@ public class Risat1ProductDirectory extends PropertyMapProductDirectory {
             for (int i = 0; i < img.getNumImages(); ++i) {
 
                 if (isSLC()) {
-                    boolean real = false;
+                    boolean real = true; // I first: starting with Q left no real band to pair it with
                     String bandName;
                     String unit;
                     Band lastRealBand = null;
@@ -246,6 +259,8 @@ public class Risat1ProductDirectory extends PropertyMapProductDirectory {
 
                         final Band band = new Band(bandName, img.getDataType(), width, height);
                         band.setUnit(unit);
+                        band.setNoDataValue(0);
+                        band.setNoDataValueUsed(true);
 
                         product.addBand(band);
                         bandMap.put(band, new ImageIOFile.BandInfo(band, img, i, b));
@@ -588,7 +603,7 @@ public class Risat1ProductDirectory extends PropertyMapProductDirectory {
             final String[] listing = productDir.list(parentPath);
             for(String path : listing) {
                 if(path.endsWith("_grid.txt")) {
-                    angles = readGridFile(getFile(path));
+                    angles = readGridFile(getFile(parentPath + path)); // in a zip the product may lie in a folder
                     break;
                 }
             }

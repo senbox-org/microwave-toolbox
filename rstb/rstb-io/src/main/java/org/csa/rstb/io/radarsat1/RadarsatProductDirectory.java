@@ -82,9 +82,6 @@ class RadarsatProductDirectory extends CEOSProductDirectory {
         if (histogramRec == null) {
             histogramRec = trailerFile != null ? trailerFile.getHistogramRecord() : null;
         }
-        if (histogramRec == null) { // gives the image line size: was an NPE in RadarsatImageFile
-            throw new IOException("RADARSAT-1: no histogram record in the leader or trailer file");
-        }
 
         final CeosFile[] ceosFiles = getCEOSFile(constants.getImageFilePrefix());
         final List<RadarsatImageFile> imgArray = new ArrayList<>(ceosFiles.length);

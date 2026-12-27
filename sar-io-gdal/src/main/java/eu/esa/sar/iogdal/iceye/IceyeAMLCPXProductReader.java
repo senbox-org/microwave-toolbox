@@ -17,7 +17,6 @@ import org.esa.snap.engine_utilities.datamodel.AbstractMetadata.DopplerCentroidC
 import org.esa.snap.engine_utilities.datamodel.metadata.AbstractMetadataIO;
 import org.esa.snap.engine_utilities.eo.Constants;
 import org.esa.snap.core.dataio.IllegalFileFormatException;
-import org.esa.snap.core.dataio.ProductReader;
 import org.esa.snap.core.dataio.ProductReaderPlugIn;
 import org.esa.snap.core.datamodel.Band;
 import org.esa.snap.core.datamodel.MetadataElement;
@@ -25,7 +24,6 @@ import org.esa.snap.core.datamodel.ProductData;
 import org.esa.snap.core.datamodel.ProductData.UTC;
 import org.esa.snap.core.datamodel.TiePointGrid;
 import org.esa.snap.core.util.SystemUtils;
-import org.esa.snap.dataio.gdal.reader.plugins.GTiffDriverProductReaderPlugIn;
 import org.esa.snap.engine_utilities.gpf.OperatorUtils;
 import org.esa.snap.engine_utilities.gpf.ReaderUtils;
 import org.json.simple.JSONArray;
@@ -57,8 +55,7 @@ public abstract class IceyeAMLCPXProductReader extends SARReader {
     private ImageInputStream inputStream;
     private JSONObject metadataJSON = null;
 
-    private static final GTiffDriverProductReaderPlugIn gdalReaderPlugIn = new GTiffDriverProductReaderPlugIn();
-    protected Product bandProduct = null;
+    GDALTileImages tileImages;
 
     public IceyeAMLCPXProductReader(ProductReaderPlugIn readerPlugIn) {
         super(readerPlugIn);
@@ -133,8 +130,7 @@ public abstract class IceyeAMLCPXProductReader extends SARReader {
             product.setFileLocation(inputFile);
 
             // Open via GDAL for raster data access
-            ProductReader gdalReader = gdalReaderPlugIn.createReaderInstance();
-            bandProduct = gdalReader.readProductNodes(inputFile, null);
+            tileImages = new GDALTileImages(inputFile);
 
             addMetadataToProduct(product);
             addBandsToProduct(product);
@@ -201,9 +197,9 @@ public abstract class IceyeAMLCPXProductReader extends SARReader {
 
     @Override
     public synchronized void close() throws IOException {
-        if (bandProduct != null) {
-            bandProduct.dispose();
-            bandProduct = null;
+        if (tileImages != null) {
+            tileImages.close();
+            tileImages = null;
         }
         if (inputStream != null) {
             inputStream.close();
@@ -464,14 +460,12 @@ public abstract class IceyeAMLCPXProductReader extends SARReader {
         String polarization = (String) ((JSONArray) getFromJSON(IceyeConstants.polarization)).get(0);
         String bandName = IceyeConstants.amplitude_band_prefix + polarization;
 
-        // Get the amplitude band from GDAL product
-        Band gdalBand = bandProduct.getBandAt(IceyeConstants.AMPLITUDE_BAND_INDEX);
-
-        final Band ampBand = new Band(bandName, gdalBand.getDataType(), imageWidth, imageHeight);
+        final Band ampBand = new Band(bandName, tileImages.getDataType(IceyeConstants.AMPLITUDE_BAND_INDEX),
+                imageWidth, imageHeight);
         ampBand.setUnit(Unit.AMPLITUDE);
         ampBand.setNoDataValue(0);
         ampBand.setNoDataValueUsed(true);
-        ampBand.setSourceImage(transpose(gdalBand));
+        ampBand.setSourceImage(transpose(IceyeConstants.AMPLITUDE_BAND_INDEX));
         product.addBand(ampBand);
         bandMap.put(ampBand, IceyeConstants.AMPLITUDE_BAND_INDEX);
 
@@ -487,9 +481,9 @@ public abstract class IceyeAMLCPXProductReader extends SARReader {
      * happens to look right on a square frame; on any other it is wrong in both
      * axes. See {@link IceyeTransposedMultiLevelSource}.
      */
-    MultiLevelImage transpose(final Band gdalBand) {
+    MultiLevelImage transpose(final int gdalBandIndex) {
         return new DefaultMultiLevelImage(new IceyeTransposedMultiLevelSource(
-                gdalBand.getSourceImage(), imageWidth, imageHeight, lookLeft));
+                tileImages.getImage(gdalBandIndex), imageWidth, imageHeight, lookLeft));
     }
 
     void addTiePointGridsToProduct(Product product) {

@@ -40,6 +40,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 public class PolsarProProductReader extends EnviProductReader {
 
@@ -100,7 +101,8 @@ public class PolsarProProductReader extends EnviProductReader {
         if (inputFile.isDirectory()) {
             productName = inputFile.getName();
             if (productName.equalsIgnoreCase("T3") || productName.equalsIgnoreCase("C3") ||
-                    productName.equalsIgnoreCase("T4") || productName.equalsIgnoreCase("C4")) {
+                    productName.equalsIgnoreCase("T4") || productName.equalsIgnoreCase("C4") ||
+                    productName.equalsIgnoreCase("S2")) {
                 productName = inputFile.getParentFile().getName() + '_' + productName;
             }
         } else {
@@ -149,7 +151,11 @@ public class PolsarProProductReader extends EnviProductReader {
             if (!ProductNode.isValidNodeName(bandName)) {
                 bandName = StringUtils.createValidName(bandName, null, '_');
             }
-            final Band iBand = new Band("i_"+bandName, bandType, width, height);
+            // PolSARpro's Sinclair matrix files are the polarisations: the bands get their usual names, by which the
+            // polarimetric operators find them
+            final String polarization = getS2Polarization(bandName);
+            final String nodeName = polarization == null ? bandName : polarization;
+            final Band iBand = new Band("i_"+nodeName, bandType, width, height);
             iBand.setUnit("real");
             if (dataIgnoreValue != null) {
                 iBand.setNoDataValueUsed(true);
@@ -157,7 +163,7 @@ public class PolsarProProductReader extends EnviProductReader {
             }
             product.addBand(iBand);
 
-            final Band qBand = new Band("q_"+bandName, bandType, width, height);
+            final Band qBand = new Band("q_"+nodeName, bandType, width, height);
             qBand.setUnit("imaginary");
             if (dataIgnoreValue != null) {
                 qBand.setNoDataValueUsed(true);
@@ -165,17 +171,51 @@ public class PolsarProProductReader extends EnviProductReader {
             }
             product.addBand(qBand);
 
-            ReaderUtils.createVirtualIntensityBand(product, iBand, qBand, bandName);
+            ReaderUtils.createVirtualIntensityBand(product, iBand, qBand,
+                    polarization == null ? bandName : '_' + polarization);
 
             BandInfo bandInfo = new BandInfo();
             bandInfo.isComplex = true;
             bandInfo.header = header;
-            final File bandFile = new File(inputFile.getParentFile(), bandName);
+            File bandFile = new File(inputFile.getParentFile(), bandName);
+            if (!bandFile.exists()) {
+                bandFile = new File(inputFile.getParentFile(), bandName + ".bin");
+            }
             bandInfo.inStream = new FileImageInputStream(bandFile);
             bandInfo.inStream.setByteOrder(header.getJavaByteOrder());
 
             bandInfoMap.put(iBand, bandInfo);
             bandInfoMap.put(qBand, bandInfo);
+        }
+    }
+
+    /** @return the polarisation, transmit first, of a file s11, s12, s21 or s22 (receive, transmit), or null */
+    static String getS2Polarization(final String bandName) {
+        final String name = bandName.toLowerCase();
+        final String channel = name.endsWith(".bin") ? name.substring(0, name.length() - 4) : name;
+        for (Map.Entry<String, String> entry : PolsarProProductWriter.S2_CHANNELS.entrySet()) {
+            if (entry.getValue().equals(channel)) {
+                return entry.getKey();
+            }
+        }
+        return null;
+    }
+
+    /** Data not written by SNAP has no metadata.xml: say what the S2 files are. */
+    private static void addS2Metadata(final Product product, final MetadataElement absRoot) {
+        final String[] keys = {AbstractMetadata.mds1_tx_rx_polar, AbstractMetadata.mds2_tx_rx_polar,
+                AbstractMetadata.mds3_tx_rx_polar, AbstractMetadata.mds4_tx_rx_polar};
+        if (!AbstractMetadata.isNoData(absRoot, keys[0])) {
+            return;
+        }
+        int count = 0;
+        for (String pol : new String[]{"HH", "HV", "VH", "VV"}) {
+            if (product.containsBand("i_" + pol)) {
+                AbstractMetadata.setAttribute(absRoot, keys[count++], pol);
+            }
+        }
+        if (count > 0) {
+            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.SAMPLE_TYPE, "COMPLEX");
         }
     }
 
@@ -193,9 +233,26 @@ public class PolsarProProductReader extends EnviProductReader {
         }
 
         final MetadataElement absRoot = AbstractMetadata.getAbstractedMetadata(product);
+        addS2Metadata(product, absRoot);
         absRoot.setAttributeInt(AbstractMetadata.polsarData, 1);
         // polsarpro data automatically calibrated for Radarsat2 only
         //absRoot.setAttributeInt(AbstractMetadata.abs_calibration_flag, 1);
+    }
+
+    /** Closes the complex bands' files as well; they stayed open, which on Windows blocks deleting them. */
+    @Override
+    public void close() throws IOException {
+        try {
+            for (BandInfo bandInfo : bandInfoMap.values()) {
+                if (bandInfo.inStream != null) {
+                    bandInfo.inStream.close();
+                    bandInfo.inStream = null; // shared by the i and q bands
+                }
+            }
+            bandInfoMap.clear();
+        } finally {
+            super.close();
+        }
     }
 
     protected void readBandRasterDataImpl(int sourceOffsetX, int sourceOffsetY,

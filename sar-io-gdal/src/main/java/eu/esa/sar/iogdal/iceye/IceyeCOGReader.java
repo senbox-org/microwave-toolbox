@@ -56,12 +56,6 @@ public class IceyeCOGReader extends SARReader {
         super(readerPlugIn);
     }
 
-    /** The subset definition is passed to the delegate reader, which applies it (review X1). */
-    @Override
-    protected boolean appliesSubsetDef() {
-        return true;
-    }
-
     /**
      * Provides an implementation of the <code>readProductNodes</code> interface
      * method. Clients implementing this
@@ -81,7 +75,9 @@ public class IceyeCOGReader extends SARReader {
 
         final File inputFile = resolveImageFile(inputPath.toFile());
         reader = createReaderFor(inputFile);
-        return reader.readProductNodes(inputFile, getSubsetDef());
+        // no subset definition: SARReader cuts the full product this returns. The delegate, a SARReader too, cut it
+        // as well, which moved the pixels of a polygon subset twice
+        return reader.readProductNodes(inputFile, null);
     }
 
     /**

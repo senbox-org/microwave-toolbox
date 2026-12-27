@@ -15,6 +15,7 @@
  */
 package eu.esa.sar.io.gamma;
 
+import com.bc.ceres.annotation.STTM;
 import eu.esa.sar.commons.test.ReaderConformance;
 import eu.esa.sar.commons.test.SARTests;
 import eu.esa.sar.commons.test.TestData;
@@ -55,6 +56,7 @@ public class TestGammaRead {
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void everyDetectedBandStartsAtItsFirstPixel() throws Exception {
         final File dir = tmp.newFolder("gamma");
         writeFloats(new File(dir, "scene.mli"), 0);
@@ -89,6 +91,7 @@ public class TestGammaRead {
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void complexSteppedRead() throws Exception {
         final File par = new File(SARTests.inputPathProperty + "/SAR/Gamma/rslc/20030309.rslc.par");
         assumeTrue(TestData.checkAvailable(par));
@@ -105,6 +108,7 @@ public class TestGammaRead {
      * (the writer seeked with the largest element size, 8, while writing 4-byte floats).
      */
     @Test
+    @STTM("SNAP-4412")
     public void complexRoundTripWithFloat64BandPresent() throws Exception {
         final File par = new File(SARTests.inputPathProperty + "/SAR/Gamma/rslc/20030309.rslc.par");
         assumeTrue(TestData.checkAvailable(par));
@@ -180,5 +184,72 @@ public class TestGammaRead {
 
     private static double firstNumber(String value) {
         return Double.parseDouble(value.trim().split("\\s+")[0]);
+    }
+
+    /** A quicklook or note named after the image is not a band. */
+    @Test
+    @STTM("SNAP-4412")
+    public void filesOfAnotherSizeAreNotBands() throws Exception {
+        final File dir = tmp.newFolder("sidecars");
+        writeFloats(new File(dir, "scene.mli"), 0);
+        Files.write(new File(dir, "scene.mli.bmp").toPath(), new byte[500]);
+        Files.write(new File(dir, "scene.mli.txt").toPath(), new byte[3]);
+        final File par = new File(dir, "scene.mli.par");
+        Files.write(par.toPath(), ("Gamma Interferometric SAR Processor (ISP) - Image Parameter File\n\n"
+                + "title:     synthetic\nsensor:    TEST\ndate:      2003  3  9\n"
+                + "line_header_size:                  0\nrange_samples:                  " + W + "\n"
+                + "azimuth_lines:                 " + H + "\nimage_format:               FLOAT\n")
+                .getBytes(StandardCharsets.US_ASCII));
+        final Product p = new GammaProductReaderPlugIn().createReaderInstance().readProductNodes(par, null);
+        try {
+            assertEquals("[scene.mli]", java.util.Arrays.toString(p.getBandNames()));
+        } finally {
+            p.dispose();
+        }
+    }
+
+    /** A detected band is float32 in GAMMA, whatever its type in SNAP; it was written as it is, labelled SCOMPLEX. */
+    @Test
+    @STTM("SNAP-4412")
+    public void detectedRoundTrip() throws Exception {
+        final Product src = new Product("scene", "GRD", W, H);
+        final org.esa.snap.core.datamodel.MetadataElement abs = org.esa.snap.engine_utilities.datamodel.AbstractMetadata
+                .addAbstractedMetadataHeader(src.getMetadataRoot());
+        org.esa.snap.engine_utilities.datamodel.AbstractMetadata.setAttribute(abs,
+                org.esa.snap.engine_utilities.datamodel.AbstractMetadata.SAMPLE_TYPE, "DETECTED");
+        final org.esa.snap.core.datamodel.ProductData.UTC time =
+                org.esa.snap.core.datamodel.ProductData.UTC.parse("09-MAR-2003 08:45:10");
+        src.setStartTime(time);
+        src.setEndTime(time);
+        for (String name : new String[]{org.esa.snap.engine_utilities.datamodel.AbstractMetadata.first_line_time,
+                org.esa.snap.engine_utilities.datamodel.AbstractMetadata.last_line_time}) {
+            org.esa.snap.engine_utilities.datamodel.AbstractMetadata.setAttribute(abs, name, time);
+        }
+        src.setSceneGeoCoding(new org.esa.snap.core.datamodel.CrsGeoCoding(
+                org.geotools.referencing.crs.DefaultGeographicCRS.WGS84, W, H, 15.0, 37.5, 0.001, 0.001));
+        final Band band = new Band("scene.mli", org.esa.snap.core.datamodel.ProductData.TYPE_UINT16, W, H);
+        band.setUnit("amplitude");
+        src.addBand(band);
+        final short[] data = new short[W * H];
+        for (int i = 0; i < data.length; i++) {
+            data[i] = (short) (40000 + i); // unsigned
+        }
+        band.setData(org.esa.snap.core.datamodel.ProductData.createUnsignedInstance(data));
+        final File out = new File(tmp.newFolder("detected"), "scene.mli.par");
+        try {
+            org.esa.snap.core.dataio.ProductIO.writeProduct(src, out, "Gamma", false);
+        } finally {
+            src.dispose();
+        }
+        assertEquals("FLOAT", readPar(out).get("image_format").trim());
+        final Product back = new GammaProductReaderPlugIn().createReaderInstance().readProductNodes(out, null);
+        try {
+            final double[] read = ReaderConformance.read(back.getBand("scene.mli"), new Rectangle(0, 0, W, H));
+            for (int i = 0; i < read.length; i++) {
+                assertEquals(40000 + i, read[i], 0);
+            }
+        } finally {
+            back.dispose();
+        }
     }
 }

@@ -15,6 +15,7 @@
  */
 package eu.esa.sar.commons.io;
 
+import com.bc.ceres.annotation.STTM;
 import eu.esa.sar.commons.test.TruncatedProduct;
 import org.junit.Rule;
 import org.junit.Test;
@@ -46,6 +47,7 @@ public class TestImageIOFileReadErrors {
     public TemporaryFolder tmp = new TemporaryFolder();
 
     @Test
+    @STTM("SNAP-4412")
     public void nonTiffHasNoDataExtent() throws Exception {
         final File f = tmp.newFile("not.tif");
         java.nio.file.Files.write(f.toPath(), new byte[]{'G', 'I', 'F', '8', '9', 'a', 0, 0});
@@ -55,6 +57,7 @@ public class TestImageIOFileReadErrors {
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void tileBeyondEndOfFileRaises() throws Exception {
         final Path dir = tmp.newFolder("product").toPath();
         final BufferedImage img = new BufferedImage(64, 256, BufferedImage.TYPE_USHORT_GRAY);
@@ -120,6 +123,7 @@ public class TestImageIOFileReadErrors {
 
     /** Little-endian BigTIFF with LONG8 strip tables, as SAOCOM GTC: a bulk typed read decoded them wrongly. */
     @Test
+    @STTM("SNAP-4412")
     public void bigTiffLong8TablesLittleAndBigEndian() throws Exception {
         for (java.nio.ByteOrder order : new java.nio.ByteOrder[]{java.nio.ByteOrder.LITTLE_ENDIAN, java.nio.ByteOrder.BIG_ENDIAN}) {
             final java.nio.ByteBuffer b = java.nio.ByteBuffer.allocate(200).order(order);
@@ -143,6 +147,7 @@ public class TestImageIOFileReadErrors {
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void streamIsClosedWhenReaderSetupFails() throws Exception {
         final File f = tmp.newFile("unreadable.tif");
         // a valid header with an empty IFD passes the extent check (no data); the reader then fails to set up
@@ -176,6 +181,7 @@ public class TestImageIOFileReadErrors {
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void unpackErrorRaisesInsteadOfZeroFilling() throws Exception {
         final BufferedImage img = new BufferedImage(8, 4, BufferedImage.TYPE_USHORT_GRAY);
         img.getRaster().setSample(1, 1, 0, 77);
@@ -198,5 +204,57 @@ public class TestImageIOFileReadErrors {
         } finally {
             file.close();
         }
+    }
+
+    /** Uncompressed 16-bit 10 x 8 TIFF in strips of 5 lines (100 and 60 bytes), pixels at the end of the file. */
+    private static byte[] stripTiff(final int compression, final int lastCount, final int nextIfd, final int missing) {
+        final int[][] tags = {{256, 10}, {257, 8}, {258, 16}, {259, compression}, {262, 1}, {273, 0}, {277, 1}, {278, 5},
+                {279, 0}};
+        final int tables = 8 + 2 + tags.length * 12 + 4, data = tables + 16;
+        final java.nio.ByteBuffer b = java.nio.ByteBuffer.allocate(data + 160).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        b.put((byte) 'I').put((byte) 'I').putShort((short) 42).putInt(8).putShort((short) tags.length);
+        for (int[] tag : tags) {
+            final boolean table = tag[0] == 273 || tag[0] == 279;
+            b.putShort((short) tag[0]).putShort((short) 4).putInt(table ? 2 : 1)
+                    .putInt(tag[0] == 273 ? tables : tag[0] == 279 ? tables + 8 : tag[1]);
+        }
+        b.putInt(nextIfd).putInt(data).putInt(data + 100).putInt(100).putInt(lastCount);
+        return java.util.Arrays.copyOf(b.array(), data + 160 - missing);
+    }
+
+    private static void check(final byte[] tiff) throws IOException {
+        TiffDataExtent.check(new javax.imageio.stream.MemoryCacheImageInputStream(new java.io.ByteArrayInputStream(tiff)),
+                "test", tiff.length);
+    }
+
+    private static void assertTruncated(final byte[] tiff) {
+        try {
+            check(tiff);
+            fail("a truncated TIFF passed");
+        } catch (IOException expected) {
+            // refused
+        }
+    }
+
+    @Test
+    @STTM("SNAP-4412")
+    public void roundedUpStripCountIsNotATruncation() throws Exception {
+        check(stripTiff(1, 60, 0, 0));
+        check(stripTiff(1, 100, 0, 0)); // the last strip's count for 5 lines although it has 3: every pixel is there
+        assertTruncated(stripTiff(1, 100, 0, 1)); // the last pixel is not
+        assertTruncated(stripTiff(5, 100, 0, 0)); // compressed: only the count tells
+    }
+
+    @Test
+    @STTM("SNAP-4412")
+    public void strayNextIfdOffsetDoesNotRefuseTheImage() throws Exception {
+        final byte[] stray = stripTiff(1, 60, 1_000_000, 0);
+        check(stray);
+        final File f = tmp.newFile("stray.tif");
+        java.nio.file.Files.write(f.toPath(), stray);
+        try (javax.imageio.stream.ImageInputStream in = new javax.imageio.stream.FileImageInputStream(f)) {
+            assertEquals(stray.length, TiffDataExtent.dataEnd(in));
+        }
+        assertTruncated(stripTiff(1, 60, 1_000_000, 10)); // the image itself is still checked
     }
 }

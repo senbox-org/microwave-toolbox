@@ -26,6 +26,7 @@ import org.esa.snap.core.util.SystemUtils;
 import org.esa.snap.core.util.io.FileUtils;
 import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import org.esa.snap.engine_utilities.datamodel.OrbitStateVector;
+import org.esa.snap.engine_utilities.datamodel.Unit;
 import org.esa.snap.engine_utilities.eo.Constants;
 import org.esa.snap.engine_utilities.eo.GeoUtils;
 
@@ -273,6 +274,13 @@ public class HeaderWriter {
     }
 
     protected String getDataType() {
+        boolean complex = false;
+        for (Band band : srcProduct.getBands()) {
+            complex |= writer.shouldWrite(band) && Unit.REAL.equals(band.getUnit());
+        }
+        if (!complex) {
+            return "FLOAT"; // detected bands are written as float32 whatever their type; was F/SCOMPLEX
+        }
         int highestElemSize = getHighestElemSize();
 
         if (highestElemSize >= 4) {

@@ -79,11 +79,6 @@ final class LutRegistration {
             }
             final double firstLineRel = secondsAfter(refAttr.getStringValue().trim(), firstLine);
 
-            final int gw = Math.min(GRID_SIZE, w), gh = Math.min(GRID_SIZE, h);
-            final double subX = (w - 1.0) / (gw - 1), subY = (h - 1.0) / (gh - 1);
-            final double[] rowTime = new double[gh];
-            final double[][] tau = new double[gh][gw];
-
             final AbstractMetadata.SRGRCoefficientList[] srgr = isSLC ? null
                     : AbstractMetadata.getSRGRCoefficients(absRoot);
             final double rangeSpacing = absRoot.getAttributeDouble(AbstractMetadata.range_spacing, 0);
@@ -91,9 +86,8 @@ final class LutRegistration {
             if (!isSLC && !useSrgr) {
                 SystemUtils.LOG.warning("BIOMASS: no SRGR coefficients; LUT range axis taken as linear in column");
             }
-            for (int j = 0; j < gh; j++) {
-                final double row = j * subY;
-                rowTime[j] = firstLineRel + row * lineInterval;
+            final SlantRangeTimes slantRangeTimes = (row, cols) -> {
+                final double[] tau = new double[cols.length];
                 double[] coeffs = null;
                 double origin = 0;
                 if (useSrgr) {
@@ -101,16 +95,36 @@ final class LutRegistration {
                     coeffs = SARGeocoding.getSRGRCoefficients(mjd, srgr);
                     origin = srgr[0].ground_range_origin;
                 }
-                for (int i = 0; i < gw; i++) {
-                    final double col = i * subX;
-                    if (coeffs != null) {
-                        tau[j][i] = Maths.computePolynomialValue(origin + col * rangeSpacing, coeffs)
-                                / Constants.halfLightSpeed;
-                    } else {
-                        tau[j][i] = firstSampleSlantRangeTime
-                                + col / (w - 1) * (lastSampleSlantRangeTime - firstSampleSlantRangeTime);
-                    }
+                for (int i = 0; i < cols.length; i++) {
+                    tau[i] = coeffs != null
+                            ? Maths.computePolynomialValue(origin + cols[i] * rangeSpacing, coeffs) / Constants.halfLightSpeed
+                            : firstSampleSlantRangeTime
+                            + cols[i] / (w - 1) * (lastSampleSlantRangeTime - firstSampleSlantRangeTime);
                 }
+                return tau;
+            };
+
+            // one grid node per LUT node over the image: 64 x 64 nodes smoothed the terrain out of the LUTs of an STA
+            // product (gammaNought 0.22 dB rms off, up to 2.2 dB)
+            final double[] edges = slantRangeTimes.at((h - 1) / 2.0, new double[]{0, w - 1});
+            int gw = nodes(lutCells(netcdfFile, "slantRangeTime", edges[0], edges[1]), w);
+            int gh = nodes(lutCells(netcdfFile, "relativeAzimuthTime", firstLineRel,
+                    firstLineRel + (h - 1) * lineInterval), h);
+            if ((double) gw * gh > MAX_NODES) {
+                final double scale = Math.sqrt(MAX_NODES / ((double) gw * gh));
+                gw = Math.max(2, (int) (gw * scale));
+                gh = Math.max(2, (int) (gh * scale));
+            }
+            final double subX = (w - 1.0) / (gw - 1), subY = (h - 1.0) / (gh - 1);
+            final double[] cols = new double[gw];
+            for (int i = 0; i < gw; i++) {
+                cols[i] = i * subX;
+            }
+            final double[] rowTime = new double[gh];
+            final double[][] tau = new double[gh][];
+            for (int j = 0; j < gh; j++) {
+                rowTime[j] = firstLineRel + j * subY * lineInterval;
+                tau[j] = slantRangeTimes.at(j * subY, cols);
             }
             return new LutRegistration(netcdfFile, gw, gh, subX, subY, rowTime, tau);
         } catch (Exception e) {
@@ -118,7 +132,31 @@ final class LutRegistration {
         }
     }
 
-    static final int GRID_SIZE = 64;
+    private interface SlantRangeTimes {
+        double[] at(double row, double[] cols) throws Exception;
+    }
+
+    /** Fewest nodes along an axis: they also carry the ground to slant range curve between LUT nodes. */
+    private static final int MIN_NODES = 64;
+    /** 16 MB per LUT; an STA scene needs 1.2 million. */
+    private static final double MAX_NODES = 4e6;
+
+    private static int nodes(final double lutCells, final int imageSize) {
+        return Math.min(imageSize, Math.max(MIN_NODES, (int) Math.ceil(lutCells) + 1));
+    }
+
+    /** LUT cells between two times on the finest of the file's axes with this name (one per LUT resolution). */
+    private static double lutCells(final NetcdfFile netcdfFile, final String axisName, final double from,
+                                   final double to) throws IOException {
+        double cells = 0;
+        for (Variable v : netcdfFile.getVariables()) {
+            if (v.getShortName().startsWith(axisName) && v.getRank() == 1 && v.getSize() > 1) {
+                final double[] axis = (double[]) v.read().get1DJavaArray(DataType.DOUBLE);
+                cells = Math.max(cells, Math.abs(fractionalIndex(axis, to) - fractionalIndex(axis, from)));
+            }
+        }
+        return cells;
+    }
 
     /** The LUT resampled onto this grid, or null when the variable has no axes; an unreadable axis raises. */
     float[] resample(final Variable variable, final float[] lut, final int lutWidth, final int lutHeight,

@@ -126,24 +126,30 @@ public class GammaReader extends SARReader {
         final String imageFormat = header.getDataType();
         if ("SCOMPLEX".equals(imageFormat)) {
             return ProductData.TYPE_INT16;
-        } else if ("FCOMPLEX".endsWith(imageFormat)) {
-            return ProductData.TYPE_FLOAT32;
         }
-        return ProductData.TYPE_FLOAT32;
+        return ProductData.TYPE_FLOAT32; // FCOMPLEX, FLOAT
     }
 
-    private File[] findImageFiles(final File parFile) {
+    private File[] findImageFiles(final File parFile) throws IOException {
         final File[] files = parFile.getParentFile().listFiles();
         final String baseName = FileUtils.getFilenameWithoutExtension(parFile);
         final List<File> fileList = new ArrayList<>();
         if (files != null) {
             for (File file : files) {
-                if (file.getName().startsWith(baseName) && !file.getName().equals(parFile.getName())) {
+                if (file.getName().equals(baseName) || (file.getName().startsWith(baseName) && isImageData(file))) {
                     fileList.add(file);
                 }
             }
         }
         return fileList.toArray(new File[0]);
+    }
+
+    /** Another file with the image's name in front is a band only at the image's size: not a quicklook (x.rslc.bmp). */
+    private boolean isImageData(final File file) throws IOException {
+        final long sampleSize = (long) ProductData.getElemSize(getDataType()) * (isComplex ? 2 : 1);
+        return file.isFile() && !file.getName().toLowerCase().endsWith(".par")
+                && file.length() == header.getHeaderOffset()
+                + sampleSize * header.getNumSamples() * header.getNumLines();
     }
 
     private File getImageFile(final File parFile) {

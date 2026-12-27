@@ -15,6 +15,7 @@
  */
 package eu.esa.sar.io.conformance;
 
+import com.bc.ceres.annotation.STTM;
 import com.bc.ceres.test.LongTestRunner;
 import eu.esa.sar.commons.test.GeolocationCheck;
 import eu.esa.sar.commons.test.KnownDefect;
@@ -61,21 +62,25 @@ public class TestGeolocationConsistency {
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void capellaSmSlc() throws Exception {
         check("Capella/Strip/SLC/CAPELLA_C02_SM_SLC_HH_20201118185123_20201118185127.json");
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void terraSarXSsc() throws Exception {
         check("TerraSAR-X/Sendai_D_Orbit042_20101020/dims_op_oc_dfd2_338933326_1/TSX-1.SAR.L1B/TSX1_SAR__SSC______SM_S_SRA_20101020T204312_20101020T204320/TSX1_SAR__SSC______SM_S_SRA_20101020T204312_20101020T204320.xml");
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void cosmoSkymedScs() throws Exception {
         check("Cosmo/level1B/hdf5/EL20100624_102783_1129476.6.2/CSKS2_SCS_B_S2_01_VV_RA_SF_20100623045532_20100623045540.h5");
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void cosmoSecondGenerationScs() throws Exception {
         // The tie-point geocoding is ~160 m off in range at mid-swath while the near/far columns agree
         // to ~30 m: the grid is too coarse for the slant-to-ground curvature (review finding G1).
@@ -83,11 +88,13 @@ public class TestGeolocationConsistency {
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void cosmoSecondGenerationDgm() throws Exception {
         check("Cosmo/STRIPMAP/HH_Level_1B_hdf5/CSG_SSAR1_DGM_B_0101_STR_012_HH_RD_F_20200921215026_20200921215032_1_F_09S_Z19_N00.h5");
     }
 
     @Test
+    @STTM("SNAP-4412")
     public void sentinel1Grd() throws Exception {
         // The S1 geolocation grid is on terrain: here the range differences (470-960 m, falling with
         // incidence) all correspond to a ~480 m terrain height, so only azimuth is checked tightly.

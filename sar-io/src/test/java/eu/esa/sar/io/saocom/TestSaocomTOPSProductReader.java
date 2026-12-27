@@ -16,6 +16,7 @@
 package eu.esa.sar.io.saocom;
 
 
+import com.bc.ceres.annotation.STTM;
 import eu.esa.sar.commons.test.TestData;
 import eu.esa.sar.commons.test.ProductValidator;
 import eu.esa.sar.commons.test.ReaderTest;
@@ -98,6 +99,7 @@ public class TestSaocomTOPSProductReader extends ReaderTest {
      * S5 read past its edge). Sizes from Data/slc-...-sNqp-xx.xml RasterInfo Samples x Lines in the delivery zip.
      */
     @Test
+    @STTM("SNAP-4412")
     public void testTopsSwathBandsHaveTheirOwnSize() throws Exception {
         final Product prod = testReader(TS_SLC_QP_MetadataFile.toPath());
         final int[][] samplesLines = {{3077, 5256}, {3333, 5262}, {3513, 5262}, {4477, 5244}, {2985, 5274}};
