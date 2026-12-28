@@ -48,10 +48,10 @@ public class TestAlosPalsarProductReader extends ReaderTest {
     @Before
     public void setUp() {
         // If the file does not exist: the test will be ignored
-        assumeTrue(inputFile + " not found", inputFile.exists());
+        assumeTrue(inputFile + " not found", TestData.checkAvailable(inputFile));
 
         for (File file : rootPathsALOS) {
-            assumeTrue(file + " not found", file.exists());
+            assumeTrue(file + " not found", TestData.checkAvailable(file));
         }
     }
 

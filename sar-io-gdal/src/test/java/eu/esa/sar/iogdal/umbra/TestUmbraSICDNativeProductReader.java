@@ -15,6 +15,8 @@
  */
 package eu.esa.sar.iogdal.umbra;
 
+
+import eu.esa.sar.commons.test.TestData;
 import com.bc.ceres.annotation.STTM;
 import com.bc.ceres.core.ProgressMonitor;
 import com.bc.ceres.test.LongTestRunner;
@@ -94,7 +96,7 @@ public class TestUmbraSICDNativeProductReader {
     @Test
     @STTM("SNAP-4345")
     public void fixtureOpensWithCorrectPixels() throws Exception {
-        assumeTrue(inputSICD + " not found", inputSICD.exists());
+        assumeTrue(inputSICD + " not found", TestData.checkAvailable(inputSICD));
         Product p = ProductIO.readProduct(inputSICD);
         try {
             assertTrue(p.getProductReader() instanceof UmbraSICDNativeProductReader);

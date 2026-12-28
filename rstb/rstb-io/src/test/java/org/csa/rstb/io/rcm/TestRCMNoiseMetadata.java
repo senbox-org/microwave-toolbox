@@ -28,7 +28,7 @@ public class TestRCMNoiseMetadata {
 
     @Test
     public void noiseFilesAreKeptPerPolarisation() throws Exception {
-        assumeTrue(SC50.exists());
+        assumeTrue(TestData.checkAvailable(SC50));
         final Product p = ProductIO.readProduct(SC50);
         try {
             final MetadataElement orig = AbstractMetadata.getOriginalProductMetadata(p);

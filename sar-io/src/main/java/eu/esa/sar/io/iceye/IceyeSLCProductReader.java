@@ -181,7 +181,7 @@ public class IceyeSLCProductReader extends SARReader {
      * <p>This method is called as a last step in the <code>readProductNodes(input, subsetInfo)</code> method.
      */
     @Override
-    protected Product readProductNodesImpl() {
+    protected Product readProductNodesImpl() throws IOException {
         try {
 
             final Path inputPath = ReaderUtils.getPathFromInput(getInput());
@@ -233,7 +233,13 @@ public class IceyeSLCProductReader extends SARReader {
 
             return product;
         } catch (Exception e) {
-            SystemUtils.LOG.severe(e.getMessage());
+            // raise with the cause: a null product surfaced as a bare NPE in AbstractProductReader (review X3)
+            try {
+                close();
+            } catch (IOException closeError) {
+                e.addSuppressed(closeError);
+            }
+            handleReaderException(e);
         }
         return null;
     }
@@ -241,8 +247,8 @@ public class IceyeSLCProductReader extends SARReader {
     @Override
     public void close() throws IOException {
         cacheSupport.dispose();
-        if (product != null) {
-            product = null;
+        product = null;
+        if (netcdfFile != null) { // also when opening failed before the product was built (review X6)
             netcdfFile.close();
             netcdfFile = null;
         }
@@ -324,7 +330,7 @@ public class IceyeSLCProductReader extends SARReader {
             AbstractMetadata.setAttribute(absRoot, AbstractMetadata.line_time_interval, netcdfFile.getRootGroup().findVariable(IceyeConstants.LINE_TIME_INTERVAL).readScalarDouble());
             final int rasterWidth = netcdfFile.getRootGroup().findVariable(IceyeConstants.NUM_SAMPLES_PER_LINE).readScalarInt();
             final int rasterHeight = netcdfFile.getRootGroup().findVariable(IceyeConstants.NUM_OUTPUT_LINES).readScalarInt();
-            double totalSize = (rasterHeight * rasterWidth * 2 * 2) / (1024.0f * 1024.0f);
+            double totalSize = ((long) rasterHeight * rasterWidth * 2 * 2) / (1024.0 * 1024.0); // long: >537 Mpx overflowed int
             AbstractMetadata.setAttribute(absRoot, AbstractMetadata.TOT_SIZE, totalSize);
             AbstractMetadata.setAttribute(absRoot, AbstractMetadata.num_output_lines, netcdfFile.getRootGroup().findVariable(IceyeConstants.NUM_OUTPUT_LINES).readScalarInt());
 
@@ -646,29 +652,32 @@ public class IceyeSLCProductReader extends SARReader {
 
         final int sceneHeight = product.getSceneRasterHeight();
         final int sceneWidth = product.getSceneRasterWidth();
+        final int rowStride = destWidth;
 
-        destHeight = Math.min(destHeight, sceneHeight - sourceOffsetY);
-        destWidth = Math.min(destWidth, sceneWidth - destOffsetX);
-
-        if (cacheSupport.isActive()) {
-            cacheSupport.readFromCache(destBand.getName(), destOffsetX, destOffsetY, destWidth, destHeight, destBuffer);
+        // the cache holds full-resolution data addressed by destination coordinates: step-1 reads only
+        if (cacheSupport.isActive() && sourceStepX == 1 && sourceStepY == 1) {
+            cacheSupport.readFromCache(destBand.getName(), destOffsetX, destOffsetY,
+                    Math.min(destWidth, sceneWidth - destOffsetX), Math.min(destHeight, sceneHeight - sourceOffsetY),
+                    destBuffer);
             return;
         }
 
         final Variable variable = bandMap.get(destBand);
 
-        sourceWidth = Math.min(sourceWidth, sceneWidth - sourceOffsetX);
-        final int[] origin = {sourceOffsetY, sourceOffsetX};
-        final int[] shape = {1, sourceWidth};
-        pm.beginTask("Reading util from band " + destBand.getName(), destHeight);
+        // rows sourceOffsetY + k*stepY, columns sourceOffsetX + k*stepX, clipped to the scene (review X2:
+        // the steps were ignored)
+        final int nx = Math.min(destWidth, (sceneWidth - 1 - sourceOffsetX) / sourceStepX + 1);
+        final int ny = Math.min(destHeight, (sceneHeight - 1 - sourceOffsetY) / sourceStepY + 1);
+        pm.beginTask("Reading util from band " + destBand.getName(), ny);
         try {
-            for (int y = 0; y < destHeight; y++) {
-                origin[0] = sourceOffsetY + y;
+            final ucar.ma2.Range cols = new ucar.ma2.Range(sourceOffsetX, sourceOffsetX + (nx - 1) * sourceStepX, sourceStepX);
+            for (int y = 0; y < ny; y++) {
+                final int srcY = sourceOffsetY + y * sourceStepY;
                 final Array array;
                 synchronized (netcdfFile) {
-                    array = variable.read(origin, shape);
+                    array = variable.read(java.util.Arrays.asList(new ucar.ma2.Range(srcY, srcY), cols));
                 }
-                System.arraycopy(array.getStorage(), 0, destBuffer.getElems(), y * destWidth, destWidth);
+                System.arraycopy(array.copyTo1DJavaArray(), 0, destBuffer.getElems(), y * rowStride, nx);
                 pm.worked(1);
             }
         } catch (Exception e) {

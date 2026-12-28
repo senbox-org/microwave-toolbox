@@ -141,7 +141,10 @@ public class RangeDopplerResamplingRasterTest {
         }
     }
 
-    /** The pre-change getSamples, verbatim apart from field access, allocating per call. */
+    /**
+     * The pre-change getSamples, allocating per call; verbatim apart from field access and the no-data rule of a complex
+     * pair, which is no data where both i and q are 0 (SNAP-4412).
+     */
     private static Result legacyGetSamples(RangeDopplerGeocodingOp.TileData td, Calibrator calibrator, Tile tileI,
                                            Tile tileQ, double rangeIndex, double azimuthIndex, int[] x, int[] y) {
         final Result r = new Result();
@@ -157,20 +160,15 @@ public class RangeDopplerResamplingRasterTest {
                 for (int j = 0; j < x.length; j++) {
                     final int index = tileI.getDataBufferIndex(x[j], y[i]);
                     double v = dataBufferI.getElemDoubleAt(index);
-                    if (Double.isNaN(v) || v == td.noDataValue) {
+                    final double q = td.computeIntensity ? dataBufferQ.getElemDoubleAt(index) : 0;
+                    if (Double.isNaN(v) || Double.isNaN(q) || v == NO_DATA && q == NO_DATA) {
                         samples[i][j] = td.noDataValue;
                         allValid = false;
                         continue;
                     }
                     samples[i][j] = v;
                     if (td.computeIntensity) {
-                        final double vq = dataBufferQ.getElemDoubleAt(index);
-                        if (Double.isNaN(vq) || vq == td.noDataValue) {
-                            samples[i][j] = td.noDataValue;
-                            allValid = false;
-                            continue;
-                        }
-                        samples[i][j] = v * v + vq * vq;
+                        samples[i][j] = v * v + q * q;
                     }
                     final int[] subSwathIndex = {-1};
                     if (td.applyRetroCalibration) {
@@ -334,6 +332,70 @@ public class RangeDopplerResamplingRasterTest {
                 System.out.printf("getSamples retro=%s: %.1f ns/call, %.1f bytes/call (sink %s)%n", retro,
                         (t1 - t0) / (double) calls, (a1 - a0) / (double) calls, sink != 0);
             }
+        }
+    }
+
+    /** Tiles hold the stored numbers: a band's scale factor and offset must be applied to them (ICEYE Open Data). */
+    @Test
+    @STTM("SNAP-4412")
+    public void scaledBandsAreReadInPhysicalValues() throws Exception {
+        final Fixture f = new Fixture();
+        final int[] x = {X0 + 3, X0 + 4}, y = {Y0 + 5, Y0 + 6};
+        for (RangeDopplerGeocodingOp.TileData plain : new RangeDopplerGeocodingOp.TileData[]{f.amplitude, f.complex}) {
+            for (Band band : plain.srcBands) {
+                band.setScalingFactor(0.01);
+                band.setScalingOffset(2);
+            }
+            final RangeDopplerGeocodingOp.TileData scaled = new RangeDopplerGeocodingOp.TileData(plain.targetTile,
+                    plain.srcBands, false, false, "Sigma0_VV", plain.bandUnit,
+                    AbstractMetadata.getAbstractedMetadata(plain.srcBands[0].getProduct()), f.calibrator,
+                    Resampling.BILINEAR_INTERPOLATION, plain == f.amplitude ? f.ampTile : f.tileI,
+                    plain == f.amplitude ? null : f.tileQ);
+            final Tile a = plain == f.amplitude ? f.ampTile : f.tileI, b = plain == f.amplitude ? null : f.tileQ;
+            scaled.imgResamplingRaster.setSourceTiles(a, b);
+            scaled.imgResamplingRaster.setRangeAzimuthIndices(x[0], y[0]);
+            final double[][] samples = new double[2][2];
+            scaled.imgResamplingRaster.getSamples(x, y, samples);
+            for (int i = 0; i < 2; i++) {
+                for (int j = 0; j < 2; j++) {
+                    final double v = a.getSampleDouble(x[j], y[i]), q = b == null ? 0 : b.getSampleDouble(x[j], y[i]);
+                    if (Double.isNaN(v) || v == NO_DATA || Double.isNaN(q) || b != null && q == NO_DATA) {
+                        continue;
+                    }
+                    final double vs = 0.01 * v + 2, qs = 0.01 * q + 2;
+                    assertEquals(b == null ? vs : vs * vs + qs * qs, samples[i][j], 1e-9);
+                }
+            }
+        }
+    }
+
+    /** With no-data 0, i = 0 or q = 0 is an ordinary pixel of an integer SLC; only both 0 is no data. */
+    @Test
+    @STTM("SNAP-4412")
+    public void aZeroInOneOfIAndQIsValid() throws Exception {
+        final Product product = new Product("p", "t", 2, 2);
+        final MetadataElement absRoot = AbstractMetadata.addAbstractedMetadataHeader(product.getMetadataRoot());
+        final float[][] values = {{0, 3, 0, 2}, {4, 0, 0, Float.NaN}};
+        final Band[] bands = new Band[2];
+        final Tile[] tiles = new Tile[2];
+        for (int b = 0; b < 2; b++) {
+            bands[b] = product.addBand(b == 0 ? "i_VV" : "q_VV", ProductData.TYPE_FLOAT32);
+            bands[b].setUnit(b == 0 ? Unit.REAL : Unit.IMAGINARY);
+            final WritableRaster r = Raster.createWritableRaster(
+                    new BandedSampleModel(DataBuffer.TYPE_FLOAT, 2, 2, 1), new Point(0, 0));
+            r.setSamples(0, 0, 2, 2, 0, values[b]);
+            tiles[b] = new TileImpl(bands[b], r);
+        }
+        for (double noData : new double[]{0, 4}) {
+            bands[0].setNoDataValue(noData);
+            final RangeDopplerGeocodingOp.TileData td = new RangeDopplerGeocodingOp.TileData(tiles[0], bands, false, false,
+                    "Sigma0_VV", Unit.UnitType.REAL, absRoot, new FakeCalibrator(), Resampling.NEAREST_NEIGHBOUR,
+                    tiles[0], tiles[1]);
+            td.imgResamplingRaster.setSourceTiles(tiles[0], tiles[1]);
+            final double[][] samples = new double[2][2];
+            assertFalse(td.imgResamplingRaster.getSamples(new int[]{0, 1}, new int[]{0, 1}, samples));
+            assertArrayEquals(new double[]{noData == 0 ? 16 : noData, 9}, samples[0], 0);
+            assertArrayEquals(new double[]{0, noData}, samples[1], 0); // both 0; NaN
         }
     }
 }

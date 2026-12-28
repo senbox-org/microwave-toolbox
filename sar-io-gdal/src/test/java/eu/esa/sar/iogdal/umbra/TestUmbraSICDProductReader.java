@@ -50,7 +50,7 @@ public class TestUmbraSICDProductReader extends ReaderTest {
     @Before
     public void setUp() {
         // If the file does not exist: the test will be ignored
-        assumeTrue(inputSIDD + " not found", inputSIDD.exists());
+        assumeTrue(inputSIDD + " not found", TestData.checkAvailable(inputSIDD));
     }
 
     public TestUmbraSICDProductReader() {

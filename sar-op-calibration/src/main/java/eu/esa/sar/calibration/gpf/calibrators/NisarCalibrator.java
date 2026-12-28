@@ -420,24 +420,34 @@ public final class NisarCalibrator extends BaseCalibrator implements Calibrator 
             final double v, final double rangeIndex, final double azimuthIndex, final double slantRange,
             final double satelliteHeight, final double sceneToEarthCentre, final double localIncidenceAngle,
             final String bandName, final String bandPolar, final Unit.UnitType bandUnit, int[] subSwathIndex) {
-        final CALTYPE calType = getCalibrationType(bandName);
-        final Band band = sourceProduct == null ? null : sourceProduct.getBand(bandName);
-        final double lutVal = getLutValue(calType, rangeIndex, azimuthIndex, bandPolar,
-                band != null ? incidenceAngleFor(band) : incidenceAngleTPG);
+        return applyCalibration(v, rangeIndex, azimuthIndex, slantRange, satelliteHeight, sceneToEarthCentre,
+                localIncidenceAngle, bandName, bandPolar, bandUnit, subSwathIndex, bandName);
+    }
 
+    @Override
+    public double applyCalibration(
+            final double v, final double rangeIndex, final double azimuthIndex, final double slantRange,
+            final double satelliteHeight, final double sceneToEarthCentre, final double localIncidenceAngle,
+            final String bandName, final String bandPolar, final Unit.UnitType bandUnit, int[] subSwathIndex,
+            final String sourceBandName) {
+        final CALTYPE calType = getCalibrationType(bandName);
+        final Band band = sourceProduct == null ? null : sourceProduct.getBand(sourceBandName);
+        final TiePointGrid angle = band != null ? incidenceAngleFor(band) : incidenceAngleTPG;
+        final double lutVal = getLutValue(calType, rangeIndex, azimuthIndex, bandPolar, angle);
+
+        final double calibrated;
         if (bandUnit == Unit.UnitType.AMPLITUDE) {
-            return v * v * lutVal;
+            calibrated = v * v * lutVal;
+        } else if (bandUnit == Unit.UnitType.INTENSITY
+                || bandUnit == Unit.UnitType.REAL || bandUnit == Unit.UnitType.IMAGINARY) {
+            calibrated = v * lutVal; // of an i/q pair the caller passes i^2 + q^2
+        } else if (bandUnit == Unit.UnitType.INTENSITY_DB) {
+            calibrated = Math.pow(10, v / 10.0) * lutVal;
+        } else {
+            throw new OperatorException("Unknown band unit");
         }
-        if (bandUnit == Unit.UnitType.INTENSITY) {
-            return v * lutVal;
-        }
-        if (bandUnit == Unit.UnitType.INTENSITY_DB) {
-            return Math.pow(10, v / 10.0) * lutVal;
-        }
-        if (bandUnit == Unit.UnitType.REAL || bandUnit == Unit.UnitType.IMAGINARY) {
-            return v * Math.sqrt(lutVal);
-        }
-        throw new OperatorException("Unknown band unit");
+        return calType == CALTYPE.SIGMA0 ?
+                toProjectedLocalAngle(calibrated, angle, rangeIndex, azimuthIndex, localIncidenceAngle) : calibrated;
     }
 
     public double applyRetroCalibration(

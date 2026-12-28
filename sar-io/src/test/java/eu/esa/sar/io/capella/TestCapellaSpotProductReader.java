@@ -51,8 +51,8 @@ public class TestCapellaSpotProductReader extends ReaderTest {
     @Before
     public void setUp() {
         // If any of the file does not exist: the test will be ignored
-        assumeTrue(inputSpotSLCMeta + " not found", inputSpotSLCMeta.exists());
-        assumeTrue(inputSpotSLCFolder + " not found", inputSpotSLCFolder.exists());
+        assumeTrue(inputSpotSLCMeta + " not found", TestData.checkAvailable(inputSpotSLCMeta));
+        assumeTrue(inputSpotSLCFolder + " not found", TestData.checkAvailable(inputSpotSLCFolder));
 
         options.validateSRGR = false;
         options.validateDopplerCentroids = false;

@@ -107,17 +107,18 @@ public class Sentinel1GDALProductDirectory extends XMLProductDirectory {
         final String name = getBandFileNameFromImage(imgPath);
         if ((name.endsWith("tiff"))) {
             try {
-                final InputStream inStream = getInputStream(imgPath);
-                if(inStream.available() > 0) {
-                    ReaderData data = new ReaderData();
-                    data.reader = readerPlugin.createReaderInstance();
-                    data.bandProduct = data.reader.readProductNodes(productDir.getFile(imgPath), null);
-                    data.bandDimensions = getBandDimensions(newRoot, imgBandMetadataMap.get(name));
-                    bandProductMap.put(name, data);
-
-                } else {
-                    inStream.close();
+                final boolean hasData;
+                try (InputStream inStream = getInputStream(imgPath)) { // only probed: was left open (review X6)
+                    hasData = inStream.available() > 0;
                 }
+                if (!hasData) {
+                    throw new IOException("Product is corrupt or incomplete: " + imgPath + " is empty"); // was skipped
+                }
+                ReaderData data = new ReaderData();
+                data.reader = readerPlugin.createReaderInstance();
+                data.bandProduct = data.reader.readProductNodes(productDir.getFile(imgPath), null);
+                data.bandDimensions = getBandDimensions(newRoot, imgBandMetadataMap.get(name));
+                bandProductMap.put(name, data);
             } catch (Exception e) {
                 throw new IOException("Unable to read image file " + imgPath + ": " + e.getMessage(), e);
             }
@@ -240,9 +241,10 @@ public class Sentinel1GDALProductDirectory extends XMLProductDirectory {
             try {
                 final File productInfoFile = productDir.getFile("productInfo.json");
                 if(productInfoFile.length() > 0) {
-                    final BufferedReader streamReader = new BufferedReader(new FileReader(productInfoFile.getPath()));
-                    final JSONParser parser = new JSONParser();
-                    final JSONObject json = (JSONObject) parser.parse(streamReader);
+                    final JSONObject json;
+                    try (BufferedReader streamReader = new BufferedReader(new FileReader(productInfoFile.getPath()))) {
+                        json = (JSONObject) new JSONParser().parse(streamReader); // was never closed (review X6)
+                    }
                     json.remove("filenameMap");
                     AbstractMetadataIO.AddXMLMetadata(JSONProductDirectory.jsonToXML("ProductInfo", json), origProdRoot);
                 }

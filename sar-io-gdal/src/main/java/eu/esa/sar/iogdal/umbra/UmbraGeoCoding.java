@@ -17,10 +17,17 @@ package eu.esa.sar.iogdal.umbra;
 
 import org.esa.snap.core.datamodel.CrsGeoCoding;
 import org.esa.snap.core.datamodel.GeoCoding;
+import org.esa.snap.core.datamodel.GeoPos;
+import org.esa.snap.core.datamodel.MetadataElement;
+import org.esa.snap.core.datamodel.PixelPos;
+import org.esa.snap.core.datamodel.Product;
 import org.esa.snap.core.util.SystemUtils;
 import org.esa.snap.dataio.gdal.drivers.Dataset;
 import org.esa.snap.dataio.gdal.drivers.GDAL;
 import org.esa.snap.dataio.gdal.drivers.GDALConst;
+import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
+import org.esa.snap.engine_utilities.datamodel.PosVector;
+import org.esa.snap.engine_utilities.eo.GeoUtils;
 import org.geotools.referencing.CRS;
 import org.geotools.referencing.crs.DefaultGeographicCRS;
 import org.opengis.referencing.crs.CoordinateReferenceSystem;
@@ -63,6 +70,51 @@ final class UmbraGeoCoding {
             SystemUtils.LOG.warning("Umbra: cannot build geocoding from " + raster.getName() + ": " + t.getMessage());
             return null;
         }
+    }
+
+    /**
+     * Ground distance in metres between the scene-centre pixel and its neighbour along a column (index 0, range)
+     * and along a row (index 1, azimuth), or null when the geocoding cannot give it.
+     */
+    static double[] groundPixelSpacing(final GeoCoding gc, final int width, final int height) {
+        if (gc == null || !gc.canGetGeoPos() || width < 2 || height < 2) {
+            return null;
+        }
+        final double cx = width / 2.0, cy = height / 2.0;
+        final PosVector c = ecef(gc, cx, cy), x = ecef(gc, cx + 1, cy), y = ecef(gc, cx, cy + 1);
+        if (c == null || x == null || y == null) {
+            return null;
+        }
+        return new double[]{distance(c, x), distance(c, y)};
+    }
+
+    /**
+     * Sets range/azimuth_spacing to the raster's ground pixel spacing (review 2d: they held the JSON resolution,
+     * ~50 % larger than the pixel). Keeps the existing values when the geocoding cannot give a spacing.
+     */
+    static void setSpacingFromGeoCoding(final Product product, final GeoCoding gc) {
+        final MetadataElement absRoot = AbstractMetadata.getAbstractedMetadata(product);
+        final double[] spacing = groundPixelSpacing(gc, product.getSceneRasterWidth(), product.getSceneRasterHeight());
+        if (absRoot == null || spacing == null || !(spacing[0] > 0) || !(spacing[1] > 0)) {
+            return;
+        }
+        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.range_spacing, spacing[0]);
+        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.azimuth_spacing, spacing[1]);
+    }
+
+    private static PosVector ecef(final GeoCoding gc, final double x, final double y) {
+        final GeoPos g = gc.getGeoPos(new PixelPos(x, y), null);
+        if (g == null || !g.isValid()) {
+            return null;
+        }
+        final PosVector v = new PosVector();
+        GeoUtils.geo2xyzWGS84(g.getLat(), g.getLon(), 0.0, v);
+        return v;
+    }
+
+    private static double distance(final PosVector a, final PosVector b) {
+        final double dx = a.x - b.x, dy = a.y - b.y, dz = a.z - b.z;
+        return Math.sqrt(dx * dx + dy * dy + dz * dz);
     }
 
     /** GDAL: X = gt0 + col*gt1 + row*gt2, Y = gt3 + col*gt4 + row*gt5 (pixel-corner convention, as SNAP's). */

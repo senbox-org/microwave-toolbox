@@ -938,6 +938,10 @@ public class InterferogramOp extends Operator {
         final boolean refPhaseRequested = subtractFlatEarthPhase || subtractTopographicPhase;
         if (refPhaseRequested) {
             setupGSLCReferencePhase();
+        } else {
+            // The carrier-model difference is not a reference phase: carrier-free TOPS legs leave it in
+            // the conjugate product whatever is subtracted, so it is removed from the raw product too.
+            discoverGslcCarrierModelBands();
         }
         gslcRemoveRefPhase = refPhaseRequested && !stackFlattened;
         if (refPhaseRequested && stackFlattened) {
@@ -957,6 +961,50 @@ public class InterferogramOp extends Operator {
     static boolean isGslcStackFlattened(final Product product) {
         final MetadataElement absRoot = AbstractMetadata.getAbstractedMetadata(product);
         final boolean refFlattened = readGslcFlattenedStamp(absRoot);
+        final java.util.List<String> mismatched = mismatchedGslcLegs(product, "gslc_output_flattened", refFlattened);
+        if (!mismatched.isEmpty()) {
+            throw new OperatorException("GSLC interferogram: the stack mixes phase-flattened and natural-phase "
+                    + "legs (reference gslc_output_flattened=" + refFlattened + ", secondaries " + mismatched
+                    + " differ). Their conjugate product is meaningless. Geocode all products with the same "
+                    + "'Output phase-flattened complex data' setting.");
+        }
+        return refFlattened;
+    }
+
+    private static boolean readGslcFlattenedStamp(final MetadataElement abs) {
+        return readGslcStamp(abs, "gslc_output_flattened");
+    }
+
+    private static boolean readGslcStamp(final MetadataElement abs, final String stamp) {
+        if (abs == null) {
+            return false;
+        }
+        final String s = abs.getAttributeString(stamp, null);
+        return s != null && Boolean.parseBoolean(s.trim());
+    }
+
+    /**
+     * Whether every leg of a GSLC stack was written with its native TOPS azimuth carrier, from the
+     * {@code gslc_azimuth_carrier} stamps. A missing stamp or {@code "none"} (non-TOPS sensor) is not
+     * "restored".
+     *
+     * @throws OperatorException if the stack mixes carrier-restored and carrier-free legs
+     */
+    static boolean isGslcStackCarrierRestored(final Product product) {
+        final boolean refRestored = readGslcStamp(AbstractMetadata.getAbstractedMetadata(product), "gslc_azimuth_carrier");
+        final java.util.List<String> mismatched = mismatchedGslcLegs(product, "gslc_azimuth_carrier", refRestored);
+        if (!mismatched.isEmpty()) {
+            throw new OperatorException("GSLC interferogram: the stack mixes carrier-restored and carrier-free "
+                    + "legs (reference gslc_azimuth_carrier=" + refRestored + ", secondaries " + mismatched
+                    + " differ). Their conjugate product keeps a whole azimuth carrier. Geocode all products "
+                    + "with the same 'Restore TOPS azimuth carrier' setting.");
+        }
+        return refRestored;
+    }
+
+    /** Names of the secondaries whose boolean {@code stamp} differs from {@code expected}. */
+    private static java.util.List<String> mismatchedGslcLegs(final Product product, final String stamp,
+                                                             final boolean expected) {
         final java.util.List<String> mismatched = new ArrayList<>();
         final MetadataElement root = product.getMetadataRoot();
         MetadataElement secRoot = root.getElement(AbstractMetadata.SECONDARY_METADATA_ROOT);
@@ -968,26 +1016,12 @@ public class InterferogramOp extends Operator {
                 if (AbstractMetadata.ORIGINAL_PRODUCT_METADATA.equals(secAbs.getName())) {
                     continue;
                 }
-                if (readGslcFlattenedStamp(secAbs) != refFlattened) {
+                if (readGslcStamp(secAbs, stamp) != expected) {
                     mismatched.add(secAbs.getName());
                 }
             }
         }
-        if (!mismatched.isEmpty()) {
-            throw new OperatorException("GSLC interferogram: the stack mixes phase-flattened and natural-phase "
-                    + "legs (reference gslc_output_flattened=" + refFlattened + ", secondaries " + mismatched
-                    + " differ). Their conjugate product is meaningless. Geocode all products with the same "
-                    + "'Output phase-flattened complex data' setting.");
-        }
-        return refFlattened;
-    }
-
-    private static boolean readGslcFlattenedStamp(final MetadataElement abs) {
-        if (abs == null) {
-            return false;
-        }
-        final String s = abs.getAttributeString("gslc_output_flattened", null);
-        return s != null && Boolean.parseBoolean(s.trim());
+        return mismatched;
     }
 
     /**
@@ -1033,7 +1067,8 @@ public class InterferogramOp extends Operator {
     /**
      * Reference-acquisition burst intervals (azimuth seconds of day) from the S1 annotation carried
      * in {@code Original_Product_Metadata}. Returns {@code {start[], end[]}} or {@code null} when
-     * unavailable. A plain metadata walk, deliberately free of any sar-op-sentinel1 dependency
+     * unavailable. One burst is enough to make the stack TOPS (TOPSAR-Split can leave a single one, stripmap has
+     * none); seams need two. A plain metadata walk, deliberately free of any sar-op-sentinel1 dependency
      * (circular), and working on stacks produced before per-burst support existed.
      */
     private static double[][] extractGslcBurstTableSod(final Product product) {
@@ -1062,7 +1097,7 @@ public class InterferogramOp extends Operator {
                     if (azTime == null) continue;
                     starts.add(ProductData.UTC.parse(azTime, "yyyy-MM-dd'T'HH:mm:ss").getMJD());
                 }
-                if (starts.size() < 2 || azInterval <= 0 || linesPerBurst <= 0) continue;
+                if (starts.isEmpty() || azInterval <= 0 || linesPerBurst <= 0) continue;
                 java.util.Collections.sort(starts);
                 // One day anchor for the whole table keeps the axis monotone across midnight and
                 // matches the seconds-of-day axis of Orbit.xyz2t / SLCImage.tAzi1.
@@ -1100,6 +1135,14 @@ public class InterferogramOp extends Operator {
             SystemUtils.LOG.info("GSLC carrier-difference: stripmap stack (no TOPS burst "
                     + "annotation) — model subtraction not applicable; any azimuthCarrierPhase "
                     + "bands are informational only.");
+            return;
+        }
+
+        // Legs written with their native carrier (GSLCGeocodingOp outputAzimuthCarrier=true) hold no
+        // exp(+j*m): ref*conj(sec) is already right and subtracting the difference would inject it.
+        if (isGslcStackCarrierRestored(sourceProduct)) {
+            SystemUtils.LOG.info("GSLC carrier-difference: the legs carry their native azimuth carrier "
+                    + "(gslc_azimuth_carrier=true) - nothing to subtract.");
             return;
         }
 
@@ -1145,6 +1188,11 @@ public class InterferogramOp extends Operator {
                         + " carries the '" + GSLC_CARRIER_MODEL_BAND + "' band — regenerate both "
                         + "GSLCs with outputPhaseTerms=true to enable exact model subtraction. "
                         + "Without it NO cross-acquisition annotation correction is applied.");
+            } else {
+                SystemUtils.LOG.warning("GSLC carrier-difference: neither leg of TOPS pair " + p + " carries the '"
+                        + GSLC_CARRIER_MODEL_BAND + "' band, so the difference of their azimuth carriers stays in the "
+                        + "interferogram as a phase error of up to several radians. Regenerate the GSLCs with "
+                        + "outputPhaseTerms=true and keep these bands in the stack.");
             }
         }
     }
@@ -1221,14 +1269,15 @@ public class InterferogramOp extends Operator {
             final boolean perBurst = gslcBurstStartSod != null && gslcBurstStartSod.length >= 2
                     && gslcRefOrbit != null && gslcRefSLC != null && gslcGeoCoding != null;
             if (!perBurst) {
-                if (gslcBurstStartSod == null && extractGslcBurstTableSod(sourceProduct) != null) {
+                final double[][] burstTable = gslcBurstStartSod == null ? extractGslcBurstTableSod(sourceProduct) : null;
+                if (burstTable != null && burstTable[0].length > 1) {
                     // The burst table is only harvested by setupGSLCReferencePhase, which runs when
                     // flat-earth or topographic phase removal is on.
                     SystemUtils.LOG.warning("GSLC seam steps: TOPS burst annotation is present but "
                             + "the correction needs the reference geometry - enable "
                             + "subtractFlatEarthPhase or subtractTopographicPhase.");
                 } else {
-                    SystemUtils.LOG.info("GSLC seam steps: no burst annotation - nothing to correct "
+                    SystemUtils.LOG.info("GSLC seam steps: fewer than two bursts - nothing to correct "
                             + "(stripmap products have no burst seams).");
                 }
                 gslcSeamStepsEstimated = true;
@@ -1718,13 +1767,13 @@ public class InterferogramOp extends Operator {
 
         if (subtractSeamSteps) {
             final double[][] burstTable = extractGslcBurstTableSod(sourceProduct);
-            if (burstTable != null) {
+            if (burstTable != null && burstTable[0].length > 1) {
                 gslcBurstStartSod = burstTable[0];
                 gslcBurstEndSod = burstTable[1];
                 SystemUtils.LOG.info("GSLC seam steps: reference burst table with "
                         + gslcBurstStartSod.length + " bursts — seam-step correction enabled.");
             } else {
-                SystemUtils.LOG.info("GSLC seam steps: no burst annotation found — nothing to "
+                SystemUtils.LOG.info("GSLC seam steps: fewer than two bursts — nothing to "
                         + "correct (stripmap products have no burst seams).");
             }
         }

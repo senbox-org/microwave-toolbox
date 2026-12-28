@@ -15,6 +15,8 @@
  */
 package eu.esa.sar.io.pcidsk;
 
+
+import eu.esa.sar.commons.test.TestData;
 import eu.esa.sar.commons.test.ProductValidator;
 import eu.esa.sar.commons.test.ReaderTest;
 import eu.esa.sar.commons.test.SARTests;
@@ -39,7 +41,7 @@ public class TestPCIReader extends ReaderTest {
 
     @Before
     public void setup() {
-        assumeTrue(file + " not found", file.exists());
+        assumeTrue(file + " not found", TestData.checkAvailable(file));
         productOptions.verifyTimes = false;
         productOptions.verifyBands = false;
     }

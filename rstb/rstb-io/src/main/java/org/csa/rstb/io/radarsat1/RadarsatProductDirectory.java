@@ -75,15 +75,12 @@ class RadarsatProductDirectory extends CEOSProductDirectory {
     protected void readProductDirectory() throws IOException {
         readVolumeDirectoryFileStream();
 
-        leaderFile = new RadarsatLeaderFile(getCEOSFile(constants.getLeaderFilePrefix())[0].imgInputStream);
-        final CeosFile[] trlFile = getCEOSFile(constants.getTrailerFilePrefix());
-        if (trlFile.length > 0) {
-            trailerFile = new RadarsatTrailerFile(trlFile[0].imgInputStream);
-        }
+        leaderFile = readCEOSFile(constants.getLeaderFilePrefix(), RadarsatLeaderFile::new);
+        trailerFile = readOptionalCEOSFile(constants.getTrailerFilePrefix(), RadarsatTrailerFile::new); // none: no trailer
 
         BinaryRecord histogramRec = leaderFile.getHistogramRecord();
         if (histogramRec == null) {
-            histogramRec = trailerFile.getHistogramRecord();
+            histogramRec = trailerFile != null ? trailerFile.getHistogramRecord() : null;
         }
 
         final CeosFile[] ceosFiles = getCEOSFile(constants.getImageFilePrefix());
@@ -93,8 +90,9 @@ class RadarsatProductDirectory extends CEOSProductDirectory {
                 final RadarsatImageFile imgFile = new RadarsatImageFile(imageFile.imgInputStream, histogramRec);
                 imgArray.add(imgFile);
             } catch (Exception e) {
-                e.printStackTrace();
-                // continue
+                // raise: a CEOS image file that cannot be read must not silently drop its bands (review X3)
+                throw closeOnFailure(ceosFiles, new IOException("Unable to read CEOS image file " + imageFile.fileName
+                        + ": " + e.getMessage(), e));
             }
         }
         imageFiles = imgArray.toArray(new RadarsatImageFile[0]);
@@ -140,16 +138,16 @@ class RadarsatProductDirectory extends CEOSProductDirectory {
 
         BinaryRecord facilityRec = leaderFile.getFacilityRecord();
         if (facilityRec == null)
-            facilityRec = trailerFile.getFacilityRecord();
+            facilityRec = trailerFile != null ? trailerFile.getFacilityRecord() : null;
         BinaryRecord sceneRec = leaderFile.getSceneRecord();
         if (sceneRec == null)
-            sceneRec = trailerFile.getSceneRecord();
+            sceneRec = trailerFile != null ? trailerFile.getSceneRecord() : null;
         BinaryRecord detProcRec = leaderFile.getDetailedProcessingRecord();
         if (detProcRec == null)
-            detProcRec = trailerFile.getDetailedProcessingRecord();
+            detProcRec = trailerFile != null ? trailerFile.getDetailedProcessingRecord() : null;
         BinaryRecord mapProjRec = leaderFile.getMapProjRecord();
         if (mapProjRec == null)
-            mapProjRec = trailerFile.getMapProjRecord();
+            mapProjRec = trailerFile != null ? trailerFile.getMapProjRecord() : null;
 
         product.setStartTime(getUTCScanStartTime(sceneRec, detProcRec));
         product.setEndTime(getUTCScanStopTime(sceneRec, detProcRec));
@@ -164,7 +162,8 @@ class RadarsatProductDirectory extends CEOSProductDirectory {
         final TiePointGrid slantRangeTimeTPG = product.getTiePointGrid(OperatorUtils.TPG_SLANT_RANGE_TIME);
         if (slantRangeTimeTPG != null) {
             final int numOutputLines = absRoot.getAttributeInt(AbstractMetadata.num_output_lines);
-            final double slantRangeTime = slantRangeTimeTPG.getPixelDouble(numOutputLines / 2, 0) / Constants.oneBillion; //s
+            // first column at mid-scene; getPixelDouble takes (x, y) (review B26: sampled x = H/2 on line 0)
+            final double slantRangeTime = slantRangeTimeTPG.getPixelDouble(0, numOutputLines / 2) / Constants.oneBillion; //s
             AbstractMetadata.setAttribute(absRoot, AbstractMetadata.slant_range_to_first_pixel,
                                           slantRangeTime * Constants.halfLightSpeed);
         }
@@ -230,7 +229,7 @@ class RadarsatProductDirectory extends CEOSProductDirectory {
 
     @Override
     public void close() throws IOException {
-        for (int i = 0; i < imageFiles.length; i++) {
+        for (int i = 0; imageFiles != null && i < imageFiles.length; i++) { // null: open failed before the images
             imageFiles[i].close();
             imageFiles[i] = null;
         }
@@ -254,7 +253,9 @@ class RadarsatProductDirectory extends CEOSProductDirectory {
         root.addElement(leadMetadata);
 
         final MetadataElement trailMetadata = new MetadataElement("Trailer");
-        trailerFile.addMetadata(trailMetadata);
+        if (trailerFile != null) {
+            trailerFile.addMetadata(trailMetadata);
+        }
         root.addElement(trailMetadata);
 
         final MetadataElement volMetadata = new MetadataElement("Volume");
@@ -286,17 +287,17 @@ class RadarsatProductDirectory extends CEOSProductDirectory {
 
         BinaryRecord mapProjRec = leaderFile.getMapProjRecord();
         if (mapProjRec == null)
-            mapProjRec = trailerFile.getMapProjRecord();
+            mapProjRec = trailerFile != null ? trailerFile.getMapProjRecord() : null;
         BinaryRecord sceneRec = leaderFile.getSceneRecord();
         if (sceneRec == null)
-            sceneRec = trailerFile.getSceneRecord();
+            sceneRec = trailerFile != null ? trailerFile.getSceneRecord() : null;
         final BinaryRecord radiometricRec = leaderFile.getRadiometricRecord();
         BinaryRecord facilityRec = leaderFile.getFacilityRecord();
         if (facilityRec == null)
-            facilityRec = trailerFile.getFacilityRecord();
+            facilityRec = trailerFile != null ? trailerFile.getFacilityRecord() : null;
         BinaryRecord detProcRec = leaderFile.getDetailedProcessingRecord();
         if (detProcRec == null)
-            detProcRec = trailerFile.getDetailedProcessingRecord();
+            detProcRec = trailerFile != null ? trailerFile.getDetailedProcessingRecord() : null;
 
         //mph
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.PRODUCT, getProductName());
@@ -460,7 +461,7 @@ class RadarsatProductDirectory extends CEOSProductDirectory {
     private String getProductDescription() {
         BinaryRecord sceneRecord = leaderFile.getSceneRecord();
         if (sceneRecord == null)
-            sceneRecord = trailerFile.getSceneRecord();
+            sceneRecord = trailerFile != null ? trailerFile.getSceneRecord() : null;
 
         String level = "";
         if (sceneRecord != null) {
@@ -512,7 +513,8 @@ class RadarsatProductDirectory extends CEOSProductDirectory {
         try {
             final MetadataElement orbitVectorListElem = absRoot.getElement(AbstractMetadata.orbit_state_vectors);
             final int numPoints = platformPosRec.getAttributeInt("Number of data points");
-            final double theta = platformPosRec.getAttributeDouble("Greenwich mean hour angle");
+            final Double hourAngle = platformPosRec.getAttributeDouble("Greenwich mean hour angle");
+            final double theta = hourAngle != null ? hourAngle : Double.NaN; // degrees at the first data point
             /*
             final double firstLineUTC = absRoot.getAttributeUTC(AbstractMetadata.first_line_time).getMJD();
             final double lastLineUTC = absRoot.getAttributeUTC(AbstractMetadata.last_line_time).getMJD();
@@ -531,8 +533,9 @@ class RadarsatProductDirectory extends CEOSProductDirectory {
             startIdx = Math.max(startIdx - 1, 1);
             endIdx = Math.min(endIdx+1, numPoints);
             */
+            final double t1 = getOrbitTime(platformPosRec, 1).getMJD();
             for (int i = 1; i <= numPoints; ++i) {
-                addVector(AbstractMetadata.orbit_vector, orbitVectorListElem, platformPosRec, theta, i);
+                addVector(AbstractMetadata.orbit_vector, orbitVectorListElem, platformPosRec, theta, t1, i);
             }
 
             if (absRoot.getAttributeUTC(AbstractMetadata.STATE_VECTOR_TIME, AbstractMetadata.NO_METADATA_UTC).
@@ -547,7 +550,7 @@ class RadarsatProductDirectory extends CEOSProductDirectory {
     }
 
     private void addVector(String name, MetadataElement orbitVectorListElem,
-                                  BinaryRecord platformPosRec, double theta, int num) {
+                                  BinaryRecord platformPosRec, double theta, double firstPointMJD, int num) {
 
         final MetadataElement orbitVectorElem = new MetadataElement(name + num);
 
@@ -559,9 +562,14 @@ class RadarsatProductDirectory extends CEOSProductDirectory {
         final double yVelECI = platformPosRec.getAttributeDouble("Velocity vector Y' " + num) / 1000.0;
         final double zVelECI = platformPosRec.getAttributeDouble("Velocity vector Z' " + num) / 1000.0;
 
-        final double timeJD = getOrbitTime(platformPosRec, num).getMJD() + 2451545.0 - 0.5;
-        final double timeGMST = getGMST(timeJD);
-        final double angleGMST = getAngleGMST(timeGMST);
+        final double timeMJD = getOrbitTime(platformPosRec, num).getMJD();
+        final double timeJD = timeMJD + 2451545.0 - 0.5;
+        // Greenwich angle: the record's own hour angle at the first data point, advanced at the Earth's rotation
+        // rate. Review B25: the sidereal time in seconds was multiplied by the rotation rate instead of 2*pi/86400,
+        // up to ~1 degree off (6-7 km on SGF, ~84 km on ScanSAR).
+        final double angleGMST = theta != 0.0 && !Double.isNaN(theta)
+                ? Math.toRadians(theta) + EARTH_ROTATION_RATE * (timeMJD - firstPointMJD) * Constants.secondsInDay
+                : getAngleGMST(getGMST(timeJD));
         final double cosTheta = Math.cos(angleGMST);
         final double sinTheta = Math.sin(angleGMST);
 
@@ -625,7 +633,7 @@ class RadarsatProductDirectory extends CEOSProductDirectory {
         final double daysSinceMidnight = timeJMD - midnight; // in days
         final double hoursSinceMidnight = daysSinceMidnight * 24.0; // in hrs
         final double daysSinceEpoch = timeJMD - 2451545.0; // in days
-        final double centuriesSinceEpoch = daysSinceEpoch / 35625.0; // no unit
+        final double centuriesSinceEpoch = daysSinceEpoch / 36525.0; // no unit
         final double wholeDaysSinceEpoch = midnight - 2451545.0; // in days
 
         final double GMST = 6.697374558 + 0.06570982441908 * wholeDaysSinceEpoch + 1.00273790935 * hoursSinceMidnight
@@ -636,8 +644,11 @@ class RadarsatProductDirectory extends CEOSProductDirectory {
         return GMST_hours*3600;
     }
 
-    private double getAngleGMST(final double timeGMST) {
-        return 7.2921151467e-5 * timeGMST; // in radian
+    private static final double EARTH_ROTATION_RATE = 7.2921151467e-5; // rad/s
+
+    /** Sidereal time in seconds (24 h = 86400 s) to an angle in radians. */
+    private static double getAngleGMST(final double timeGMST) {
+        return timeGMST * 2.0 * Math.PI / 86400.0;
     }
 
     protected static void addSRGRCoefficients(final MetadataElement absRoot, final BinaryRecord detailedProcRec) {

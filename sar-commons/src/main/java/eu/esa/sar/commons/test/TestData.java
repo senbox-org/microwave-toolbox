@@ -15,9 +15,14 @@
  */
 package eu.esa.sar.commons.test;
 
+import org.esa.snap.core.util.SystemUtils;
 import org.esa.snap.engine_utilities.util.TestUtils;
 
 import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * Paths to common SAR input data
@@ -69,4 +74,58 @@ public class TestData {
 
     //Capella
     public final static File inputCapella_StripmapSLC = new File(inputSAR + "Capella/test/subset_0_of_CAPELLA_C02_SM_SLC_HH_20201118185123_20201118185127.dim");
+
+    /**
+     * System property that makes missing test data a failure instead of a skip.
+     * Defaults to the value of {@code enable.long.tests}: a machine that opts into the long,
+     * data-driven tests is expected to have the data, so a missing file is reported loudly.
+     */
+    public static final String PROPERTY_STRICT = "tests.data.strict";
+
+    public static boolean isStrict() {
+        final String strict = System.getProperty(PROPERTY_STRICT);
+        if (strict != null) {
+            return Boolean.parseBoolean(strict);
+        }
+        return Boolean.getBoolean("enable.long.tests");
+    }
+
+    /**
+     * Checks that all given test-data files exist. Intended as {@code assumeTrue(TestData.checkAvailable(f))}.
+     *
+     * @return true if all files exist; false (log a warning) if some are missing and strict mode is off
+     * @throws IllegalStateException if some are missing and strict mode is on
+     */
+    public static boolean checkAvailable(final File... files) {
+        final List<String> missing = new ArrayList<>();
+        for (File file : files) {
+            if (file == null || !file.exists()) {
+                missing.add(file == null ? "null" : file.getAbsolutePath());
+            }
+        }
+        return reportMissing(missing);
+    }
+
+    public static boolean checkAvailable(final Path... paths) {
+        final List<String> missing = new ArrayList<>();
+        for (Path path : paths) {
+            if (path == null || !Files.exists(path)) {
+                missing.add(path == null ? "null" : path.toAbsolutePath().toString());
+            }
+        }
+        return reportMissing(missing);
+    }
+
+    private static boolean reportMissing(final List<String> missing) {
+        if (missing.isEmpty()) {
+            return true;
+        }
+        final String msg = "Test data not found (tests.data.dir=" + TestUtils.TESTDATA_ROOT + "): " + missing;
+        if (isStrict()) {
+            throw new IllegalStateException(msg + ". Strict test-data mode is on (-D" + PROPERTY_STRICT
+                    + " or -Denable.long.tests=true); provide the data or set -D" + PROPERTY_STRICT + "=false.");
+        }
+        SystemUtils.LOG.warning(msg + " - skipping");
+        return false;
+    }
 }

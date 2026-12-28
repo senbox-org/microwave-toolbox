@@ -168,8 +168,9 @@ public class NisarGSLCProductReader extends NisarSubReader {
             if (variable != null) {
                 // the suffix keeps frequency B apart from A in dual-frequency products
                 final String name = '_' + pol + suffix;
-                Band i = newBand(variable, "i" + name, "real", Unit.REAL, 0);
-                Band q = newBand(variable, "q" + name, "imag", Unit.IMAGINARY, 0);
+                // fill is NaN+NaNj (review N6: no-data was 0, which NaN fill never matched)
+                Band i = newBand(variable, "i" + name, "real", Unit.REAL, Float.NaN);
+                Band q = newBand(variable, "q" + name, "imag", Unit.IMAGINARY, Float.NaN);
                 ReaderUtils.createVirtualIntensityBand(product, i, q, name);
                 ReaderUtils.createVirtualPhaseBand(product, i, q, name);
             }
@@ -198,5 +199,10 @@ public class NisarGSLCProductReader extends NisarSubReader {
             }
         }
         return band;
+    }
+
+    @Override
+    protected boolean complexZeroIsFill() {
+        return true;
     }
 }

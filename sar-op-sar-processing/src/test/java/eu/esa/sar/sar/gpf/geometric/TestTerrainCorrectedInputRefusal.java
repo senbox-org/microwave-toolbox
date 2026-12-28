@@ -27,6 +27,7 @@ import org.esa.snap.core.gpf.Operator;
 import org.esa.snap.core.gpf.OperatorException;
 import org.esa.snap.core.gpf.OperatorSpi;
 import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
+import org.esa.snap.engine_utilities.datamodel.OrbitStateVector;
 import org.esa.snap.engine_utilities.datamodel.Unit;
 import org.esa.snap.engine_utilities.gpf.InputProductValidator;
 import org.esa.snap.engine_utilities.gpf.OperatorUtils;
@@ -144,6 +145,59 @@ public class TestTerrainCorrectedInputRefusal extends ProcessorTest {
                 }
             } finally {
                 radar.dispose();
+            }
+        }
+    }
+
+    /** Calibrating ALOS-2 once more was off by tens of dB; i and q in complex output were taken for a power each. */
+    @Test
+    @STTM("SNAP-4412")
+    public void testNormalisationRefusesCalibratedInputAndComplexOutput() {
+        for (final OperatorSpi spi : new OperatorSpi[]{new RangeDopplerGeocodingOp.Spi(), new SARSimTerrainCorrectionOp.Spi()}) {
+            for (boolean calibrated : new boolean[]{true, false}) {
+                final Product p = createRadarLikeProduct("alos2", false);
+                final MetadataElement abs = AbstractMetadata.getAbstractedMetadata(p);
+                abs.setAttributeString(AbstractMetadata.MISSION, "ALOS2");
+                abs.setAttributeInt(AbstractMetadata.abs_calibration_flag, calibrated ? 1 : 0);
+                abs.setAttributeDouble(AbstractMetadata.calibration_factor, 1);
+                abs.setAttributeDouble(AbstractMetadata.line_time_interval, 0.001);
+                abs.setAttributeDouble(AbstractMetadata.slant_range_to_first_pixel, 800000);
+                final ProductData.UTC first = new ProductData.UTC(8000);
+                AbstractMetadata.setAttribute(abs, AbstractMetadata.first_line_time, first);
+                AbstractMetadata.setAttribute(abs, AbstractMetadata.last_line_time, new ProductData.UTC(8000 + 0.04 / 86400));
+                final OrbitStateVector[] orbit = new OrbitStateVector[8];
+                for (int i = 0; i < orbit.length; i++) {
+                    final double t = 10 * (i - 4);
+                    orbit[i] = new OrbitStateVector(new ProductData.UTC(8000 + t / 86400), 7e6, 7500 * t, 0, 0, 7500, 0);
+                }
+                try {
+                    AbstractMetadata.setOrbitStateVectors(abs, orbit);
+                } catch (Exception e) {
+                    throw new IllegalStateException(e);
+                }
+                abs.setAttributeString(AbstractMetadata.DEM, "SRTM 3Sec");
+                abs.setAttributeString("processed_slave", "Amplitude_HH");
+                abs.setAttributeString("DEM resampling method", "BILINEAR_INTERPOLATION");
+                TestUtils.createBand(p, "Simulated_Intensity", ProductData.TYPE_FLOAT32, Unit.INTENSITY, W, H, true);
+                if (!calibrated) {
+                    TestUtils.createBand(p, "i_HH", ProductData.TYPE_FLOAT32, Unit.REAL, W, H, true);
+                    TestUtils.createBand(p, "q_HH", ProductData.TYPE_FLOAT32, Unit.IMAGINARY, W, H, true);
+                }
+                final Operator op = spi.createOperator();
+                op.setSourceProduct(p);
+                op.setParameter("applyRadiometricNormalization", true);
+                op.setParameter("saveSigmaNought", true);
+                op.setParameter("outputComplex", !calibrated);
+                try {
+                    op.getTargetProduct();
+                    org.junit.Assert.fail(alias(spi) + " accepted it");
+                } catch (OperatorException e) {
+                    assertTrue(alias(spi) + ": " + e.getMessage(),
+                            e.getMessage().contains(calibrated ? "calibrated already" : "complex output"));
+                } finally {
+                    op.dispose();
+                    p.dispose();
+                }
             }
         }
     }

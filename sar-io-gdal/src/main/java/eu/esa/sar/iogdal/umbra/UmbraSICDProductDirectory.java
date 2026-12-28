@@ -194,6 +194,7 @@ public class UmbraSICDProductDirectory extends JSONProductDirectory {
     protected void addGeoCoding(final Product product) {
         if (geoCoding != null) {
             product.setSceneGeoCoding(geoCoding);
+            UmbraGeoCoding.setSpacingFromGeoCoding(product, geoCoding);
         } else {
             SystemUtils.LOG.warning("Umbra: " + nitfFile.getName() + " carries no georeferencing; product has no geocoding");
         }

@@ -15,6 +15,7 @@
  */
 package eu.esa.sar.insar.gpf;
 
+import com.bc.ceres.annotation.STTM;
 import org.esa.snap.core.datamodel.Band;
 import org.esa.snap.core.datamodel.CrsGeoCoding;
 import org.esa.snap.core.datamodel.MetadataElement;
@@ -285,6 +286,106 @@ public class TestGslcFlattenedStack {
                 0.0, maxDeviationFromPlane(runIfg(newStack(true, true, true))), 1e-4);
     }
 
+    /** Both reference-phase subtractions off: the "raw" conjugate product. */
+    private static Product runRawIfg(final Product src, final boolean coherence) {
+        final InterferogramOp op = new InterferogramOp();
+        op.setSourceProduct(src);
+        op.setParameter("includeCoherence", coherence);
+        op.setParameter("subtractFlatEarthPhase", false);
+        op.setParameter("subtractTopographicPhase", false);
+        // not square: this fixture's carriers swap the x and y phase slopes, which a square window cannot see
+        op.setParameter("cohWinRg", 15);
+        op.setParameter("cohWinAz", 5);
+        return op.getTargetProduct();
+    }
+
+    private static void stampCarrier(final Product stack, final String ref, final String sec) {
+        final MetadataElement root = stack.getMetadataRoot();
+        AbstractMetadata.getAbstractedMetadata(stack).setAttributeString("gslc_azimuth_carrier", ref);
+        root.getElement(AbstractMetadata.SECONDARY_METADATA_ROOT).getElementAt(0)
+                .setAttributeString("gslc_azimuth_carrier", sec);
+    }
+
+    /**
+     * The carrier-model difference is an artefact of the carrier-free legs, not a reference phase: it must be
+     * removed whether or not flat-Earth / topographic phase is. It used to stay in the interferogram when
+     * both subtractions were off.
+     */
+    @Test
+    @STTM("SNAP-4412")
+    public void testRawTopsInterferogramRemovesCarrierDifference() throws Exception {
+        assertEquals("raw ifg, unstamped legs", 0.0,
+                maxDeviationFromPlane(runRawIfg(newStack(false, false, true), false)), 1e-4);
+        final Product stamped = newStack(false, false, true);
+        stampCarrier(stamped, "false", "false");
+        assertEquals("raw ifg, legs stamped carrier-free", 0.0,
+                maxDeviationFromPlane(runRawIfg(stamped, false)), 1e-4);
+        assertEquals("raw ifg without carrier bands is the plain conjugate product", 0.0,
+                maxDeviationFromPlane(runRawIfg(newStack(false, false, false), false)), 1e-4);
+    }
+
+    /** The coherence window must be derotated by the same carrier difference as the interferogram. */
+    @Test
+    @STTM("SNAP-4412")
+    public void testRawTopsCoherenceIsNotReducedByCarrierDifference() throws Exception {
+        final Product tgt = runRawIfg(newStack(false, false, true), true);
+        final Product control = runRawIfg(newStack(false, false, false), true);
+        final int c = SIZE / 2;
+        float[] v = null;
+        for (final Product p : new Product[]{control, tgt}) {
+            Band coh = null;
+            for (final Band b : p.getBands()) {
+                if (b.getName().startsWith("coh")) coh = b;
+            }
+            assertNotNull("coherence band missing", coh);
+            final float[] got = new float[1];
+            coh.readPixels(c, c, 1, 1, got);
+            if (v == null) {
+                v = got;
+            } else {
+                assertEquals("coherence with and without TOPS carriers", v[0], got[0], 1e-4);
+            }
+        }
+    }
+
+    /**
+     * Legs written with the native carrier restored (gslc_azimuth_carrier=true) hold no carrier model:
+     * ref * conj(sec) is already right, although the azimuthCarrierPhase bands are present. Subtracting the
+     * model difference put it into the interferogram.
+     */
+    @Test
+    @STTM("SNAP-4412")
+    public void testCarrierRestoredLegsAreLeftAlone() throws Exception {
+        for (final boolean flattened : new boolean[]{false, true}) {
+            final Product stack = newStack(flattened, flattened, false);   // the legs carry no exp(+j m)
+            addTopsBurstAnnotation(stack);
+            final float[] mr = new float[SIZE * SIZE], ms = new float[SIZE * SIZE];
+            for (int k = 0; k < mr.length; k++) {
+                mr[k] = (float) carrierRef(k % SIZE, k / SIZE);
+                ms[k] = (float) carrierSec(k % SIZE, k / SIZE);
+            }
+            addBand(stack, "azimuthCarrierPhase_ref_23Jun2026", Unit.PHASE, mr);
+            addBand(stack, "azimuthCarrierPhase_sec1_24Jun2026", Unit.PHASE, ms);
+            stampCarrier(stack, "true", "true");
+            // flattened: the default parameters, so the reference-phase setup runs too
+            final Product ifg = flattened ? runIfg(stack) : runRawIfg(stack, false);
+            assertEquals("carrier-restored legs, flattened=" + flattened, 0.0, maxDeviationFromPlane(ifg), 1e-4);
+        }
+    }
+
+    @Test
+    @STTM("SNAP-4412")
+    public void testMixedCarrierStackIsRefused() throws Exception {
+        final Product stack = newStack(false, false, true);
+        stampCarrier(stack, "true", "false");
+        try {
+            runRawIfg(stack, false);
+            fail("a stack mixing carrier-restored and carrier-free legs must be refused");
+        } catch (OperatorException e) {
+            assertTrue(e.getMessage(), e.getMessage().contains("gslc_azimuth_carrier"));
+        }
+    }
+
     @Test
     public void testMixedStackIsRefused() throws Exception {
         try {
@@ -306,6 +407,56 @@ public class TestGslcFlattenedStack {
             fail("mixed stack");
         } catch (OperatorException expected) {
             // ok
+        }
+    }
+
+    /** A stack without the carrier-model bands keeps the carrier difference in the phase: it says so. */
+    @Test
+    @STTM("SNAP-4412")
+    public void testMissingCarrierBandsOfBothLegsAreReported() throws Exception {
+        final java.util.List<String> messages = new java.util.concurrent.CopyOnWriteArrayList<>();
+        final java.util.logging.Handler handler = new java.util.logging.Handler() {
+            @Override
+            public void publish(final java.util.logging.LogRecord record) {
+                messages.add(record.getMessage());
+            }
+
+            @Override
+            public void flush() {
+            }
+
+            @Override
+            public void close() {
+            }
+        };
+        org.esa.snap.core.util.SystemUtils.LOG.addHandler(handler);
+        try {
+            runIfg(newStack(true, true, true));
+            assertTrue(messages.stream().noneMatch(m -> m.contains("neither leg")));
+            final Product stack = newStack(true, true, true);
+            stack.removeBand(stack.getBand("azimuthCarrierPhase_ref_23Jun2026"));
+            stack.removeBand(stack.getBand("azimuthCarrierPhase_sec1_24Jun2026"));
+            runIfg(stack);
+            assertTrue("" + messages, messages.stream().anyMatch(m -> m.contains("neither leg")));
+            assertTrue("not for InSAR", messages.stream().noneMatch(m -> m.contains("outputAzimuthCarrier")));
+        } finally {
+            org.esa.snap.core.util.SystemUtils.LOG.removeHandler(handler);
+        }
+    }
+
+    /** TOPSAR-Split can leave one burst. That is TOPS still, and was taken for stripmap: the carriers stayed. */
+    @Test
+    @STTM("SNAP-4412")
+    public void testSingleBurstStackRemovesCarrierDifference() throws Exception {
+        for (boolean raw : new boolean[]{false, true}) {
+            final Product stack = newStack(!raw, !raw, true);
+            final MetadataElement burstList = stack.getMetadataRoot().getElement(AbstractMetadata.ORIGINAL_PRODUCT_METADATA)
+                    .getElement("annotation").getElementAt(0).getElement("product").getElement("swathTiming")
+                    .getElement("burstList");
+            burstList.removeElement(burstList.getElementAt(1));
+            assertEquals(1, burstList.getNumElements());
+            assertEquals(raw ? "raw" : "flattened", 0.0,
+                    maxDeviationFromPlane(raw ? runRawIfg(stack, false) : runIfg(stack)), 1e-4);
         }
     }
 }

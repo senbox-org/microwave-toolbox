@@ -15,6 +15,7 @@
  */
 package eu.esa.sar.iogdal.iceye;
 
+import eu.esa.sar.iogdal.support.GDALTileImages;
 import com.bc.ceres.core.ProgressMonitor;
 import com.bc.ceres.multilevel.support.DefaultMultiLevelImage;
 import eu.esa.sar.commons.io.JSONProductDirectory;
@@ -23,7 +24,6 @@ import it.geosolutions.imageio.plugins.tiff.TIFFField;
 import it.geosolutions.imageioimpl.plugins.tiff.TIFFIFD;
 import it.geosolutions.imageioimpl.plugins.tiff.TIFFImageMetadata;
 import it.geosolutions.imageioimpl.plugins.tiff.TIFFImageReader;
-import org.esa.snap.core.dataio.ProductReader;
 import org.esa.snap.core.dataio.ProductReaderPlugIn;
 import org.esa.snap.core.datamodel.Band;
 import org.esa.snap.core.datamodel.MetadataElement;
@@ -32,7 +32,6 @@ import org.esa.snap.core.datamodel.ProductData;
 import org.esa.snap.core.datamodel.TiePointGrid;
 import org.esa.snap.core.util.SystemUtils;
 import org.esa.snap.core.util.io.FileUtils;
-import org.esa.snap.dataio.gdal.reader.plugins.GTiffDriverProductReaderPlugIn;
 import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import org.esa.snap.engine_utilities.datamodel.Unit;
 import org.esa.snap.engine_utilities.datamodel.metadata.AbstractMetadataIO;
@@ -73,15 +72,14 @@ import java.util.Map;
  *       delivery carries a ModelTiepoint grid (33922), whose {@code proj:transform}
  *       equivalent in the STAC properties reproduces it exactly.</li>
  * </ul>
- * Raster access goes through GDAL so the COG's tiling and overviews are used;
+ * Raster access goes through GDAL so the COG's tiling and overviews are used
+ * ({@link GDALTileImages});
  * the image is rotated into SNAP's SAR convention by
  * {@link IceyeTransposedMultiLevelSource}.
  *
  * @author Luis Veci
  */
 public abstract class IceyeOpenDataProductReader extends SARReader {
-
-    private static final GTiffDriverProductReaderPlugIn gdalReaderPlugIn = new GTiffDriverProductReaderPlugIn();
 
     private static final int TIFF_TAG_IMAGE_WIDTH = 256;
     private static final int TIFF_TAG_IMAGE_LENGTH = 257;
@@ -93,7 +91,6 @@ public abstract class IceyeOpenDataProductReader extends SARReader {
     private static final double PHASE_NO_DATA = 99999.0;
 
     protected IceyeOpenDataMetadata metadata;
-    protected Product bandProduct;
     /** SNAP raster width - the number of range samples. */
     protected int rangeSamples;
     /** SNAP raster height - the number of azimuth lines. */
@@ -103,7 +100,7 @@ public abstract class IceyeOpenDataProductReader extends SARReader {
 
     private final Map<String, String> gdalItems = new LinkedHashMap<>();
     private ImageInputStream inputStream;
-    private ProductReader gdalReader;
+    private GDALTileImages tileImages;
 
     protected IceyeOpenDataProductReader(final ProductReaderPlugIn readerPlugIn) {
         super(readerPlugIn);
@@ -140,11 +137,7 @@ public abstract class IceyeOpenDataProductReader extends SARReader {
         product.setStartTime(metadata.getFirstLineTime());
         product.setEndTime(metadata.getLastLineTime());
 
-        gdalReader = gdalReaderPlugIn.createReaderInstance();
-        bandProduct = gdalReader.readProductNodes(inputFile, null);
-        if (bandProduct == null) {
-            throw new IOException("GDAL could not open " + inputFile.getName());
-        }
+        tileImages = new GDALTileImages(inputFile);
 
         addMetadataToProduct(product, inputFile);
         addBandsToProduct(product);
@@ -336,21 +329,20 @@ public abstract class IceyeOpenDataProductReader extends SARReader {
      */
     protected Band addTransposedBand(final Product product, final String name,
                                      final int gdalBandIndex, final String unit) throws IOException {
-        if (gdalBandIndex >= bandProduct.getNumBands()) {
+        if (gdalBandIndex >= tileImages.getNumBands()) {
             throw new IOException("Expected at least " + (gdalBandIndex + 1)
-                    + " raster band(s) in " + product.getName() + ", found " + bandProduct.getNumBands());
+                    + " raster band(s) in " + product.getName() + ", found " + tileImages.getNumBands());
         }
-        final Band gdalBand = bandProduct.getBandAt(gdalBandIndex);
 
-        final Band band = new Band(name, gdalBand.getDataType(), rangeSamples, azimuthLines);
+        final Band band = new Band(name, tileImages.getDataType(gdalBandIndex), rangeSamples, azimuthLines);
         band.setUnit(unit);
         // The COG declares a no-data of 0, which marks fill outside the swath.
         // That holds for amplitude but not for phase, where 0 is a real value,
         // so phase gets the out-of-range sentinel the other ICEYE readers use.
-        band.setNoDataValue(Unit.PHASE.equals(unit) ? PHASE_NO_DATA : gdalBand.getNoDataValue());
+        band.setNoDataValue(Unit.PHASE.equals(unit) ? PHASE_NO_DATA : tileImages.getNoDataValue(gdalBandIndex));
         band.setNoDataValueUsed(true);
         band.setSourceImage(new DefaultMultiLevelImage(new IceyeTransposedMultiLevelSource(
-                gdalBand.getSourceImage(), rangeSamples, azimuthLines, lookLeft)));
+                tileImages.getImage(gdalBandIndex), rangeSamples, azimuthLines, lookLeft)));
         product.addBand(band);
         return band;
     }
@@ -411,13 +403,9 @@ public abstract class IceyeOpenDataProductReader extends SARReader {
 
     @Override
     public synchronized void close() throws IOException {
-        if (bandProduct != null) {
-            bandProduct.dispose();
-            bandProduct = null;
-        }
-        if (gdalReader != null) {
-            gdalReader.close();
-            gdalReader = null;
+        if (tileImages != null) {
+            tileImages.close();
+            tileImages = null;
         }
         if (inputStream != null) {
             inputStream.close();

@@ -364,6 +364,7 @@ public class UmbraProductDirectory extends JSONProductDirectory {
         if (geoCoding != null) {
             // Replace whatever the copied bands brought along: only the full affine transform is correct.
             product.setSceneGeoCoding(geoCoding);
+            UmbraGeoCoding.setSpacingFromGeoCoding(product, geoCoding);
         } else {
             // No fallback from the footprint polygon: Umbra rasters are rotated with respect to north, so a
             // lat/lon box (or any 4 footprint vertices) cannot be tied to the raster corners.

@@ -16,6 +16,7 @@
 package eu.esa.sar.io.nisar.subreaders;
 
 import eu.esa.sar.commons.product.Missions;
+import org.esa.snap.core.datamodel.Band;
 import org.esa.snap.core.datamodel.MetadataElement;
 import org.esa.snap.core.datamodel.ProductData;
 import org.esa.snap.core.datamodel.TiePointGeoCoding;
@@ -23,6 +24,7 @@ import org.esa.snap.core.datamodel.TiePointGrid;
 import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import org.esa.snap.engine_utilities.datamodel.Unit;
 import ucar.ma2.DataType;
+import ucar.nc2.Attribute;
 import ucar.nc2.Group;
 import ucar.nc2.Variable;
 
@@ -46,9 +48,21 @@ public class NisarSMEProductReader extends NisarSubReader {
         return this.netcdfFile.getRootGroup();
     }
 
+    /** science/LSAR/SME2/grids of the operational products; null for the pre-launch ones, whose rasters are at the root. */
+    private Group getGrids() {
+        for (String band : new String[]{"LSAR", "SSAR"}) {
+            final Group grids = this.netcdfFile.findGroup("science/" + band + "/SME2/grids");
+            if (grids != null) {
+                return grids;
+            }
+        }
+        return null;
+    }
+
     @Override
     protected Group getFrequencyAGroup(final Group groupLSAR) {
-        return this.netcdfFile.getRootGroup();
+        final Group grids = getGrids();
+        return grids != null ? grids : this.netcdfFile.getRootGroup();
     }
 
     @Override
@@ -59,9 +73,22 @@ public class NisarSMEProductReader extends NisarSubReader {
     @Override
     protected Variable[] getRasterVariables(final Group groupFrequencyA) {
         List<Variable> rasterVariables = new ArrayList<>();
+        if (getGrids() != null) {
+            collectRasters(groupFrequencyA, rasterVariables);
+            // a layer covers the grid; other 2-D datasets are tables, which made the product multi-size
+            final Variable lat = groupFrequencyA.findVariable("latitude"), lon = groupFrequencyA.findVariable("longitude");
+            if (lat != null && lon != null) {
+                rasterVariables.removeIf(v -> v.getDimension(0).getLength() != lat.getSize()
+                        || v.getDimension(1).getLength() != lon.getSize());
+            }
+            return rasterVariables.toArray(new Variable[0]);
+        }
 
         final Variable Waterbody_fraction = groupFrequencyA.findVariable("Waterbody_fraction");
         final Variable landcover = groupFrequencyA.findVariable("Landcover");
+        if (Waterbody_fraction == null || landcover == null) {
+            return new Variable[0]; // reported by the caller: neither of the two layouts
+        }
 
         rasterVariables.add(Waterbody_fraction);
         rasterVariables.add(landcover);
@@ -69,8 +96,47 @@ public class NisarSMEProductReader extends NisarSubReader {
         return rasterVariables.toArray(new Variable[0]);
     }
 
+    private static void collectRasters(final Group group, final List<Variable> rasters) {
+        for (Variable v : group.getVariables()) {
+            if (v.getRank() == 2 && v.getDataType().isNumeric()) { // a list of names is 2-D text
+                rasters.add(v);
+            }
+        }
+        for (Group child : group.getGroups()) {
+            collectRasters(child, rasters);
+        }
+    }
+
+    /** The layer's own name; the algorithm (DSG, PMI, TSR) or frequency goes in front of it where they repeat. */
+    static String bandName(final String group, final String layer) {
+        final boolean qualified = group.contains("algorithmCandidates/") || group.contains("radarData/");
+        return qualified ? group.substring(group.lastIndexOf('/') + 1) + '_' + layer : layer;
+    }
+
+    private void addGridBands(final Group grids) {
+        for (Variable v : getRasterVariables(grids)) {
+            final String layer = v.getShortName();
+            final Attribute units = v.findAttribute("units");
+            final String unit = layer.startsWith("soilMoisture") ? Unit.SOIL_MOISTURE
+                    : layer.endsWith("Flag") || layer.equals("landCover") || layer.equals("cropType") ? Unit.CLASS
+                    : units != null && units.getStringValue() != null ? units.getStringValue().trim() : "1";
+            final Band band = createBand(bandName(v.getParentGroup().getFullName(), layer),
+                    v.getDimension(1).getLength(), v.getDimension(0).getLength(), unit, v);
+            final Attribute fill = v.findAttribute("_FillValue");
+            // 0 is a value of these layers (flags, water fraction), not their fill
+            band.setNoDataValueUsed(fill != null);
+            if (fill != null) {
+                band.setNoDataValue(fill.getNumericValue().doubleValue());
+            }
+        }
+    }
+
     @Override
     protected void addBandsForFrequency(Group groupFrequency, String suffix) {
+        if (getGrids() != null) {
+            addGridBands(groupFrequency);
+            return;
+        }
         final Variable Waterbody_fraction = groupFrequency.findVariable("Waterbody_fraction");
         final Variable landcover = groupFrequency.findVariable("Landcover");
 
@@ -92,8 +158,10 @@ public class NisarSMEProductReader extends NisarSubReader {
         product.setDescription("NISAR SME2 Soil Moisture Product");
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.SPH_DESCRIPTOR, "NISAR SME2 Soil Moisture Product");
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.ACQUISITION_MODE, "Stripmap");
-        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.PASS, "DESCENDING");
-        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.antenna_pointing, "right");
+        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.PASS,
+                identification("orbitPassDirection", "DESCENDING").toUpperCase());
+        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.antenna_pointing,
+                identification("lookDirection", "right").toLowerCase());
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.SAMPLE_TYPE, "DETECTED");
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.num_output_lines, product.getSceneRasterHeight());
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.num_samples_per_line, product.getSceneRasterWidth());
@@ -110,7 +178,7 @@ public class NisarSMEProductReader extends NisarSubReader {
         // for operators that look at that flag without the isSARProduct() check.
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.abs_calibration_flag, 1);
 
-        // Parse start/end times from filename (e.g. ...20190829T180759_20190829T180809...).
+        // Parse start/end times from filename (e.g. ...20261021T173144_20261021T173203...).
         try {
             final String name = product.getName();
             final java.util.regex.Matcher m = java.util.regex.Pattern.compile(
@@ -134,8 +202,61 @@ public class NisarSMEProductReader extends NisarSubReader {
         // a fake orbit is a footgun.
     }
 
+    /**
+     * The grid is EASE-Grid 2.0 (EPSG 6933, cylindrical equal area), a projection GeoTools cannot transform: the
+     * geocoding comes from the grid's latitude per line and longitude per column, at tie points 25 pixels apart.
+     */
+    private void addEaseGridGeoCoding(final Group grids) throws IOException {
+        final Variable latVar = grids.findVariable("latitude"), lonVar = grids.findVariable("longitude");
+        final int width = product.getSceneRasterWidth(), height = product.getSceneRasterHeight();
+        if (latVar == null || lonVar == null || latVar.getSize() != height || lonVar.getSize() != width) {
+            org.esa.snap.core.util.SystemUtils.LOG.warning("NISAR SME2: no latitude / longitude axes, the product is not geocoded");
+            return;
+        }
+        final double[] lat = axisNodes((double[]) latVar.read().get1DJavaArray(DataType.DOUBLE));
+        final double[] lon = axisNodes((double[]) lonVar.read().get1DJavaArray(DataType.DOUBLE));
+        final float[] lats = new float[lat.length * lon.length], lons = new float[lats.length];
+        for (int j = 0, k = 0; j < lat.length; j++) {
+            for (int i = 0; i < lon.length; i++, k++) {
+                lats[k] = (float) lat[j];
+                lons[k] = (float) lon[i];
+            }
+        }
+        final double stepX = (width - 1.0) / (lon.length - 1), stepY = (height - 1.0) / (lat.length - 1);
+        final TiePointGrid latGrid = new TiePointGrid("latitude", lon.length, lat.length, 0.5, 0.5, stepX, stepY, lats);
+        latGrid.setUnit(Unit.DEGREES);
+        final TiePointGrid lonGrid = new TiePointGrid("longitude", lon.length, lat.length, 0.5, 0.5, stepX, stepY, lons,
+                TiePointGrid.DISCONT_AT_180);
+        lonGrid.setUnit(Unit.DEGREES);
+        product.addTiePointGrid(latGrid);
+        product.addTiePointGrid(lonGrid);
+        product.setSceneGeoCoding(new TiePointGeoCoding(latGrid, lonGrid));
+    }
+
+    private static double[] axisNodes(final double[] axis) {
+        final double[] nodes = new double[Math.max(2, (axis.length - 1) / 25 + 1)];
+        for (int i = 0; i < nodes.length; i++) {
+            final double at = i * (axis.length - 1.0) / (nodes.length - 1);
+            final int k = Math.min((int) at, axis.length - 2);
+            nodes[i] = axis[k] + (at - k) * (axis[k + 1] - axis[k]);
+        }
+        return nodes;
+    }
+
+    private String identification(final String name, final String defaultValue) throws IOException {
+        final Group grids = getGrids();
+        final Variable v = grids == null ? null
+                : grids.getParentGroup().getParentGroup().findGroup("identification").findVariable(name);
+        return v == null ? defaultValue : v.readScalarString().trim();
+    }
+
     @Override
     protected void addTiePointGridsToProduct() throws IOException {
+        final Group grids = getGrids();
+        if (grids != null) {
+            addEaseGridGeoCoding(grids);
+            return;
+        }
         try {
             Variable lonVar = netcdfFile.getRootGroup().findVariable("longitude");
             Variable latVar = netcdfFile.getRootGroup().findVariable("latitude");

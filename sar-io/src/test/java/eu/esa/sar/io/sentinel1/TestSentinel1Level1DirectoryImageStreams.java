@@ -46,7 +46,12 @@ public class TestSentinel1Level1DirectoryImageStreams {
         Files.write(tiff.toPath(), "this is not a TIFF file at all".getBytes());
 
         final Dir dir = new Dir(manifest);
-        dir.addImageFile("measurement/s1a-iw-grd-vv-test-001.tiff", new MetadataElement("root"));
+        try {
+            dir.addImageFile("measurement/s1a-iw-grd-vv-test-001.tiff", new MetadataElement("root"));
+            fail("an unreadable measurement TIFF must raise, not silently drop its band (X3)");
+        } catch (IOException expected) {
+            assertTrue(expected.getMessage(), expected.getMessage().contains("s1a-iw-grd-vv-test-001.tiff"));
+        }
         assertEquals("a band that cannot be opened is not added", 0, dir.imageCount());
         // the FileImageInputStream opened on the file must have been closed: on Windows an open
         // handle makes the delete fail

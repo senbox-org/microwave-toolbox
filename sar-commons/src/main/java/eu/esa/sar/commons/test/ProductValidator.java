@@ -20,7 +20,6 @@ import org.esa.snap.core.datamodel.Band;
 import org.esa.snap.core.datamodel.Product;
 import org.esa.snap.core.datamodel.ProductData;
 import org.esa.snap.core.datamodel.TiePointGrid;
-import org.esa.snap.core.datamodel.VirtualBand;
 import org.esa.snap.core.util.SystemUtils;
 import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import org.esa.snap.engine_utilities.gpf.InputProductValidator;
@@ -40,6 +39,13 @@ public class ProductValidator {
         public boolean verifyBands = true;
         public boolean verifyTimes = true;
         public boolean verifyTiePointGrids = true;
+        /** validateBandData: also require valid data in the centre tile of every band. */
+        public boolean requireValidCentre = false;
+        /**
+         * validateBandData: regular expression of band names that may legitimately hold no valid pixel
+         * (e.g. fill-only Level-2 layers). Their tiles must still read without error.
+         */
+        public String allowEmptyBands = null;
     }
 
     public static class Expected {
@@ -263,57 +269,101 @@ public class ProductValidator {
     }
 
     /**
-     * Validates that raster data can be read from all bands and contains valid pixels.
-     * Reads a small tile from the center of each band and checks that:
-     * - The read operation succeeds without exceptions
-     * - Not all pixels are zero
-     * - Not all pixels are NaN
+     * Validates that raster data can be read from every band, including virtual bands, and that the
+     * band contains real data.
+     * <p>
+     * Up to nine tiles are sampled per band: the four corners, the four edge midpoints and the centre.
+     * Every read must succeed. Across all samples, at least one pixel must be valid: not NaN, not the
+     * band's no-data value and not zero. Zero is treated as invalid because readers that swallow read
+     * errors return zero-filled tiles. Exempt from that rule: flag and mask bands, and bands whose
+     * no-data value is set and is not zero (NaN-filled offset, phase or height layers, where zero is a
+     * real measurement). With
+     * {@link Options#requireValidCentre} the centre tile itself must contain a valid pixel.
      */
     public void validateBandData() throws Exception {
         if (product == null) {
             throw new Exception("Product is null");
         }
         for (Band band : product.getBands()) {
-            if (band instanceof VirtualBand) {
-                continue;
-            }
             validateBandRasterData(band);
         }
     }
 
+    /**
+     * Compares pixel values with an independently decoded reference
+     * (see {@link PixelExpectations}).
+     */
+    public void validatePixels(final PixelExpectations expectations) throws Exception {
+        if (product == null) {
+            throw new Exception("Product is null");
+        }
+        expectations.assertMatches(product);
+    }
+
+    static final int SAMPLE_TILE_SIZE = 16;
+
     private void validateBandRasterData(final Band band) throws Exception {
         final int w = band.getRasterWidth();
         final int h = band.getRasterHeight();
+        final int tw = Math.min(SAMPLE_TILE_SIZE, w);
+        final int th = Math.min(SAMPLE_TILE_SIZE, h);
+        final boolean zeroIsValid = isFlagsBand(band) || hasNonZeroNoData(band);
 
-        if(!band.isStxSet()) {
-            SystemUtils.LOG.warning("Band "+ band.getName() +" Stx not set");
-        }
+        final int[] xs = {0, (w - tw) / 2, w - tw};
+        final int[] ys = {0, (h - th) / 2, h - th};
 
-        // Read a small tile from the center of the band
-        final int tileSize = Math.min(10, Math.min(w, h));
-        final int x0 = Math.max(0, w / 2 - tileSize / 2);
-        final int y0 = Math.max(0, h / 2 - tileSize / 2);
-        final int tw = Math.min(tileSize, w - x0);
-        final int th = Math.min(tileSize, h - y0);
-
-        final float[] pixels = new float[tw * th];
-        try {
-            band.readPixels(x0, y0, tw, th, pixels, ProgressMonitor.NULL);
-        } catch (Exception e) {
-            throw new Exception("Failed to read raster data from band " + band.getName() + ": " + e.getMessage(), e);
-        }
-
-        // Check that not all values are NaN
-        boolean allNaN = true;
-        for (float pixel : pixels) {
-            if (!Float.isNaN(pixel)) {
-                allNaN = false;
-                break;
+        long validCount = 0;
+        boolean centreValid = false;
+        final StringBuilder sampled = new StringBuilder();
+        final double[] pixels = new double[tw * th];
+        for (int yi = 0; yi < ys.length; yi++) {
+            for (int xi = 0; xi < xs.length; xi++) {
+                if ((xi > 0 && xs[xi] == xs[xi - 1]) || (yi > 0 && ys[yi] == ys[yi - 1])) {
+                    continue;
+                }
+                final int x0 = xs[xi];
+                final int y0 = ys[yi];
+                try {
+                    band.readPixels(x0, y0, tw, th, pixels, ProgressMonitor.NULL);
+                } catch (Exception e) {
+                    throw new Exception("Failed to read raster data from band " + band.getName() + " at ("
+                            + x0 + "," + y0 + " " + tw + "x" + th + "): " + e.getMessage(), e);
+                }
+                int tileValid = 0;
+                for (double v : pixels) {
+                    if (isValidPixel(band, v, zeroIsValid)) {
+                        tileValid++;
+                    }
+                }
+                validCount += tileValid;
+                if (xi == 1 && yi == 1 && tileValid > 0) {
+                    centreValid = true;
+                }
+                sampled.append(" (").append(x0).append(',').append(y0).append(')');
             }
         }
-        if (allNaN) {
-            throw new Exception("Band " + band.getName() + " contains all NaN values at center tile (" +
-                    x0 + "," + y0 + " " + tw + "x" + th + ")");
+
+        if (validCount == 0 && !(productOptions.allowEmptyBands != null
+                && band.getName().matches(productOptions.allowEmptyBands))) {
+            throw new Exception("Band " + band.getName() + " contains no valid pixels (all NaN, no-data"
+                    + (zeroIsValid ? "" : " or zero") + ") in the sampled " + tw + "x" + th + " tiles at" + sampled);
         }
+        if (productOptions.requireValidCentre && !centreValid) {
+            throw new Exception("Band " + band.getName() + " centre tile contains no valid pixels");
+        }
+    }
+
+    private static boolean hasNonZeroNoData(final Band band) {
+        return band.isNoDataValueUsed() && band.getGeophysicalNoDataValue() != 0.0;
+    }
+
+    private static boolean isValidPixel(final Band band, final double v, final boolean zeroIsValid) {
+        if (Double.isNaN(v)) {
+            return false;
+        }
+        if (band.isNoDataValueUsed() && v == band.getGeophysicalNoDataValue()) {
+            return false;
+        }
+        return zeroIsValid || v != 0.0;
     }
 }

@@ -44,13 +44,16 @@ public class IceyeCalibrator extends BaseCalibrator implements Calibrator {
     private double calibrationFactor;
     private TiePointGrid incidenceAngle = null;
 
-    private static final String USE_INCIDENCE_ANGLE_FROM_DEM = "Use projected local incidence angle from DEM";
-
     /**
      * Default constructor. The graph processing framework
      * requires that an operator has a default constructor.
      */
     public IceyeCalibrator() {
+    }
+
+    @Override
+    public boolean acceptsCalibratedInput() {
+        return true;
     }
 
     @Override
@@ -99,9 +102,7 @@ public class IceyeCalibrator extends BaseCalibrator implements Calibrator {
 
             getCalibrationFactor();
 
-            if (isComplex) {
-                getTiePointGridData(sourceProduct);
-            }
+            getTiePointGridData(sourceProduct);
 
             if (mustUpdateMetadata) {
                 updateTargetProductMetadata();
@@ -126,10 +127,20 @@ public class IceyeCalibrator extends BaseCalibrator implements Calibrator {
      * @param sourceProduct the source
      */
     private void getTiePointGridData(Product sourceProduct) {
+        // a detected product needs the grid only for the local incidence angle normalisation of terrain correction
+        // (checked in applyCalibration): Calibration itself works without it
         incidenceAngle = OperatorUtils.getIncidenceAngle(sourceProduct);
-        if (incidenceAngle == null) {
+        if (incidenceAngle == null && isComplex) {
             throw new OperatorException("Incidence angle tie point grid is not available");
         }
+    }
+
+    private double sinEllipsoidIncidence(final double x, final double y) {
+        if (incidenceAngle == null) {
+            throw new OperatorException("ICEYE: the incidence angle tie point grid is needed to normalise by the"
+                    + " local incidence angle, and the product has none");
+        }
+        return Math.sin(incidenceAngle.getPixelDouble(x, y) * Constants.DTOR);
     }
 
     /**
@@ -201,6 +212,7 @@ public class IceyeCalibrator extends BaseCalibrator implements Calibrator {
 
         double sigma, dn, i, q, phaseTerm = 0.0;
         final CalibratedQuantity quantity = getTargetQuantity(targetBand);
+        final CalibratedQuantity sourceQuantity = inputSigma0 ? getTargetQuantity(sourceBand1) : CalibratedQuantity.SIGMA0;
         int srcIdx, tgtIdx;
 
         for (int y = y0; y < maxY; ++y) {
@@ -242,7 +254,7 @@ public class IceyeCalibrator extends BaseCalibrator implements Calibrator {
                 }
 
                 if (inputSigma0) {
-                    sigma = dn;
+                    sigma = calibratedToSigma0(dn, sourceQuantity, x, y);
                 } else {
                     //K * DN2, calibrated_dB=10*log10(calibrated), DN2=square(S_I)+square(S_Q)
                     if (isComplex) { // SLC
@@ -275,6 +287,16 @@ public class IceyeCalibrator extends BaseCalibrator implements Calibrator {
             final double v, final double rangeIndex, final double azimuthIndex, final double slantRange,
             final double satelliteHeight, final double sceneToEarthCentre, final double localIncidenceAngle,
             final String bandName, final String bandPolar, final Unit.UnitType bandUnit, int[] subSwathIndex) {
+        return applyCalibration(v, rangeIndex, azimuthIndex, slantRange, satelliteHeight, sceneToEarthCentre,
+                localIncidenceAngle, bandName, bandPolar, bandUnit, subSwathIndex, bandName);
+    }
+
+    @Override
+    public double applyCalibration(
+            final double v, final double rangeIndex, final double azimuthIndex, final double slantRange,
+            final double satelliteHeight, final double sceneToEarthCentre, final double localIncidenceAngle,
+            final String bandName, final String bandPolar, final Unit.UnitType bandUnit, int[] subSwathIndex,
+            final String sourceBandName) {
 
         double sigma = 0.0;
         if (bandUnit == Unit.UnitType.AMPLITUDE) {
@@ -287,19 +309,33 @@ public class IceyeCalibrator extends BaseCalibrator implements Calibrator {
             throw new OperatorException("ICEYE Unknown band unit");
         }
 
-        if (incidenceAngleSelection.contains(USE_INCIDENCE_ANGLE_FROM_DEM)) {
-            return sigma * calibrationFactor * Math.sin(localIncidenceAngle * Constants.DTOR);
-        } else { // USE_INCIDENCE_ANGLE_FROM_ELLIPSOID
-            return sigma / calibrationFactor;
+        // sigma0 on the ellipsoid exactly as computeTile computes it: K*DN^2 for GRD, K*|DN|^2*sin(theta_e) for SLC
+        // (K*|DN|^2 is beta0 there). Review 2i: the ellipsoid branch returned DN^2 / K, and the DEM branch skipped
+        // the GRD ellipsoid normalisation.
+        if (isComplex && !inputSigma0) {
+            return calibrationFactor * sigma * Math.sin(localIncidenceAngle * Constants.DTOR);
         }
+        final double sigma0Ellipsoid;
+        if (inputSigma0) {
+            sigma0Ellipsoid = calibratedToSigma0(sigma, getQuantity(sourceBandName), rangeIndex, azimuthIndex);
+        } else if (isComplex) {
+            sigma0Ellipsoid = calibrationFactor * sigma * sinEllipsoidIncidence(rangeIndex, azimuthIndex);
+        } else {
+            sigma0Ellipsoid = calibrationFactor * sigma;
+        }
+
+        // always on the projected local incidence angle: terrain correction derives the sigma0 of the other angle
+        // selections from this one (CalibrationFactory), so honouring the selection here converted twice
+        return sigma0Ellipsoid / sinEllipsoidIncidence(rangeIndex, azimuthIndex) * Math.sin(localIncidenceAngle * Constants.DTOR);
     }
 
+    /**
+     * Nothing to undo: the terrain correction operators call this on the product's own (raw or already sigma0) values
+     * and then {@link #applyCalibration}, and ICEYE products carry no radiometric correction to remove first. Dividing
+     * by the calibration factor here cancelled the calibration.
+     */
     public double applyRetroCalibration(int x, int y, double v, String bandPolar, final Unit.UnitType bandUnit, int[] subSwathIndex) {
-        if (incidenceAngleSelection.contains(USE_INCIDENCE_ANGLE_FROM_DEM)) {
-            return v / Math.sin(incidenceAngle.getPixelDouble(x, y) * Constants.DTOR);
-        } else { // USE_INCIDENCE_ANGLE_FROM_ELLIPSOID
-            return v;
-        }
+        return v;
     }
 
     public void removeFactorsForCurrentTile(Band targetBand, Tile targetTile, String srcBandName) throws OperatorException {

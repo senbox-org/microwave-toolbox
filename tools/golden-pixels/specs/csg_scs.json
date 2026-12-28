@@ -1,0 +1,9 @@
+{
+  "description": "COSMO-SkyMed 2nd gen SCS_B STR HH 20200921. HDF5 /S01/IMG float32 (lines, columns, 2) = [I, Q] (CSG Product Specification). Lines Order EARLY-LATE, Columns Order NEAR-FAR: no flips, no transpose. Rescaling Factor 1.0.",
+  "tolerance": 0, "relativeTolerance": 1e-7,
+  "points": {"count": 24, "seed": 7, "avoidZero": "i_HH"},
+  "bands": {
+    "i_HH": {"source": "hdf5", "file": "Cosmo/STRIPMAP/HH_Level_1A_hdf5/CSG_SSAR1_SCS_B_0101_STR_012_HH_RD_F_20200921215026_20200921215032_1_F_09S_Z19_N00.h5", "dataset": "/S01/IMG", "sample": 0},
+    "q_HH": {"source": "hdf5", "file": "Cosmo/STRIPMAP/HH_Level_1A_hdf5/CSG_SSAR1_SCS_B_0101_STR_012_HH_RD_F_20200921215026_20200921215032_1_F_09S_Z19_N00.h5", "dataset": "/S01/IMG", "sample": 1}
+  }
+}

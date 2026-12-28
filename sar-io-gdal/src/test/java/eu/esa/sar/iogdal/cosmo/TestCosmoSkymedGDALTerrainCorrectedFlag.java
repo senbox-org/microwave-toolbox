@@ -15,6 +15,7 @@
  */
 package eu.esa.sar.iogdal.cosmo;
 
+import org.esa.snap.core.datamodel.Product;
 import com.bc.ceres.annotation.STTM;
 import org.junit.Test;
 
@@ -58,5 +59,20 @@ public class TestCosmoSkymedGDALTerrainCorrectedFlag {
         assertNull(CosmoSkymedGDALProductDirectory.getMapProjectionName("DGM_B", "GROUND RANGE/AZIMUTH"));
         assertNull(CosmoSkymedGDALProductDirectory.getMapProjectionName("SCS_B", "SLANT RANGE/AZIMUTH"));
         assertNull(CosmoSkymedGDALProductDirectory.getMapProjectionName(null, null));
+    }
+
+    @Test
+    @STTM("SNAP-4412")
+    public void radarGeometryGetsAnIncidenceAngleGrid() {
+        final Product dgm = new Product("dgm", "DGM_B", 100, 50);
+        CosmoSkymedGDALProductDirectory.addIncidenceAngleGrid(dgm, "DGM_B", 20, 30);
+        assertEquals(20, dgm.getTiePointGrid("incident_angle").getPixelDouble(0, 25), 0.06);
+        assertEquals(25, dgm.getTiePointGrid("incident_angle").getPixelDouble(50, 25), 0.06);
+
+        final Product other = new Product("other", "x", 100, 50);
+        CosmoSkymedGDALProductDirectory.addIncidenceAngleGrid(other, "GEC_B", 20, 30);
+        CosmoSkymedGDALProductDirectory.addIncidenceAngleGrid(other, "DGM_B", 0, 0);
+        CosmoSkymedGDALProductDirectory.addIncidenceAngleGrid(other, "DGM_B", 99999, 99999);
+        assertEquals("no angle, or a map grid", 0, other.getNumTiePointGrids());
     }
 }

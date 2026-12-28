@@ -42,9 +42,9 @@ public class TestS1OCNInputProductValidator extends ReaderTest {
     @Before
     public void setUp() {
         // If any of the file does not exist: the test will be ignored
-        assumeTrue(inputS1_IW_OCN + " not found", inputS1_IW_OCN.exists());
-        assumeTrue(inputS1_WV_OCN + " not found", inputS1_WV_OCN.exists());
-        assumeTrue(inputS1_WV_SLC + " not found", inputS1_WV_SLC.exists());
+        assumeTrue(inputS1_IW_OCN + " not found", TestData.checkAvailable(inputS1_IW_OCN));
+        assumeTrue(inputS1_WV_OCN + " not found", TestData.checkAvailable(inputS1_WV_OCN));
+        assumeTrue(inputS1_WV_SLC + " not found", TestData.checkAvailable(inputS1_WV_SLC));
     }
 
     @Test

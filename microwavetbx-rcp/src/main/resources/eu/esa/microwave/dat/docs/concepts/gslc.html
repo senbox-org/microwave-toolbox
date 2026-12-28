@@ -72,9 +72,11 @@ orbit terms. For a natural-phase stack, Interferogram detects a geocoded stack a
 (and, with <i>Subtract topographic phase</i>, the topographic phase) by recomputing this range difference from
 the two orbits, without tide or troposphere terms. In a flattened stack the flattening has already removed the
 flat-Earth and topographic phase, so Interferogram skips this step. Keep <i>Subtract flat-earth phase</i>
-ticked there anyway: Interferogram sets up the TOPS carrier difference and the burst seam steps only when
-<i>Subtract flat-earth phase</i> or <i>Subtract topographic phase</i> is selected, and on a flattened stack the
-flat-Earth phase is not subtracted twice.</p>
+ticked there anyway: Interferogram sets up the burst seam steps only when <i>Subtract flat-earth phase</i> or
+<i>Subtract topographic phase</i> is selected, and on a flattened stack the flat-Earth phase is not subtracted
+twice. The TOPS carrier difference is removed whatever is selected, as long as the
+<code>azimuthCarrierPhase</code> bands of both dates are in the stack; Interferogram logs a warning when they are
+not.</p>
 
 <h2>One grid for the whole stack</h2>
 <p>Every GSLC is snapped to a global standard grid whose origin is a whole multiple of the pixel step from (0, 0),

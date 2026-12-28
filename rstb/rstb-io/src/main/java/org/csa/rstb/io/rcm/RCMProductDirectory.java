@@ -111,12 +111,8 @@ public class RCMProductDirectory extends XMLProductDirectory {
         if (name.endsWith("tif")) {
             int dataType = ProductData.TYPE_INT32;
             final Dimension bandDimensions = getBandDimension(newRoot, name);
-            final InputStream inStream = getInputStream(imgPath);
-            if (inStream.available() > 0) {
-                final ImageInputStream imgStream = ImageIOFile.createImageInputStream(inStream, bandDimensions);
-                if (imgStream == null)
-                    throw new IOException("Unable to open " + imgPath);
-
+            final ImageInputStream imgStream = openImageStream(imgPath, bandDimensions);
+            try {
                 final ImageIOFile img;
                 if(productType.equals("GRD") || productType.equals("GCD")) {
                     img = new ImageIOFile(imgPath, imgStream, GeoTiffUtils.getTiffIIOReader(imgStream),
@@ -125,6 +121,9 @@ public class RCMProductDirectory extends XMLProductDirectory {
                     img = new ImageIOFile(imgPath, imgStream, GeoTiffUtils.getTiffIIOReader(imgStream), productInputFile);
                 }
                 bandImageFileMap.put(img.getName(), img);
+            } catch (IOException | RuntimeException e) {
+                closeOnFailure(imgStream, e); // was left open when the reader setup failed
+                throw e;
             }
         }
     }
@@ -137,7 +136,7 @@ public class RCMProductDirectory extends XMLProductDirectory {
     }
 
     @Override
-    protected void addBands(final Product product) {
+    protected void addBands(final Product product) throws IOException {
 
         final MetadataElement absRoot = AbstractMetadata.getAbstractedMetadata(product);
         final int width = absRoot.getAttributeInt(AbstractMetadata.num_samples_per_line);
@@ -152,22 +151,18 @@ public class RCMProductDirectory extends XMLProductDirectory {
                 final String name = getImageName(img);
 
                 for (int i = 0; i < img.getNumImages(); ++i) {
-                    try {
-                        if (name.contains("_hh")) {
-                            addBand(product, img, width, height, "HH");
-                        } else if (name.contains("_hv")) {
-                            addBand(product, img, width, height, "HV");
-                        } else if (name.contains("_vv")) {
-                            addBand(product, img, width, height, "VV");
-                        } else if (name.contains("_vh")) {
-                            addBand(product, img, width, height, "VH");
-                        } else if (name.contains("_ch")) {
-                            addBand(product, img, width, height, "RCH");
-                        } else if (name.contains("_cv")) {
-                            addBand(product, img, width, height, "RCV");
-                        }
-                    } catch (IOException e) {
-                        SystemUtils.LOG.severe("Unable to read band " + name +" "+ e);
+                    if (name.contains("_hh")) {
+                        addBand(product, img, width, height, "HH");
+                    } else if (name.contains("_hv")) {
+                        addBand(product, img, width, height, "HV");
+                    } else if (name.contains("_vv")) {
+                        addBand(product, img, width, height, "VV");
+                    } else if (name.contains("_vh")) {
+                        addBand(product, img, width, height, "VH");
+                    } else if (name.contains("_ch")) {
+                        addBand(product, img, width, height, "RCH");
+                    } else if (name.contains("_cv")) {
+                        addBand(product, img, width, height, "RCV");
                     }
                 }
             }
@@ -191,24 +186,44 @@ public class RCMProductDirectory extends XMLProductDirectory {
         }
     }
 
-    private void addC2Bands(final Product product, final int width, final int height) {
+    /**
+     * The covariance matrix of [xH, xV], x being the transmitted polarisation (RCM-SP-53-0419, MLC): C11 is |xH|^2,
+     * C22 is |xV|^2 and XC is xH * conj(xV). x is circular, or H or V in the dual linear products. SNAP's matrix of the
+     * VH/VV pair is of [VV, VH] (PolBandUtils): there C11 is |VV|^2, C22 |VH|^2 and C12 the conjugate of XC.
+     * <p>
+     * The images hold square roots, scaled by the calibration tables: they are the matrix after Calibration only.
+     */
+    private void addC2Bands(final Product product, final int width, final int height) throws IOException {
 
-        final ImageIOFile imgCH = getImageFile("_ch");
-        final ImageIOFile imgCX = getImageFile("_xc");
-        final ImageIOFile imgCV = getImageFile("_cv");
+        String tx = "C";
+        for (String t : new String[]{"C", "H", "V"}) {
+            if (getImageFile('_' + t.toLowerCase() + 'h') != null || getImageFile('_' + t.toLowerCase() + 'v') != null) {
+                tx = t;
+                break;
+            }
+        }
+        final ImageIOFile imgXH = getImageFile('_' + tx.toLowerCase() + 'h');
+        final ImageIOFile imgXC = getImageFile("_xc");
+        final ImageIOFile imgXV = getImageFile('_' + tx.toLowerCase() + 'v');
 
-        if(imgCH == null || imgCX == null || imgCV == null) {
-            SystemUtils.LOG.severe("Unable to read some band of this MLC product");
-            return;
+        if(imgXH == null || imgXC == null || imgXV == null) {
+            throw new IOException("RCM MLC product " + product.getName() + " is incomplete: no " +
+                    (imgXH == null ? tx + 'H' : imgXC == null ? "XC" : tx + 'V') + " image in its imagery folder");
         }
-        try {
-            addBand(product, "C11", width, height, imgCH, 0, Unit.INTENSITY);
-            addBand(product, "C12_real", width, height, imgCX, 0, Unit.REAL);
-            addBand(product, "C12_imag", width, height, imgCX, 1, Unit.IMAGINARY);
-            addBand(product, "C22", width, height, imgCV, 0, Unit.INTENSITY);
-        } catch (IOException e) {
-            SystemUtils.LOG.severe("Unable to read some band of this MLC product " + e);
+        final boolean vertical = tx.equals("V");
+        addBand(product, "C11", width, height, vertical ? imgXV : imgXH, 0, Unit.INTENSITY);
+        addBand(product, "C12_real", width, height, imgXC, 0, Unit.REAL);
+        final Band imag = addBand(product, "C12_imag", width, height, imgXC, 1, Unit.IMAGINARY);
+        if (vertical) {
+            imag.setScalingFactor(-1);
         }
+        addBand(product, "C22", width, height, vertical ? imgXH : imgXV, 0, Unit.INTENSITY);
+        for (Band band : product.getBands()) {
+            band.setDescription("Uncalibrated: the square root of " + band.getName().substring(0, 3)
+                    + ". Run Calibration with complex output before any polarimetric processing");
+        }
+        SystemUtils.LOG.warning("RCM MLC product " + product.getName() + ": the bands hold square roots of the covariance"
+                + " matrix. Run Calibration with complex output before any polarimetric processing");
     }
 
     private ImageIOFile getImageFile(final String pol) {
@@ -249,30 +264,42 @@ public class RCMProductDirectory extends XMLProductDirectory {
                          final ImageIOFile img, final int bandIndex, final String unit) throws IOException {
         File bandFile = getFile(img.getName());
         ProductReader reader = geotiffPlugIn.createReaderInstance();
-        Product bandProduct = reader.readProductNodes(bandFile, null);
-        if (bandProduct != null) {
-            bandProducts.add(bandProduct);
-            Band srcBand = bandProduct.getBandAt(bandIndex);
-            if (product.containsBand(name)) {
-                name += "2";
-            }
-            if (product.containsBand(name)) {
-                // ScanSAR SLC products deliver one image per burst (imagery/<id>_<pol>_<burst>.tif). Unchecked on
-                // purpose: addBands() logs and skips IOExceptions, which would leave a half-built product.
-                throw new UnsupportedOperationException("RCM product " + product.getName() +
-                        " has more than two images for band " + name.substring(0, name.length() - 1) +
-                        ": burst-mode (ScanSAR) SLC products are not supported");
-            }
-            Band band = new Band(name, srcBand.getDataType(), w, h);
-            band.setNoDataValue(0);
-            band.setNoDataValueUsed(true);
-            band.setUnit(unit);
-            band.setSourceImage(srcBand.getSourceImage());
-            product.addBand(band);
-
-            return band;
+        // an unreadable image raises: it was logged and the product opened without the band
+        final Product bandProduct;
+        try {
+            bandProduct = reader.readProductNodes(bandFile, null);
+        } catch (IOException | RuntimeException e) {
+            reader.close();
+            throw new IOException("RCM: unable to read " + img.getName() + " of " + product.getName() + ": "
+                    + e.getMessage(), e);
         }
-        return null;
+        if (bandProduct == null) {
+            reader.close();
+            throw new IOException("RCM: unable to read " + img.getName() + " of " + product.getName());
+        }
+        bandProducts.add(bandProduct);
+        if (bandIndex >= bandProduct.getNumBands()) {
+            throw new IOException("RCM: " + img.getName() + " of " + product.getName() + " has "
+                    + bandProduct.getNumBands() + " band(s), expected at least " + (bandIndex + 1));
+        }
+        Band srcBand = bandProduct.getBandAt(bandIndex);
+        if (product.containsBand(name)) {
+            name += "2";
+        }
+        if (product.containsBand(name)) {
+            // ScanSAR SLC products deliver one image per burst (imagery/<id>_<pol>_<burst>.tif)
+            throw new UnsupportedOperationException("RCM product " + product.getName() +
+                    " has more than two images for band " + name.substring(0, name.length() - 1) +
+                    ": burst-mode (ScanSAR) SLC products are not supported");
+        }
+        Band band = new Band(name, srcBand.getDataType(), w, h);
+        band.setNoDataValue(0);
+        band.setNoDataValueUsed(true);
+        band.setUnit(unit);
+        band.setSourceImage(srcBand.getSourceImage());
+        product.addBand(band);
+
+        return band;
     }
 
     @Override
@@ -342,7 +369,12 @@ public class RCMProductDirectory extends XMLProductDirectory {
         productType = generalProcessingInformation.getAttributeString("productType");
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.PRODUCT_TYPE, productType);
         isMLC = productType.equals("MLC");
-        if(productType.equals("SLC") || productType.equals("GRC") || isMLC) {
+        if (isMLC) {
+            // C2 matrix: C12_real and C12_imag are no i/q pair, which Multilook and terrain correction square
+            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.polsarData, 1);
+        }
+        // complex sample types; GCC (geocoded complex) too (review B27: it showed the real part as Amplitude)
+        if(productType.equals("SLC") || productType.equals("GRC") || productType.equals("GCC") || isMLC) {
             setSLC(true);
         }
 
@@ -396,7 +428,10 @@ public class RCMProductDirectory extends XMLProductDirectory {
                 getFlag(sarProcessingInformation, "elevationPatternCorrection"));
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.range_spread_comp_flag,
                 getFlag(sarProcessingInformation, "rangeSpreadingLossCorrection"));
-        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.srgr_flag, isSLC() ? 0 : 1);
+        // only SLC and MLC are in slant range; GRC, GRD and the geocoded GCC/GCD are ground range (review B28:
+        // complex GRC was flagged slant range)
+        final boolean isSlantRange = productType.equals("SLC") || isMLC;
+        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.srgr_flag, isSlantRange ? 0 : 1);
 
         final MetadataElement slantRangeToGroundRange = imageGenerationParameters.getElement("slantRangeToGroundRange");
 
@@ -500,6 +535,9 @@ public class RCMProductDirectory extends XMLProductDirectory {
 
                 final String pol = elem.getAttributeString("pole", "").toUpperCase();
                 polarizationMap.put(elem.getAttributeString("ipdf", "").toLowerCase(), pol);
+                if (pol.equals("XC")) {
+                    continue; // the cross product of an MLC, not a polarisation: a dual-pol pair was not recognised
+                }
                 absRoot.setAttributeString(AbstractMetadata.polarTags[i], pol);
                 ++i;
             }

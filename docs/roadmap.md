@@ -563,10 +563,9 @@ Read-only survey of snap-engine `master` (2e1c979ce5): data model, GPF runtime a
   - Efficiency: RSLC → calibration → terrain correction, and pair InSAR on full-size products.
   - Gaps: SNAP-4384 adds numeric geolocation checks (L1 grid references, the Rosamond corner reflectors on a GSLC, frequency A and B) and a frequency B calibration test (`TestCalibrationNisarFrequencyB`, incidence angle only). There is still no calibrated-value check against NISAR's own products, and no RTC or interferogram comparison.
 - [ ] **BIOMASS.**
-  - References: ESA's documented gamma0 processor (`E:\ESA\biomass_gamma0_allpol.txt`, PFD v1.6.1 §4.3.2) for calibration. The ESA-coregistered L1C STA stack (`SAR/BIOMASS/L1C_INT_phase`) for coregistration.
+  - References: ESA's documented gamma0 processor (`E:\ESA\biomass_gamma0_allpol.txt`, PFD v1.6.1 §4.3.2) for calibration. The ESA-coregistered L1C STA stacks for coregistration (real, F308/F158 on 6 and 9 June 2025, in `E:\EO\BIOMASS\Real`; the F308 6 June stack is in `SAR/BIOMASS`).
   - Data:
-    - the simulated 3-date SCS interferometric set (`SAR/BIOMASS/L1A_INT_phase`);
-    - real June 2025 DGM/SCS in `E:\EO\BIOMASS\Real`, with repeat passes F308 and F158 on 6 and 9 June;
+    - real June 2025 DGM/SCS in `E:\EO\BIOMASS\Real`, with repeat passes F308 and F158 on 6 and 9 June (the 2017 simulated sets were removed 2026-12-09);
     - real L2A (FD/FH/GN) in `E:\EO\BIOMASS\L2`.
   - Efficiency: DGM → calibration → terrain correction; SCS pair InSAR.
 - [ ] **RCM.**

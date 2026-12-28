@@ -1,0 +1,10 @@
+{
+  "description": "Capella Spot SLC HH 20201209 (Capella/Spot/SLC). GeoTIFF CInt16, sample = I + jQ; SNAP i = real * scale_factor, q = imag * scale_factor (scale_factor 0.0010642274080112303 from collect.image.scale_factor). No flips. Checks review blocker B1 (I/Q swapped) in spotlight mode.",
+  "tolerance": 1e-7, "relativeTolerance": 1e-6,
+  "points": {"count": 24, "seed": 41, "avoidZero": "i_HH"},
+  "bands": {
+    "i_HH": {"source": "tiff", "file": "Capella/Spot/SLC/CAPELLA_C02_SP_SLC_HH_20201209213329_20201209213332.tif", "component": "real", "scale": 0.0010642274080112303},
+    "q_HH": {"source": "tiff", "file": "Capella/Spot/SLC/CAPELLA_C02_SP_SLC_HH_20201209213329_20201209213332.tif", "component": "imag", "scale": 0.0010642274080112303},
+    "Intensity_HH": {"derived": "intensity", "of": ["i_HH", "q_HH"]}
+  }
+}

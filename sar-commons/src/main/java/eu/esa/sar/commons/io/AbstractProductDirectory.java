@@ -31,6 +31,8 @@ import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
+import javax.imageio.stream.FileImageInputStream;
+import javax.imageio.stream.ImageInputStream;
 import java.util.*;
 import java.util.List;
 import java.util.zip.ZipFile;
@@ -252,7 +254,7 @@ public abstract class AbstractProductDirectory {
 
     protected abstract void addGeoCoding(final Product product);
 
-    protected abstract void addTiePointGrids(final Product product);
+    protected abstract void addTiePointGrids(final Product product) throws IOException;
 
     protected abstract void addAbstractedMetadataHeader(final MetadataElement root) throws IOException;
 
@@ -336,6 +338,89 @@ public abstract class AbstractProductDirectory {
             throw new IOException("Product is corrupt or incomplete: unreadable "+path);
         }
         return inStream;
+    }
+
+    /**
+     * Opens an image file of the product for an {@link ImageIOFile}. For an unpacked product this is a random-access
+     * {@link FileImageInputStream}: its length is known, so {@link TiffDataExtent} can refuse a truncated TIFF at open
+     * (review N5), and a TIFF whose IFD sits at the end of the file is not pulled through a cache to reach it. Inside a
+     * zip the entry is wrapped in a memory or file cache stream, as before.
+     *
+     * An empty image file is refused: it used to return null and the band was dropped, so a download that stopped at
+     * zero bytes opened as a product with fewer polarisations (adversarial review).
+     */
+    protected ImageInputStream openImageStream(final String imgPath, final Dimension bandDimensions) throws IOException {
+        if (!isCompressed()) {
+            final File file = getFile(imgPath);
+            if (file == null || !file.isFile()) {
+                throw new IOException("Product is corrupt or incomplete: unreadable " + imgPath);
+            }
+            if (file.length() == 0) {
+                throw new IOException("Product is corrupt or incomplete: " + imgPath + " is empty");
+            }
+            return new FileImageInputStream(file);
+        }
+        final InputStream inStream = getInputStream(imgPath);
+        if (inStream.available() <= 0) {
+            inStream.close();
+            throw new IOException("Product is corrupt or incomplete: " + imgPath + " is empty");
+        }
+        final ImageInputStream imgStream = ImageIOFile.createImageInputStream(inStream, bandDimensions);
+        if (imgStream == null) {
+            inStream.close();
+            throw new IOException("Unable to open " + imgPath);
+        }
+        return checkImageExtent(imgStream, imgPath);
+    }
+
+    /**
+     * Length of an image file of the product: the file in a folder, the uncompressed entry size in a zip; -1 if
+     * unknown. For {@link TiffDataExtent} on cache streams, which report no length.
+     */
+    protected long imageFileLength(final String imgPath) {
+        try {
+            if (!isCompressed()) {
+                final File file = getFile(imgPath);
+                return file != null && file.isFile() ? file.length() : -1;
+            }
+            final File base = getProductDir().getBaseFile();
+            if (base != null && base.isFile()) {
+                try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(base)) {
+                    final java.util.zip.ZipEntry entry = zip.getEntry(imgPath);
+                    return entry != null ? entry.getSize() : -1;
+                }
+            }
+        } catch (IOException e) {
+            SystemUtils.LOG.fine("No length for " + imgPath + ": " + e.getMessage());
+        }
+        return -1;
+    }
+
+    /**
+     * Refuses a truncated TIFF behind a cache stream (zip entry or input stream), which cannot give its length;
+     * closes the stream on refusal.
+     */
+    protected ImageInputStream checkImageExtent(final ImageInputStream stream, final String imgPath)
+            throws IOException {
+        if (stream == null) {
+            return null;
+        }
+        try {
+            TiffDataExtent.check(stream, imgPath, imageFileLength(imgPath));
+            return stream;
+        } catch (IOException | RuntimeException e) {
+            closeOnFailure(stream, e);
+            throw e;
+        }
+    }
+
+    /** Closes a stream opened for an image file whose setup failed before an ImageIOFile took it over. */
+    protected static void closeOnFailure(final ImageInputStream stream, final Throwable failure) {
+        try {
+            stream.close();
+        } catch (IOException | RuntimeException closeError) {
+            failure.addSuppressed(closeError); // includes "closed": ImageIOFile already closed it
+        }
     }
 
     protected File getBaseDir() {

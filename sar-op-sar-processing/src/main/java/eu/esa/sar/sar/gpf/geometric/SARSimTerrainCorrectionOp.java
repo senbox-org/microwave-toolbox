@@ -332,6 +332,9 @@ public class SARSimTerrainCorrectionOp extends Operator {
 
             if (saveSigmaNought) {
                 calibrator = CalibrationFactory.createCalibrator(sourceProduct);
+                CalibrationFactory.checkNormalisationInput(calibrator, sourceProduct);
+                CalibrationFactory.checkNormalisationOutput(outputComplex && !isPolsar,
+                        OperatorUtils.getSourceBands(sourceProduct, null, false));
                 calibrator.setAuxFileFlag(auxFile);
                 calibrator.setExternalAuxFile(externalAuxFile);
                 if (calibrator instanceof Sentinel1Calibrator) {
@@ -397,8 +400,10 @@ public class SARSimTerrainCorrectionOp extends Operator {
             saveBetaNought = false;
         }
 
+        // the virtual bands of the other two angle selections convert from the projected one
         if (saveBetaNought || saveGammaNought ||
-                (saveSigmaNought && incidenceAngleForSigma0.contains(SARGeocoding.USE_INCIDENCE_ANGLE_FROM_ELLIPSOID))) {
+                (saveSigmaNought && incidenceAngleForSigma0.contains(SARGeocoding.USE_INCIDENCE_ANGLE_FROM_ELLIPSOID)) ||
+                (saveSigmaNought && incidenceAngleForSigma0.contains(SARGeocoding.USE_LOCAL_INCIDENCE_ANGLE_FROM_DEM))) {
             saveSigmaNought = true;
             saveProjectedLocalIncidenceAngle = true;
         }
@@ -637,8 +642,10 @@ public class SARSimTerrainCorrectionOp extends Operator {
                     targetBandName = "Sigma0";
                 }
 
-                if (RangeDopplerGeocodingOp.addTargetBand(targetProduct, targetImageWidth, targetImageHeight,
-                                                          targetBandName, Unit.INTENSITY, srcBand, ProductData.TYPE_FLOAT32) != null) {
+                final Band targetBand = RangeDopplerGeocodingOp.addTargetBand(targetProduct, targetImageWidth, targetImageHeight,
+                                                                  targetBandName, Unit.INTENSITY, srcBand, ProductData.TYPE_FLOAT32);
+                if (targetBand != null) {
+                    targetBandName = targetBand.getName(); // numbered when the name was taken
                     targetBandNameToSourceBandName.put(targetBandName, srcBandNames);
                     targetBandapplyRadiometricNormalizationFlag.put(targetBandName, true);
                     if (usePreCalibrationOp) {
@@ -653,11 +660,13 @@ public class SARSimTerrainCorrectionOp extends Operator {
                 targetBandName = bandName;
                 int dataType = ProductData.TYPE_FLOAT32;
                 // use original dataType for nearest neighbour and indexCoding bands
-                if (imgResampling.equals(Resampling.NEAREST_NEIGHBOUR)) {
+                if (imgResampling.equals(Resampling.NEAREST_NEIGHBOUR) && !srcBand.isScalingApplied()) {
                     dataType = srcBand.getDataType();
                 }
-                if (RangeDopplerGeocodingOp.addTargetBand(targetProduct, targetImageWidth, targetImageHeight,
-                                                          targetBandName, srcBand.getUnit(), srcBand, dataType) != null) {
+                final Band targetBand = RangeDopplerGeocodingOp.addTargetBand(targetProduct, targetImageWidth, targetImageHeight,
+                                                                  targetBandName, srcBand.getUnit(), srcBand, dataType);
+                if (targetBand != null) {
+                    targetBandName = targetBand.getName(); // numbered when the name was taken
                     targetBandNameToSourceBandName.put(targetBandName, srcBandNames);
                     targetBandapplyRadiometricNormalizationFlag.put(targetBandName, false);
                     targetBandApplyRetroCalibrationFlag.put(targetBandName, false);
@@ -702,16 +711,18 @@ public class SARSimTerrainCorrectionOp extends Operator {
                                                   "incidenceAngleFromEllipsoid", Unit.DEGREES, null, ProductData.TYPE_FLOAT32);
         }
 
+        final List<String> normalised =
+                RangeDopplerGeocodingOp.normalisedBands(targetBandapplyRadiometricNormalizationFlag);
         if (saveSigmaNought && !incidenceAngleForSigma0.contains(SARGeocoding.USE_PROJECTED_INCIDENCE_ANGLE_FROM_DEM)) {
-            CalibrationFactory.createSigmaNoughtVirtualBand(targetProduct, incidenceAngleForSigma0);
+            CalibrationFactory.createSigmaNoughtVirtualBand(targetProduct, incidenceAngleForSigma0, normalised);
         }
 
         if (saveGammaNought) {
-            CalibrationFactory.createGammaNoughtVirtualBand(targetProduct, incidenceAngleForGamma0);
+            CalibrationFactory.createGammaNoughtVirtualBand(targetProduct, incidenceAngleForGamma0, normalised);
         }
 
         if (saveBetaNought) {
-            CalibrationFactory.createBetaNoughtVirtualBand(targetProduct);
+            CalibrationFactory.createBetaNoughtVirtualBand(targetProduct, normalised);
         }
     }
 
@@ -1134,7 +1145,7 @@ public class SARSimTerrainCorrectionOp extends Operator {
                                     v = calibrator.applyCalibration(
                                             v, rangeIndex, azimuthIndex, slantRange, satelliteHeight, sceneToEarthCentre,
                                             localIncidenceAngles[1], tileData.bandName, tileData.bandPolar, bandUnit,
-                                            subSwathIndex); // use projected incidence angle
+                                            subSwathIndex, tileData.srcBands[0].getName()); // use projected incidence angle
                                 } else {
                                     v = tileData.noDataValue;
                                 }

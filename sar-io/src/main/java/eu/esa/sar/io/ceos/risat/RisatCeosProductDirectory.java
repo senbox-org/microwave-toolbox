@@ -63,11 +63,8 @@ class RisatCeosProductDirectory extends CEOSProductDirectory {
     protected void readProductDirectory() throws IOException {
         readVolumeDirectoryFileStream();
 
-        leaderFile = new RisatCeosLeaderFile(getCEOSFile(constants.getLeaderFilePrefix())[0].imgInputStream);
-        final CeosFile[] trlFile = getCEOSFile(constants.getTrailerFilePrefix());
-        if (trlFile.length > 0) {
-            trailerFile = new RisatCeosTrailerFile(trlFile[0].imgInputStream);
-        }
+        leaderFile = readCEOSFile(constants.getLeaderFilePrefix(), RisatCeosLeaderFile::new);
+        trailerFile = readOptionalCEOSFile(constants.getTrailerFilePrefix(), RisatCeosTrailerFile::new); // none: no trailer
 
         BinaryRecord histogramRec = leaderFile.getHistogramRecord();
         if (histogramRec == null && trailerFile != null) {
@@ -81,7 +78,9 @@ class RisatCeosProductDirectory extends CEOSProductDirectory {
                 final RisatCeosImageFile imgFile = new RisatCeosImageFile(imageFile.imgInputStream, histogramRec);
                 imgArray.add(imgFile);
             } catch (Exception e) {
-                org.esa.snap.core.util.SystemUtils.LOG.warning("Unable to read RISAT image file: " + e.getMessage());
+                // raise: a CEOS image file that cannot be read must not silently drop its bands (review X3)
+                throw closeOnFailure(ceosFiles, new IOException("Unable to read CEOS image file " + imageFile.fileName
+                        + ": " + e.getMessage(), e));
             }
         }
         imageFiles = imgArray.toArray(new RisatCeosImageFile[0]);
@@ -199,8 +198,8 @@ class RisatCeosProductDirectory extends CEOSProductDirectory {
         return productType;
     }
 
-    public boolean isCeos() {
-        return true;
+    public boolean isCeos() throws IOException {
+        return hasCeosVolumeDescriptor(); // was true for any VDF/VOL name (review X4)
     }
 
     @Override
@@ -210,7 +209,7 @@ class RisatCeosProductDirectory extends CEOSProductDirectory {
 
     @Override
     public void close() throws IOException {
-        for (int i = 0; i < imageFiles.length; i++) {
+        for (int i = 0; imageFiles != null && i < imageFiles.length; i++) { // null: open failed before the images
             imageFiles[i].close();
             imageFiles[i] = null;
         }

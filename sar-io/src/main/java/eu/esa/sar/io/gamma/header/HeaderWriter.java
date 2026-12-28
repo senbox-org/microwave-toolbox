@@ -26,6 +26,7 @@ import org.esa.snap.core.util.SystemUtils;
 import org.esa.snap.core.util.io.FileUtils;
 import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import org.esa.snap.engine_utilities.datamodel.OrbitStateVector;
+import org.esa.snap.engine_utilities.datamodel.Unit;
 import org.esa.snap.engine_utilities.eo.Constants;
 import org.esa.snap.engine_utilities.eo.GeoUtils;
 
@@ -51,7 +52,7 @@ public class HeaderWriter {
 
     protected final static String sep = ":\t";
     protected final static String tab = "\t";
-    private final static double daysToSeconds = 12 * 60 * 60;
+    private final static double daysToSeconds = 24 * 60 * 60; // review B10: was 12 h, halving every time of day
 
     public HeaderWriter(final GammaProductWriter writer, final Product srcProduct, final File userOutputFile) {
         this.writer = writer;
@@ -106,17 +107,15 @@ public class HeaderWriter {
             p.println(GammaConstants.HEADER_KEY_DATA_TYPE + sep + getDataType());
             p.println(GammaConstants.HEADER_KEY_IMAGE_GEOMETRY + sep + writeImageGeometry());
             writeCenterLatLon(p);
-            p.println(GammaConstants.HEADER_KEY_RANGE_PIXEL_SPACING + sep + absRoot.getAttributeInt(AbstractMetadata.range_spacing) + tab + 'm');
-            p.println(GammaConstants.HEADER_KEY_AZIMUTH_PIXEL_SPACING + sep + absRoot.getAttributeInt(AbstractMetadata.azimuth_spacing) + tab + 'm');
+            p.println(GammaConstants.HEADER_KEY_RANGE_PIXEL_SPACING + sep + absRoot.getAttributeDouble(AbstractMetadata.range_spacing) + tab + 'm');
+            p.println(GammaConstants.HEADER_KEY_AZIMUTH_PIXEL_SPACING + sep + absRoot.getAttributeDouble(AbstractMetadata.azimuth_spacing) + tab + 'm');
             p.println(GammaConstants.HEADER_KEY_RADAR_FREQUENCY + sep + (absRoot.getAttributeDouble(AbstractMetadata.radar_frequency) * Constants.oneMillion) + tab + "Hz");
             p.println(GammaConstants.HEADER_KEY_PRF + sep + absRoot.getAttributeString(AbstractMetadata.pulse_repetition_frequency) + tab + "Hz");
             p.println(GammaConstants.HEADER_KEY_AZIMUTH_PROC_BANDWIDTH + sep + absRoot.getAttributeString(AbstractMetadata.azimuth_bandwidth) + tab + "Hz");
 
             writeEarthParams(p);
 
-            p.println(GammaConstants.HEADER_KEY_NEAR_RANGE_SLC + sep + absRoot.getAttributeString(AbstractMetadata.slant_range_to_first_pixel) + tab + 'm');
-            p.println(GammaConstants.HEADER_KEY_CENTER_RANGE_SLC + sep + absRoot.getAttributeString(AbstractMetadata.slant_range_to_first_pixel) + tab + 'm');
-            p.println(GammaConstants.HEADER_KEY_FAR_RANGE_SLC + sep + absRoot.getAttributeString(AbstractMetadata.slant_range_to_first_pixel) + tab + 'm');
+            writeSlantRanges(p);
 
             writeOrbitStateVectors(p);
 
@@ -126,6 +125,24 @@ public class HeaderWriter {
         } finally {
             System.setProperty("line.separator", oldEOL);
         }
+    }
+
+    /**
+     * near/center/far_range_slc: slant range of the first, centre and last column. For slant-range images these
+     * follow from the range pixel spacing; all three were the first-column range.
+     */
+    private void writeSlantRanges(final PrintStream p) {
+        final double near = absRoot.getAttributeDouble(AbstractMetadata.slant_range_to_first_pixel);
+        double center = near, far = near;
+        if ("SLANT_RANGE".equals(writeImageGeometry())) {
+            final double spacing = absRoot.getAttributeDouble(AbstractMetadata.range_spacing);
+            final int width = srcProduct.getSceneRasterWidth();
+            center = near + (width / 2) * spacing;
+            far = near + (width - 1) * spacing;
+        }
+        p.println(GammaConstants.HEADER_KEY_NEAR_RANGE_SLC + sep + near + tab + 'm');
+        p.println(GammaConstants.HEADER_KEY_CENTER_RANGE_SLC + sep + center + tab + 'm');
+        p.println(GammaConstants.HEADER_KEY_FAR_RANGE_SLC + sep + far + tab + 'm');
     }
 
     private String writeDate() {
@@ -233,7 +250,7 @@ public class HeaderWriter {
 
         GeoPos geoPos = srcProduct.getSceneGeoCoding().getGeoPos(
                 new PixelPos(srcProduct.getSceneRasterWidth() / 2, srcProduct.getSceneRasterHeight() / 2), null);
-        final double lat = geoPos.getLat();
+        final double lat = Math.toRadians(geoPos.getLat()); // review B12: degrees went into cos/sin
         final double tmp1 = Constants.semiMajorAxis * Constants.semiMajorAxis * Math.cos(lat);
         final double tmp2 = Constants.semiMinorAxis * Constants.semiMinorAxis * Math.sin(lat);
         final double r = Math.sqrt((tmp1 * tmp1 + tmp2 * tmp2) / (tmp1 * Math.cos(lat) + tmp2 * Math.sin(lat)));
@@ -257,6 +274,13 @@ public class HeaderWriter {
     }
 
     protected String getDataType() {
+        boolean complex = false;
+        for (Band band : srcProduct.getBands()) {
+            complex |= writer.shouldWrite(band) && Unit.REAL.equals(band.getUnit());
+        }
+        if (!complex) {
+            return "FLOAT"; // detected bands are written as float32 whatever their type; was F/SCOMPLEX
+        }
         int highestElemSize = getHighestElemSize();
 
         if (highestElemSize >= 4) {

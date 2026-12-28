@@ -120,7 +120,7 @@ public class IceyeGRDProductReader extends SARReader {
     }
 
     @Override
-    protected Product readProductNodesImpl() {
+    protected Product readProductNodesImpl() throws IOException {
         product = null;
         tiffFields.clear();
         try {
@@ -203,7 +203,13 @@ public class IceyeGRDProductReader extends SARReader {
 
             return product;
         } catch (Exception e) {
-            SystemUtils.LOG.severe(e.getMessage());
+            // raise with the cause: a null product surfaced as a bare NPE in AbstractProductReader (review X3)
+            try {
+                close();
+            } catch (IOException closeError) {
+                e.addSuppressed(closeError);
+            }
+            handleReaderException(e);
         }
         return product;
     }

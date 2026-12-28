@@ -1,5 +1,6 @@
 package eu.esa.sar.calibration.gpf.support;
 
+import com.bc.ceres.annotation.STTM;
 import org.junit.Test;
 
 import static eu.esa.sar.calibration.gpf.support.TestRCMNoiseModelSupport.load;
@@ -117,5 +118,17 @@ public class TestRCMNoiseModel {
         assertFalse(RCMNoiseModel.isComplexProductType("GCD"));
         assertFalse(RCMNoiseModel.isComplexProductType("MLC"));
         assertFalse(RCMNoiseModel.isComplexProductType(null));
+    }
+
+    @Test
+    @STTM("SNAP-4412")
+    public void aSubsetKeepsItsConvention() {
+        for (String complex : new String[]{"SLC", "GRC", "GCC"}) {
+            assertTrue(RCMNoiseModel.isComplexProductType("Derived from (" + complex + ")"));
+            assertTrue(RCMNoiseModel.isComplexProductType("Derived from (Derived from (" + complex + "))"));
+        }
+        for (String detected : new String[]{"GRD", "GCD", "MLC"}) {
+            assertFalse(RCMNoiseModel.isComplexProductType("Derived from (" + detected + ")"));
+        }
     }
 }

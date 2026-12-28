@@ -337,6 +337,9 @@ public class RangeDopplerGeocodingOp extends Operator {
 
             if (saveSigmaNought) {
                 calibrator = CalibrationFactory.createCalibrator(sourceProduct);
+                CalibrationFactory.checkNormalisationInput(calibrator, sourceProduct);
+                CalibrationFactory.checkNormalisationOutput(outputComplex && !isPolsar,
+                        OperatorUtils.getSourceBands(sourceProduct, sourceBandNames, false));
 
                 if (calibrator instanceof Sentinel1Calibrator) {
                     final Band[] sourceBands = OperatorUtils.getSourceBands(sourceProduct, sourceBandNames, false);
@@ -695,7 +698,9 @@ public class RangeDopplerGeocodingOp extends Operator {
                     } else {
                         targetBandName = "Sigma0";
                     }
-                    if (addTargetBand(targetBandName, Unit.INTENSITY, srcBand) != null) {
+                    final Band targetBand = addTargetBand(targetBandName, Unit.INTENSITY, srcBand);
+                    if (targetBand != null) {
+                        targetBandName = targetBand.getName(); // numbered when the name was taken
                         targetBandNameToSourceBand.put(targetBandName, srcBands);
                         targetBandApplyRadiometricNormalizationFlag.put(targetBandName, true);
                         if (usePreCalibrationOp) {
@@ -716,7 +721,9 @@ public class RangeDopplerGeocodingOp extends Operator {
                     } else {
                         targetBandName = "Intensity";
                     }
-                    if (addTargetBand(targetBandName, Unit.INTENSITY, srcBand) != null) {
+                    final Band targetBand = addTargetBand(targetBandName, Unit.INTENSITY, srcBand);
+                    if (targetBand != null) {
+                        targetBandName = targetBand.getName(); // numbered when the name was taken
                         targetBandNameToSourceBand.put(targetBandName, srcBands);
                         targetBandApplyRadiometricNormalizationFlag.put(targetBandName, false);
                         targetBandApplyRetroCalibrationFlag.put(targetBandName, false);
@@ -738,7 +745,9 @@ public class RangeDopplerGeocodingOp extends Operator {
                             targetBandName += '_' + suffix;
                         }
                     }
-                    if (addTargetBand(targetBandName, Unit.INTENSITY, srcBand) != null) {
+                    final Band targetBand = addTargetBand(targetBandName, Unit.INTENSITY, srcBand);
+                    if (targetBand != null) {
+                        targetBandName = targetBand.getName(); // numbered when the name was taken
                         targetBandNameToSourceBand.put(targetBandName, srcBands);
                         targetBandApplyRadiometricNormalizationFlag.put(targetBandName, true);
                         if (usePreCalibrationOp) {
@@ -756,10 +765,12 @@ public class RangeDopplerGeocodingOp extends Operator {
                     }
                     int dataType = ProductData.TYPE_FLOAT32;
                     // use original dataType for nearest neighbour and indexCoding bands
-                    if (imgResampling.equals(Resampling.NEAREST_NEIGHBOUR))
+                    if (imgResampling.equals(Resampling.NEAREST_NEIGHBOUR) && !srcBand.isScalingApplied())
                         dataType = srcBand.getDataType();
-                    if (addTargetBand(targetProduct, targetImageWidth, targetImageHeight,
-                                      targetBandName, unit, srcBand, dataType) != null) {
+                    final Band targetBand = addTargetBand(targetProduct, targetImageWidth, targetImageHeight,
+                                                          targetBandName, unit, srcBand, dataType);
+                    if (targetBand != null) {
+                        targetBandName = targetBand.getName(); // numbered when the name was taken
                         targetBandNameToSourceBand.put(targetBandName, srcBands);
                         targetBandApplyRadiometricNormalizationFlag.put(targetBandName, false);
                         targetBandApplyRetroCalibrationFlag.put(targetBandName, false);
@@ -816,22 +827,34 @@ public class RangeDopplerGeocodingOp extends Operator {
             addTargetBand("incidenceAngleFromEllipsoid", Unit.DEGREES, null);
         }
 
+        final List<String> normalised = normalisedBands(targetBandApplyRadiometricNormalizationFlag);
         if (saveSigmaNought && !incidenceAngleForSigma0.contains(SARGeocoding.USE_PROJECTED_INCIDENCE_ANGLE_FROM_DEM)) {
-            CalibrationFactory.createSigmaNoughtVirtualBand(targetProduct, incidenceAngleForSigma0);
+            CalibrationFactory.createSigmaNoughtVirtualBand(targetProduct, incidenceAngleForSigma0, normalised);
         }
 
         if (saveGammaNought) {
-            CalibrationFactory.createGammaNoughtVirtualBand(targetProduct, incidenceAngleForGamma0);
+            CalibrationFactory.createGammaNoughtVirtualBand(targetProduct, incidenceAngleForGamma0, normalised);
         }
 
         if (saveBetaNought) {
-            CalibrationFactory.createBetaNoughtVirtualBand(targetProduct);
+            CalibrationFactory.createBetaNoughtVirtualBand(targetProduct, normalised);
         }
 
         if (saveLayoverShadowMask) {
             addTargetBand(targetProduct, targetImageWidth, targetImageHeight,"layoverShadowMask",
                     Unit.BIT, null, ProductData.TYPE_INT8);
         }
+    }
+
+    /** The target bands that are normalised, not the source bands copied beside them. */
+    static List<String> normalisedBands(final Map<String, Boolean> normalisationFlags) {
+        final List<String> names = new ArrayList<>();
+        normalisationFlags.forEach((name, normalised) -> {
+            if (normalised) {
+                names.add(name);
+            }
+        });
+        return names;
     }
 
     private Band addTargetBand(final String bandName, final String bandUnit, final Band sourceBand) {
@@ -1171,7 +1194,8 @@ public class RangeDopplerGeocodingOp extends Operator {
                                     v = calibrator.applyCalibration(
                                             v, posData.rangeIndex, posData.azimuthIndex, posData.slantRange,
                                             satelliteHeight, sceneToEarthCentre, localIncidenceAngles[1],
-                                            tileData.bandName, tileData.bandPolar, tileData.bandUnit, subSwathIndex);
+                                            tileData.bandName, tileData.bandPolar, tileData.bandUnit, subSwathIndex,
+                                            tileData.srcBands[0].getName());
                                     // use projected incidence angle
                                 } else {
                                     //v = tileData.noDataValue;
@@ -1718,6 +1742,7 @@ public class RangeDopplerGeocodingOp extends Operator {
         final Unit.UnitType bandUnit;
         final double noDataValue;
         final Band[] srcBands;
+        final boolean scaledI, scaledQ;
         final boolean isPolsar;
         private final Calibrator calibrator;
         boolean applyRadiometricNormalization = false;
@@ -1737,6 +1762,8 @@ public class RangeDopplerGeocodingOp extends Operator {
             this.tileDataBuffer = tile.getDataBuffer();
             this.bandName = name;
             this.srcBands = srcBands;
+            this.scaledI = srcBands[0].isScalingApplied();
+            this.scaledQ = srcBands.length > 1 && srcBands[1] != null && srcBands[1].isScalingApplied();
             this.isPolsar = isPolsar;
             this.noDataValue = srcBands[0].getNoDataValue();
             this.bandPolar = OperatorUtils.getBandPolarization(srcBands[0].getName(), absRoot);
@@ -1809,23 +1836,31 @@ public class RangeDopplerGeocodingOp extends Operator {
 
                     final int index = sourceTileI.getDataBufferIndex(x[j], y[i]);
                     double v = dataBufferI.getElemDoubleAt(index);
-                    if (Double.isNaN(v) || v == tileData.noDataValue) {
+                    double vq = tileData.computeIntensity ? dataBufferQ.getElemDoubleAt(index) : 0;
+                    final boolean noData;
+                    if (tileData.computeIntensity && tileData.noDataValue == 0) {
+                        // one of i and q is 0 in a few percent of valid integer pixels: no data is both
+                        noData = Double.isNaN(v) || Double.isNaN(vq) || (v == 0 && vq == 0);
+                    } else {
+                        noData = Double.isNaN(v) || v == tileData.noDataValue || tileData.computeIntensity
+                                && (Double.isNaN(vq) || vq == tileData.noDataValue);
+                    }
+                    if (noData) {
                         samples[i][j] = tileData.noDataValue;
                         allValid = false;
                         continue;
                     }
 
+                    // the tile holds the stored numbers and the target band has no scaling (ICEYE Open Data GRD)
+                    if (tileData.scaledI) {
+                        v = tileData.srcBands[0].scale(v);
+                    }
                     samples[i][j] = v;
 
                     if (tileData.computeIntensity) {
-
-                        final double vq = dataBufferQ.getElemDoubleAt(index);
-                        if (Double.isNaN(vq) || vq == tileData.noDataValue) {
-                            samples[i][j] = tileData.noDataValue;
-                            allValid = false;
-                            continue;
+                        if (tileData.scaledQ) {
+                            vq = tileData.srcBands[1].scale(vq);
                         }
-
                         samples[i][j] = v * v + vq * vq;
                     }
 

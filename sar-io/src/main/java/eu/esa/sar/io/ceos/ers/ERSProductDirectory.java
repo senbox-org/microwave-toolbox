@@ -58,7 +58,7 @@ class ERSProductDirectory extends CEOSProductDirectory {
     protected void readProductDirectory() throws IOException {
         readVolumeDirectoryFileStream();
 
-        leaderFile = new ERSLeaderFile(getCEOSFile(constants.getLeaderFilePrefix())[0].imgInputStream);
+        leaderFile = readCEOSFile(constants.getLeaderFilePrefix(), ERSLeaderFile::new);
 
         final CeosFile[] ceosFiles = getCEOSFile(constants.getImageFilePrefix());
         final List<ERSImageFile> imgArray = new ArrayList<>(ceosFiles.length);
@@ -67,8 +67,9 @@ class ERSProductDirectory extends CEOSProductDirectory {
                 final ERSImageFile imgFile = new ERSImageFile(imageFile.imgInputStream);
                 imgArray.add(imgFile);
             } catch (Exception e) {
-                e.printStackTrace();
-                // continue
+                // raise: a CEOS image file that cannot be read must not silently drop its bands (review X3)
+                throw closeOnFailure(ceosFiles, new IOException("Unable to read CEOS image file " + imageFile.fileName
+                        + ": " + e.getMessage(), e));
             }
         }
         imageFiles = imgArray.toArray(new ERSImageFile[0]);
@@ -160,7 +161,7 @@ class ERSProductDirectory extends CEOSProductDirectory {
 
     @Override
     public void close() throws IOException {
-        for (int i = 0; i < imageFiles.length; i++) {
+        for (int i = 0; imageFiles != null && i < imageFiles.length; i++) { // null: open failed before the images
             imageFiles[i].close();
             imageFiles[i] = null;
         }

@@ -229,14 +229,15 @@ public final class RCMNoiseModel {
     /**
      * Product types whose calibration is |DN|^2 / A^2 (RCM-SP-53-0419 section 7.5.1: "complex products including
      * SLC and GRC"; GCC is the geocoded complex type). Detected products (GRD, GCD) use (DN^2 + B) / A, MLC DN^2 / A.
-     * Shared by the noise removal and RCMCalibrator so both use the same convention.
+     * Shared by the noise removal and RCMCalibrator so both use the same convention. A subset's type is
+     * "Derived from (GRC)", and so on for a subset of it.
      */
     public static boolean isComplexProductType(final String productType) {
         if (productType == null) {
             return false;
         }
         final String t = productType.trim().toUpperCase();
-        return t.contains("SLC") || t.equals("GRC") || t.equals("GCC");
+        return t.contains("SLC") || t.matches("(.*\\W)?(GRC|GCC)(\\W.*)?");
     }
 
     /** For each line, the bursts covering it, in burst-map order (so the first match is unchanged). */

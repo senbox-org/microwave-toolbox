@@ -15,6 +15,8 @@
  */
 package eu.esa.sar.iogdal.iceye;
 
+
+import eu.esa.sar.commons.test.TestData;
 import com.bc.ceres.multilevel.MultiLevelImage;
 import eu.esa.sar.commons.product.Missions;
 import eu.esa.sar.commons.test.MetadataValidator;
@@ -44,12 +46,8 @@ import static org.junit.Assume.assumeTrue;
  * the products have not been synced. The committed windows in
  * {@link TestIceyeOpenDataCOGReader} cover everything else.
  * <p>
- * Note what is deliberately not asserted: overviews on the full SLC. SNAP's own
- * GDAL multi-level source cannot build any pyramid level above 0 for a raster
- * 114636 samples wide - it exhausts the heap in
- * {@code AbstractMosaicSubsetMultiLevelSource.buildMosaicOp} - and that is true
- * with or without this reader's transpose. The GRD covers the transpose across
- * a real, working pyramid instead.
+ * The overviews of the full SLC and the time per tile are covered by
+ * {@link eu.esa.sar.iogdal.support.TestGDALTileImages}.
  *
  * @author Luis Veci
  */
@@ -66,8 +64,7 @@ public class TestIceyeOpenDataFullProduct extends ReaderTest {
 
     @Before
     public void setUp() {
-        assumeTrue(IceyeOpenDataFixtures.fullGrdCog() + " not found",
-                IceyeOpenDataFixtures.fullGrdCog().exists());
+        assumeTrue(IceyeOpenDataFixtures.fullGrdCog() + " not found", TestData.checkAvailable(IceyeOpenDataFixtures.fullGrdCog()));
     }
 
     @After
@@ -93,8 +90,7 @@ public class TestIceyeOpenDataFullProduct extends ReaderTest {
     /** 114636 x 15828 complex samples in a BigTIFF - the case that motivated the reader. */
     @Test
     public void testFullSlc() throws Exception {
-        assumeTrue(IceyeOpenDataFixtures.fullSlcCog() + " not found",
-                IceyeOpenDataFixtures.fullSlcCog().exists());
+        assumeTrue(IceyeOpenDataFixtures.fullSlcCog() + " not found", TestData.checkAvailable(IceyeOpenDataFixtures.fullSlcCog()));
 
         final Product product = testReader(IceyeOpenDataFixtures.fullSlcCog().toPath());
 
@@ -119,8 +115,7 @@ public class TestIceyeOpenDataFullProduct extends ReaderTest {
      */
     @Test
     public void testScatteredReadsAcrossTheFullSlc() throws Exception {
-        assumeTrue(IceyeOpenDataFixtures.fullSlcCog() + " not found",
-                IceyeOpenDataFixtures.fullSlcCog().exists());
+        assumeTrue(IceyeOpenDataFixtures.fullSlcCog() + " not found", TestData.checkAvailable(IceyeOpenDataFixtures.fullSlcCog()));
 
         final Product product = testReader(IceyeOpenDataFixtures.fullSlcCog().toPath());
         final Band amplitude = product.getBand("Amplitude_VV");

@@ -61,16 +61,16 @@ public class TestEODMSRCMProductReader extends ReaderTest {
     @Before
     public void setUp() {
         // If any of the file does not exist: the test will be ignored
-        assumeTrue(eodmsGRDZip + " not found", eodmsGRDZip.exists());
-        assumeTrue(eodmsGRDFolder + " not found", eodmsGRDFolder.exists());
-        assumeTrue(eodmsGRDManifest + " not found", eodmsGRDManifest.exists());
+        assumeTrue(eodmsGRDZip + " not found", TestData.checkAvailable(eodmsGRDZip));
+        assumeTrue(eodmsGRDFolder + " not found", TestData.checkAvailable(eodmsGRDFolder));
+        assumeTrue(eodmsGRDManifest + " not found", TestData.checkAvailable(eodmsGRDManifest));
 
-        assumeTrue(eodmsGCDFolder + " not found", eodmsGCDFolder.exists());
-        assumeTrue(eodmsGCDManifest + " not found", eodmsGCDManifest.exists());
-        assumeTrue(eodmsGCDZip + " not found", eodmsGCDZip.exists());
+        assumeTrue(eodmsGCDFolder + " not found", TestData.checkAvailable(eodmsGCDFolder));
+        assumeTrue(eodmsGCDManifest + " not found", TestData.checkAvailable(eodmsGCDManifest));
+        assumeTrue(eodmsGCDZip + " not found", TestData.checkAvailable(eodmsGCDZip));
 
-        assumeTrue(inputQP_SLC + " not found", inputQP_SLC.exists());
-        assumeTrue(inputCP_GCD + " not found", inputCP_GCD.exists());
+        assumeTrue(inputQP_SLC + " not found", TestData.checkAvailable(inputQP_SLC));
+        assumeTrue(inputCP_GCD + " not found", TestData.checkAvailable(inputCP_GCD));
     }
 
     @Test

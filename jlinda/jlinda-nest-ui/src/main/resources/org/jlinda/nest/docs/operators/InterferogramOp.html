@@ -82,11 +82,17 @@
     products and removes the flat-earth (and, if selected, topographic) phase on the map grid instead of with the
     polynomial. It also reads each product's <code>gslc_output_flattened</code> stamp. If every product was
     written with <i>Output phase-flattened complex data</i>, the flat-earth and topographic phase are already
-    removed, so they are not subtracted again. The TOPS carrier difference and the burst seam steps are set up
-    only when <i>Subtract flat-earth phase</i> or <i>Subtract topographic phase</i> is selected, so keep
-    <i>Subtract flat-earth phase</i> ticked on every GSLC stack, flattened ones included: on a flattened stack
-    the flat-earth phase is not subtracted twice, and the carrier difference and seam steps are still handled.
-    A stack that mixes flattened and natural-phase products is refused with an error.
+    removed, so they are not subtracted again. A stack that mixes flattened and natural-phase products is refused
+    with an error.
+</p>
+
+<p>
+    Sentinel-1 TOPS products written without their azimuth carrier (the GSLC default) leave the difference of the
+    two carriers in the interferogram. The operator always removes it, whichever phase subtractions are selected,
+    as long as the products contain the <code>azimuthCarrierPhase</code> bands (<i>Output separable phase terms</i>).
+    Products written with <i>Restore TOPS azimuth carrier</i> (<code>gslc_azimuth_carrier</code> = true) need no such
+    correction and get none. A stack that mixes the two kinds is refused with an error. The burst seam steps are
+    corrected only when <i>Subtract flat-earth phase</i> or <i>Subtract topographic phase</i> is also selected.
 </p>
 
 <h4>Operator parameters:</h4>&nbsp;&nbsp;

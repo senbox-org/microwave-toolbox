@@ -44,7 +44,6 @@ public class CapellaCalibrator extends BaseCalibrator implements Calibrator {
     private double centerIncidenceAngle = 0.0;
     private TiePointGrid incidenceAngle = null;
 
-    private static final String USE_INCIDENCE_ANGLE_FROM_DEM = "Use projected local incidence angle from DEM";
 
     /**
      * Default constructor. The graph processing framework
@@ -296,23 +295,14 @@ public class CapellaCalibrator extends BaseCalibrator implements Calibrator {
             throw new OperatorException("Unknown band unit");
         }
 
-        // beta0 at the ellipsoid
-        final double beta0 = inputQuantity == CalibratedQuantity.BETA0 ? sigma :
-                toSigma0(sigma, centerIncidenceAngle) / Math.sin(centerIncidenceAngle * Constants.DTOR);
-
-        if (incidenceAngleSelection.contains(USE_INCIDENCE_ANGLE_FROM_DEM)) {
-            return beta0 * Math.sin(localIncidenceAngle * Constants.DTOR);
-        } else { // USE_INCIDENCE_ANGLE_FROM_ELLIPSOID
-            return beta0 * Math.sin(centerIncidenceAngle * Constants.DTOR);
-        }
+        // the angle computeTile takes
+        final double ellipsoidAngle = incidenceAngle != null ?
+                incidenceAngle.getPixelDouble(rangeIndex, azimuthIndex) : centerIncidenceAngle;
+        return toProjectedLocalAngle(toSigma0(sigma, ellipsoidAngle), ellipsoidAngle, localIncidenceAngle);
     }
 
     public double applyRetroCalibration(int x, int y, double v, String bandPolar, final Unit.UnitType bandUnit, int[] subSwathIndex) {
-        if (incidenceAngleSelection.contains(USE_INCIDENCE_ANGLE_FROM_DEM)) {
-            return v / Math.sin(incidenceAngle.getPixelDouble(x, y) * Constants.DTOR);
-        } else { // USE_INCIDENCE_ANGLE_FROM_ELLIPSOID
-            return v;
-        }
+        return v; // applyCalibration does it all: divided here, an amplitude was squared afterwards
     }
 
     public void removeFactorsForCurrentTile(Band targetBand, Tile targetTile, String srcBandName) throws OperatorException {

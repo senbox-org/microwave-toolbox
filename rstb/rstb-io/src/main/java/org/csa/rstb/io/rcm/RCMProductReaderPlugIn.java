@@ -81,8 +81,28 @@ public class RCMProductReaderPlugIn implements ProductReaderPlugIn {
             }
         } else if (isValidProductName(folderName) && parentName.startsWith(PRODUCT_PREFIX)) {
             return folder;
+        } else {
+            return manifestForMetadataProductXml(folder);
         }
         return null;
+    }
+
+    /**
+     * {@code <RCM product>/metadata/product.xml} is the RCM product's annotation: map it to the product's
+     * manifest.safe (the RS2 reader used to take it, review X4). Null for any other file.
+     */
+    static File manifestForMetadataProductXml(final File file) {
+        final File metadataDir = file.getParentFile();
+        if (!file.getName().equalsIgnoreCase("product.xml") || metadataDir == null
+                || !metadataDir.getName().equalsIgnoreCase("metadata")) {
+            return null;
+        }
+        final File productDir = metadataDir.getParentFile();
+        if (productDir == null || !productDir.getName().startsWith(PRODUCT_PREFIX)) {
+            return null;
+        }
+        final File manifest = new File(productDir, "manifest.safe");
+        return manifest.isFile() ? manifest : null;
     }
 
     public static boolean isValidProductName(final String name) {

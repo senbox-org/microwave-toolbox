@@ -66,6 +66,13 @@
             <scope>test</scope>
             <type>test-jar</type>
         </dependency>
+        <!-- test only: reader-selection matrix needs the sar-io readers that compete with the GDAL ones -->
+        <dependency>
+            <groupId>eu.esa.microwavetbx</groupId>
+            <artifactId>sar-io</artifactId>
+            <version>${project.version}</version>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
     
     <build>

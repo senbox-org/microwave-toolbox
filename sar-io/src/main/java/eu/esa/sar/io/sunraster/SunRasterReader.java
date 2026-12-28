@@ -117,7 +117,7 @@ public class SunRasterReader extends SARReader {
                     inStream.seek(lineStartPos + elemSize * sourceOffsetX);
                     lineData.readFrom(0, sourceWidth, inStream);
                 }
-                for (int x = 0; x < sourceWidth; x++) {
+                for (int x = 0; x < sourceWidth; x += sourceStepX) {
                     destBuffer.setElemDoubleAt(destPos++, lineData.getElemDoubleAt(x));
                 }
                 pm.worked(1);

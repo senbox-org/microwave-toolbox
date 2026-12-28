@@ -33,13 +33,29 @@ public class IceyeCOGReaderPlugIn implements SARProductReaderPlugIn {
     protected DecodeQualification checkProductQualification(final Path path) {
         final String fileName = path.getFileName().toString().toUpperCase();
         if(fileName.startsWith(IceyeConstants.ICEYE_FILE_PREFIX)) {
+            if (fileName.endsWith(".TIF")) {
+                return DecodeQualification.INTENDED;
+            }
+            // a side-car .xml/.json is a COG product only when its .tif is beside it: the .xml of an HDF5
+            // delivery belongs to the sar-io ICEYE reader (review X4)
             for (String ext : FILE_EXTS) {
-                if (fileName.endsWith(ext)) {
+                if (fileName.endsWith(ext) && hasSiblingTif(path)) {
                     return DecodeQualification.INTENDED;
                 }
             }
         }
         return DecodeQualification.UNABLE;
+    }
+
+    private static boolean hasSiblingTif(final Path path) {
+        final String name = path.getFileName().toString();
+        final int dot = name.lastIndexOf('.');
+        final Path dir = path.getParent();
+        if (dot < 0 || dir == null) {
+            return false;
+        }
+        final String base = name.substring(0, dot);
+        return java.nio.file.Files.exists(dir.resolve(base + ".tif")) || java.nio.file.Files.exists(dir.resolve(base + ".TIF"));
     }
 
     @Override

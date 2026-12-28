@@ -44,7 +44,7 @@ public class TestRadarsat2ProductReaderLongTest extends ReaderTest {
 
     @Test
     public void testOpeningQP_SGX_Zip() throws Exception {
-        assumeTrue(zipQP_SGX + " not found", zipQP_SGX.exists());
+        assumeTrue(zipQP_SGX + " not found", TestData.checkAvailable(zipQP_SGX));
         Product prod = testReader(zipQP_SGX.toPath());
 
         final ProductValidator validator = new ProductValidator(prod);
@@ -56,7 +56,7 @@ public class TestRadarsat2ProductReaderLongTest extends ReaderTest {
 
     @Test
     public void testOpeningDP_SGFZip() throws Exception {
-        assumeTrue(zipDP_SGF + " not found", zipDP_SGF.exists());
+        assumeTrue(zipDP_SGF + " not found", TestData.checkAvailable(zipDP_SGF));
         Product prod = testReader(zipDP_SGF.toPath());
 
         final ProductValidator validator = new ProductValidator(prod);
@@ -69,7 +69,7 @@ public class TestRadarsat2ProductReaderLongTest extends ReaderTest {
 
     @Test
     public void testOpeningDP_SGXZip() throws Exception {
-        assumeTrue(zipDP_SGX + " not found", zipDP_SGX.exists());
+        assumeTrue(zipDP_SGX + " not found", TestData.checkAvailable(zipDP_SGX));
         Product prod = testReader(zipDP_SGX.toPath());
 
         final ProductValidator validator = new ProductValidator(prod);

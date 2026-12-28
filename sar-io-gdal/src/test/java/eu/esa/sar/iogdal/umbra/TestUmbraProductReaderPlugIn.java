@@ -16,6 +16,8 @@
 package eu.esa.sar.iogdal.umbra;
 
 
+
+import eu.esa.sar.commons.test.TestData;
 import eu.esa.sar.iogdal.AbstractProductReaderPlugInGDALTest;
 import org.esa.snap.core.dataio.ProductReader;
 import org.junit.Before;
@@ -42,7 +44,7 @@ public class TestUmbraProductReaderPlugIn extends AbstractProductReaderPlugInGDA
     @Before
     public void setUp() {
         // If the file does not exist: the test will be ignored
-        assumeTrue(inputSmallMetadata + " not found", inputSmallMetadata.exists());
+        assumeTrue(inputSmallMetadata + " not found", TestData.checkAvailable(inputSmallMetadata));
     }
 
     @Test

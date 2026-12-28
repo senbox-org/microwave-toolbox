@@ -1,0 +1,9 @@
+{
+  "description": "Capella SM GEO HH 20201118 (Capella/Strip/GEO). GeoTIFF UInt16 amplitude DN, radiometry sigma_nought, scale_factor 0.0005868929449298858; per the Capella product spec sigma0 = (DN * scale_factor)^2, SNAP band Sigma0_HH. Map-projected, north-up: no flips.",
+  "tolerance": 1e-9, "relativeTolerance": 1e-6,
+  "points": {"count": 24, "seed": 43, "avoidZero": "dn_scaled"},
+  "bands": {
+    "dn_scaled": {"source": "tiff", "file": "Capella/Strip/GEO/CAPELLA_C02_SM_GEO_HH_20201118185123_20201118185127.tif", "scale": 0.0005868929449298858, "hidden": true},
+    "Sigma0_HH": {"derived": "square", "of": ["dn_scaled"]}
+  }
+}

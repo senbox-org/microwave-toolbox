@@ -15,6 +15,8 @@
  */
 package eu.esa.sar.io.kompsat5;
 
+
+import eu.esa.sar.commons.test.TestData;
 import com.bc.ceres.annotation.STTM;
 import eu.esa.sar.commons.test.ProductValidator;
 import eu.esa.sar.commons.test.ReaderTest;
@@ -60,6 +62,9 @@ public class TestKompsat5ProductReader extends ReaderTest {
     private final static File inputGeoTiffFolder = new File(SARTests.inputPathProperty + "/SAR/K5/GeoTiff/K5_20190215223304_000000_30122_A_UH27_HH_GEC_B_L1C");
     private final static File inputGeoTiffMetaXML = new File(SARTests.inputPathProperty + "/SAR/K5/GeoTiff/K5_20190215223304_000000_30122_A_UH27_HH_GEC_B_L1C/K5_20190215223304_000000_30122_A_UH27_HH_GEC_B_L1C_Aux.xml");
 
+    @org.junit.Rule
+    public final org.junit.rules.TemporaryFolder tmp = new org.junit.rules.TemporaryFolder();
+
     public TestKompsat5ProductReader() {
         super(new Kompsat5ReaderPlugIn());
     }
@@ -67,9 +72,9 @@ public class TestKompsat5ProductReader extends ReaderTest {
     @Before
     public void setUp() {
         // If any of the file does not exist: the test will be ignored
-        assumeTrue(inputHDF_GTCMetaXML + " not found", inputHDF_GTCMetaXML.exists());
-        assumeTrue(inputHDF_SCSMetaXML + " not found", inputHDF_SCSMetaXML.exists());
-        assumeTrue(inputGeoTiffMetaXML + " not found", inputGeoTiffMetaXML.exists());
+        assumeTrue(inputHDF_GTCMetaXML + " not found", TestData.checkAvailable(inputHDF_GTCMetaXML));
+        assumeTrue(inputHDF_SCSMetaXML + " not found", TestData.checkAvailable(inputHDF_SCSMetaXML));
+        assumeTrue(inputGeoTiffMetaXML + " not found", TestData.checkAvailable(inputGeoTiffMetaXML));
     }
 
     @Test
@@ -236,5 +241,32 @@ public class TestKompsat5ProductReader extends ReaderTest {
     @After
     public void tearDown() throws IOException {
         close();
+    }
+
+    /** Wide-swath map products describe their image in an MBI element, not in SBI. */
+    @Test
+    @STTM("SNAP-4412")
+    public void wideSwathGeoTiffIsRead() throws Exception {
+        final String name = "K5_20190215223304_000000_30122_A_UH27_HH_GEC_B_L1C";
+        String xml = new String(Files.readAllBytes(inputGeoTiffMetaXML.toPath()), StandardCharsets.UTF_8);
+        final int start = xml.indexOf("<SBI>"), end = xml.indexOf("</SBI>") + "</SBI>".length();
+        final String image = xml.substring(start, end).replace("SBI>", "MBI>");
+        xml = (xml.substring(0, start) + xml.substring(end)).replace("</SubSwaths>", "</SubSwaths>" + image)
+                .replace("HIGH RESOLUTION", "WIDE SWATH");
+        final Path folder = tmp.newFolder().toPath();
+        final Path meta = folder.resolve(name + "_Aux.xml"), tif = folder.resolve(name + ".tif");
+        Files.write(meta, xml.getBytes(StandardCharsets.UTF_8));
+        assertTrue(javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(40, 30,
+                java.awt.image.BufferedImage.TYPE_USHORT_GRAY), "TIFF", tif.toFile()));
+        final Product product = new Kompsat5ReaderPlugIn().createReaderInstance().readProductNodes(meta.toFile(), null);
+        try {
+            assertTrue(product.containsBand("Amplitude_HH"));
+            final MetadataElement abs = AbstractMetadata.getAbstractedMetadata(product);
+            assertTrue(abs.getAttributeDouble(AbstractMetadata.slant_range_to_first_pixel) > 500_000);
+            assertEquals("15-FEB-2019", abs.getAttributeString(AbstractMetadata.first_line_time).substring(0, 11));
+        } finally {
+            product.dispose();
+        }
+        Files.delete(tif); // Windows: fails while the image is open
     }
 }

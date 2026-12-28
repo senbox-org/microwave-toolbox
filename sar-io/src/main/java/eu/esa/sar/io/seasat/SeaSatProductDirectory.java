@@ -75,7 +75,7 @@ public class SeaSatProductDirectory extends XMLProductDirectory {
             final Dimension bandDimensions = getBandDimensions(newRoot, name);
             final InputStream inStream = getInputStream(imgPath);
             if(inStream.available() > 0) {
-                final ImageInputStream imgStream = ImageIOFile.createImageInputStream(inStream, bandDimensions);
+                final ImageInputStream imgStream = checkImageExtent(ImageIOFile.createImageInputStream(inStream, bandDimensions), imgPath);
                 if (imgStream == null)
                     throw new IOException("Unable to open " + imgPath);
 
@@ -90,6 +90,7 @@ public class SeaSatProductDirectory extends XMLProductDirectory {
                 imageFile = getFile(imgPath);
             } else {
                 inStream.close();
+                throw new IOException("Product is corrupt or incomplete: " + imgPath + " is empty"); // was skipped: the band went missing
             }
         }
     }

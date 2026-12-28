@@ -45,7 +45,7 @@ public class IceyeProductReader extends SARReader {
      * <code>readProductNodes(input, subsetInfo)</code> method.
      */
     @Override
-    protected Product readProductNodesImpl() {
+    protected Product readProductNodesImpl() throws IOException {
         try {
             final Path inputPath = ReaderUtils.getPathFromInput(getInput());
             if (inputPath == null) {
@@ -71,9 +71,12 @@ public class IceyeProductReader extends SARReader {
             if (reader == null) {
                 throw new IOException("Unable to find HDF5 file for ICEYE product: " + inputPath);
             }
-            return reader.readProductNodes(inputFile, getSubsetDef());
+            // no subset definition: SARReader cuts the full product this returns. The delegate, a SARReader too, cut it
+            // as well, which moved the pixels of a polygon subset twice
+            return reader.readProductNodes(inputFile, null);
         } catch (Exception e) {
-            SystemUtils.LOG.severe(e.getMessage());
+            // raise with the cause: a null product surfaced as a bare NPE in AbstractProductReader (review X3)
+            handleReaderException(e);
         }
         return null;
     }

@@ -65,14 +65,14 @@ public class TestCosmoSkymedReader extends ReaderTest {
     @Before
     public void setUp() {
         // If the file does not exist: the test will be ignored
-        assumeTrue(inputSCS_H5 + " not found", inputSCS_H5.exists());
-        assumeTrue(inputDGM_H5 + " not found", inputDGM_H5.exists());
+        assumeTrue(inputSCS_H5 + " not found", TestData.checkAvailable(inputSCS_H5));
+        assumeTrue(inputDGM_H5 + " not found", TestData.checkAvailable(inputDGM_H5));
 
-        assumeTrue(inputSM_SCS_H5 + " not found", inputSM_SCS_H5.exists());
-        assumeTrue(inputSM_DGM_H5 + " not found", inputSM_DGM_H5.exists());
+        assumeTrue(inputSM_SCS_H5 + " not found", TestData.checkAvailable(inputSM_SCS_H5));
+        assumeTrue(inputSM_DGM_H5 + " not found", TestData.checkAvailable(inputSM_DGM_H5));
 
-        assumeTrue(inputSC_SCS_H5 + " not found", inputSC_SCS_H5.exists());
-        assumeTrue(inputSC_DGM_H5 + " not found", inputSC_DGM_H5.exists());
+        assumeTrue(inputSC_SCS_H5 + " not found", TestData.checkAvailable(inputSC_SCS_H5));
+        assumeTrue(inputSC_DGM_H5 + " not found", TestData.checkAvailable(inputSC_DGM_H5));
     }
 
     public TestCosmoSkymedReader() {
@@ -156,8 +156,7 @@ public class TestCosmoSkymedReader extends ReaderTest {
     // NG
     @Test
     public void testOpeningNG_DGM_H5() throws Exception {
-        if(!inputNG_DGM_H5.exists())
-            return;
+        assumeTrue(TestData.checkAvailable(inputNG_DGM_H5));
         Product prod = testReader(inputNG_DGM_H5.toPath());
 
         final ProductValidator validator = new ProductValidator(prod);
@@ -170,8 +169,7 @@ public class TestCosmoSkymedReader extends ReaderTest {
 
     @Test
     public void testOpeningNG_SCS_H5() throws Exception {
-        if(!inputNG_SCS_H5.exists())
-            return;
+        assumeTrue(TestData.checkAvailable(inputNG_SCS_H5));
         Product prod = testReader(inputNG_SCS_H5.toPath());
 
         final ProductValidator validator = new ProductValidator(prod);

@@ -49,7 +49,7 @@ public class TestSentinel1BistaticMetadata {
     @Test
     @STTM("SNAP-4397")
     public void slcCapturesAllSubSwaths() throws Exception {
-        assumeTrue(SLC + " not found", SLC.exists());
+        assumeTrue(SLC + " not found", TestData.checkAvailable(SLC));
         final Product product = ProductIO.readProduct(SLC);
         try {
             final MetadataElement elem = AbstractMetadata.getAbstractedMetadata(product).getElement(S1BistaticCorrection.ELEMENT);
@@ -80,7 +80,7 @@ public class TestSentinel1BistaticMetadata {
     @Test
     @STTM("SNAP-4397")
     public void grdCapturesSubSwathsFromMergeBounds() throws Exception {
-        assumeTrue(GRD + " not found", GRD.exists());
+        assumeTrue(GRD + " not found", TestData.checkAvailable(GRD));
         final Product product = ProductIO.readProduct(GRD);
         try {
             final MetadataElement elem = AbstractMetadata.getAbstractedMetadata(product).getElement(S1BistaticCorrection.ELEMENT);

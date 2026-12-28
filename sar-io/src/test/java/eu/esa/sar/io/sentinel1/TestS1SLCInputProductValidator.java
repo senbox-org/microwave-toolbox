@@ -38,7 +38,7 @@ public class TestS1SLCInputProductValidator extends ReaderTest {
     @Before
     public void setUp() {
         // If any of the file does not exist: the test will be ignored
-        assumeTrue(TestData.inputS1_SLC + " not found", TestData.inputS1_SLC.exists());
+        assumeTrue(TestData.inputS1_SLC + " not found", TestData.checkAvailable(TestData.inputS1_SLC));
     }
 
     @Test

@@ -49,7 +49,7 @@ public class UTM2LatLon {
         final String hemisphere = getHemisphere(latZone);
 
         if (hemisphere.equals("S")) {
-            northing = Constants.oneMillion - northing;
+            northing = 10 * Constants.oneMillion - northing;
         }
         double latitude = calcLatitude(northing, easting);
 

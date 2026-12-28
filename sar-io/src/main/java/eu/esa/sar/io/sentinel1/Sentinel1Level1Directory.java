@@ -52,7 +52,6 @@ import javax.imageio.stream.ImageInputStream;
 import java.awt.Dimension;
 import java.io.*;
 import java.text.DateFormat;
-import java.util.logging.Level;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.StringTokenizer;
@@ -92,10 +91,10 @@ public class Sentinel1Level1Directory extends XMLProductDirectory implements Sen
                     final Dimension bandDimensions = getBandDimensions(newRoot, imgBandMetadataMap.get(name));
                     final InputStream inStream = getInputStream(imgPath);
                     if (inStream.available() > 0) {
-                        imgStream = createImageInputStream(inStream, bandDimensions, isSLC(), name);
+                        imgStream = checkImageExtent(createImageInputStream(inStream, bandDimensions, isSLC(), name), imgPath);
                     } else {
                         inStream.close();
-                        return;
+                        throw new IOException("Product is corrupt or incomplete: " + imgPath + " is empty"); // was skipped
                     }
                 }
                 final ImageIOFile img = new ImageIOFile(name, imgStream, GeoTiffUtils.getTiffIIOReader(imgStream),
@@ -104,7 +103,8 @@ public class Sentinel1Level1Directory extends XMLProductDirectory implements Sen
             } catch (Exception e) {
                 // release the stream (and any temporary cache file) of a band that could not be opened
                 closeQuietly(imgStream);
-                SystemUtils.LOG.log(Level.SEVERE, "Unable to open " + imgPath + ": " + e, e);
+                // raise: a measurement TIFF that cannot be opened (e.g. truncated) must not silently drop its bands (X3)
+                throw new IOException("Unable to open " + imgPath + ": " + e.getMessage(), e);
             }
         }
     }
@@ -280,9 +280,10 @@ public class Sentinel1Level1Directory extends XMLProductDirectory implements Sen
             try {
                 final File productInfoFile = productDir.getFile("productInfo.json");
                 if(productInfoFile.length() > 0) {
-                    final BufferedReader streamReader = new BufferedReader(new FileReader(productInfoFile.getPath()));
-                    final JSONParser parser = new JSONParser();
-                    final JSONObject json = (JSONObject) parser.parse(streamReader);
+                    final JSONObject json;
+                    try (BufferedReader streamReader = new BufferedReader(new FileReader(productInfoFile.getPath()))) {
+                        json = (JSONObject) new JSONParser().parse(streamReader); // was never closed (review X6)
+                    }
                     json.remove("filenameMap");
                     AbstractMetadataIO.AddXMLMetadata(JSONProductDirectory.jsonToXML("ProductInfo", json), origProdRoot);
                 }
@@ -455,6 +456,11 @@ public class Sentinel1Level1Directory extends XMLProductDirectory implements Sen
                                               imageInformation.getAttributeInt("numberOfSamples"));
                 AbstractMetadata.setAttribute(bandAbsRoot, AbstractMetadata.num_output_lines,
                                               imageInformation.getAttributeInt("numberOfLines"));
+                if (imageInformation.containsAttribute("slantRangeTime")) {
+                    // of this swath: the scene's is the nearest swath's
+                    AbstractMetadata.setAttribute(bandAbsRoot, AbstractMetadata.slant_range_to_first_pixel,
+                                                  imageInformation.getAttributeDouble("slantRangeTime") * Constants.halfLightSpeed);
+                }
                 AbstractMetadata.setAttribute(bandAbsRoot, AbstractMetadata.sample_type,
                                               imageInformation.getAttributeString("pixelValue").toUpperCase());
 

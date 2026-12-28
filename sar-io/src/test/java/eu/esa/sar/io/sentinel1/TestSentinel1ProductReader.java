@@ -61,15 +61,15 @@ public class TestSentinel1ProductReader extends ReaderTest {
     @Before
     public void setUp() {
         // If the file does not exist: the test will be ignored
-        assumeTrue(inputS1_GRDFile + " not found", inputS1_GRDFile.exists());
-        assumeTrue(inputS1_AnnotGRD + " not found", inputS1_AnnotGRD.exists());
-        assumeTrue(inputS1_meta1GRD + " not found", inputS1_meta1GRD.exists());
-        assumeTrue(inputS1_meta2GRD + " not found", inputS1_meta2GRD.exists());
-        assumeTrue(inputS1_AnnotGRDZip + " not found", inputS1_AnnotGRDZip.exists());
-        assumeTrue(inputGRDFolder + " not found", inputGRDFolder.exists());
+        assumeTrue(inputS1_GRDFile + " not found", TestData.checkAvailable(inputS1_GRDFile));
+        assumeTrue(inputS1_AnnotGRD + " not found", TestData.checkAvailable(inputS1_AnnotGRD));
+        assumeTrue(inputS1_meta1GRD + " not found", TestData.checkAvailable(inputS1_meta1GRD));
+        assumeTrue(inputS1_meta2GRD + " not found", TestData.checkAvailable(inputS1_meta2GRD));
+        assumeTrue(inputS1_AnnotGRDZip + " not found", TestData.checkAvailable(inputS1_AnnotGRDZip));
+        assumeTrue(inputGRDFolder + " not found", TestData.checkAvailable(inputGRDFolder));
 
         for (File file : rootPathsSentinel1) {
-            assumeTrue(file + " not found", file.exists());
+            assumeTrue(file + " not found", TestData.checkAvailable(file));
         }
 
         productOptions.verifyBands = false;
@@ -171,7 +171,10 @@ public class TestSentinel1ProductReader extends ReaderTest {
     public void testOpeningWV_OCN_ZIP() throws Exception {
         Product prod = testReader(inputS1_WV_OCN.toPath());
 
-        final ProductValidator validator = new ProductValidator(prod);
+        // These layers are fill-only in every imagette of this product (checked with scipy.io.netcdf)
+        final ProductValidator.Options options = new ProductValidator.Options();
+        options.allowEmptyBands = "(owiHs|owiWl|owiDirmet|owiWindSeaHs|oswEllips\\w*|oswGroupDir|oswQualityFlag)_.*";
+        final ProductValidator validator = new ProductValidator(prod, options);
         assertTrue(prod.containsBand("oswCartSpecRe_WV1_IMG001_VV"));
         //validator.validateProduct();
         validator.validateMetadata();

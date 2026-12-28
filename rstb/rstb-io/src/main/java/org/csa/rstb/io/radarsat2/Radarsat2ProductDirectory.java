@@ -42,7 +42,6 @@ import javax.imageio.stream.ImageInputStream;
 import java.awt.*;
 import java.io.File;
 import java.io.IOException;
-import java.io.InputStream;
 import java.text.DateFormat;
 import java.util.*;
 import java.util.List;
@@ -65,6 +64,19 @@ public class Radarsat2ProductDirectory extends XMLProductDirectory {
 
     private static final GeoTiffProductReaderPlugIn geoTiffPlugIn = new GeoTiffProductReaderPlugIn();
     private Product bandProduct = null;
+
+    /** Disposes the GeoTIFF band product too: a failed open before addBands kept its TIFF open (review). */
+    @Override
+    public void close() throws IOException {
+        try {
+            super.close();
+        } finally {
+            if (bandProduct != null) {
+                bandProduct.dispose();
+                bandProduct = null;
+            }
+        }
+    }
     private final transient Map<String, String> polarizationMap = new HashMap<>(4);
 
     public Radarsat2ProductDirectory(final File headerFile) {
@@ -88,12 +100,8 @@ public class Radarsat2ProductDirectory extends XMLProductDirectory {
             }
             if (valid) {
                 final Dimension bandDimensions = getBandDimensions(newRoot, name);
-                final InputStream inStream = getInputStream(imgPath);
-                if(inStream.available() > 0) {
-                    final ImageInputStream imgStream = ImageIOFile.createImageInputStream(inStream, bandDimensions);
-                    if (imgStream == null)
-                        throw new IOException("Unable to open " + imgPath);
-
+                final ImageInputStream imgStream = openImageStream(imgPath, bandDimensions);
+                try {
                     if (bandProduct == null && !isCompressed()) {
                         final ProductReader geoTiffReader = geoTiffPlugIn.createReaderInstance();
                         bandProduct = geoTiffReader.readProductNodes(getBaseDir().toPath().resolve(imgPath).toFile(), null);
@@ -107,6 +115,9 @@ public class Radarsat2ProductDirectory extends XMLProductDirectory {
                         img = new ImageIOFile(name, imgStream, GeoTiffUtils.getTiffIIOReader(imgStream), productInputFile);
                     }
                     bandImageFileMap.put(img.getName(), img);
+                } catch (IOException | RuntimeException e) {
+                    closeOnFailure(imgStream, e); // was left open when the GeoTIFF read or reader setup failed
+                    throw e;
                 }
             }
         }

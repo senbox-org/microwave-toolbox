@@ -42,10 +42,8 @@ public class TestNisarBandGeocoding {
     private static final File NISAR_DIR = new File(TestData.inputSAR + "NISAR");
     private static final File GUNW = new File(NISAR_DIR,
             "NISAR_L2_PR_GUNW_035_064_D_097_036_4000_SH_20261109T154941_20261109T154944_20261121T154941_20261121T154944_P05036_N_P_J_001.h5");
-    private static final File RIFG_SIM = new File(NISAR_DIR,
-            "NISAR_L1_PR_RIFG_001_005_A_219_220_4020_SH_20081012T060910_20081012T060926_20081127T060959_20081127T061015_P01101_M_F_J_001.h5");
-    private static final File RUNW_SIM = new File(NISAR_DIR,
-            "NISAR_L1_PR_RUNW_001_005_A_219_220_4020_SH_20081012T060910_20081012T060926_20081127T060959_20081127T061015_P01101_M_F_J_001.h5");
+    private static final File RUNW = new File(NISAR_DIR,
+            "NISAR_L1_PR_RUNW_035_056_A_045_036_7700_SH_20261109T020117_20261109T020123_20261121T020117_20261121T020124_P05036_N_P_J_001.h5");
     private static final File RIFG = new File(NISAR_DIR,
             "NISAR_L1_PR_RIFG_035_056_A_045_036_7700_SH_20261109T020117_20261109T020123_20261121T020117_20261121T020124_P05036_N_P_J_001.h5");
 
@@ -62,7 +60,7 @@ public class TestNisarBandGeocoding {
     }
 
     private Product open(final File file) throws Exception {
-        assumeTrue(file + " not found", file.exists());
+        assumeTrue(file + " not found", TestData.checkAvailable(file));
         product = new NisarProductReaderPlugIn().createReaderInstance().readProductNodes(file, null);
         assertNotNull(product);
         return product;
@@ -121,31 +119,42 @@ public class TestNisarBandGeocoding {
         assertSame(phase.getGeoCoding(), coherence.getGeoCoding());
     }
 
+    /*
+     * References: the geolocation grid's ellipsoid layer (EPSG 3413, Greenland) converted to lat/lon with pyproj and
+     * interpolated bilinearly at each layer's own zeroDopplerTime / slantRange samples, with h5py, independently of
+     * SNAP (script in the IO review notes, §15.5d). The offsets (139 x 327) are much coarser than the interferogram,
+     * so offsets placed on the interferogram's axes miss by kilometres.
+     */
+    private static final double[][] OFFSETS = {
+            {0, 0, 77.6199010, -34.1394531}, {69, 163, 77.0195825, -34.8729062}, {138, 326, 76.4635147, -35.5623531}};
+
     @Test
     @STTM("SNAP-4384")
     public void rifgPixelOffsetsAreGeolocatedOnTheirOwnAxes() throws Exception {
-        open(RIFG_SIM);
-        checkInterferogramAndOffsets();
+        open(RIFG);
+        checkInterferogramAndOffsets(new double[][]{
+                {0, 0, 77.6232759, -34.1260724}, {886, 2469, 77.0167550, -34.8832082}, {1772, 4938, 76.4552064, -35.5941096}});
     }
 
     @Test
     @STTM("SNAP-4384")
     public void runwPixelOffsetsAreGeolocatedOnTheirOwnAxes() throws Exception {
-        open(RUNW_SIM);
-        checkInterferogramAndOffsets();
+        open(RUNW);
+        checkInterferogramAndOffsets(new double[][]{
+                {0, 0, 77.6230606, -34.1269367}, {332, 949, 77.0169342, -34.8834545}, {664, 1898, 76.4557271, -35.5938083}});
     }
 
-    private void checkInterferogramAndOffsets() {
+    private void checkInterferogramAndOffsets(final double[][] interferogram) {
         final Band coherence = band("coherenceMagnitude_HH");
-        assertGeoPos(coherence, 0, 0, 34.2404364, -118.2469088);
-        assertGeoPos(coherence, 723, 456, 34.7998588, -117.9753481);
-        assertGeoPos(coherence, 1446, 911, 35.3513038, -117.7404784);
+        for (double[] p : interferogram) {
+            assertGeoPos(coherence, (int) p[0], (int) p[1], p[2], p[3]);
+        }
         for (String name : new String[]{"alongTrackOffset_HH", "slantRangeOffset_HH", "correlationSurfacePeak_HH"}) {
             final Band offsets = band(name);
-            assertEquals(199, offsets.getRasterWidth());
-            assertGeoPos(offsets, 0, 0, 34.2411427, -118.2447597);
-            assertGeoPos(offsets, 474, 99, 34.7995597, -117.9761282);
-            assertGeoPos(offsets, 948, 198, 35.3502341, -117.7429034);
+            assertEquals(327, offsets.getRasterWidth());
+            for (double[] p : OFFSETS) {
+                assertGeoPos(offsets, (int) p[0], (int) p[1], p[2], p[3]);
+            }
         }
     }
 

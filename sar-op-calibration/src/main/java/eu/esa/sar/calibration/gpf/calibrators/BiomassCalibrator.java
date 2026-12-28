@@ -48,8 +48,6 @@ public final class BiomassCalibrator extends BaseCalibrator implements Calibrato
     private TiePointGrid sigma0TPG = null;
     private TiePointGrid gamma0TPG = null;
     private TiePointGrid incidenceAngleTPG = null;
-    private final Map<String, Double> calibrationConstants = new HashMap<>();
-    private CALTYPE dataType = null;
     private Boolean doRetroCalibration = false;
 
     public enum CALTYPE {SIGMA0, BETA0, GAMMA, DN}
@@ -59,6 +57,11 @@ public final class BiomassCalibrator extends BaseCalibrator implements Calibrato
      * requires that an operator has a default constructor.
      */
     public BiomassCalibrator() {
+    }
+
+    @Override
+    public boolean acceptsCalibratedInput() {
+        return true;
     }
 
     @Override
@@ -113,9 +116,6 @@ public final class BiomassCalibrator extends BaseCalibrator implements Calibrato
             getSampleType();
 
             doRetroCalibration = absRoot.getAttribute(AbstractMetadata.abs_calibration_flag).getData().getElemBoolean();
-            if (doRetroCalibration) {
-                dataType = getCalibrationType(sourceProduct.getBandAt(0).getName());
-            }
 
             getTiePointGrids();
 
@@ -133,28 +133,15 @@ public final class BiomassCalibrator extends BaseCalibrator implements Calibrato
         gamma0TPG = sourceProduct.getTiePointGrid("gammaNought");
         incidenceAngleTPG = sourceProduct.getTiePointGrid(OperatorUtils.TPG_INCIDENT_ANGLE);
 
-        // Read per-polarization calibration constants from band metadata
-        final MetadataElement[] bandMetadataList = AbstractMetadata.getBandAbsMetadataList(absRoot);
-        for (MetadataElement bandMeta : bandMetadataList) {
-            final String pol = bandMeta.getAttributeString(AbstractMetadata.polarization, "");
-            final double calFactor = bandMeta.getAttributeDouble(AbstractMetadata.calibration_factor,
-                    AbstractMetadata.NO_METADATA);
-            if (!pol.isEmpty() && calFactor != AbstractMetadata.NO_METADATA) {
-                calibrationConstants.put(pol, calFactor);
-            }
-        }
-
         // BIOMASS L1 products normally carry per-pixel sigmaNought / gammaNought LUTs in the
-        // annotation NetCDF (exposed as tie-point grids by the reader). If they are absent we
-        // silently fall back to the scalar per-polarization absolute calibration constant, and
-        // without an incidence-angle grid Gamma0/Beta0 collapse to Sigma0. Warn once so the
-        // user understands why the radiometry may look off, rather than failing silently.
+        // annotation NetCDF (exposed as tie-point grids by the reader). If they are absent sigma0 and
+        // gamma0 are computed from beta0 (the products' pixel quantity) on the ellipsoid. Warn once so
+        // the user knows the LUTs' terrain is not in the result.
         if (sigma0TPG == null && gamma0TPG == null) {
             SystemUtils.LOG.warning("BIOMASS calibration: no sigmaNought/gammaNought LUT found in the product; " +
-                    "falling back to per-polarization absolute calibration constants" +
                     (incidenceAngleTPG == null
-                            ? " with no incidence-angle correction (Beta0/Gamma0 will equal Sigma0)."
-                            : " (Gamma0 = K/cos(theta), Beta0 = K/sin(theta))."));
+                            ? "with no incidence angle grid either, only Beta0 can be computed."
+                            : "using Sigma0 = Beta0 * sin(theta) and Gamma0 = Beta0 * tan(theta) on the ellipsoid."));
         }
     }
 
@@ -299,6 +286,7 @@ public final class BiomassCalibrator extends BaseCalibrator implements Calibrato
             final Unit.UnitType srcBandUnit = Unit.getUnitType(sourceBand1);
             final boolean isUnitAmplitude = srcBandUnit == Unit.UnitType.AMPLITUDE;
             final boolean isUnitIntensitydB = srcBandUnit == Unit.UnitType.INTENSITY_DB;
+            final boolean isUnitIntensity = srcBandUnit == Unit.UnitType.INTENSITY; // a calibrated product
             final boolean isUnitReal = srcBandUnit == Unit.UnitType.REAL;
 
             final ProductData tgtData = targetTile.getDataBuffer();
@@ -308,6 +296,8 @@ public final class BiomassCalibrator extends BaseCalibrator implements Calibrato
             final int maxX = x0 + w;
 
             final CALTYPE calType = getCalibrationType(targetBandName);
+            // of the band itself: a calibrated product can hold sigma0, gamma0 and beta0 side by side
+            final CALTYPE dataType = getCalibrationType(srcBandNames[0]);
             final String bandPol = OperatorUtils.getPolarizationFromBandName(targetBandName);
             double srcNodataValue = sourceBand1.getNoDataValue();
             double trgNodataValue = targetBand.getNoDataValue();
@@ -331,7 +321,7 @@ public final class BiomassCalibrator extends BaseCalibrator implements Calibrato
                         calibrationFactor = getLutValue(calType, x, y, bandPol);
                     }
 
-                    if (doRetroCalibration && dataType != null) {
+                    if (doRetroCalibration) {
                         calibrationFactor /= getLutValue(dataType, x, y, bandPol);
                     }
 
@@ -352,7 +342,7 @@ public final class BiomassCalibrator extends BaseCalibrator implements Calibrato
                         } else {
                             phaseTerm = 0.0;
                         }
-                    } else {
+                    } else if (!isUnitIntensity) {
                         throw new OperatorException("Biomass Calibration: unhandled unit");
                     }
 
@@ -391,7 +381,9 @@ public final class BiomassCalibrator extends BaseCalibrator implements Calibrato
         return calType;
     }
 
-    private double getLutValue(final CALTYPE calType, final double x, final double y, final String bandPol) {
+    double getLutValue(final CALTYPE calType, final double xIndex, final double yIndex, final String bandPol) {
+        // callers pass pixel indices; a TiePointGrid is sampled at pixel coordinates (pixel centre = index + 0.5)
+        final double x = xIndex + 0.5, y = yIndex + 0.5;
 
         // Use pre-computed LUT tie-point grids if available (e.g. from external calibration data)
         if (calType.equals(CALTYPE.SIGMA0) && sigma0TPG != null) {
@@ -400,28 +392,24 @@ public final class BiomassCalibrator extends BaseCalibrator implements Calibrato
             return gamma0TPG.getPixelDouble(x, y);
         }
 
-        // Fall back to per-polarization absolute calibration constants from annotation metadata
-        final double K = calibrationConstants.getOrDefault(bandPol != null ? bandPol.toUpperCase() : "", 1.0);
-
+        // The pixels are beta nought already (annotation pixelQuantity "Beta-Nought"): the absolute calibration
+        // constant has been applied by the processor. The LUTs agree: on flat ground sigmaNought = sin(theta) and
+        // gammaNought = tan(theta).
         if (calType.equals(CALTYPE.SIGMA0)) {
-            return K;
-        } else if (calType.equals(CALTYPE.BETA0)) {
-            if (incidenceAngleTPG != null) {
-                final double incAngleRad = Math.toRadians(incidenceAngleTPG.getPixelDouble(x, y));
-                final double sinInc = Math.sin(incAngleRad);
-                return sinInc > 0 ? K / sinInc : K;
-            }
-            return K;
+            return Math.sin(incidenceAngle(x, y));
         } else if (calType.equals(CALTYPE.GAMMA)) {
-            if (incidenceAngleTPG != null) {
-                final double incAngleRad = Math.toRadians(incidenceAngleTPG.getPixelDouble(x, y));
-                final double cosInc = Math.cos(incAngleRad);
-                return cosInc > 0 ? K / cosInc : K;
-            }
-            return K;
+            return Math.tan(incidenceAngle(x, y));
         } else {
-            return 1.0; // DN - no calibration
+            return 1.0; // BETA0, DN
         }
+    }
+
+    private double incidenceAngle(final double x, final double y) {
+        if (incidenceAngleTPG == null) {
+            throw new OperatorException("BIOMASS: Sigma0 and Gamma0 need the product's sigmaNought / gammaNought LUTs"
+                    + " or an incidence angle grid, and it has neither");
+        }
+        return Math.toRadians(incidenceAngleTPG.getPixelDouble(x, y));
     }
 
 
@@ -429,24 +417,37 @@ public final class BiomassCalibrator extends BaseCalibrator implements Calibrato
             final double v, final double rangeIndex, final double azimuthIndex, final double slantRange,
             final double satelliteHeight, final double sceneToEarthCentre, final double localIncidenceAngle,
             final String bandName, final String bandPolar, final Unit.UnitType bandUnit, int[] subSwathIndex) {
+        return applyCalibration(v, rangeIndex, azimuthIndex, slantRange, satelliteHeight, sceneToEarthCentre,
+                localIncidenceAngle, bandName, bandPolar, bandUnit, subSwathIndex, bandName);
+    }
+
+    @Override
+    public double applyCalibration(
+            final double v, final double rangeIndex, final double azimuthIndex, final double slantRange,
+            final double satelliteHeight, final double sceneToEarthCentre, final double localIncidenceAngle,
+            final String bandName, final String bandPolar, final Unit.UnitType bandUnit, int[] subSwathIndex,
+            final String sourceBandName) {
 
         final CALTYPE calType = getCalibrationType(bandName);
-        final double lutVal = getLutValue(calType, rangeIndex, azimuthIndex, bandPolar);
+        double lutVal = getLutValue(calType, rangeIndex, azimuthIndex, bandPolar);
+        if (doRetroCalibration) { // calibrated already: from the source band's quantity, as in computeTile
+            lutVal /= getLutValue(getCalibrationType(sourceBandName), rangeIndex, azimuthIndex, bandPolar);
+        }
 
         double sigma = 0.0;
         if (bandUnit == Unit.UnitType.AMPLITUDE) {
             sigma = v * v * lutVal;
-        } else if (bandUnit == Unit.UnitType.INTENSITY) {
-            sigma = v * lutVal;
+        } else if (bandUnit == Unit.UnitType.INTENSITY
+                || bandUnit == Unit.UnitType.REAL || bandUnit == Unit.UnitType.IMAGINARY) {
+            sigma = v * lutVal; // of an i/q pair the caller passes i^2 + q^2
         } else if (bandUnit == Unit.UnitType.INTENSITY_DB) {
             sigma = Math.pow(10, v / 10.0) * lutVal; // convert dB to linear scale
-        } else if (bandUnit == Unit.UnitType.REAL || bandUnit == Unit.UnitType.IMAGINARY) {
-            sigma = v * Math.sqrt(lutVal);
         } else {
             throw new OperatorException("Unknown band unit");
         }
 
-        return sigma;
+        return calType == CALTYPE.SIGMA0 ? toProjectedLocalAngle(sigma, incidenceAngleTPG, rangeIndex + 0.5,
+                azimuthIndex + 0.5, localIncidenceAngle) : sigma;
     }
 
     public double applyRetroCalibration(

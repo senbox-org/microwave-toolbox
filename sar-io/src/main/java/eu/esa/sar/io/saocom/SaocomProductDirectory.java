@@ -203,10 +203,14 @@ public class SaocomProductDirectory extends XMLProductDirectory {
         final MetadataElement imageAttributes = features.getElement("imageAttributes");
         final MetadataElement bands = imageAttributes.getElement("bands");
         final MetadataElement[] bandElems = bands.getElements();
-        final MetadataElement bandElem = bandElems[0];
-
-        width = bandElem.getAttributeInt("nCols", defInt);
-        height = bandElem.getAttributeInt("nRows", defInt);
+        // TOPS products list one band per swath, each with its own size: the scene is as large as the largest
+        // (review B5; the bands themselves are sized from their images in addBands)
+        width = 0;
+        height = 0;
+        for (MetadataElement bandElem : bandElems) {
+            width = Math.max(width, bandElem.getAttributeInt("nCols", defInt));
+            height = Math.max(height, bandElem.getAttributeInt("nRows", defInt));
+        }
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.num_samples_per_line, width);
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.num_output_lines, height);
 
@@ -337,11 +341,16 @@ public class SaocomProductDirectory extends XMLProductDirectory {
                 AbstractMetadata.setAttribute(absRoot, AbstractMetadata.range_spacing, rangeSpacing);
                 AbstractMetadata.setAttribute(absRoot, AbstractMetadata.azimuth_spacing, azimuthSpacing);
             } else {
+                // no PSrg_m/PSaz_m: derive the spacings from the raster steps in their own units (review 2d: the
+                // range step, in seconds for SLC, was written to both spacings)
                 final MetadataElement rasterInfo = channel.getElement("RasterInfo");
-                final MetadataElement samplesStep = rasterInfo.getElement("SamplesStep");
-                rangeSpacing = samplesStep.getAttributeDouble("SamplesStep");
+                rangeSpacing = stepInMetres(rasterInfo.getElement("SamplesStep"), "SamplesStep",
+                        Constants.halfLightSpeed);
+                azimuthSpacing = stepInMetres(rasterInfo.getElement("LinesStep"), "LinesStep",
+                        groundSpeed(channel.getElement("StateVectorData")));
                 AbstractMetadata.setAttribute(absRoot, AbstractMetadata.range_spacing, rangeSpacing);
-                AbstractMetadata.setAttribute(absRoot, AbstractMetadata.azimuth_spacing, rangeSpacing);
+                AbstractMetadata.setAttribute(absRoot, AbstractMetadata.azimuth_spacing,
+                        azimuthSpacing > 0 ? azimuthSpacing : rangeSpacing);
             }
 
             double rangeSamplingRateMHz = 0.0;
@@ -497,8 +506,9 @@ public class SaocomProductDirectory extends XMLProductDirectory {
     }
 
     @Override
-    protected void addImageFile(final String imgPath, final MetadataElement newRoot) {
-        if (!imgPath.toLowerCase().endsWith(".xml")) {
+    protected void addImageFile(final String imgPath, final MetadataElement newRoot) throws IOException {
+        final String lower = imgPath.toLowerCase();
+        if (!lower.endsWith(".xml") && !lower.endsWith(".kmz") && !lower.endsWith(".kml")) {
             try {
                 final File file = getFile(imgPath);
                 if (file.exists() && file.length() > 0) {
@@ -509,7 +519,8 @@ public class SaocomProductDirectory extends XMLProductDirectory {
                     bandImageFileMap.put(img.getName(), img);
                 }
             } catch (Exception e) {
-                SystemUtils.LOG.severe("Failed to add SAOCOM image " + imgPath + ": " + e.getClass().getSimpleName() + " " + e.getMessage());
+                // raise: an image that cannot be opened (e.g. truncated) must not silently drop its band (X3)
+                throw new IOException("Unable to open SAOCOM image " + imgPath + ": " + e.getMessage(), e);
             }
         }
     }
@@ -533,6 +544,14 @@ public class SaocomProductDirectory extends XMLProductDirectory {
             final String suffix = SARReader.findPolarizationInBandName(imgName);
             if (isSLC()) {
                 numImages *= 2; // real + imaginary
+            }
+            // each image (TOPS swath) has its own size (review B5)
+            int width = this.width, height = this.height;
+            try {
+                width = img.getSceneWidth();
+                height = img.getSceneHeight();
+            } catch (IOException e) {
+                SystemUtils.LOG.warning("SAOCOM: cannot read the size of " + img.getName() + ": " + e.getMessage());
             }
 
             String bandName;
@@ -893,6 +912,44 @@ public class SaocomProductDirectory extends XMLProductDirectory {
             time = new ProductData.UTC((int)time.getMJD(), (int)(time.getSecondsFraction() + delta), (int)time.getMicroSecondsFraction());
             ++cnt;
         }
+    }
+
+    /**
+     * A RasterInfo step in metres: as given when the unit is "m", times {@code metresPerSecond} when it is "s"
+     * (two-way range time to slant range, or line time to ground distance). 0 when unknown.
+     */
+    static double stepInMetres(final MetadataElement step, final String name, final double metresPerSecond) {
+        if (step == null) {
+            return 0;
+        }
+        final double value = Math.abs(step.getAttributeDouble(name, 0));
+        final String unit = step.getAttributeString("unit", "m").trim();
+        if (unit.equalsIgnoreCase("s")) {
+            return metresPerSecond > 0 ? value * metresPerSecond : 0;
+        }
+        return value;
+    }
+
+    /** Ground-track speed at the middle state vector: |v| * R / |p| with a mean Earth radius; 0 when unknown. */
+    static double groundSpeed(final MetadataElement stateVectorData) {
+        if (stateVectorData == null || !stateVectorData.containsElement("pSV_m")
+                || !stateVectorData.containsElement("vSV_mOs")) {
+            return 0;
+        }
+        final MetadataAttribute[] pos = stateVectorData.getElement("pSV_m").getAttributes();
+        final MetadataAttribute[] vel = stateVectorData.getElement("vSV_mOs").getAttributes();
+        if (pos.length < 3 || vel.length != pos.length) {
+            return 0;
+        }
+        final int i = (pos.length / 3 / 2) * 3;
+        double p2 = 0, v2 = 0;
+        for (int k = 0; k < 3; k++) {
+            final double pk = Double.parseDouble(pos[i + k].getData().getElemString());
+            final double vk = Double.parseDouble(vel[i + k].getData().getElemString());
+            p2 += pk * pk;
+            v2 += vk * vk;
+        }
+        return Math.sqrt(v2) * Constants.MeanEarthRadius / Math.sqrt(p2);
     }
 
     private void addVector(final MetadataElement orbitVectorElem,

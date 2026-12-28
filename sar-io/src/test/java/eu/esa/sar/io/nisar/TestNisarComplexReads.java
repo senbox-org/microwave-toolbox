@@ -47,7 +47,7 @@ public class TestNisarComplexReads {
     @Test
     @STTM("SNAP-4384")
     public void subSampledComplexReadFillsLinesAcrossStrips() throws Exception {
-        assumeTrue(RSLC_B_ONLY + " not found", RSLC_B_ONLY.exists());
+        assumeTrue(RSLC_B_ONLY + " not found", TestData.checkAvailable(RSLC_B_ONLY));
         final int step = 3, x0 = 3000, w = 16, h = 400;   // 1200 source lines: three strips
         full = new NisarProductReaderPlugIn().createReaderInstance().readProductNodes(RSLC_B_ONLY, null);
         final ProductSubsetDef def = new ProductSubsetDef();

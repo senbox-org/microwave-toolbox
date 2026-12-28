@@ -18,6 +18,7 @@ package eu.esa.sar.calibration.gpf.calibrators;
 import com.bc.ceres.core.ProgressMonitor;
 import eu.esa.sar.calibration.gpf.support.BaseCalibrator;
 import eu.esa.sar.calibration.gpf.support.Calibrator;
+import eu.esa.sar.calibration.gpf.support.OriginalRaster;
 import eu.esa.sar.commons.Sentinel1Utils;
 import org.esa.snap.core.datamodel.Band;
 import org.esa.snap.core.datamodel.MetadataElement;
@@ -50,13 +51,10 @@ public final class Sentinel1Calibrator extends BaseCalibrator implements Calibra
     private static final String[] SUPPORTED_MISSIONS = new String[] {"SENTINEL-1A","SENTINEL-1B","SENTINEL-1C","SENTINEL-1D"};
 
     private CalibrationInfo[] calibration = null;
-    private boolean isMultiSwath = false;
     private boolean priorToIPFV234 = false;
     protected final HashMap<String, CalibrationInfo> targetBandToCalInfo = new HashMap<>(2);
 
     private CALTYPE dataType = null;
-    private int subsetOffsetX = 0;
-    private int subsetOffsetY = 0;
 
     public enum CALTYPE {SIGMA0, BETA0, GAMMA, DN}
 
@@ -97,8 +95,6 @@ public final class Sentinel1Calibrator extends BaseCalibrator implements Calibra
         if(validator.isComplex() && validator.isTOPSARProduct() && validator.isDebursted()) {
             throw new OperatorException("Calibration should be applied before deburst");
         }
-
-        isMultiSwath = validator.isMultiSwath();
     }
 
     /**
@@ -127,8 +123,7 @@ public final class Sentinel1Calibrator extends BaseCalibrator implements Calibra
             if (absRoot.getAttribute(AbstractMetadata.abs_calibration_flag).getData().getElemBoolean()) {
                 dataType = getCalibrationType(sourceProduct.getBandAt(0).getName());
             }
-
-            getSubsetOffset();
+            OriginalRaster.checkSentinel1(sourceProduct, "Calibration");
 
             getVectors();
 
@@ -147,14 +142,6 @@ public final class Sentinel1Calibrator extends BaseCalibrator implements Calibra
         final String procSysId = absRoot.getAttributeString(AbstractMetadata.ProcessingSystemIdentifier);
         final float version = Float.valueOf(procSysId.substring(procSysId.lastIndexOf(" ")));
         return (version < 2.34f);
-    }
-
-    /**
-     * Get subset x and y offsets from abstract metadata.
-     */
-    private void getSubsetOffset() {
-        subsetOffsetX = absRoot.getAttributeInt(AbstractMetadata.subset_offset_x);
-        subsetOffsetY = absRoot.getAttributeInt(AbstractMetadata.subset_offset_y);
     }
 
     private void getVectors() throws IOException {
@@ -178,6 +165,9 @@ public final class Sentinel1Calibrator extends BaseCalibrator implements Calibra
 
         calibration = getCalibrationVectors(sourceProduct, selectedPolList,
                 getSigmaLUT, getBetaLUT, getGammaLUT, getDNLUT);
+        for (CalibrationInfo info : calibration) {
+            info.subsetOffset = Sentinel1Utils.getSubsetOffset(absRoot, info.subSwath, info.polarization);
+        }
     }
 
     /**
@@ -233,18 +223,16 @@ public final class Sentinel1Calibrator extends BaseCalibrator implements Calibra
     private void createTargetBandToCalInfoMap() {
 
         final String[] targetBandNames = targetProduct.getBandNames();
-        for (CalibrationInfo cal : calibration) {
-            final String pol = cal.polarization;
-            final String ss = cal.subSwath;
-            for (String bandName : targetBandNames) {
-                if (isMultiSwath) {
-                    if (bandName.contains(pol) && bandName.contains(ss)) {
-                        targetBandToCalInfo.put(bandName, cal);
-                    }
-                } else {
-                    if (bandName.contains(pol)) {
-                        targetBandToCalInfo.put(bandName, cal);
-                    }
+        for (String bandName : targetBandNames) {
+            // by the swath in the band's name, also when IW2 is alone or beside IW3 after a cut that left IW1 out:
+            // the metadata still describes the three. A GRD band names none.
+            boolean namesSwath = false;
+            for (CalibrationInfo cal : calibration) {
+                namesSwath |= bandName.contains(cal.subSwath);
+            }
+            for (CalibrationInfo cal : calibration) {
+                if (bandName.contains(cal.polarization) && (!namesSwath || bandName.contains(cal.subSwath))) {
+                    targetBandToCalInfo.put(bandName, cal);
                 }
             }
         }
@@ -373,6 +361,8 @@ public final class Sentinel1Calibrator extends BaseCalibrator implements Calibra
                 throw new OperatorException("Calibration information not found.");
             }
             final CALTYPE calType = getCalibrationType(targetBandName);
+            final int subsetOffsetX = calInfo.subsetOffset.x;
+            final int subsetOffsetY = calInfo.subsetOffset.y;
 
             double dn = 0.0, i, q, muX, lutVal, retroLutVal = 1.0, calValue, calibrationFactor, phaseTerm = 0.0;
             int srcIdx;
@@ -510,18 +500,21 @@ public final class Sentinel1Calibrator extends BaseCalibrator implements Calibra
             final String bandName, final String bandPolar, final Unit.UnitType bandUnit, int[] subSwathIndex) {
 
         final CalibrationInfo calInfo = targetBandToCalInfo.get(bandName);
-        final int calVecIdx = calInfo.getCalibrationVectorIndex((int)azimuthIndex);
+        // the vectors count the original product's pixels
+        final double line = azimuthIndex + calInfo.subsetOffset.y;
+        final double pixel = rangeIndex + calInfo.subsetOffset.x;
+        final int calVecIdx = calInfo.getCalibrationVectorIndex((int)line);
         final Sentinel1Utils.CalibrationVector vec0 = calInfo.getCalibrationVector(calVecIdx);
         final Sentinel1Utils.CalibrationVector vec1 = calInfo.getCalibrationVector(calVecIdx + 1);
         final CALTYPE calType = getCalibrationType(bandName);
         final float[] vec0LUT = getVector(calType, vec0);
         final float[] vec1LUT = getVector(calType, vec1);
         final Sentinel1Utils.CalibrationVector calVec = calInfo.calibrationVectorList[calVecIdx];
-        final int pixelIdx = calVec.getPixelIndex((int)rangeIndex);
-        final double azTime = calInfo.firstLineTime + azimuthIndex * calInfo.lineTimeInterval;
+        final int pixelIdx = calVec.getPixelIndex((int)pixel);
+        final double azTime = calInfo.firstLineTime + line * calInfo.lineTimeInterval;
         final double muY = (azTime - vec0.timeMJD) / (vec1.timeMJD - vec0.timeMJD);
         final double muX =
-                (rangeIndex - vec0.pixels[pixelIdx]) / (double)(vec0.pixels[pixelIdx + 1] - vec0.pixels[pixelIdx]);
+                (pixel - vec0.pixels[pixelIdx]) / (double)(vec0.pixels[pixelIdx + 1] - vec0.pixels[pixelIdx]);
 
         final double lutVal =
                 (1 - muY) * ((1 - muX) * vec0LUT[pixelIdx] + muX * vec0LUT[pixelIdx + 1]) +
@@ -530,12 +523,11 @@ public final class Sentinel1Calibrator extends BaseCalibrator implements Calibra
         double sigma = 0.0;
         if (bandUnit == Unit.UnitType.AMPLITUDE) {
             sigma = v*v / (lutVal*lutVal);
-        } else if (bandUnit == Unit.UnitType.INTENSITY) {
-            sigma = v / (lutVal*lutVal);
+        } else if (bandUnit == Unit.UnitType.INTENSITY
+                || bandUnit == Unit.UnitType.REAL || bandUnit == Unit.UnitType.IMAGINARY) {
+            sigma = v / (lutVal*lutVal); // of an i/q pair the caller passes i^2 + q^2
         } else if (bandUnit == Unit.UnitType.INTENSITY_DB) {
             sigma = Math.pow(10, v / 10.0) / (lutVal * lutVal); // convert dB to linear scale
-        } else if (bandUnit == Unit.UnitType.REAL || bandUnit == Unit.UnitType.IMAGINARY) {
-            sigma = v / lutVal;
         } else {
             throw new OperatorException("Unknown band unit");
         }
@@ -567,6 +559,7 @@ public final class Sentinel1Calibrator extends BaseCalibrator implements Calibra
         public final int count; // number of calibrationVector records within the list
         public final Sentinel1Utils.CalibrationVector[] calibrationVectorList;
         public final double lineTimeInterval;
+        private Point subsetOffset = new Point(); // of the source product in this swath
 
         CalibrationInfo(String subSwath, String polarization, final double firstLineTime, final double lastLineTime,
                         final int numOfLines, final int count,

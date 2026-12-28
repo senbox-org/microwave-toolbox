@@ -71,7 +71,7 @@ public class TestIceyeLegacyGRDReader extends ReaderTest {
 
     @Before
     public void setUp() {
-        assumeTrue(inputGRD + " not found", inputGRD.exists());
+        assumeTrue(inputGRD + " not found", TestData.checkAvailable(inputGRD));
     }
 
     @After
@@ -102,7 +102,7 @@ public class TestIceyeLegacyGRDReader extends ReaderTest {
     /** The side-car .xml is what the SNAP open dialog offers beside the .tif. */
     @Test
     public void testOpenViaSidecarXml() throws Exception {
-        assumeTrue(inputXML + " not found", inputXML.exists());
+        assumeTrue(inputXML + " not found", TestData.checkAvailable(inputXML));
 
         final Product fromXml = testReader(inputXML.toPath());
         assertEquals(RANGE_SAMPLES, fromXml.getSceneRasterWidth());

@@ -35,7 +35,7 @@ public class TestTaxiParameterFileReader extends ReaderTest {
     @Before
     public void setUp() {
         // If the file does not exist: the test will be ignored
-        assumeTrue(inputParameterFile + "not found", inputParameterFile.exists());
+        assumeTrue(inputParameterFile + "not found", TestData.checkAvailable(inputParameterFile));
     }
 
     public TestTaxiParameterFileReader() {

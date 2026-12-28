@@ -252,7 +252,7 @@ public class Sentinel1ProductReader extends SARReader {
 
     private static int[] readRect(final ImageReader imageReader,
                            int sourceOffsetX, int sourceOffsetY, int sourceStepX, int sourceStepY,
-                           final Rectangle destRect, final int expectedLength) {
+                           final Rectangle destRect, final int expectedLength) throws IOException {
         try {
             final ImageReadParam param = imageReader.getDefaultReadParam();
             param.setSourceSubsampling(sourceStepX, sourceStepY,
@@ -269,11 +269,16 @@ public class Sentinel1ProductReader extends SARReader {
             final int h = data.getHeight();
             final int[] srcArray = new int[w * h];
             sampleModel.getSamples(0, 0, w, h, 0, srcArray, dataBuffer);
+            if (srcArray.length < expectedLength) {
+                throw new IOException("short SLC read: " + w + " x " + h + " for " + destRect);
+            }
 
             return srcArray;
+        } catch (IOException e) {
+            throw e;
         } catch (Exception e) {
-            SystemUtils.LOG.warning("Error reading SLC raster data: " + e.getMessage());
-            return new int[expectedLength];
+            // review X3: logged and returned zeros, so a failed read became a valid-looking black tile
+            throw new IOException("Error reading SLC raster data at " + destRect + ": " + e, e);
         }
     }
 

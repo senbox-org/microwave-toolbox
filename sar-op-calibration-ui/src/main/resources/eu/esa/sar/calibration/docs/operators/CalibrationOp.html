@@ -328,6 +328,9 @@ TerraSAR-X product calibration algorithm, reader is referred to [5].</p>
 Cosmo-SkyMed products by applying few product factor corrections.</p>
 <p>For detailed Cosmo-SkyMed product calibration algorithm,
 reader is referred to [7].</p>
+<p>COSMO-SkyMed Second Generation products are delivered with these corrections applied. For them
+sigma0 = DN<sup>2</sup> / F<sup>2</sup>, where F is the rescaling factor annotated on the image (1 in most products).
+Their GeoTIFF products can be calibrated too; first-generation GeoTIFF products cannot.</p>
 <h4>Kompsat-5</h4>
 
 <p>Currently only High Resolution and Standard Modes are supported by the operator. Wide Swath Modes are not supported. <br>
@@ -426,6 +429,7 @@ TSXX-ITD-TN-0049-radiometric_calculations_I1.00.doc, 2008</li>
 <h3>Prerequisites</h3>
 <ul>
     <li>A SAR product that is not a coregistered stack: calibration is refused on a stack, so calibrate each scene before <a href="nbdocs://eu.esa.microwavetbx.sar.op.insar.ui/eu/esa/sar/insar/docs/operators/CreateStackOp.html">Create Stack</a></li>
+    <li>For Sentinel-1 and RCM, a product that is not multilooked, resampled or subsampled: the calibration tables count the columns of the original image, and such products are refused. A subset by pixel region without subsampling is fine; a Sentinel-1 SLC cut by geographic region or reference band is refused, since that subset does not record its position in the swath</li>
     <li>Recommended: <a href="nbdocs://eu.esa.microwavetbx.sar.io.ephemeris.ui/eu/esa/sar/orbits/docs/operators/ApplyOrbitFileOp.html">Apply Orbit File</a>; for Sentinel-1 GRD also <a href="RemoveGRDBorderNoise.html">GRD Border Noise Removal</a> and <a href="ThermalNoiseRemoval.html">Thermal Noise Removal</a></li>
 </ul>
 <h3>Next step</h3>

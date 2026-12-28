@@ -18,6 +18,12 @@ package org.csa.rstb.calibration;
 import eu.esa.sar.calibration.gpf.support.Calibrator;
 import eu.esa.sar.calibration.gpf.support.CalibratorRegistry;
 import org.esa.snap.core.gpf.OperatorException;
+import org.esa.snap.core.datamodel.MetadataAttribute;
+import org.esa.snap.core.datamodel.MetadataElement;
+import org.esa.snap.core.datamodel.Product;
+import org.esa.snap.core.datamodel.ProductData;
+import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
+import org.esa.snap.engine_utilities.datamodel.Unit;
 import org.junit.Test;
 
 import java.io.File;
@@ -108,6 +114,38 @@ public class TestRadarsat2Calibrator {
             assertNotNull("Mission " + mission + " declared but not reachable through the registry",
                     resolved);
             assertEquals(Radarsat2Calibrator.class, resolved.getClass());
+        }
+    }
+
+    /** As terrain correction calls it: the gains count the original product's columns. */
+    @Test
+    @com.bc.ceres.annotation.STTM("SNAP-4412")
+    public void theGainsOfASubsetStartAtItsOffset() {
+        final Product p = new Product("p", "SGF", 10, 5);
+        final MetadataElement abs = AbstractMetadata.addAbstractedMetadataHeader(p.getMetadataRoot());
+        abs.setAttributeString(AbstractMetadata.MISSION, "RS2");
+        abs.setAttributeInt(AbstractMetadata.subset_offset_x, 20);
+        final double[] gains = new double[40];
+        for (int i = 0; i < gains.length; i++) {
+            gains[i] = 1 + i;
+        }
+        final MetadataElement lut = new MetadataElement("lutSigma");
+        lut.addAttribute(new MetadataAttribute("gains", ProductData.createInstance(gains), true));
+        AbstractMetadata.addOriginalProductMetadata(p.getMetadataRoot()).addElement(lut);
+        p.addTiePointGrid(new org.esa.snap.core.datamodel.TiePointGrid("incident_angle", 2, 2, 0, 0, 10, 5,
+                new float[]{30, 30, 30, 30}));
+        final double angles = Math.sin(Math.toRadians(40)) / Math.sin(Math.toRadians(30));
+        for (String selection : new String[]{"Use projected local incidence angle from DEM", "Use incidence angle from Ellipsoid"}) {
+            final Radarsat2Calibrator c = new Radarsat2Calibrator();
+            c.setIncidenceAngleForSigma0(selection);
+            c.initialize(null, p, p, true, false);
+            // an amplitude was divided by sin(theta) before it was squared: too high by 1 / sin(theta)
+            for (Object[] in : new Object[][]{{100.0, Unit.UnitType.INTENSITY}, {10.0, Unit.UnitType.AMPLITUDE}}) {
+                final Unit.UnitType unit = (Unit.UnitType) in[1];
+                final double v = c.applyRetroCalibration(3, 1, (double) in[0], "HH", unit, new int[1]);
+                assertEquals(selection + ' ' + unit, 100.0 / 24 * angles,
+                        c.applyCalibration(v, 3, 1, 0, 0, 0, 40, "Sigma0_HH", "HH", unit, new int[1]), 1e-9);
+            }
         }
     }
 }

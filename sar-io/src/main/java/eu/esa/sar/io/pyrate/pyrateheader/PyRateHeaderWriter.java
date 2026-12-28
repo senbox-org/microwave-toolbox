@@ -15,6 +15,7 @@
  */
 package eu.esa.sar.io.pyrate.pyrateheader;
 
+import org.esa.snap.core.datamodel.ProductData;
 import org.apache.commons.io.FileUtils;
 import org.esa.snap.core.datamodel.GeoPos;
 import org.esa.snap.core.datamodel.MetadataElement;
@@ -27,14 +28,11 @@ import org.esa.snap.engine_utilities.gpf.StackUtils;
 
 import java.io.File;
 import java.io.IOException;
-import java.text.DateFormat;
 import java.text.ParseException;
-import java.text.SimpleDateFormat;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoField;
 import java.time.temporal.TemporalAccessor;
 import java.util.ArrayList;
-import java.util.Date;
 import java.util.HashMap;
 import java.util.Locale;
 
@@ -74,22 +72,6 @@ public class PyRateHeaderWriter {
         FileUtils.write(gammaHeader, contents);
     }
 
-    private Date parseDate(String utcDateString) throws ParseException {
-        Date date = new SimpleDateFormat("dd-MMM-yyyy HH:mm:ss.SSSSSS").parse(utcDateString);
-        return date;
-    }
-
-    // Gets average/middle point between two dates and returns as a string in dd-MMM-yyyy HH:mm:ss.SSSSSS format.
-    private String getMiddleDate(Date date1, Date date2){
-
-        long differenceBetweenDates = date2.getTime() - date1.getTime();
-
-        date1.setTime(date1.getTime() + (differenceBetweenDates / 2));
-        DateFormat formatter = new SimpleDateFormat("dd-MMM-yyyy HH:mm:ss.SSSSSS");
-
-        return formatter.format(date1);
-    }
-
     // Lifted from org.esa.s1tbx.calibration.gpf.calibrators
     private double getSatelliteToEarthCenterDistance(MetadataElement root) {
 
@@ -109,10 +91,27 @@ public class PyRateHeaderWriter {
 
 
 
-    private String utcDateToGAMMATime(String date){
-        // TODO figure out how gamma time format works
-        return date.split(" ")[1];
+    /**
+     * Mid-acquisition in GAMMA seconds of day (review B15: key "center_time:"; the mid time went through
+     * SimpleDateFormat, which reads ".858421" as 858421 ms and uses the local time zone).
+     */
+    static String centerTimeOfDay(MetadataElement root) {
+        final ProductData.UTC first = AbstractMetadata.parseUTC(root.getAttributeString("first_line_time"));
+        final ProductData.UTC last = AbstractMetadata.parseUTC(root.getAttributeString("last_line_time"));
+        final double firstOfDay = first.getSecondsFraction() + first.getMicroSecondsFraction() * 1e-6;
+        final double center = firstOfDay + (last.getMJD() - first.getMJD()) * 86400.0 / 2.0;
+        return String.format(java.util.Locale.ROOT, "%.6f   s", center);
+    }
 
+    /**
+     * GAMMA times are seconds of day ("31510.858421   s"), which PyRate's GAMMA header parser reads as a float.
+     * Review B16: the clock time "08:45:10.858421" was written instead.
+     */
+    static String utcDateToGAMMATime(String date){
+        final String[] hms = date.trim().split("\\s+")[1].split(":");
+        final double secondsOfDay = Integer.parseInt(hms[0]) * 3600.0 + Integer.parseInt(hms[1]) * 60.0
+                + Double.parseDouble(hms[2]);
+        return String.format(java.util.Locale.ROOT, "%.6f   s", secondsOfDay);
     }
 
     private String getSensorName(MetadataElement root){
@@ -251,11 +250,7 @@ public class PyRateHeaderWriter {
 
                 createTabbedVariableLine("start_time", utcDateToGAMMATime(root.getAttributeString("first_line_time"))),
 
-                createTabbedVariableLine("center_time:",
-                        utcDateToGAMMATime(
-                                getMiddleDate(
-                                        parseDate(root.getAttributeString("first_line_time")),
-                                        parseDate(root.getAttributeString("last_line_time"))))),
+                createTabbedVariableLine("center_time", centerTimeOfDay(root)),
 
                 createTabbedVariableLine("end_time", utcDateToGAMMATime(root.getAttributeString("last_line_time"))),
 
