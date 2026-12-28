@@ -40,9 +40,9 @@ public class TestRadarsatProductReader extends ReaderTest  {
     @Before
     public void setUp() {
         // If the file does not exist: the test will be ignored
-        assumeTrue(zipFile + " not found", zipFile.exists());
-        assumeTrue(folder + " not found", folder.exists());
-        assumeTrue(metaFile + " not found", metaFile.exists());
+        assumeTrue(zipFile + " not found", TestData.checkAvailable(zipFile));
+        assumeTrue(folder + " not found", TestData.checkAvailable(folder));
+        assumeTrue(metaFile + " not found", TestData.checkAvailable(metaFile));
     }
 
     public TestRadarsatProductReader() {
@@ -67,6 +67,20 @@ public class TestRadarsatProductReader extends ReaderTest  {
     @Test
     public void testOpeningVolFile() throws Exception {
         Product prod = testReader(metaFile.toPath());
+
+        final ProductValidator validator = new ProductValidator(prod);
+        validator.validateProduct();
+        validator.validateMetadata();
+        validator.validateBands(new String[] {"Amplitude_HH","Intensity_HH"});
+    }
+
+    /** ScanSAR Wide: the scene record is in the trailer file, not the leader. */
+    @Test
+    public void testOpeningScanSARVolFile() throws Exception {
+        final File scanSAR = new File(TestData.inputSAR +
+                "RS1/RS1_A0631591_SCWA_20130328_113301_HH_SCW01f/RS1_A0631591_SCWA_20130328_113301_HH_SCW.vol");
+        assumeTrue(scanSAR + " not found", TestData.checkAvailable(scanSAR));
+        Product prod = testReader(scanSAR.toPath());
 
         final ProductValidator validator = new ProductValidator(prod);
         validator.validateProduct();

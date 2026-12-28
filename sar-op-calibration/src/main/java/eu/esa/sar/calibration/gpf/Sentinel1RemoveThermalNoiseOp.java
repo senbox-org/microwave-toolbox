@@ -17,6 +17,7 @@ package eu.esa.sar.calibration.gpf;
 
 import com.bc.ceres.core.ProgressMonitor;
 import eu.esa.sar.calibration.gpf.calibrators.Sentinel1Calibrator;
+import eu.esa.sar.calibration.gpf.support.OriginalRaster;
 import eu.esa.sar.calibration.gpf.support.NoiseSubtraction;
 import eu.esa.sar.calibration.gpf.support.S1IpfVersion;
 import eu.esa.sar.calibration.gpf.support.S1NoiseLutBuilder;
@@ -45,6 +46,7 @@ import org.esa.snap.engine_utilities.gpf.OperatorUtils;
 import org.esa.snap.engine_utilities.gpf.TileIndex;
 import org.esa.snap.engine_utilities.util.Maths;
 
+import java.awt.Point;
 import java.awt.Rectangle;
 import java.io.IOException;
 import java.util.Arrays;
@@ -81,7 +83,7 @@ public final class Sentinel1RemoveThermalNoiseOp extends Operator {
     @Parameter(description = "Re-introduce thermal noise", defaultValue = "false", label = "Re-Introduce Thermal Noise")
     private Boolean reIntroduceThermalNoise = false;
 
-    @Parameter(description = "Clip negative values after noise removal (disable when data will be spatially or temporally averaged downstream to avoid positive bias, see MPC-0392 TN v2.2 Section 6.2)",
+    @Parameter(description = "Clip negative values after noise removal (disable when data will be spatially or temporally averaged downstream to avoid positive bias, see MPC-0392 Section 6.2)",
             defaultValue = "true", label = "Clip Negative Values")
     private Boolean clipNegativeValues = true;
 
@@ -105,8 +107,6 @@ public final class Sentinel1RemoveThermalNoiseOp extends Operator {
     private boolean isSM = false;
     private String productType = null;
     private int numOfSubSwath = 1;
-    private int subsetOffsetX = 0;
-    private int subsetOffsetY = 0;
     private ThermalNoiseInfo[] noise = null;
     private Sentinel1Calibrator.CalibrationInfo[] calibration = null;
     private List<String> selectedPolList = null;
@@ -176,9 +176,8 @@ public final class Sentinel1RemoveThermalNoiseOp extends Operator {
             if (clipFloorValue == null || clipFloorValue.isNaN() || clipFloorValue.isInfinite() || clipFloorValue < 0) {
                 throw new OperatorException("Clip floor value must be a finite, non-negative number");
             }
-            checkRasterNotResampled();
+            OriginalRaster.checkSentinel1(sourceProduct, "Thermal noise removal");
 
-            getSubsetOffset();
 
             getIPFVersion();
 
@@ -230,50 +229,9 @@ public final class Sentinel1RemoveThermalNoiseOp extends Operator {
         }
     }
 
-    /**
-     * The noise annotation is given on the original L1 raster; a multilooked or resampled product changes the
-     * pixel spacing recorded in the abstracted metadata.
-     */
-    private void checkRasterNotResampled() {
-        final MetadataElement annotationElem = origMetadataRoot.getElement("annotation");
-        if (annotationElem == null) {
-            return;
-        }
-        // the reader sets the abstracted spacings to the average over all annotation data sets
-        double rangeSum = 0, azimuthSum = 0;
-        int n = 0;
-        for (MetadataElement elem : annotationElem.getElements()) {
-            final MetadataElement productElem = elem.getElement("product");
-            final MetadataElement imageAnnotation = productElem == null ? null : productElem.getElement("imageAnnotation");
-            final MetadataElement imageInformation = imageAnnotation == null ? null :
-                    imageAnnotation.getElement("imageInformation");
-            if (imageInformation == null || !imageInformation.containsAttribute("rangePixelSpacing") ||
-                    !imageInformation.containsAttribute("azimuthPixelSpacing")) {
-                return;
-            }
-            rangeSum += imageInformation.getAttributeDouble("rangePixelSpacing");
-            azimuthSum += imageInformation.getAttributeDouble("azimuthPixelSpacing");
-            n++;
-        }
-        if (n == 0) {
-            return;
-        }
-        if (differs(absRoot.getAttributeDouble(AbstractMetadata.range_spacing, 0), rangeSum / n) ||
-                differs(absRoot.getAttributeDouble(AbstractMetadata.azimuth_spacing, 0), azimuthSum / n)) {
-            throw new OperatorException("Thermal noise removal must be applied before multilooking or resampling");
-        }
-    }
-
-    private static boolean differs(final double a, final double b) {
-        return a > 0 && b > 0 && Math.abs(a - b) > 1e-3 * b;
-    }
-
-    /**
-     * Get subset x and y offsets from abstract metadata.
-     */
-    private void getSubsetOffset() {
-        subsetOffsetX = absRoot.getAttributeInt(AbstractMetadata.subset_offset_x);
-        subsetOffsetY = absRoot.getAttributeInt(AbstractMetadata.subset_offset_y);
+    /** The pixel of the original swath or image that pixel (0, 0) of a band is. */
+    private Point getSubsetOffset(final String bandName) {
+        return Sentinel1Utils.getSubsetOffset(absRoot, isTOPSARSLC ? getBandSwath(bandName) : null, getBandPol(bandName));
     }
 
     /**
@@ -888,8 +846,9 @@ public final class Sentinel1RemoveThermalNoiseOp extends Operator {
         final int y0 = targetTileRectangle.y;
         final int w = targetTileRectangle.width;
         final int h = targetTileRectangle.height;
-        final int sx0 = subsetOffsetX + x0; // tile start x coordinate in original image
-        final int sy0 = subsetOffsetY + y0; // tile start y coordinate in original image
+        final Point subsetOffset = getSubsetOffset(targetBandName);
+        final int sx0 = subsetOffset.x + x0; // tile start x coordinate in original image
+        final int sy0 = subsetOffset.y + y0; // tile start y coordinate in original image
         //System.out.println("x0 = " + x0 + ", y0 = " + y0 + ", w = " + w + ", h = " + h + ", target band = " + targetBandName);
 
         try {
@@ -943,7 +902,7 @@ public final class Sentinel1RemoveThermalNoiseOp extends Operator {
             for (int y = y0; y < maxY; ++y) {
                 srcIndex.calculateStride(y);
                 tgtIndex.calculateStride(y);
-                final int sy = y + subsetOffsetY;
+                final int sy = y + subsetOffset.y;
 
                 if (absoluteCalibrationPerformed) {
                     final int calVecIdx = calInfo.getCalibrationVectorIndex(sy);
@@ -1019,8 +978,9 @@ public final class Sentinel1RemoveThermalNoiseOp extends Operator {
         final int y0 = targetTileRectangle.y;
         final int w = targetTileRectangle.width;
         final int h = targetTileRectangle.height;
-        final int sx0 = subsetOffsetX + x0; // tile start x coordinate in original image
-        final int sy0 = subsetOffsetY + y0; // tile start y coordinate in original image
+        final Point subsetOffset = getSubsetOffset(targetNoiseBandNameToImageBandName.get(targetNoiseBandName));
+        final int sx0 = subsetOffset.x + x0; // tile start x coordinate in original image
+        final int sy0 = subsetOffset.y + y0; // tile start y coordinate in original image
         //System.out.println("x0 = " + x0 + ", y0 = " + y0 + ", w = " + w + ", h = " + h + ", target band = " + targetBandName);
 
         try {
@@ -1050,7 +1010,7 @@ public final class Sentinel1RemoveThermalNoiseOp extends Operator {
             int tgtIdx;
             for (int y = y0; y < maxY; ++y) {
                 tgtIndex.calculateStride(y);
-                final int sy = y + subsetOffsetY;
+                final int sy = y + subsetOffset.y;
 
                 double[] lut = new double[w];
                 if (absoluteCalibrationPerformed) {

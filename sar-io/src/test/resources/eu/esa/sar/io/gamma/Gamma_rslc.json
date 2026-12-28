@@ -46,8 +46,6 @@
 		],
 		"sceneHeight": 12000,
 		"sceneWidth": 2500,
-		"startTime": "01-JAN-2000 00:00:00.000000",
-		"endTime": "01-JAN-2000 00:00:00.000000",
 		"bands": [
 			{
 				"bandWidth": 2500,

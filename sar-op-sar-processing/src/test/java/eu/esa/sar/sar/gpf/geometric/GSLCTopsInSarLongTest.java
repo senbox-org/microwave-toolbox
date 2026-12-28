@@ -1,5 +1,6 @@
 package eu.esa.sar.sar.gpf.geometric;
 
+import eu.esa.sar.commons.S1BistaticCorrection;
 import com.bc.ceres.test.LongTestRunner;
 import eu.esa.sar.commons.Sentinel1Utils;
 import eu.esa.sar.commons.test.ProcessorTest;
@@ -267,21 +268,18 @@ public class GSLCTopsInSarLongTest extends ProcessorTest {
         final SLCImage slcImage = new SLCImage(srcAbs, null);
         final Orbit orbit = new Orbit(srcAbs, 3);
 
-        // Mirror the production azimuth solve's bistatic handling (GSLCGeocodingOp.getPosition +
-        // resolveBistaticCorrectionRefRange): the operator shifts its source azimuth by the
-        // range-dependent bistatic term — on an IPF-bulk-corrected S1 product the residual
-        // (R - R_near)/c, 0 → ~0.08 lines across the sub-swath. jlinda's xyz2t is a pure
-        // zero-Doppler solve without it, so the test's predicted azimuth must add the same term
-        // or every candidate compares the GSLC sample against a raw row up to that far away —
-        // at the TOPS deramp slope (tens of rad/line near burst edges) that alone drags the
-        // concentration from ~0.95 to ~0.6 with a range-dependent column-bin trend.
+        // Mirror the production azimuth solve's bistatic handling (GSLCGeocodingOp.getPosition): the
+        // operator shifts its source azimuth by the bistatic term - on an IPF-bulk-corrected S1 product the
+        // residual rank*PRI - (tau + tau_mid)/2 of S1BistaticCorrection, a fraction of a line. jlinda's
+        // xyz2t is a pure zero-Doppler solve without it, so the test's predicted azimuth must add the same
+        // term or every candidate compares the GSLC sample against a raw row that far away - at the TOPS
+        // deramp slope (tens of rad/line near burst edges) that alone drags the concentration down with
+        // a range-dependent column-bin trend.
         final boolean bulkBistaticApplied =
                 srcAbs.getAttributeInt(AbstractMetadata.bistatic_correction_applied, 0) == 1;
-        final double bistaticRefRange = GSLCGeocodingOp.resolveBistaticCorrectionRefRange(
-                bulkBistaticApplied,
-                RangeDopplerGeocodingOp.getMissionType(srcAbs),
-                nearEdgeSlantRange,
-                srcAbs.getAttributeInt(GSLCGeocodingOp.ETAD_AZIMUTH_APPLIED, 0) == 1);
+        final S1BistaticCorrection bistaticResidual = S1BistaticCorrection.createForGeocoding(srcAbs,
+                AbstractMetadata.getOriginalProductMetadata(srcSlc),
+                RangeDopplerGeocodingOp.getMissionType(srcAbs), "GSLCTopsInSarLongTest");
 
         final Band simPhaseBand = gslc.getBand("simulatedUnwrappedPhase");
         final Band elevBand = gslc.getBand("elevation");
@@ -429,13 +427,13 @@ public class GSLCTopsInSarLongTest extends ProcessorTest {
                     // the MJD epoch — dayOffsetSec (same single pass, same UTC day) puts them on
                     // the same axis.
                     // Bistatic term exactly as the production solve applies it (full term when the
-                    // IPF bulk correction is absent, near-range-referenced residual otherwise) —
+                    // IPF bulk correction is absent, the S1 residual of S1BistaticCorrection otherwise) —
                     // it feeds burst selection AND the line index, same as in getPosition.
                     double bistaticSec = 0.0;
                     if (!bulkBistaticApplied) {
                         bistaticSec = R / Constants.lightSpeed;
-                    } else if (bistaticRefRange > 0.0) {
-                        bistaticSec = (R - bistaticRefRange) / Constants.lightSpeed;
+                    } else if (bistaticResidual != null) {
+                        bistaticSec = bistaticResidual.getAzimuthTimeOffset(2 * R / Constants.lightSpeed);
                     }
                     final double zeroDopplerTimeSec = dayOffsetSec + tAzimuth + bistaticSec;
                     final int burst = GSLCGeocodingOp.selectBurst(zeroDopplerTimeSec, ss);

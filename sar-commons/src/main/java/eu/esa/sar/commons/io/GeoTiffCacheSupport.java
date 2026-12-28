@@ -88,7 +88,8 @@ public class GeoTiffCacheSupport implements CacheDataProvider {
         }
     }
 
-    private ProductCache productCache;
+    // volatile: dispose() runs on the closing thread while JAI tile threads may still be reading
+    private volatile ProductCache productCache;
 
     private final Map<String, BandEntry> bandEntries = new HashMap<>();
     private final Map<String, RawSource> rawSources = new HashMap<>();
@@ -151,7 +152,11 @@ public class GeoTiffCacheSupport implements CacheDataProvider {
      */
     public void readFromCache(String bandName, int destOffsetX, int destOffsetY,
                               int destWidth, int destHeight, ProductData destBuffer) throws IOException {
+        final ProductCache cache = productCache;
         final BandEntry entry = bandEntries.get(bandName);
+        if (cache == null) {
+            throw new IOException("Product closed: cannot read " + bandName); // was an NPE after dispose (review X6)
+        }
         if (entry == null) {
             throw new IOException("Band not registered in cache: " + bandName);
         }
@@ -162,15 +167,16 @@ public class GeoTiffCacheSupport implements CacheDataProvider {
         final int[] shapes = {destHeight, destWidth};
         final DataBuffer rawBuffer = new DataBuffer(rawData, offsets, shapes);
 
-        productCache.read(entry.rawKey, offsets, shapes, rawBuffer);
+        cache.read(entry.rawKey, offsets, shapes, rawBuffer);
 
         entry.decoder.decode((int[]) rawData.getElems(), numPixels, destBuffer);
     }
 
     public void dispose() {
-        if (productCache != null) {
-            CacheManager.getInstance().remove(productCache);
-            productCache = null;
+        final ProductCache cache = productCache;
+        productCache = null;
+        if (cache != null) {
+            CacheManager.getInstance().remove(cache);
         }
         bandEntries.clear();
         rawSources.clear();

@@ -55,6 +55,7 @@ public class SMDielectricModelInverOp extends Operator {
 
     private static final double INVALID_SM_VALUE = -999d;
     private static final String PRODUCT_SUFFIX = "_SM";
+    private static final String LAND_COVER_PREFIX = "land_cover";
     private static String rdcBandName = "RDC";
     // The source product contains the soil real dielectric constant (in Farad/m) as well as auxiliary data,
     // e.g., sand and clay percentages.
@@ -191,7 +192,7 @@ public class SMDielectricModelInverOp extends Operator {
                 if (outputRDC) {
                     ProductUtils.copyBand(rdcBandName, sourceProduct, targetProduct, true);
                 }
-            } else if (band.getUnit() != null && band.getUnit().equals(Unit.CLASS)) {
+            } else if (isLandCover(band)) {
                 if (outputLandCover) {
                     ProductUtils.copyBand(band.getName(), sourceProduct, targetProduct, true);
                 }
@@ -203,6 +204,11 @@ public class SMDielectricModelInverOp extends Operator {
         ProductUtils.copyProductNodes(sourceProduct, targetProduct);
 
         updateMetadata();
+    }
+
+    /** the bands of AddLandCover: classes, or the sand and clay percentages (unit "percent") */
+    private static boolean isLandCover(final Band band) {
+        return Unit.CLASS.equals(band.getUnit()) || band.getName().startsWith(LAND_COVER_PREFIX);
     }
 
     private void updateMetadata() {

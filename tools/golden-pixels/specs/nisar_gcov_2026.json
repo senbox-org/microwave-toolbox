@@ -1,0 +1,9 @@
+{
+  "description": "NISAR L2 GCOV 20261121 ascending dual-pol, frequencyA HHHH/HVHV float32 (gamma0 covariance diagonal) on a north-up UTM grid: row 0 = north, no flips.",
+  "tolerance": 0, "relativeTolerance": 0,
+  "points": {"count": 24, "seed": 37, "avoidZero": "HHHH"},
+  "bands": {
+    "HHHH": {"source": "hdf5", "file": "NISAR/NISAR_L2_PR_GCOV_036_066_A_004_2005_DHDH_A_20261121T181649_20261121T181653_P05036_N_P_J_001.h5", "dataset": "/science/LSAR/GCOV/grids/frequencyA/HHHH"},
+    "HVHV": {"source": "hdf5", "file": "NISAR/NISAR_L2_PR_GCOV_036_066_A_004_2005_DHDH_A_20261121T181649_20261121T181653_P05036_N_P_J_001.h5", "dataset": "/science/LSAR/GCOV/grids/frequencyA/HVHV"}
+  }
+}

@@ -19,9 +19,13 @@ import com.bc.ceres.annotation.STTM;
 import eu.esa.sar.commons.test.TestData;
 import eu.esa.sar.iogdal.AbstractProductReaderPlugInGDALTest;
 import org.esa.snap.core.dataio.ProductReader;
+import org.esa.snap.engine_utilities.gpf.CommonReaders;
 import org.junit.Test;
 
+import java.io.File;
+
 import static org.junit.Assert.assertArrayEquals;
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
@@ -56,6 +60,16 @@ public class TestSentinel1GDALProductReaderPlugIn extends AbstractProductReaderP
     @Override
     protected String[] getInvalidPrimaryMetadataFileNames() {
         return new String[] {"manifest.xml"};
+    }
+
+    @Test
+    public void testCommonReadersRouteCogZipsToThisReader() {
+        // CommonReaders (snap-engine) chooses a reader from the file name alone. A COG zip used to go to the
+        // SENTINEL-1 reader, which fails on ZSTD-compressed tiffs: "Unsupported compression type (tag number = 50000)"
+        final File cogZip = new File(TestSentinel1GDALProductReader.inputS1_COGGRD_COMPRESSED_ZIP.getName());
+
+        assertEquals(plugin.getFormatNames()[0], CommonReaders.findCommonProductFormat(cogZip));
+        assertTrue(CommonReaders.findCommonProductReader(cogZip) instanceof Sentinel1GDALProductReader);
     }
 
     @Test

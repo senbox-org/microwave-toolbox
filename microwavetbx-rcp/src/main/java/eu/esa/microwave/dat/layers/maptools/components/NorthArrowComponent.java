@@ -15,7 +15,6 @@
  */
 package eu.esa.microwave.dat.layers.maptools.components;
 
-import org.apache.commons.math3.util.FastMath;
 import eu.esa.microwave.dat.layers.ArrowOverlay;
 import eu.esa.microwave.dat.layers.ScreenPixelConverter;
 import org.esa.snap.core.datamodel.GeoCoding;
@@ -34,11 +33,13 @@ public class NorthArrowComponent implements MapToolsComponent {
 
     private double angle;
     private ArrowOverlay arrow;
+    private PixelPos tail;
+    private PixelPos head;
 
     public NorthArrowComponent(final RasterDataNode raster) {
         final int rasterWidth = raster.getRasterWidth();
         final int rasterHeight = raster.getRasterHeight();
-        final int margin = (int) (0.05 * FastMath.hypot(rasterWidth, rasterHeight));
+        final int margin = (int) (0.05 * Math.hypot(rasterWidth, rasterHeight));
         PixelPos point1 = new PixelPos(margin, margin);
 
         final GeoCoding geoCoding = raster.getGeoCoding();
@@ -65,8 +66,8 @@ public class NorthArrowComponent implements MapToolsComponent {
         }
 
         final double op = point1.x - point2.x;
-        final double hyp = FastMath.hypot(op, point1.y - point2.y);
-        angle = FastMath.asin(op / hyp);
+        final double hyp = Math.hypot(op, point1.y - point2.y);
+        angle = Math.asin(op / hyp);
 
         if (point1Geo.getLat() < centrePointGeo.getLat()) {
             angle += Constants.PI;
@@ -76,14 +77,28 @@ public class NorthArrowComponent implements MapToolsComponent {
         final GeoPos x5Geo = geoCoding.getGeoPos(new PixelPos((int) (margin * 1.5), margin), null);
         final GeoUtils.DistanceHeading dist = GeoUtils.vincenty_inverse(point1Geo, x5Geo);
 
-        GeoUtils.LatLonHeading coord = GeoUtils.vincenty_direct(point1Geo, dist.distance, angle);
+        // the arrow head is the point due north of the tail (heading 0 degrees); projected back to pixels it gives the
+        // direction of north in the image. (The image-space angle in radians used to be passed here as a heading in
+        // degrees: up to 3.14 degrees off north.)
+        GeoUtils.LatLonHeading coord = GeoUtils.vincenty_direct(point1Geo, dist.distance, 0.0);
         final PixelPos point3 = geoCoding.getPixelPos(new GeoPos(coord.lat, coord.lon), null);
 
         final PixelPos dispTail = point1;
         final PixelPos dispHead = point3;
+        tail = dispTail;
+        head = dispHead;
 
         arrow = new ArrowOverlay((int) dispTail.getX(), (int) dispTail.getY(), (int) dispHead.getX(), (int) dispHead.getY());
         arrow.setText("N");
+    }
+
+    /** the arrow's tail and head in image pixels (null without geocoding) */
+    PixelPos getTail() {
+        return tail;
+    }
+
+    PixelPos getHead() {
+        return head;
     }
 
     public void render(final Graphics2D g, final ScreenPixelConverter screenPixel) {

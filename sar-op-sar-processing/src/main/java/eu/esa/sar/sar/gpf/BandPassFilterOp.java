@@ -17,7 +17,6 @@ package eu.esa.sar.sar.gpf;
 
 import com.bc.ceres.core.ProgressMonitor;
 import edu.emory.mathcs.jtransforms.fft.DoubleFFT_1D;
-import org.apache.commons.math3.util.FastMath;
 import org.esa.snap.core.datamodel.*;
 import org.esa.snap.core.gpf.Operator;
 import org.esa.snap.core.gpf.OperatorException;
@@ -266,8 +265,8 @@ public class BandPassFilterOp extends Operator {
             for (int x = x0; x < xMax; x++) {
                 // Compute cos and sin of phase ramp
                 final double phase = -Constants.TWO_PI * centerFrequency * x / samplingRate;
-                final double cosPhase = FastMath.cos(phase);
-                final double sinPhase = FastMath.sin(phase);
+                final double cosPhase = Math.cos(phase);
+                final double sinPhase = Math.sin(phase);
 
                 // Apply phase ramp in place
                 final int xx = x - x0;
@@ -306,8 +305,8 @@ public class BandPassFilterOp extends Operator {
 
             // Compute cos and sin of phase ramp
             final double phase = -Constants.TWO_PI * centerFrequency * xAxis[xx] / samplingRate;
-            final double cosPhase = FastMath.cos(phase);
-            final double sinPhase = FastMath.sin(phase);
+            final double cosPhase = Math.cos(phase);
+            final double sinPhase = Math.sin(phase);
 
             // Apply phase ramp in place
             final double valueI = line[xx2] * cosPhase - line[xx2 + 1] * sinPhase;
@@ -395,7 +394,7 @@ public class BandPassFilterOp extends Operator {
      */
     private static double hamming(final double alpha, final int n, final int size) {
 
-        return alpha + (1 - alpha) * FastMath.cos((2 * Math.PI * n) / (size - 1) - Math.PI);
+        return alpha + (1 - alpha) * Math.cos((2 * Math.PI * n) / (size - 1) - Math.PI);
     }
 
     /**

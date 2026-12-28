@@ -16,7 +16,6 @@
 package eu.esa.sar.fex.gpf.oceantools;
 
 import com.bc.ceres.core.ProgressMonitor;
-import org.apache.commons.math3.util.FastMath;
 import org.esa.snap.core.datamodel.*;
 import org.esa.snap.core.gpf.Operator;
 import org.esa.snap.core.gpf.OperatorException;
@@ -100,7 +99,7 @@ public class OilSpillDetectionOp extends Operator {
             if (k < 0) {
                 throw new OperatorException("Threshold Shift cannot be negative");
             } else {
-                kInLinearScale = FastMath.pow(10.0, k / 10.0);
+                kInLinearScale = Math.pow(10.0, k / 10.0);
             }
 
             targetProduct = new Product(sourceProduct.getName(),

@@ -16,6 +16,7 @@
 package eu.esa.sar.io.ceos.jers;
 
 import eu.esa.sar.io.ceos.CEOSProductReaderPlugIn;
+import org.esa.snap.engine_utilities.util.ZipUtils;
 import org.esa.snap.core.dataio.DecodeQualification;
 import org.esa.snap.core.dataio.ProductReader;
 
@@ -43,16 +44,22 @@ public class JERSProductReaderPlugIn extends CEOSProductReaderPlugIn {
     @Override
     protected DecodeQualification checkProductQualification(final Path path) {
         final String name = path.getFileName().toString().toUpperCase();
-        if(name.endsWith(".ZIP") && (name.startsWith("J1"))) {
-            return DecodeQualification.INTENDED;
+        if (name.endsWith(".ZIP")) {
+            // a JERS zip holds a JERS volume file (J1*.01, VDF*, VOL*); the name alone claimed any J1*.zip (review X4)
+            if (name.startsWith("J1") && (ZipUtils.findInZip(path.toFile(), "", ".01")
+                    || ZipUtils.findInZip(path.toFile(), "", "", "vdf") != null
+                    || ZipUtils.findInZip(path.toFile(), "", "", "vol") != null)) {
+                return DecodeQualification.INTENDED;
+            }
+            return DecodeQualification.UNABLE;
         }
         if (isVolumeFile(name)) {
             final JERSProductReader reader = new JERSProductReader(this);
-            return reader.checkProductQualification(path);
+            return checkAndClose(reader, () -> reader.checkProductQualification(path));
         }
         if(name.startsWith("J1") && name.endsWith(".01")) {
             final JERSProductReader reader = new JERSProductReader(this);
-            return reader.checkProductQualification(path);
+            return checkAndClose(reader, () -> reader.checkProductQualification(path));
         }
         return DecodeQualification.UNABLE;
     }

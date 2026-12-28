@@ -20,7 +20,6 @@ import com.bc.ceres.core.VirtualDir;
 import eu.esa.sar.io.binary.BinaryRecord;
 import eu.esa.sar.io.ceos.CEOSImageFile;
 import eu.esa.sar.io.ceos.CEOSProductDirectory;
-import org.apache.commons.math3.util.FastMath;
 import eu.esa.sar.commons.io.SARReader;
 import org.esa.snap.core.datamodel.*;
 import org.esa.snap.core.util.Debug;
@@ -64,11 +63,8 @@ class RisatCeosProductDirectory extends CEOSProductDirectory {
     protected void readProductDirectory() throws IOException {
         readVolumeDirectoryFileStream();
 
-        leaderFile = new RisatCeosLeaderFile(getCEOSFile(constants.getLeaderFilePrefix())[0].imgInputStream);
-        final CeosFile[] trlFile = getCEOSFile(constants.getTrailerFilePrefix());
-        if (trlFile.length > 0) {
-            trailerFile = new RisatCeosTrailerFile(trlFile[0].imgInputStream);
-        }
+        leaderFile = readCEOSFile(constants.getLeaderFilePrefix(), RisatCeosLeaderFile::new);
+        trailerFile = readOptionalCEOSFile(constants.getTrailerFilePrefix(), RisatCeosTrailerFile::new); // none: no trailer
 
         BinaryRecord histogramRec = leaderFile.getHistogramRecord();
         if (histogramRec == null && trailerFile != null) {
@@ -82,7 +78,9 @@ class RisatCeosProductDirectory extends CEOSProductDirectory {
                 final RisatCeosImageFile imgFile = new RisatCeosImageFile(imageFile.imgInputStream, histogramRec);
                 imgArray.add(imgFile);
             } catch (Exception e) {
-                org.esa.snap.core.util.SystemUtils.LOG.warning("Unable to read RISAT image file: " + e.getMessage());
+                // raise: a CEOS image file that cannot be read must not silently drop its bands (review X3)
+                throw closeOnFailure(ceosFiles, new IOException("Unable to read CEOS image file " + imageFile.fileName
+                        + ": " + e.getMessage(), e));
             }
         }
         imageFiles = imgArray.toArray(new RisatCeosImageFile[0]);
@@ -200,8 +198,8 @@ class RisatCeosProductDirectory extends CEOSProductDirectory {
         return productType;
     }
 
-    public boolean isCeos() {
-        return true;
+    public boolean isCeos() throws IOException {
+        return hasCeosVolumeDescriptor(); // was true for any VDF/VOL name (review X4)
     }
 
     @Override
@@ -211,7 +209,7 @@ class RisatCeosProductDirectory extends CEOSProductDirectory {
 
     @Override
     public void close() throws IOException {
-        for (int i = 0; i < imageFiles.length; i++) {
+        for (int i = 0; imageFiles != null && i < imageFiles.length; i++) { // null: open failed before the images
             imageFiles[i].close();
             imageFiles[i] = null;
         }
@@ -524,8 +522,8 @@ class RisatCeosProductDirectory extends CEOSProductDirectory {
         final double zVelECI = platformPosRec.getAttributeDouble("Velocity vector Z' " + num) / 1000.0;
 
         final double thetaInRd = theta * Constants.DTOR;
-        final double cosTheta = FastMath.cos(thetaInRd);
-        final double sinTheta = FastMath.sin(thetaInRd);
+        final double cosTheta = Math.cos(thetaInRd);
+        final double sinTheta = Math.sin(thetaInRd);
 
         final double xPosECEF = cosTheta * xPosECI + sinTheta * yPosECI;
         final double yPosECEF = -sinTheta * xPosECI + cosTheta * yPosECI;
@@ -636,7 +634,7 @@ class RisatCeosProductDirectory extends CEOSProductDirectory {
             for (int i = 0; i < gridWidth; i++) {
                 final double RS = rangeDist[k];
                 final double a = ((h * h) - (RS * RS) + (2.0 * r * h)) / (2.0 * RS * r);
-                angles[k] = (float)(FastMath.acos(a) * Constants.RTOD);
+                angles[k] = (float)(Math.acos(a) * Constants.RTOD);
                 k++;
             }
         }
@@ -665,7 +663,7 @@ class RisatCeosProductDirectory extends CEOSProductDirectory {
     private static double calculateEarthRadius(BinaryRecord sceneRec) {
 
         final double platLat = sceneRec.getAttributeDouble("Sensor platform geodetic latitude at nadir");
-        final double a = FastMath.tan(platLat * Constants.DTOR);
+        final double a = Math.tan(platLat * Constants.DTOR);
         final double a2 = a * a;
         final double ellipmin = Constants.semiMinorAxis;
         final double ellipmin2 = ellipmin * ellipmin;

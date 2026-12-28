@@ -69,7 +69,7 @@ public class TestBiomassProductReaderPlugIn extends AbstractProductReaderPlugInG
         isValidDecodeQualification(TestBiomassProductReader.input_L1B_DGM_ZIP);
 
         isValidDecodeQualification(TestBiomassProductReader.input_L1A_SCS);
-        isValidDecodeQualification(TestBiomassProductReader.input_L1C_IntPhase_SCS);
+        isValidDecodeQualification(TestBiomassProductReader.input_L1C_STA);
 
         isInValidDecodeQualification(TestData.inputS1_GRD);
         isInValidDecodeQualification(TestData.inputS1_SLC);

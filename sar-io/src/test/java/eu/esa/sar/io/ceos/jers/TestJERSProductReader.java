@@ -15,6 +15,8 @@
  */
 package eu.esa.sar.io.ceos.jers;
 
+
+import eu.esa.sar.commons.test.TestData;
 import eu.esa.sar.commons.test.ReaderTest;
 import eu.esa.sar.commons.test.SARTests;
 import org.esa.snap.engine_utilities.gpf.TestProcessor;
@@ -39,7 +41,7 @@ public class TestJERSProductReader extends ReaderTest {
     public void setUp() {
         // If the file does not exist: the test will be ignored
         for (File file : rootPathsJERS) {
-            assumeTrue(file + " not found", file.exists());
+            assumeTrue(file + " not found", TestData.checkAvailable(file));
         }
     }
 

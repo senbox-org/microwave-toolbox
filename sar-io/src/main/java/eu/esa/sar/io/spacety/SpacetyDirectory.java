@@ -74,6 +74,7 @@ public class SpacetyDirectory extends XMLProductDirectory {
     public void close() throws IOException  {
         if(bandProduct != null) {
             bandProduct.dispose();
+            bandProduct = null;
         }
         super.close();
     }
@@ -89,14 +90,18 @@ public class SpacetyDirectory extends XMLProductDirectory {
                 ImageInputStream imgStream = null;
                 if(!productDir.isCompressed()) {
                     File file = productDir.getFile(imgPath);
+                    if (file.length() == 0) {
+                        throw new IOException("Product is corrupt or incomplete: " + imgPath + " is empty"); // was skipped or failed obscurely
+                    }
                     imgStream = ImageUtils.getImageInputStream(file);
                 } else {
                     final InputStream inStream = getInputStream(imgPath);
                     if (inStream.available() > 0) {
                         final Dimension bandDimensions = getBandDimensions(newRoot, imgBandMetadataMap.get(name));
-                        imgStream = ImageIOFile.createImageInputStream(inStream, bandDimensions);
+                        imgStream = checkImageExtent(ImageIOFile.createImageInputStream(inStream, bandDimensions), imgPath);
                     } else {
                         inStream.close();
+                        throw new IOException("Product is corrupt or incomplete: " + imgPath + " is empty"); // was skipped: the band went missing
                     }
                 }
                 if(imgStream != null) {
@@ -110,8 +115,14 @@ public class SpacetyDirectory extends XMLProductDirectory {
                         img.setDataType(ProductData.TYPE_INT32);
                     }
 
+                    // one band product is kept (geocoding, size): dispose the one it replaces, which held its
+                    // TIFF open (review X6)
                     ProductReader reader = geoTiffPlugIn.createReaderInstance();
+                    final Product previous = bandProduct;
                     bandProduct = reader.readProductNodes(productDir.getFile(imgPath), null);
+                    if (previous != null) {
+                        previous.dispose();
+                    }
                 }
             } catch (Exception e) {
                 throw new IOException("Unable to read image file " + imgPath + ": " + e.getMessage(), e);
@@ -130,11 +141,25 @@ public class SpacetyDirectory extends XMLProductDirectory {
             final String pol = bandMetadata.getAttributeString(AbstractMetadata.polarization);
             final String swath = bandMetadata.getAttributeString(AbstractMetadata.swath);
             final String mode = bandMetadata.getAttributeString(AbstractMetadata.ACQUISITION_MODE);
-            final Dimension dim = getProductDimensions(product.getMetadataRoot());
-            final int width = dim.width;
-            final int height = dim.height;
+            // each image has its own size: NS products hold one TIFF per swath (review B4)
+            int width, height;
+            try {
+                width = img.getSceneWidth();
+                height = img.getSceneHeight();
+            } catch (IOException e) {
+                final Dimension dim = getProductDimensions(product.getMetadataRoot());
+                width = dim.width;
+                height = dim.height;
+            }
             int numImages = img.getNumImages();
+            // the ImageIOFile is created with a forced band count of 1; Spacety SLC TIFFs carry I and Q as two
+            // int16 samples per pixel, so ask the TIFF reader for the real count (review B3)
             int numBands = img.getNumBands();
+            try {
+                numBands = Math.max(numBands, img.getReader().getRawImageType(0).getNumBands());
+            } catch (Exception e) {
+                SystemUtils.LOG.warning("Spacety: cannot read the sample count of " + imgName + ": " + e.getMessage());
+            }
             boolean isComplexSample = false;
 
             String tpgPrefix = "";
@@ -1023,8 +1048,20 @@ public class SpacetyDirectory extends XMLProductDirectory {
             throw new IllegalStateException("No image data found in product");
         }
         final MetadataElement absRoot = newRoot.getElement(AbstractMetadata.ABSTRACT_METADATA_ROOT);
-        int w = bandProduct.getSceneRasterWidth();
-        int h = bandProduct.getSceneRasterHeight();
+        // the scene is as large as the largest image (multi-swath NS products), not the last one read
+        int w = 0, h = 0;
+        for (ImageIOFile img : bandImageFileMap.values()) {
+            try {
+                w = Math.max(w, img.getSceneWidth());
+                h = Math.max(h, img.getSceneHeight());
+            } catch (IOException e) {
+                SystemUtils.LOG.warning("Spacety: cannot read the size of " + img.getName() + ": " + e.getMessage());
+            }
+        }
+        if (w == 0 || h == 0) {
+            w = bandProduct.getSceneRasterWidth();
+            h = bandProduct.getSceneRasterHeight();
+        }
         absRoot.setAttributeInt(AbstractMetadata.num_samples_per_line, w);
         absRoot.setAttributeInt(AbstractMetadata.num_output_lines, h);
 

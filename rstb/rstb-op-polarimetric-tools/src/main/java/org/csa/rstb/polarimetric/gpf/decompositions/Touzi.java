@@ -15,7 +15,6 @@
  */
 package org.csa.rstb.polarimetric.gpf.decompositions;
 
-import org.apache.commons.math3.util.FastMath;
 import org.csa.rstb.polarimetric.gpf.support.QuadPolProcessor;
 import eu.esa.sar.commons.polsar.PolBandUtils;
 import eu.esa.sar.commons.polsar.PolBandUtils.MATRIX;
@@ -235,8 +234,8 @@ public class Touzi extends DecompositionBase implements Decomposition, QuadPolPr
             }
 
             phase = Math.atan2(vi[0], vr[0] + Constants.EPS);
-            c = FastMath.cos(phase);
-            s = FastMath.sin(phase);
+            c = Math.cos(phase);
+            s = Math.sin(phase);
             for (int l = 0; l < 3; ++l) {
                 tmp1r = vr[l];
                 tmp1i = vi[l];
@@ -250,8 +249,8 @@ public class Touzi extends DecompositionBase implements Decomposition, QuadPolPr
             tmp1i = vi[1];
             tmp2r = vr[2];
             tmp2i = vi[2];
-            c = FastMath.cos(2.0 * psi[k]);
-            s = FastMath.sin(2.0 * psi[k]);
+            c = Math.cos(2.0 * psi[k]);
+            s = Math.sin(2.0 * psi[k]);
             vr[1] = tmp1r * c + tmp2r * s;
             vi[1] = tmp1i * c + tmp2i * s;
             vr[2] = -tmp1r * s + tmp2r * c;

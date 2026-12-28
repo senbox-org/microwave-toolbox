@@ -164,9 +164,10 @@ public class Radarsat2ProductReader extends SARReader {
                                            final boolean flipLUT) throws IOException {
         InputStream is;
         if(dataDir.exists(dataDir.getRootFolder() + lutName + ".xml")) {
-            is = dataDir.getInputStream(dataDir.getRootFolder() + lutsigma + ".xml");
+            // the named LUT (review: lutSigma.xml was read for lutGamma and lutBeta too)
+            is = dataDir.getInputStream(dataDir.getRootFolder() + lutName + ".xml");
         } else if(dataDir.exists(dataDir.getRootFolder() + lutName.toLowerCase() + ".xml")) {
-            is = dataDir.getInputStream(dataDir.getRootFolder() + lutsigma.toLowerCase() + ".xml");
+            is = dataDir.getInputStream(dataDir.getRootFolder() + lutName.toLowerCase() + ".xml");
         } else {
             return;
         }
@@ -318,7 +319,7 @@ public class Radarsat2ProductReader extends SARReader {
                                          final int destWidth, final int destHeight,
                                          final int imageID, final ImageIOFile img,
                                          final int bandSampleOffset,
-                                         final boolean isAntennaPointingRight) {
+                                         final boolean isAntennaPointingRight) throws IOException {
 
         final Raster data;
     try {
@@ -378,7 +379,8 @@ public class Radarsat2ProductReader extends SARReader {
             }
         }
     } catch (Exception e) {
-        e.printStackTrace();
+        // raise: printStackTrace left a zero tile that looked like valid data (review X3)
+        throw new IOException("Error reading RADARSAT-2 image " + img.getName() + ": " + e.getMessage(), e);
     }
     }
 

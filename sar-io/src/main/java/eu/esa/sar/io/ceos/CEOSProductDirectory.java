@@ -63,14 +63,14 @@ public abstract class CEOSProductDirectory {
         Guardian.assertNotNull("productDir", productDir);
         Guardian.assertNotNull("constants", constants);
 
-        final CeosFile[] volumeFile = getCEOSFile(constants.getVolumeFilePrefix());
-        final BinaryFileReader binaryReader = new BinaryFileReader(volumeFile[0].imgInputStream);
+        final BinaryFileReader binaryReader = new BinaryFileReader(openCEOSFile(constants.getVolumeFilePrefix()));
         final String mission = constants.getMission();
-
-        volumeDirectoryFile = createVolumeDirectoryFile(binaryReader, mission);
-        volumeDirectoryFile.readFilePointersAndTextRecords(binaryReader, mission);
-
-        binaryReader.close();
+        try {
+            volumeDirectoryFile = createVolumeDirectoryFile(binaryReader, mission);
+            volumeDirectoryFile.readFilePointersAndTextRecords(binaryReader, mission);
+        } finally {
+            binaryReader.close();
+        }
 
         productType = volumeDirectoryFile.getProductType();
         if (null == productType || productType.equals("unknown"))
@@ -80,14 +80,15 @@ public abstract class CEOSProductDirectory {
     }
 
     private void readVolumeDiscriptor() throws IOException {
-        final CeosFile[] volumeFile = getCEOSFile(constants.getVolumeFilePrefix());
-        final BinaryFileReader binaryReader = new BinaryFileReader(volumeFile[0].imgInputStream);
+        final BinaryFileReader binaryReader = new BinaryFileReader(openCEOSFile(constants.getVolumeFilePrefix()));
         final String mission = constants.getMission();
-
-        if (volumeDirectoryFile == null) {
-            volumeDirectoryFile = createVolumeDirectoryFile(binaryReader, mission);
+        try {
+            if (volumeDirectoryFile == null) {
+                volumeDirectoryFile = createVolumeDirectoryFile(binaryReader, mission);
+            }
+        } finally {
+            binaryReader.close();
         }
-        binaryReader.close();
     }
 
     protected CEOSVolumeDirectoryFile createVolumeDirectoryFile(final BinaryFileReader binaryReader, final String mission) throws IOException {
@@ -215,7 +216,9 @@ public abstract class CEOSProductDirectory {
     protected static String getPass(final BinaryRecord mapProjRec, final BinaryRecord sceneRec) {
         if (mapProjRec != null) {
             Double heading = mapProjRec.getAttributeDouble("Platform heading at nadir corresponding to scene centre");
-            if (heading != null) {
+            // a blank field parses as 0.0, never null: treat exactly 0 as "not given" (no polar SAR orbit heads due
+            // north at scene centre) so the scene-record flag below is used (review: fallback was unreachable)
+            if (heading != null && heading != 0.0 && !heading.isNaN()) {
                 if (heading < 0.0)
                     heading += 360.0;
 
@@ -278,7 +281,10 @@ public abstract class CEOSProductDirectory {
         final MetadataElement summaryMetadata = new MetadataElement(name);
         final Properties properties = new Properties();
 
-        properties.load(summaryStream);
+        // the stream is the caller's findFile(..) result and is used once: close it here (review X6)
+        try (InputStream in = summaryStream) {
+            properties.load(in);
+        }
         final Set unsortedEntries = properties.entrySet();
         final TreeSet sortedEntries = new TreeSet(new Comparator() {
             public int compare(final Object a, final Object b) {
@@ -473,6 +479,129 @@ public abstract class CEOSProductDirectory {
         }
     }
 
+    /**
+     * True when one of the volume files starts with a CEOS volume descriptor record: record number 1, type codes
+     * 192/192/18/18, length 360, ASCII flag "A". A name match alone made the generic readers claim any VDF / VOL file
+     * (review X4). The streams opened for the check are closed.
+     */
+    protected boolean hasCeosVolumeDescriptor() throws IOException {
+        final CeosFile[] files = getCEOSFile(constants.getVolumeFilePrefix());
+        try {
+            for (CeosFile f : files) {
+                if (isVolumeDescriptor(f.imgInputStream)) {
+                    return true;
+                }
+            }
+            return false;
+        } finally {
+            for (CeosFile f : files) {
+                try {
+                    f.imgInputStream.close();
+                } catch (IOException ignored) {
+                    // the check is done
+                }
+            }
+        }
+    }
+
+    static boolean isVolumeDescriptor(final ImageInputStream in) throws IOException {
+        final byte[] b = new byte[14];
+        in.seek(0);
+        int n = 0;
+        while (n < b.length) {
+            final int r = in.read(b, n, b.length - n);
+            if (r < 0) {
+                return false;
+            }
+            n += r;
+        }
+        final int sequence = ((b[0] & 0xff) << 24) | ((b[1] & 0xff) << 16) | ((b[2] & 0xff) << 8) | (b[3] & 0xff);
+        final int length = ((b[8] & 0xff) << 24) | ((b[9] & 0xff) << 16) | ((b[10] & 0xff) << 8) | (b[11] & 0xff);
+        return sequence == 1 && (b[4] & 0xff) == 192 && (b[5] & 0xff) == 192 && b[6] == 18 && b[7] == 18
+                && length == 360 && b[12] == 'A';
+    }
+
+    /**
+     * Opens the one file of {@code prefixList} (leader, volume) and closes any further match, which used to stay open
+     * (review X6). Throws if there is none.
+     */
+    protected ImageInputStream openCEOSFile(final String[] prefixList) throws IOException {
+        final CeosFile[] files = getCEOSFile(prefixList);
+        if (files.length == 0) {
+            throw new IOException("No CEOS file starting with " + java.util.Arrays.toString(prefixList));
+        }
+        for (int i = 1; i < files.length; i++) {
+            closeQuietly(files[i].imgInputStream);
+        }
+        return files[0].imgInputStream;
+    }
+
+    /** Parses a leader or trailer file from its stream; the parsers close the stream when they finish. */
+    protected interface CeosFileParser<T> {
+        T parse(ImageInputStream stream) throws IOException;
+    }
+
+    /**
+     * Opens and parses the required file of {@code prefixList} (leader). A corrupt or truncated file used to leave its
+     * stream open, because the parsers only close it on success (review X6).
+     */
+    protected <T> T readCEOSFile(final String[] prefixList, final CeosFileParser<T> parser) throws IOException {
+        return parseOrClose(openCEOSFile(prefixList), parser);
+    }
+
+    /** As {@link #readCEOSFile} for an optional file (trailer): null when there is none; further matches closed. */
+    protected <T> T readOptionalCEOSFile(final String[] prefixList, final CeosFileParser<T> parser) throws IOException {
+        final CeosFile[] files = getCEOSFile(prefixList);
+        if (files.length == 0) {
+            return null;
+        }
+        for (int i = 1; i < files.length; i++) {
+            closeQuietly(files[i].imgInputStream);
+        }
+        return parseOrClose(files[0].imgInputStream, parser);
+    }
+
+    static <T> T parseOrClose(final ImageInputStream stream, final CeosFileParser<T> parser) throws IOException {
+        try {
+            return parser.parse(stream);
+        } catch (IOException | RuntimeException | Error e) {
+            closeQuietly(stream);
+            throw e;
+        }
+    }
+
+    /**
+     * Closes every stream of {@code files} (some may already be closed by an image file built on them) and returns
+     * {@code failure}, for {@code throw closeOnFailure(files, e)} when building the image files fails part-way.
+     */
+    protected static IOException closeOnFailure(final CeosFile[] files, final IOException failure) {
+        for (CeosFile f : files) {
+            closeQuietly(f.imgInputStream);
+        }
+        return failure;
+    }
+
+    private static void closeQuietly(final ImageInputStream stream) {
+        try {
+            stream.close();
+        } catch (IOException | RuntimeException ignored) {
+            // already closed, or failing anyway
+        }
+    }
+
+    private static final java.util.Set<String> SIDECAR_EXTENSIONS = new java.util.HashSet<>(java.util.Arrays.asList(
+            "XML", "OVR", "HDR", "JPG", "JPEG", "JGW", "PNG", "GIF", "BMP", "TIF", "TIFF", "TFW", "TXT", "KML", "KMZ",
+            "PDF", "HTM", "HTML", "MD5", "BAK"));
+
+    /**
+     * A file other software left beside a CEOS file under its name (DAT_01.001.aux.xml, DAT_01.001.ovr, IMG-HH.jpg).
+     * Taken for an image it made the product unreadable.
+     */
+    static boolean isSidecar(final String fileName) {
+        final int dot = fileName.lastIndexOf('.');
+        return dot >= 0 && SIDECAR_EXTENSIONS.contains(fileName.substring(dot + 1).toUpperCase(java.util.Locale.ROOT));
+    }
+
     protected CeosFile[] getCEOSFile(final String[] prefixList) throws IOException {
         final List<CeosFile> list = new ArrayList<>(4);
         String folder = "";
@@ -494,14 +623,18 @@ public abstract class CEOSProductDirectory {
         }
         for (String name : fileList) {
             String nameUp = name.toUpperCase();
+            if (isSidecar(nameUp)) {
+                continue;
+            }
             for (String prefix : prefixList) {
                 if (nameUp.startsWith(prefix) || nameUp.endsWith('.' + prefix)) {
                     try {
                         final ImageInputStream stream = ImageUtils.getImageInputStream(productDir.getFile(folder + name));
                         list.add(new CeosFile(stream, name));
                     } catch (Exception e) {
-                        SystemUtils.LOG.info(folder + name + " not found");
-                        return null;
+                        // was: return null with the streams opened so far left open, then an NPE at [0] (review X6)
+                        throw closeOnFailure(list.toArray(new CeosFile[0]),
+                                new IOException("Unable to open CEOS file " + folder + name + ": " + e.getMessage(), e));
                     }
                 }
             }

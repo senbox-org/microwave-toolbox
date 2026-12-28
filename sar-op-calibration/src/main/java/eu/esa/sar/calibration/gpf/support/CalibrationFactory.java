@@ -19,6 +19,9 @@ import eu.esa.sar.commons.SARGeocoding;
 import org.esa.snap.core.datamodel.*;
 import org.esa.snap.core.gpf.OperatorException;
 import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
+import org.esa.snap.engine_utilities.datamodel.Unit;
+
+import java.util.Collection;
 
 /**
  * The abstract base class for all calibration operators intended to be extended by clients.
@@ -47,12 +50,47 @@ public class CalibrationFactory {
         return calibrator;
     }
 
+    /**
+     * Terrain correction with radiometric normalisation calibrates its input. A product that is calibrated already was
+     * calibrated once more, with an error of tens of dB, by the calibrators that do not take it for what it is.
+     */
+    public static void checkNormalisationInput(final Calibrator calibrator, final Product sourceProduct) {
+        final MetadataElement absRoot = AbstractMetadata.getAbstractedMetadata(sourceProduct);
+        if (absRoot != null && absRoot.getAttributeInt(AbstractMetadata.abs_calibration_flag, 0) == 1
+                && !calibrator.acceptsCalibratedInput()) {
+            throw new OperatorException("Radiometric normalisation is not available for " + absRoot.getAttributeString(
+                    AbstractMetadata.MISSION, "") + " products that are calibrated already. Switch it off, or use the"
+                    + " product before calibration");
+        }
+    }
+
+    /** Normalisation makes a power; with complex output it took i and q for one each. */
+    public static void checkNormalisationOutput(final boolean outputComplex, final Band... sourceBands) {
+        for (Band band : sourceBands) {
+            final Unit.UnitType unit = Unit.getUnitType(band);
+            if (outputComplex && (unit == Unit.UnitType.REAL || unit == Unit.UnitType.IMAGINARY)) {
+                throw new OperatorException("Radiometric normalisation is not available with complex output. Calibrate the"
+                        + " product first, with complex output, and switch the normalisation off");
+            }
+        }
+    }
+
     //================================== Create Sigma0, Gamma0 and Beta0 virtual bands ====================================
 
     /**
      * Create Sigma0 image as a virtual band using incidence angle from ellipsoid.
      */
     public static void createSigmaNoughtVirtualBand(final Product targetProduct, final String incidenceAngleForSigma0) {
+        createSigmaNoughtVirtualBand(targetProduct, incidenceAngleForSigma0, null);
+    }
+
+    /**
+     * @param normalised the bands to convert, sigma0 on the projected local incidence angle; null for every Sigma0
+     *                   band. A calibrated source band copied as it is beside them is a Sigma0 band too, but on the
+     *                   ellipsoid's angle.
+     */
+    public static void createSigmaNoughtVirtualBand(final Product targetProduct, final String incidenceAngleForSigma0,
+                                                    final Collection<String> normalised) {
 
         if (incidenceAngleForSigma0.contains(SARGeocoding.USE_PROJECTED_INCIDENCE_ANGLE_FROM_DEM)) {
             return;
@@ -62,7 +100,7 @@ public class CalibrationFactory {
         for (Band trgBand : bands) {
 
             final String trgBandName = trgBand.getName();
-            if (trgBand instanceof VirtualBand || !trgBandName.contains("Sigma0")) {
+            if (!isNormalised(trgBand, normalised)) {
                 continue;
             }
 
@@ -93,7 +131,7 @@ public class CalibrationFactory {
                 description = "Sigma0 image created using local incidence angle from DEM";
             }
 
-            final VirtualBand band = new VirtualBand(sigmaNoughtVirtualBandName,
+            final VirtualBand band = new VirtualBand(uniqueName(targetProduct, sigmaNoughtVirtualBandName),
                     ProductData.TYPE_FLOAT32,
                     trgBand.getRasterWidth(),
                     trgBand.getRasterHeight(),
@@ -105,16 +143,36 @@ public class CalibrationFactory {
         }
     }
 
+    private static boolean isNormalised(final Band band, final Collection<String> normalised) {
+        return !(band instanceof VirtualBand) && band.getName().contains("Sigma0")
+                && (normalised == null || normalised.contains(band.getName()));
+    }
+
+    /** Numbered when taken, as the real bands are: Sigma0_VV and Sigma0_VV2 both asked for one Gamma0_VV. */
+    private static String uniqueName(final Product product, final String name) {
+        String unique = name;
+        for (int n = 2; product.containsBand(unique); n++) {
+            unique = name + n;
+        }
+        return unique;
+    }
+
     /**
      * Create Gamma0 image as a virtual band.
      */
     public static void createGammaNoughtVirtualBand(Product targetProduct, String incidenceAngleForGamma0) {
+        createGammaNoughtVirtualBand(targetProduct, incidenceAngleForGamma0, null);
+    }
+
+    /** @param normalised as in {@link #createSigmaNoughtVirtualBand(Product, String, Collection)} */
+    public static void createGammaNoughtVirtualBand(final Product targetProduct, final String incidenceAngleForGamma0,
+                                                    final Collection<String> normalised) {
 
         final Band[] bands = targetProduct.getBands();
         for (Band trgBand : bands) {
 
             final String trgBandName = trgBand.getName();
-            if (trgBand instanceof VirtualBand || !trgBandName.contains("Sigma0")) {
+            if (!isNormalised(trgBand, normalised)) {
                 continue;
             }
 
@@ -157,7 +215,7 @@ public class CalibrationFactory {
                 gammaNoughtVirtualBandName = "Gamma0" + gammaNoughtVirtualBandName;
             }
 
-            final VirtualBand band = new VirtualBand(gammaNoughtVirtualBandName,
+            final VirtualBand band = new VirtualBand(uniqueName(targetProduct, gammaNoughtVirtualBandName),
                     ProductData.TYPE_FLOAT32,
                     trgBand.getRasterWidth(),
                                                      trgBand.getRasterHeight(),
@@ -173,12 +231,17 @@ public class CalibrationFactory {
      * Create Beta0 image as a virtual band.
      */
     public static void createBetaNoughtVirtualBand(final Product targetProduct) {
+        createBetaNoughtVirtualBand(targetProduct, null);
+    }
+
+    /** @param normalised as in {@link #createSigmaNoughtVirtualBand(Product, String, Collection)} */
+    public static void createBetaNoughtVirtualBand(final Product targetProduct, final Collection<String> normalised) {
 
         final Band[] bands = targetProduct.getBands();
         for (Band trgBand : bands) {
 
             final String trgBandName = trgBand.getName();
-            if (trgBand instanceof VirtualBand || !trgBandName.contains("Sigma0")) {
+            if (!isNormalised(trgBand, normalised)) {
                 continue;
             }
 
@@ -187,7 +250,7 @@ public class CalibrationFactory {
                     ':' + trgBandName + " / sin(projectedLocalIncidenceAngle * PI/180.0)";
 
             String betaNoughtVirtualBandName = trgBandName.replace("Sigma0", "Beta0");
-            final VirtualBand band = new VirtualBand(betaNoughtVirtualBandName,
+            final VirtualBand band = new VirtualBand(uniqueName(targetProduct, betaNoughtVirtualBandName),
                     ProductData.TYPE_FLOAT32,
                     trgBand.getRasterWidth(),
                     trgBand.getRasterHeight(),

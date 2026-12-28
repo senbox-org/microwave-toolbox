@@ -15,7 +15,7 @@
  */
 package eu.esa.sar.orbits.gpf;
 
-import com.bc.ceres.core.ProgressMonitor;
+import eu.esa.sar.cloud.opendata.MaapBiomassOrbitAccess;
 import eu.esa.sar.orbits.io.OrbitFile;
 import eu.esa.sar.orbits.io.biomass.BiomassPODOrbitFile;
 import eu.esa.sar.orbits.io.delft.DelftOrbitFile;
@@ -46,6 +46,8 @@ import org.jlinda.core.Point;
 import org.jlinda.core.SLCImage;
 
 import java.io.File;
+import java.util.function.BiFunction;
+import java.util.function.BooleanSupplier;
 
 /**
  * This operator applies orbit file to a given product.
@@ -97,7 +99,9 @@ public final class ApplyOrbitFileOp extends Operator {
             defaultValue = SentinelPODOrbitFile.PRECISE + " (Auto Download)", label = "Orbit State Vectors")
     private String orbitType = null;
 
-    @Parameter(label = "Polynomial Degree", defaultValue = "3")
+    @Parameter(label = "Polynomial Degree", defaultValue = "3",
+            description = "Polynomial degree for Kompsat-5 and BIOMASS orbit interpolation. Sentinel-1 orbits"
+                    + " are interpolated with an 8-point Lagrange polynomial and do not use it.")
     private int polyDegree = 3;
 
     @Parameter(label = "Do not fail if new orbit file is not found", defaultValue = "false")
@@ -111,6 +115,10 @@ public final class ApplyOrbitFileOp extends Operator {
     private boolean isSLC;
     private OrbitFile orbitProvider = null;
     private boolean productUpdated = false;
+
+    // replaceable in tests, which must not depend on the user's token, cache or the network
+    BooleanSupplier maapConfigured = BiomassPODOrbitFile::isMaapConfigured;
+    BiFunction<MetadataElement, Integer, OrbitFile> biomassOrbits = BiomassPODOrbitFile::new;
 
     private static final String PRODUCT_SUFFIX = "_Orb";
 
@@ -144,17 +152,25 @@ public final class ApplyOrbitFileOp extends Operator {
             getSourceMetadata();
 
             // BIOMASS orbits ship inside the L1 annotation and are populated into
-            // AbstractMetadata.orbit_state_vectors by BiomassProductDirectory at read time.
-            // There is no external precise/restituted ephemeris service for BIOMASS yet
-            // (when one becomes available, route it through BiomassPODOrbitFile below).
-            // Until then, running ApplyOrbitFileOp on a BIOMASS product is a no-op:
-            // pass the source through unchanged.
+            // AbstractMetadata.orbit_state_vectors by BiomassProductDirectory at read time. The
+            // precise orbit (AUX_ORB) is fetched from ESA MAAP only when explicitly selected and an
+            // ESA MAAP offline token is configured; otherwise the annotation orbit is kept and the
+            // source passes through unchanged.
             if (mission.equals("BIOMASS")) {
-                SystemUtils.LOG.info("BIOMASS orbits are sourced from the product annotation by the reader; "
-                        + "ApplyOrbitFileOp has nothing to apply. Passing source through.");
-                createTargetProduct();
-                productUpdated = true;
-                return;
+                final boolean preciseSelected = orbitType != null && orbitType.startsWith(BiomassPODOrbitFile.PRECISE);
+                if (!preciseSelected || !maapConfigured.getAsBoolean()) {
+                    if (preciseSelected) {
+                        SystemUtils.LOG.warning(BiomassPODOrbitFile.PRECISE + " selected but no ESA MAAP offline "
+                                + "token is configured (" + MaapBiomassOrbitAccess.OFFLINE_TOKEN_PROPERTY
+                                + " in snap.properties); keeping the orbit from the product annotation");
+                    } else {
+                        SystemUtils.LOG.info("BIOMASS: keeping the orbit from the product annotation. Select '"
+                                + BiomassPODOrbitFile.PRECISE + " (Auto Download)' to apply the precise orbit from ESA MAAP.");
+                    }
+                    createTargetProduct();
+                    productUpdated = true;
+                    return;
+                }
             }
 
             if (orbitType == null) {
@@ -187,6 +203,8 @@ public final class ApplyOrbitFileOp extends Operator {
                 if (!orbitType.startsWith(K5OrbitFile.PRECISE)) {
                     orbitType = K5OrbitFile.PRECISE;
                 }
+            } else if (mission.equals("BIOMASS")) {
+                // only reached with BiomassPODOrbitFile.PRECISE selected, see above
             } else {
                 throw new OperatorException(orbitType + " is not suitable for a " + mission + " product");
             }
@@ -202,42 +220,35 @@ public final class ApplyOrbitFileOp extends Operator {
             } else if (orbitType.contains("Kompsat5")) {
                 orbitProvider = new K5OrbitFile(absRoot, polyDegree);
             } else if (orbitType.startsWith(BiomassPODOrbitFile.PRECISE)) {
-                orbitProvider = new BiomassPODOrbitFile(absRoot, polyDegree);
+                orbitProvider = biomassOrbits.apply(absRoot, polyDegree);
             }
 
             createTargetProduct();
+
+            // The orbit must be applied here, not in doExecute(): GPF initializes every node of a
+            // graph before executing any of them, so a downstream operator (Subset, Calibration,
+            // TOPSAR-Split, ...) copies this product's metadata and tie-point grids during its own
+            // initialize(). Anything updated later in doExecute() never reaches it.
+            applyOrbits();
 
         } catch (Throwable e) {
             OperatorUtils.catchOperatorException(getId(), e);
         }
     }
 
-    /**
-     * Called by the GPF framework after {@link #initialize()} and before any {@link #computeTile} call.
-     * Network I/O (orbit-file download) is deferred to this method so that the UI parameter dialog
-     * and Graph Builder validation do not block on network access.
-     */
-    @Override
-    public void doExecute(final ProgressMonitor pm) throws OperatorException {
+    private void applyOrbits() throws Exception {
+        if (productUpdated) {
+            return;
+        }
         try {
-            pm.beginTask("Downloading orbit file", 1);
-            if (!productUpdated) {
-                try {
-                    updateOrbits();
-                } catch (Exception e) {
-                    if (continueOnFail != null && continueOnFail) {
-                        SystemUtils.LOG.warning("ApplyOrbit ignoring error and continuing: " + e.toString());
-                        productUpdated = true;
-                    } else {
-                        throw e;
-                    }
-                }
+            updateOrbits();
+        } catch (Exception e) {
+            if (continueOnFail != null && continueOnFail) {
+                SystemUtils.LOG.warning("ApplyOrbit ignoring error and continuing: " + e.toString());
+                productUpdated = true;
+            } else {
+                throw e;
             }
-            pm.worked(1);
-        } catch (Throwable e) {
-            OperatorUtils.catchOperatorException(getId(), e);
-        } finally {
-            pm.done();
         }
     }
 
@@ -375,8 +386,8 @@ public final class ApplyOrbitFileOp extends Operator {
 
         TiePointGrid latitude = OperatorUtils.getLatitude(sourceProduct);
         TiePointGrid longitude = OperatorUtils.getLongitude(sourceProduct);
-        int targetTiePointGridHeight = latitude.getGridWidth();
-        int targetTiePointGridWidth = latitude.getGridHeight();
+        final int targetTiePointGridWidth = latitude.getGridWidth();
+        final int targetTiePointGridHeight = latitude.getGridHeight();
 
         final float[] targetLatTiePoints = new float[targetTiePointGridHeight * targetTiePointGridWidth];
         final float[] targetLonTiePoints = new float[targetTiePointGridHeight * targetTiePointGridWidth];

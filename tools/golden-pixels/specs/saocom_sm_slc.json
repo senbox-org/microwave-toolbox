@@ -1,0 +1,9 @@
+{
+  "description": "SAOCOM-1A Stripmap SLC single-pol VV 20190131 (delivery zip, image deflated in the zip). Per Data/slc-...-vv.xml RasterInfo: HeaderOffsetBytes 426730 (GeoTIFF header), RowPrefixBytes 0, LITTLEENDIAN FLOAT_COMPLEX, 22657 lines x 8091 samples; header + lines x samples x 8 = member size exactly. Read raw from the zip member; reader does not flip SLC rasters.",
+  "tolerance": 0, "relativeTolerance": 0,
+  "points": {"count": 24, "seed": 17, "avoidZero": "i_VV"},
+  "bands": {
+    "i_VV": {"source": "raw", "file": "SAOCOM/Stripmap/SLC/SinglePol/33481-EOL1ASARSAO1A339416/S1A_OPER_SAR_EOSSP__CORE_L1A_OLF_20191128T125338.zip", "member": "Data/slc-acqId0000007388-a-sm4-0000000000-s4dp-vv", "dtype": "<f4", "headerBytes": 426730, "recordBytes": 64728, "prefixBytes": 0, "samplesPerPixel": 2, "sample": 0, "width": 8091, "height": 22657},
+    "q_VV": {"source": "raw", "file": "SAOCOM/Stripmap/SLC/SinglePol/33481-EOL1ASARSAO1A339416/S1A_OPER_SAR_EOSSP__CORE_L1A_OLF_20191128T125338.zip", "member": "Data/slc-acqId0000007388-a-sm4-0000000000-s4dp-vv", "dtype": "<f4", "headerBytes": 426730, "recordBytes": 64728, "prefixBytes": 0, "samplesPerPixel": 2, "sample": 1, "width": 8091, "height": 22657}
+  }
+}

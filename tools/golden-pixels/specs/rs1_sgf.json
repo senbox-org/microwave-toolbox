@@ -1,0 +1,8 @@
+{
+  "description": "RADARSAT-1 S7 SGF 20121103 HH, CEOS .sard. Image file descriptor record 16252 B, then 9322 records of 18230 B = 12-byte record header + 180-byte prefix + 9019 pixels x UNSIGNED INTEGER*2 big-endian; 16252 + 9322 x 18230 = file size exactly. The reader reads lines in file order (no flip).",
+  "tolerance": 0, "relativeTolerance": 0,
+  "points": {"count": 24, "seed": 23, "avoidZero": "Amplitude_HH"},
+  "bands": {
+    "Amplitude_HH": {"source": "raw", "file": "RS1/RS1_m0700850_S7_20121103_232202_HH_SGF/RS1_m0700850_S7_20121103_232202_HH_SGF.sard", "dtype": ">u2", "headerBytes": 16252, "recordBytes": 18230, "prefixBytes": 192, "width": 9019, "height": 9322}
+  }
+}

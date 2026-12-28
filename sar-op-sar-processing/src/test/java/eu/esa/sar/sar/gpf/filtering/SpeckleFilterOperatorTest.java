@@ -69,6 +69,42 @@ public class SpeckleFilterOperatorTest extends ProcessorTest {
     private static final String[] productTypeExemptions = {"_BP", "XCA", "WVW", "WVI", "WVS", "WSS", "DOR_VOR_AX","OCN", "ETAD"};
     private static final String[] exceptionExemptions = {"first be deburst","has no bands"};
 
+    /** C12 of a covariance matrix is no i/q pair: every filter failed with a NullPointerException. */
+    @Test
+    @STTM("SNAP-4412")
+    public void aMatrixElementIsRefusedAndItsIntensitiesAreFiltered() throws Exception {
+        final Product source = createTestProduct(4, 4);
+        final String intensity = source.getBandAt(0).getName();
+        for (String part : new String[]{"real", "imag"}) {
+            final Band band = source.addBand("C12_" + part, "1.0", org.esa.snap.core.datamodel.ProductData.TYPE_FLOAT32);
+            band.setUnit(part.equals("real") ? "real" : "imaginary");
+        }
+        final Product matrix = new Product("m", "MLC", 4, 4);
+        org.esa.snap.core.util.ProductUtils.copyMetadata(source, matrix);
+        for (Band band : source.getBands()) {
+            final Band copy = new Band(band.getName(), band.getDataType(), 4, 4);
+            copy.setUnit(band.getUnit());
+            copy.setSourceImage(band.getSourceImage());
+            matrix.addBand(copy);
+        }
+        org.esa.snap.engine_utilities.datamodel.AbstractMetadata.getAbstractedMetadata(matrix)
+                .setAttributeInt(org.esa.snap.engine_utilities.datamodel.AbstractMetadata.polsarData, 1);
+        for (boolean all : new boolean[]{true, false}) {
+            final SpeckleFilterOp op = (SpeckleFilterOp) spi.createOperator();
+            op.setSourceProduct(matrix);
+            op.SetFilter("Mean");
+            if (!all) {
+                op.setParameter("sourceBandNames", new String[]{intensity});
+            }
+            try {
+                assertEquals(1, op.getTargetProduct().getNumBands());
+                assertEquals("only the intensity", false, all);
+            } catch (org.esa.snap.core.gpf.OperatorException e) {
+                assertEquals(e.getMessage(), true, all && e.getMessage().contains("Polarimetric Speckle Filter"));
+            }
+        }
+    }
+
     /**
      * Tests Mean speckle filter with a 4-by-4 test product.
      *

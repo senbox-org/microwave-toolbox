@@ -58,7 +58,7 @@ public class TerrainFlatteningOpUI extends BaseOperatorUI {
     private final JLabel externalDEMFileLabel = new JLabel("External DEM:");
     private final JLabel externalDEMNoDataValueLabel = new JLabel("DEM No Data Value:");
     private Double extNoDataValue = 0.0;
-    private Boolean externalDEMApplyEGM = false;
+    private Boolean externalDEMApplyEGM = true;
     private Boolean outputSimulatedImage = false;
     private Boolean outputSigma0 = false;
     private Boolean nodataValueAtSea = true;
@@ -151,6 +151,11 @@ public class TerrainFlatteningOpUI extends BaseOperatorUI {
             }
         }
 
+        // the value from the graph or the operator default, not just this dialog's field
+        final Boolean applyEgm = (Boolean) paramMap.get("externalDEMApplyEGM");
+        if (applyEgm != null) {
+            externalDEMApplyEGM = applyEgm;
+        }
         externalDEMApplyEGMCheckBox.setSelected(externalDEMApplyEGM);
         outputSimulatedImageCheckBox.setSelected(outputSimulatedImage);
         outputSigma0CheckBox.setSelected(outputSigma0);

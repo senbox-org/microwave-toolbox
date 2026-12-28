@@ -35,7 +35,7 @@ import org.esa.snap.core.gpf.annotations.TargetProduct;
 import org.esa.snap.core.util.ProductUtils;
 import org.esa.snap.core.util.SystemUtils;
 import org.esa.snap.dem.dataio.DEMFactory;
-import org.esa.snap.dem.dataio.EarthGravitationalModel96;
+import org.esa.snap.dem.dataio.GeoidModel;
 import org.esa.snap.dem.dataio.FileElevationModel;
 import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import org.esa.snap.engine_utilities.datamodel.OrbitStateVector;
@@ -48,6 +48,7 @@ import org.esa.snap.engine_utilities.gpf.ReaderUtils;
 import org.esa.snap.engine_utilities.gpf.StackUtils;
 import org.esa.snap.engine_utilities.gpf.TileIndex;
 import org.jlinda.core.delaunay.TriangleInterpolator;
+import org.jlinda.core.geom.DemReadException;
 
 import java.awt.*;
 import java.io.File;
@@ -180,6 +181,7 @@ public final class DEMAssistedCoregistrationOp extends Operator {
             noDataValue = referenceProduct.getBandAt(0).getNoDataValue();
 
         } catch (Throwable e) {
+            DemReadException.rethrow(e);
             OperatorUtils.catchOperatorException(getId(), e);
         }
     }
@@ -456,6 +458,7 @@ public final class DEMAssistedCoregistrationOp extends Operator {
                 performInterpolation(tx0, ty0, tw, th, sourceRectangle, targetTileMap, secondaryPixPos, secondaryMetadata);
             }
         } catch (Throwable e) {
+            DemReadException.rethrow(e);
             OperatorUtils.catchOperatorException(getId(), e);
         } finally {
             pm.done();
@@ -479,8 +482,11 @@ public final class DEMAssistedCoregistrationOp extends Operator {
                 dem = DEMFactory.createElevationModel(demName, demResamplingMethod);
                 demNoDataValue = dem.getDescriptor().getNoDataValue();
             }
-        } catch (Throwable t) {
-            t.printStackTrace();
+        } catch (Exception e) {
+            DemReadException.rethrow(e);
+            // do not flag the DEM as available: the tiles would be computed without it
+            throw new DemReadException("Unable to load elevation model '" +
+                    (externalDEMFile != null ? externalDEMFile.getPath() : demName) + "': " + e.getMessage(), e);
         }
         isElevationModelAvailable = true;
     }
@@ -509,7 +515,8 @@ public final class DEMAssistedCoregistrationOp extends Operator {
             final int lonMinIdx = (int)Math.floor(upperLeft.getX());
             final int lonMaxIdx = (int)Math.ceil(lowerRight.getX());
 
-            final EarthGravitationalModel96 egm = EarthGravitationalModel96.instance();
+            final GeoidModel egm = DEMFactory.getGeoidModel(dem);   // EGM2008 for the Copernicus DEM
+            final double[][] egmWorkspace = new double[4][4];   // reused for every sea pixel
 
             // Loop through all DEM points bounded by the indices computed above. For each point,
             // get its lat/lon and its azimuth/range indices in target image;
@@ -562,7 +569,7 @@ public final class DEMAssistedCoregistrationOp extends Operator {
                     Double alt = dem.getElevation(gp);
 
                     if (alt.equals(demNoDataValue)) { // get corrected elevation for 0
-                        alt = (double)egm.getEGM(gp.lat, gp.lon);
+                        alt = (double)egm.getEGM(gp.lat, gp.lon, egmWorkspace);
                     }
 
                     GeoUtils.geo2xyzWGS84(gp.lat, gp.lon, alt, posData.earthPoint);
@@ -653,6 +660,7 @@ public final class DEMAssistedCoregistrationOp extends Operator {
             return secondaryPixelPos;
 
         } catch (Throwable e) {
+            DemReadException.rethrow(e);
             OperatorUtils.catchOperatorException("computeSecondaryPixPos", e);
         }
 

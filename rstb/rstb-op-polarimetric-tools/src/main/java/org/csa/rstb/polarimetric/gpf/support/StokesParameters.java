@@ -15,8 +15,6 @@
  */
 package org.csa.rstb.polarimetric.gpf.support;
 
-import org.apache.commons.math3.util.FastMath;
-
 public class StokesParameters {
 
     public double DegreeOfPolarization;
@@ -64,7 +62,7 @@ public class StokesParameters {
             parameters.PhasePhi = Math.atan2(g[2], g[1]);
         }
 
-        parameters.DegreeOfEllipticity = FastMath.tan(0.5 * FastMath.asin(parameters.DegreeOfCircularity));
+        parameters.DegreeOfEllipticity = Math.tan(0.5 * Math.asin(parameters.DegreeOfCircularity));
         parameters.linearPolarizationRatio = (g[0] - g[1]) / (g[0] + g[1]);
 
         return parameters;

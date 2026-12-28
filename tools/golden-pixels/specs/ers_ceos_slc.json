@@ -1,0 +1,9 @@
+{
+  "description": "ERS-1 SLCI VMP CEOS (I-PAF) 19950801 orbit 21159, DAT_01.001. CEOS SAR image file (ESA CEOS spec ER-IS-EPO-GS-5902): descriptor record 19612 B, then 26462 data records of 19612 B = 12-byte record header + 0 prefix + 4900 pixels x CI*4 (I, Q int16 big-endian). Lines in time order, pixels near to far: no flips.",
+  "tolerance": 0, "relativeTolerance": 0,
+  "points": {"count": 24, "seed": 13, "avoidZero": "i"},
+  "bands": {
+    "i": {"source": "raw", "file": "ERS/ERS_Tandem_Etna/ERS1_SLCI_VMP_CEOS_01081995_orbit_21159_frame_0747_IPAF/SCENE1/DAT_01.001", "dtype": ">i2", "headerBytes": 19612, "recordBytes": 19612, "prefixBytes": 12, "samplesPerPixel": 2, "sample": 0, "width": 4900, "height": 26462},
+    "q": {"source": "raw", "file": "ERS/ERS_Tandem_Etna/ERS1_SLCI_VMP_CEOS_01081995_orbit_21159_frame_0747_IPAF/SCENE1/DAT_01.001", "dtype": ">i2", "headerBytes": 19612, "recordBytes": 19612, "prefixBytes": 12, "samplesPerPixel": 2, "sample": 1, "width": 4900, "height": 26462}
+  }
+}

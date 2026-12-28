@@ -46,7 +46,7 @@ public class TestRadarsat2OpenAll extends ReaderTest {
     public void setUp() {
         // If any of the file does not exist: the test will be ignored
         for (File file : rootPathsRadarsat2) {
-            assumeTrue(file + " not found", file.exists());
+            assumeTrue(file + " not found", TestData.checkAvailable(file));
         }
 
         expectedSLC.isSAR = true;
@@ -60,7 +60,9 @@ public class TestRadarsat2OpenAll extends ReaderTest {
 
     @Test
     public void testOpenAll() throws Exception {
-        TestProcessor testProcessor = SARTests.createTestProcessor();
+        // every RS2 product, not the first test.maxProductsPerRootFolder (default 5) of them
+        final TestProcessor testProcessor = new TestProcessor(SARTests.subsetX, SARTests.subsetY,
+                SARTests.subsetWidth, SARTests.subsetHeight, 0, true, SARTests.canTestProcessingOnAllProducts);
         testProcessor.recurseReadFolder(this, rootPathsRadarsat2, readerPlugIn, reader, null, null);
     }
 }

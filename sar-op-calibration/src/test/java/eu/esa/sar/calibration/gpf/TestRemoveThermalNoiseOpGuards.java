@@ -61,6 +61,18 @@ public class TestRemoveThermalNoiseOpGuards {
     }
 
     @Test
+    @com.bc.ceres.annotation.STTM("SNAP-4412")
+    public void rejectsSubsampledProduct() throws Exception {
+        final Product src = createTOPSSLCProduct(10, 148);
+        final MetadataElement history = new MetadataElement(Product.HISTORY_ROOT_NAME);
+        final MetadataElement info = new MetadataElement("SubsetInfo");
+        info.setAttributeInt("SubSampling.x", 4);
+        history.addElement(info);
+        src.getMetadataRoot().addElement(history);
+        expectFailure(src, "subsampling");
+    }
+
+    @Test
     public void rejectsDeburstedTopsSlc() throws Exception {
         final Product src = createTOPSSLCProduct(10, 148);
         for (MetadataElement annotation : AbstractMetadata.getOriginalProductMetadata(src)

@@ -16,8 +16,9 @@
 package eu.esa.sar.sar.gpf.geometric;
 
 import com.bc.ceres.core.ProgressMonitor;
-import org.apache.commons.math3.util.FastMath;
 import eu.esa.sar.calibration.gpf.CalibrationOp;
+import eu.esa.sar.commons.SARGeometryValidator;
+import eu.esa.sar.commons.S1BistaticCorrection;
 import eu.esa.sar.commons.OrbitStateVectors;
 import eu.esa.sar.commons.SARGeocoding;
 import eu.esa.sar.commons.SARUtils;
@@ -37,7 +38,7 @@ import org.esa.snap.core.gpf.annotations.TargetProduct;
 import org.esa.snap.core.util.ProductUtils;
 import org.esa.snap.core.util.SystemUtils;
 import org.esa.snap.dem.dataio.DEMFactory;
-import org.esa.snap.dem.dataio.EarthGravitationalModel96;
+import org.esa.snap.dem.dataio.GeoidModel;
 import org.esa.snap.dem.dataio.FileElevationModel;
 import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import org.esa.snap.engine_utilities.datamodel.OrbitStateVector;
@@ -47,6 +48,7 @@ import org.esa.snap.engine_utilities.eo.Constants;
 import org.esa.snap.engine_utilities.eo.GeoUtils;
 import org.esa.snap.engine_utilities.gpf.*;
 import org.esa.snap.engine_utilities.util.Maths;
+import org.jlinda.core.geom.DemReadException;
 
 import java.awt.*;
 import java.io.File;
@@ -100,8 +102,8 @@ public final class TerrainFlatteningOp extends Operator {
     @Parameter(label = "DEM No Data Value", defaultValue = "0")
     private double externalDEMNoDataValue = 0;
 
-    @Parameter(label = "External DEM Apply EGM", defaultValue = "false")
-    private Boolean externalDEMApplyEGM = false;
+    @Parameter(label = "External DEM Apply EGM", defaultValue = "true")
+    private Boolean externalDEMApplyEGM = true;
 
     @Parameter(defaultValue = "false", label = "Output Simulated Image")
     private Boolean outputSimulatedImage = false;
@@ -158,7 +160,7 @@ public final class TerrainFlatteningOp extends Operator {
     private boolean nearRangeOnLeft = true;
     private boolean orbitOnWest = true;
     private boolean skipBistaticCorrection = false;
-    private double bistaticCorrectionRefRange = 0.0;
+    private S1BistaticCorrection bistaticResidual = null; // Sentinel-1 bistatic azimuth residual; null = none
 
     private boolean detectShadow = true;
     private double threshold = 0.05;
@@ -193,6 +195,14 @@ public final class TerrainFlatteningOp extends Operator {
             final InputProductValidator validator = new InputProductValidator(sourceProduct);
             validator.checkIfSARProduct();
             validator.checkIfMapProjected(false);
+            SARGeometryValidator.checkIfTerrainCorrected(sourceProduct, OperatorSpi.getOperatorAlias(getClass()));
+
+            if ("PFA".equals(AbstractMetadata.getAbstractedMetadata(sourceProduct)
+                    .getAttributeString(AbstractMetadata.algorithm, ""))) {
+                throw new OperatorException("Source is a PFA-focused product (e.g. Umbra SICD). " +
+                        "Run the Inverse-PFA Reformat operator first to obtain a zero-Doppler SLC, " +
+                        "then re-run Terrain Flattening.");
+            }
 
             PolBandUtils.MATRIX sourceProductType = PolBandUtils.getSourceProductType(sourceProduct);
             if (sourceProductType.equals(PolBandUtils.MATRIX.T3) || sourceProductType.equals(PolBandUtils.MATRIX.C3)
@@ -214,7 +224,7 @@ public final class TerrainFlatteningOp extends Operator {
             }
 
             if (externalDEMApplyEGM == null) {
-                externalDEMApplyEGM = false;
+                externalDEMApplyEGM = true;
             }
 
             selectedResampling = ResamplingFactory.createResampling(demResamplingMethod);
@@ -249,6 +259,7 @@ public final class TerrainFlatteningOp extends Operator {
             aBeta = azimuthSpacing * rangeSpacing;
 
         } catch (Throwable e) {
+            DemReadException.rethrow(e);
             OperatorUtils.catchOperatorException(getId(), e);
         }
     }
@@ -319,10 +330,11 @@ public final class TerrainFlatteningOp extends Operator {
 
         final String mission = RangeDopplerGeocodingOp.getMissionType(absRoot);
 
-        // Bistatic residual correction applies only to Sentinel-1 (Section 4.7.3 of UZH-S1-GC-AD v1.12).
-        // Other missions apply a full per-sample correction, so no residual is needed.
-        if (skipBistaticCorrection && mission != null && mission.startsWith("SENTINEL-1")) {
-            bistaticCorrectionRefRange = nearEdgeSlantRange;
+        // Sentinel-1 bistatic residual, see RangeDopplerGeocodingOp.getMetadata. Other missions apply a
+        // full per-sample correction, so no residual is needed.
+        if (skipBistaticCorrection) {
+            bistaticResidual = S1BistaticCorrection.createForGeocoding(absRoot,
+                    AbstractMetadata.getOriginalProductMetadata(sourceProduct), mission, "Terrain-Flattening");
         }
         final String pass = absRoot.getAttributeString(AbstractMetadata.PASS);
         if ((mission.equals("RS2") || mission.equals("RCM")) && pass.contains("DESCENDING")) {
@@ -537,6 +549,7 @@ public final class TerrainFlatteningOp extends Operator {
             }
 
         } catch (Throwable e) {
+            DemReadException.rethrow(e);
             OperatorUtils.catchOperatorException(getId(), e);
         }
     }
@@ -589,7 +602,8 @@ public final class TerrainFlatteningOp extends Operator {
             final int rows = (int) Math.round((latMax - latMin) / demResolution);
             final int cols = (int) Math.round((lonMax - lonMin) / demResolution);
 
-            final EarthGravitationalModel96 egm = EarthGravitationalModel96.instance();
+            final GeoidModel egm = DEMFactory.getGeoidModel(dem);   // EGM2008 for the Copernicus DEM
+            final double[][] egmWorkspace = new double[4][4];   // reused for every sea pixel
             final double[][] height = new double[rows][cols];
             // Reuse one GeoPos across rows*cols iterations instead of allocating per-pixel.
             // BaseElevationModel.getElevation mutates geoPos.lon (wraps > 180), so setLocation
@@ -602,7 +616,7 @@ public final class TerrainFlatteningOp extends Operator {
                     geoPos.setLocation(lat, lon);
                     double alt = dem.getElevation(geoPos);
                     if ((Double.isNaN(alt) || alt == demNoDataValue) && !nodataValueAtSea) { // get corrected elevation for 0
-                        alt = egm.getEGM(lat, lon);
+                        alt = egm.getEGM(lat, lon, egmWorkspace);
                     }
                     height[i][j] = alt;
                 }
@@ -705,6 +719,7 @@ public final class TerrainFlatteningOp extends Operator {
             }
 
         } catch (Throwable e) {
+            DemReadException.rethrow(e);
             OperatorUtils.catchOperatorException(getId(), e);
         }
         return true;
@@ -774,8 +789,8 @@ public final class TerrainFlatteningOp extends Operator {
             correctedTime += data.slantRange / Constants.lightSpeedInMetersPerDay;
             data.slantRange = SARGeocoding.computeSlantRangeFast(orbit, firstLineUTC, lineTimeInterval,
                     correctedTime, data.earthPoint, data.sensorPos);
-        } else if (bistaticCorrectionRefRange > 0.0) {
-            correctedTime += (data.slantRange - bistaticCorrectionRefRange) / Constants.lightSpeedInMetersPerDay;
+        } else if (bistaticResidual != null) {
+            correctedTime += bistaticResidual.getAzimuthTimeOffsetDays(data.slantRange);
             data.slantRange = SARGeocoding.computeSlantRangeFast(orbit, firstLineUTC, lineTimeInterval,
                     correctedTime, data.earthPoint, data.sensorPos);
         }
@@ -827,8 +842,8 @@ public final class TerrainFlatteningOp extends Operator {
             zeroDopplerTime += slantRange / Constants.lightSpeedInMetersPerDay;
             slantRange = SARGeocoding.computeSlantRangeFast(orbit, firstLineUTC, lineTimeInterval,
                     zeroDopplerTime, earthPoint, sensorPos);
-        } else if (bistaticCorrectionRefRange > 0.0) {
-            zeroDopplerTime += (slantRange - bistaticCorrectionRefRange) / Constants.lightSpeedInMetersPerDay;
+        } else if (bistaticResidual != null) {
+            zeroDopplerTime += bistaticResidual.getAzimuthTimeOffsetDays(slantRange);
             slantRange = SARGeocoding.computeSlantRangeFast(orbit, firstLineUTC, lineTimeInterval,
                     zeroDopplerTime, earthPoint, sensorPos);
         }
@@ -875,7 +890,7 @@ public final class TerrainFlatteningOp extends Operator {
                     simVal /= aBeta;
                     if (isGRD) {
                         simVal /= computeSRGRRatio(x, srgrCoeff);
-//                        simVal /= FastMath.sin(incidenceAngleTPG.getPixelDouble(x, y) * Constants.DTOR);
+//                        simVal /= Math.sin(incidenceAngleTPG.getPixelDouble(x, y) * Constants.DTOR);
                     }
                     targetData.setElemDoubleAt(tgtIdx, simVal);
                 } else {
@@ -934,18 +949,19 @@ public final class TerrainFlatteningOp extends Operator {
                         simVal = simulatedImage[yy][xx];
 
                         if (simVal != noDataValue) {
-                            final double aGamma = aBeta / FastMath.tan(incidenceAngleTPG.getPixelDouble(x, y) * Constants.DTOR);
+                            final double aGamma = aBeta / Math.tan(incidenceAngleTPG.getPixelDouble(x, y) * Constants.DTOR);
                             if (simVal > threshold * aGamma) {
                                 simVal /= aBeta;
                                 if (computeSRGR) {
                                     simVal /= computeSRGRRatio(x, srgrCoeff);
-//                                    simVal /= FastMath.sin(incidenceAngleTPG.getPixelDouble(x, y) * Constants.DTOR);
+//                                    simVal /= Math.sin(incidenceAngleTPG.getPixelDouble(x, y) * Constants.DTOR);
                                 }
                                 v = sourceData.getElemDoubleAt(srcIdx);
                                 targetData.setElemDoubleAt(tgtIdx, v / simVal);
                             } else {
-                                // Foreshortening/layover region — simulated area is too small
-                                // for a reliable gamma0; write noDataValue rather than leaving
+                                // Simulated area below threshold (5%) of the flat-terrain area:
+                                // shadow or near-grazing back-slopes (layover gets MORE area).
+                                // Gamma0 is unreliable there; write noDataValue rather than leaving
                                 // the float default 0.0 that downstream would mistake for valid.
                                 targetData.setElemDoubleAt(tgtIdx, noDataValue);
                             }
@@ -956,16 +972,33 @@ public final class TerrainFlatteningOp extends Operator {
                 }
             }
         } catch (Throwable e) {
+            DemReadException.rethrow(e);
             OperatorUtils.catchOperatorException(getId(), e);
         }
     }
 
     private double computeSRGRRatio(final int x, final double[] srgrCoeff) {
+        return computeSlantToGroundRangeRatio(x, srgrCoeff, srgrConvParams[0].ground_range_origin,
+                sourceImageWidth, nearRangeOnLeft, rangeSpacing);
+    }
 
-        final double groundRange1 = x * rangeSpacing;
-        final double slantRange1 = Maths.computePolynomialValue(groundRange1, srgrCoeff);
-        final double groundRange2 = groundRange1 + rangeSpacing;
-        final double slantRange2 = Maths.computePolynomialValue(groundRange2, srgrCoeff);
+    /**
+     * dSR/dGR at image column x of a ground range product.
+     * <p>
+     * The SRGR polynomial maps absolute ground range to slant range. Column 0 of a subset sits at
+     * groundRangeOrigin, which ProductSubsetBuilder shifts by the subset offset; ignoring it evaluates the
+     * ratio at the wrong part of the swath (-0.78 dB for an S1 IW subset starting at x = 10500). Images
+     * stored far range first (RS2/RCM descending) are flipped as in getPosition: column x is near-range
+     * index width - 1 - x.
+     */
+    static double computeSlantToGroundRangeRatio(final int x, final double[] srgrCoeff,
+                                                 final double groundRangeOrigin, final int imageWidth,
+                                                 final boolean nearRangeOnLeft, final double rangeSpacing) {
+
+        final int xNear = nearRangeOnLeft ? x : imageWidth - 1 - x;
+        final double groundRange = groundRangeOrigin + xNear * rangeSpacing;
+        final double slantRange1 = Maths.computePolynomialValue(groundRange - 0.5 * rangeSpacing, srgrCoeff);
+        final double slantRange2 = Maths.computePolynomialValue(groundRange + 0.5 * rangeSpacing, srgrCoeff);
         return (slantRange2 - slantRange1) / rangeSpacing;
     }
 
@@ -1003,13 +1036,13 @@ public final class TerrainFlatteningOp extends Operator {
                         simVal = simulatedImage[yy][xx];
 
                         if (simVal != noDataValue) {
-                            final double aGamma = aBeta / FastMath.tan(incidenceAngleTPG.getPixelDouble(x, y) * Constants.DTOR);
+                            final double aGamma = aBeta / Math.tan(incidenceAngleTPG.getPixelDouble(x, y) * Constants.DTOR);
                             if (simVal > threshold * aGamma) {
                                 simVal /= aBeta;
                                 v = sourceData.getElemDoubleAt(srcIdx);
                                 targetData.setElemDoubleAt(tgtIdx, v / simVal);
                             } else {
-                                // Foreshortening/layover — write noData (see twin block above).
+                                // Area below 5% threshold (shadow / grazing back-slope) — write noData (see twin block above).
                                 targetData.setElemDoubleAt(tgtIdx, noDataValue);
                             }
                         } else {
@@ -1019,6 +1052,7 @@ public final class TerrainFlatteningOp extends Operator {
                 }
             }
         } catch (Throwable e) {
+            DemReadException.rethrow(e);
             OperatorUtils.catchOperatorException(getId(), e);
         }
     }
@@ -1042,8 +1076,11 @@ public final class TerrainFlatteningOp extends Operator {
                 dem = DEMFactory.createElevationModel(demName, demResamplingMethod);
                 demNoDataValue = dem.getDescriptor().getNoDataValue();
             }
-        } catch (Throwable t) {
-            t.printStackTrace();
+        } catch (Exception e) {
+            DemReadException.rethrow(e);
+            // do not flag the DEM as available: the tiles would be computed without it
+            throw new DemReadException("Unable to load elevation model '" +
+                    (externalDEMFile != null ? externalDEMFile.getPath() : demName) + "': " + e.getMessage(), e);
         }
         isElevationModelAvailable = true;
     }
@@ -1114,8 +1151,7 @@ public final class TerrainFlatteningOp extends Operator {
                 final PixelPos tmpEndPixelPos = new PixelPos();
                 final GeoPos tmpGeoPos = new GeoPos();
                 tmpErr2 = computeError(tmpStartPixelPos, tmpGeoPos, tmpEndPixelPos, srcGeoCoding, x0, y0);
-                if (tmpErr2 == -1) continue;
-                if (tmpErr2 < err2) {
+                if (tmpErr2 != -1 && tmpErr2 < err2) {
                     errX = tmpErrX;
                     errY = tmpErrY;
                     break;
@@ -1124,7 +1160,7 @@ public final class TerrainFlatteningOp extends Operator {
                 }
             }
 
-            if (tmpErr2 < err2) {
+            if (tmpErr2 != -1 && tmpErr2 < err2) {
                 startPixelPos.x += errX;
                 startPixelPos.y += errY;
             } else {
@@ -1155,7 +1191,7 @@ public final class TerrainFlatteningOp extends Operator {
 
         srcGeoCoding.getGeoPos(startPixelPos, geoPos);
         final double alt = dem.getElevation(geoPos);
-        if (noDataValue.equals(alt))
+        if (Double.isNaN(alt) || alt == demNoDataValue)
             return -1;
 
         if (!getPixPos(geoPos.lat, geoPos.lon, alt, endPixelPos))
@@ -1288,7 +1324,7 @@ public final class TerrainFlatteningOp extends Operator {
         final double H2 = sensorPos.x * sensorPos.x + sensorPos.y * sensorPos.y + sensorPos.z * sensorPos.z;
         final double R2 = earthPoint.x * earthPoint.x + earthPoint.y * earthPoint.y + earthPoint.z * earthPoint.z;
 
-        return FastMath.acos((slantRange * slantRange + H2 - R2) / (2 * slantRange * Math.sqrt(H2))) * Constants.RTOD;
+        return Math.acos((slantRange * slantRange + H2 - R2) / (2 * slantRange * Math.sqrt(H2))) * Constants.RTOD;
     }
 
     /**

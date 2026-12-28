@@ -223,6 +223,16 @@ public class Alos4GeoTiffProductReader extends SARReader {
         return imageFileName;
     }
 
+    /**
+     * True for ALOS-4 PALSAR-3 Level 2.1 products: Level 2.1 is orthorectified with a DEM (its summary records Pds_DEMName, e.g. AW3D30).
+     * Level 1.5 is map-projected without terrain correction and is not flagged.
+     *
+     * @param processLevel the summary.txt Lbi_ProcessLevel value, e.g. "1.5" or "2.1"
+     */
+    static boolean isTerrainCorrectedLevel(final String processLevel) {
+        return processLevel != null && processLevel.trim().equals("2.1");
+    }
+
     private String getProductType() {
         String processLevel = metadataSummary.get("Lbi_ProcessLevel");
         if (processLevel != null) {
@@ -270,6 +280,9 @@ public class Alos4GeoTiffProductReader extends SARReader {
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.MISSION, "ALOS4");
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.ACQUISITION_MODE, getAcquisitionMode());
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.SPH_DESCRIPTOR, "STANDARD GEOCODED IMAGE");
+        if (isTerrainCorrectedLevel(metadataSummary.get("Lbi_ProcessLevel"))) {
+            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.is_terrain_corrected, 1);
+        }
 
         String facility = metadataSummary.get("Lbi_ProcessFacility");
         if (facility != null) {

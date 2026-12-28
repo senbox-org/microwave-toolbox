@@ -19,7 +19,6 @@ import org.esa.snap.engine_utilities.gpf.StackUtils;
 import org.esa.snap.engine_utilities.datamodel.Unit;
 import org.esa.snap.engine_utilities.gpf.OperatorUtils;
 import org.esa.snap.engine_utilities.gpf.ReaderUtils;
-import org.jblas.ComplexDoubleMatrix;
 import org.jlinda.core.Orbit;
 import org.jlinda.core.SLCImage;
 import org.jlinda.core.filtering.PhaseFilter;
@@ -27,6 +26,7 @@ import org.jlinda.core.utils.BandUtilsDoris;
 import org.jlinda.core.utils.CplxContainer;
 import org.jlinda.core.utils.ProductContainer;
 import org.jlinda.core.utils.TileUtilsDoris;
+import org.jlinda.core.utils.complex.DComplexMatrix;
 
 import java.awt.*;
 import java.util.HashMap;
@@ -295,7 +295,7 @@ public class PhaseFilterOp extends Operator {
                 Tile tileImag = getSourceTile(product.sourceRef.imagBand, rectIn);
 
                 // put interferogram together
-                ComplexDoubleMatrix complexIfg = TileUtilsDoris.pullComplexDoubleMatrix(tileReal, tileImag);
+                DComplexMatrix complexIfg = TileUtilsDoris.pullComplexDoubleMatrix(tileReal, tileImag);
 
                 PhaseFilter phaseFilter = new PhaseFilter(method, complexIfg, blockSize, overlap, kernelArray, alpha);
                 phaseFilter.filter();

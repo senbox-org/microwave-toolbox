@@ -19,12 +19,12 @@ import org.esa.snap.engine_utilities.gpf.StackUtils;
 import org.esa.snap.engine_utilities.gpf.InputProductValidator;
 import org.esa.snap.engine_utilities.gpf.OperatorUtils;
 import org.esa.snap.engine_utilities.gpf.ReaderUtils;
-import org.jblas.ComplexDoubleMatrix;
 import org.jlinda.core.Orbit;
 import org.jlinda.core.SLCImage;
 import org.jlinda.core.Window;
 import org.jlinda.core.filtering.AzimuthFilter;
 import org.jlinda.core.utils.*;
+import org.jlinda.core.utils.complex.DComplexMatrix;
 
 import javax.media.jai.BorderExtender;
 import java.awt.*;
@@ -74,7 +74,7 @@ public class AzimuthFilterOp extends Operator {
     private static final int ORBIT_DEGREE = 3; // hardcoded
     private static final boolean CREATE_VIRTUAL_BAND = true;
 
-    private static boolean doFilterReference = true;
+    private boolean doFilterReference = true;
 
     private static final String PRODUCT_NAME = "azimuth_filter";
     private static final String PRODUCT_TAG = "azifilt";
@@ -297,11 +297,27 @@ public class AzimuthFilterOp extends Operator {
         }
     }
 
+    private static boolean isTOPSMode(final MetadataElement absRoot) {
+        if (absRoot == null) {
+            return false;
+        }
+        final String mission = absRoot.getAttributeString(AbstractMetadata.MISSION, "");
+        final String mode = absRoot.getAttributeString(AbstractMetadata.ACQUISITION_MODE, "");
+        // SAOCOM writes TOPSARNarrow / TOPSARWide
+        return (mission.startsWith("SENTINEL-1") && (mode.equals("IW") || mode.equals("EW"))) || mode.startsWith("TOPS");
+    }
+
     private void checkUserInput() throws OperatorException {
 
         final InputProductValidator validator = new InputProductValidator(sourceProduct);
         validator.checkIfCoregisteredStack();
         validator.checkIfSLC();
+        // the filter uses one Doppler centroid per image; TOPS steers the Doppler centroid within each burst
+        // band-name check misses TOPSAR-Merge output (swath tags dropped), so also check the abstracted metadata
+        if (validator.isTOPSARProduct() || isTOPSMode(AbstractMetadata.getAbstractedMetadata(sourceProduct))) {
+            throw new OperatorException("Azimuth Filtering does not support TOPS (IW/EW) products: " +
+                    "it assumes a constant Doppler centroid, which TOPS sweeps within each burst.");
+        }
 
         boolean refSecBandsFound = false;
         for (Band band : sourceProduct.getBands()) {
@@ -373,7 +389,7 @@ public class AzimuthFilterOp extends Operator {
                 // check out from source
                 Tile tileRealReference = getSourceTile(product.sourceRef.realBand, rect, border);
                 Tile tileImagReference = getSourceTile(product.sourceRef.imagBand, rect, border);
-                final ComplexDoubleMatrix dataReference = TileUtilsDoris.pullComplexDoubleMatrix(tileRealReference, tileImagReference);
+                final DComplexMatrix dataReference = TileUtilsDoris.pullComplexDoubleMatrix(tileRealReference, tileImagReference);
 
                 // construct azimuthfilter
                 final AzimuthFilter azimuthReference = new AzimuthFilter();
@@ -394,13 +410,13 @@ public class AzimuthFilterOp extends Operator {
                 azimuthReference.defineFilter();
                 azimuthReference.applyFilter();
 
-                ComplexDoubleMatrix filteredData;
+                DComplexMatrix filteredData;
                 if (rectAdjusted) {
 
                     final int offsetX = rect.width - targetRectangle.width;
                     final int offsetY = rect.height - targetRectangle.height;
 
-                    filteredData = new ComplexDoubleMatrix(targetRectangle.height, targetRectangle.width);
+                    filteredData = new DComplexMatrix(targetRectangle.height, targetRectangle.width);
 
                     LinearAlgebraUtils.setdata(filteredData,
                             new Window(0, (long) (targetRectangle.height - 1),

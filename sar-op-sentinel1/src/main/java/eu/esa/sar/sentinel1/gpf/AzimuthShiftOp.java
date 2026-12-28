@@ -17,7 +17,6 @@ package eu.esa.sar.sentinel1.gpf;
 
 import com.bc.ceres.core.ProgressMonitor;
 import edu.emory.mathcs.jtransforms.fft.DoubleFFT_1D;
-import org.apache.commons.math3.util.FastMath;
 import eu.esa.sar.commons.Sentinel1Utils;
 import org.esa.snap.core.datamodel.*;
 import org.esa.snap.core.dataop.downloadable.StatusProgressMonitor;
@@ -383,8 +382,8 @@ public class AzimuthShiftOp extends Operator {
 
                 for (int r = 0; r < h; r++) {
                     final int y = y0 + r;
-                    final double cosPhase = FastMath.cos(col2[2 * r]);
-                    final double sinPhase = FastMath.sin(col2[2 * r]);
+                    final double cosPhase = Math.cos(col2[2 * r]);
+                    final double sinPhase = Math.sin(col2[2 * r]);
                     final int idx = tgtTileI.getDataBufferIndex(x, y);
                     tgtDataI.setElemDoubleAt(idx, (float)(col1[2 * r] * cosPhase + col1[2 * r + 1] * sinPhase));
                     tgtDataQ.setElemDoubleAt(idx, (float)(-col1[2 * r] * sinPhase + col1[2 * r + 1] * cosPhase));
@@ -795,8 +794,8 @@ public class AzimuthShiftOp extends Operator {
         for (int i = 0; i < arrayLength; i++) {
             if (blockCoherence[i] > cohThreshold) {
                 final double theta = Math.atan2(diffIntImag[i], diffIntReal[i]);
-                sumReal += FastMath.cos(theta);
-                sumImag += FastMath.sin(theta);
+                sumReal += Math.cos(theta);
+                sumImag += Math.sin(theta);
             }
         }
 
@@ -846,8 +845,8 @@ public class AzimuthShiftOp extends Operator {
                 phaseK = phase * (k - signalLength);
             }
             k2 = k * 2;
-            phaseArray[k2] = FastMath.cos(phaseK);
-            phaseArray[k2 + 1] = FastMath.sin(phaseK);
+            phaseArray[k2] = Math.cos(phaseK);
+            phaseArray[k2 + 1] = Math.sin(phaseK);
         }
     }
 

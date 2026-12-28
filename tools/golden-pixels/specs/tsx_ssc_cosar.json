@@ -1,0 +1,9 @@
+{
+  "description": "TerraSAR-X SSC HS 20090212 (Uluru). COSAR single burst (TSX Level 1b Product Format Spec, TX-GS-DD-3307 §4.2): header gives range samples 10912, azimuth samples 6185, range line total bytes 43656 = (10912+2)*4; the first 4 range lines are annotation; each line starts with 2 int32 (first/last valid sample) = 8 bytes, then I,Q int16 big-endian per pixel. Lines in azimuth time order, samples near to far: no flips.",
+  "tolerance": 0, "relativeTolerance": 0,
+  "points": {"count": 24, "seed": 13, "avoidZero": "i_HH"},
+  "bands": {
+    "i_HH": {"source": "raw", "file": "TerraSAR-X/Uluru_SlidingSpotlight/TSX1_SAR__SSC______HS_S_SRA_20090212T204239_20090212T204240/IMAGEDATA/IMAGE_HH_SRA_spot_068.cos", "dtype": ">i2", "headerBytes": 174624, "recordBytes": 43656, "prefixBytes": 8, "samplesPerPixel": 2, "sample": 0, "width": 10912, "height": 6185},
+    "q_HH": {"source": "raw", "file": "TerraSAR-X/Uluru_SlidingSpotlight/TSX1_SAR__SSC______HS_S_SRA_20090212T204239_20090212T204240/IMAGEDATA/IMAGE_HH_SRA_spot_068.cos", "dtype": ">i2", "headerBytes": 174624, "recordBytes": 43656, "prefixBytes": 8, "samplesPerPixel": 2, "sample": 1, "width": 10912, "height": 6185}
+  }
+}

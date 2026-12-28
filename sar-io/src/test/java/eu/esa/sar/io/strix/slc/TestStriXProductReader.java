@@ -1,6 +1,8 @@
 
 package eu.esa.sar.io.strix.slc;
 
+
+import eu.esa.sar.commons.test.TestData;
 import eu.esa.sar.commons.test.MetadataValidator;
 import eu.esa.sar.commons.test.ProductValidator;
 import eu.esa.sar.commons.test.ReaderTest;
@@ -32,8 +34,8 @@ public class TestStriXProductReader extends ReaderTest {
     @Before
     public void setUp() {
         // If any of the file does not exist: the test will be ignored
-        assumeTrue(inputSMSLCMeta + " not found", inputSMSLCMeta.exists());
-        assumeTrue(inputSMSLCFolder + " not found", inputSMSLCFolder.exists());
+        assumeTrue(inputSMSLCMeta + " not found", TestData.checkAvailable(inputSMSLCMeta));
+        assumeTrue(inputSMSLCFolder + " not found", TestData.checkAvailable(inputSMSLCFolder));
 
         options.validateOrbitStateVectors = false;
         options.validateSRGR = false;

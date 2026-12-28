@@ -16,7 +16,6 @@
 package eu.esa.sar.insar.gpf;
 
 import com.bc.ceres.core.ProgressMonitor;
-import org.apache.commons.math3.util.FastMath;
 import eu.esa.sar.commons.SARUtils;
 import org.esa.snap.core.datamodel.*;
 import org.esa.snap.core.dataop.dem.ElevationModel;
@@ -44,6 +43,8 @@ import org.esa.snap.engine_utilities.gpf.InputProductValidator;
 import org.esa.snap.engine_utilities.gpf.OperatorUtils;
 import org.esa.snap.engine_utilities.gpf.TileIndex;
 import org.esa.snap.engine_utilities.util.Maths;
+import org.ejml.data.DMatrixRMaj;
+import org.ejml.dense.row.CommonOps_DDRM;
 import org.jlinda.core.Baseline;
 import org.jlinda.core.Orbit;
 import org.jlinda.core.SLCImage;
@@ -51,7 +52,6 @@ import org.jlinda.core.Window;
 import org.jlinda.core.geocode.Slant2Height;
 import org.jlinda.core.utils.PolyUtils;
 import org.jlinda.core.utils.TileUtilsDoris;
-import org.jblas.DoubleMatrix;
 
 import java.awt.*;
 import java.io.File;
@@ -122,7 +122,7 @@ public final class PhaseToElevationOp extends Operator {
 
     @Parameter(valueSet = {"2", "3", "4", "5"}, defaultValue = "3",
             label = "Orbit interpolation degree",
-            description = "Degree of the polynomial orbit interpolator.")
+            description = "Has no effect. The orbit is interpolated between state vectors with a local 8-point Lagrange polynomial; the parameter is kept so that existing graphs still load.")
     private int orbitDegree = 3;
 
     private ElevationModel dem = null;
@@ -138,6 +138,9 @@ public final class PhaseToElevationOp extends Operator {
     private boolean refHeightPhaseComputed = false;
 
     private double waveNumber = 0.0;
+    // TanDEM-X CoSSC style bistatic stack: one transmitter, two receivers, so the
+    // interferometric phase is 2*pi/lambda * dR instead of 4*pi/lambda * dR.
+    private boolean isBistatic = false;
     private double refHeight = 0.0;
     private double refPhase = 0.0;
 
@@ -279,6 +282,7 @@ public final class PhaseToElevationOp extends Operator {
         final MetadataElement absRoot = AbstractMetadata.getAbstractedMetadata(sourceProduct);
         final double wavelength = SARUtils.getRadarWavelength(absRoot);
         waveNumber = Constants.TWO_PI / wavelength;
+        isBistatic = StackUtils.isBiStaticStack(sourceProduct);
         orbitStateVectors = AbstractMetadata.getOrbitStateVectors(absRoot);
         firstLineUTC = absRoot.getAttributeUTC(AbstractMetadata.first_line_time).getMJD(); // in days
 
@@ -406,7 +410,7 @@ public final class PhaseToElevationOp extends Operator {
 
     /**
      * Set up the Doris "Schwabisch" phase-to-height model (ported from the
-     * deprecated PhaseToHeight / Slant2HeightOp operator):
+     * removed PhaseToHeight / Slant2HeightOp operator):
      * <ol>
      *   <li>evaluate reference phase at {@code nHeights} altitudes in {@code nPoints}
      *       points distributed over the scene, using the precise orbits;</li>
@@ -432,7 +436,7 @@ public final class PhaseToElevationOp extends Operator {
         final Slant2Height s2h = new Slant2Height(nPoints, nHeights, degree1D, degree2D,
                 referenceMetaData, referenceOrbit, secondaryMetaData, secondaryOrbit);
         // Window bounds match those used by the original Slant2HeightOp so that
-        // results are reproducible against the deprecated operator. They only set
+        // results are reproducible against the removed operator. They only set
         // the polynomial normalisation range and the point distribution.
         s2h.setDataWindow(new Window(0, sourceImageHeight, 0, sourceImageWidth));
         s2h.schwabisch();
@@ -474,7 +478,13 @@ public final class PhaseToElevationOp extends Operator {
         final Tile sourceTile = getSourceTile(unwrappedPhaseBand, rect);
 
         // applySchwabisch converts in place: pull the phase, overwrite with height.
-        final DoubleMatrix data = TileUtilsDoris.pullDoubleMatrix(sourceTile);
+        final DMatrixRMaj data = TileUtilsDoris.pullDoubleMatrix(sourceTile);
+        // Slant2Height models the repeat-pass phase 4*pi/lambda * dR; a bistatic phase is half of
+        // that, so convert it to the repeat-pass equivalent before applying the polynomial.
+        final double phaseScale = repeatPassPhaseScale(isBistatic);
+        if (phaseScale != 1.0) {
+            CommonOps_DDRM.scale(phaseScale, data);
+        }
         final Window tileWindow = new Window(rect.y, rect.y + rect.height - 1,
                 rect.x, rect.x + rect.width - 1);
         slant2Height.applySchwabisch(tileWindow, data);
@@ -512,12 +522,35 @@ public final class PhaseToElevationOp extends Operator {
                 bn = baseline.getBperp(y, x);
                 bp = baseline.getBpar(y, x);
                 flatAngle = lookAngles[x] - lookAngles[xc];
-                alpha = -slantRange * FastMath.sin(incidenceAngle) /
-                        (2 * waveNumber * (bp * FastMath.sin(flatAngle) + bn * FastMath.cos(flatAngle)));
+                alpha = heightPerPhase(slantRange, incidenceAngle, waveNumber, bp, bn, flatAngle, isBistatic);
                 height = refHeight + alpha * (phase - refPhase);
                 targetData.setElemDoubleAt(trgIndex.getIndex(x), height);
             }
         }
+    }
+
+    /**
+     * Height change per radian of unwrapped phase (m/rad), linearised about the scene centre:
+     * <pre>
+     *   dh/dphi = -R sin(theta) / (p * k * (Bpar sin(dTheta) + Bperp cos(dTheta))),   k = 2 pi / lambda
+     * </pre>
+     * with path factor p = 2 for repeat-pass (phase = 4 pi / lambda * dR) and p = 1 for a bistatic
+     * single-pass pair such as TanDEM-X CoSSC (phase = 2 pi / lambda * dR, one transmitter). The
+     * height of ambiguity 2 pi |dh/dphi| is therefore lambda R sin(theta) / (2 Bperp) repeat-pass and
+     * lambda R sin(theta) / Bperp bistatic, i.e. h_amb = lambda R sin(theta) / (p Bperp) as given for
+     * TanDEM-X by Krieger et al., IEEE TGRS 45(11):3317-3341, 2007.
+     */
+    static double heightPerPhase(final double slantRange, final double incidenceAngle, final double waveNumber,
+                                 final double bpar, final double bperp, final double flatAngle,
+                                 final boolean bistatic) {
+        final double pathFactor = bistatic ? 1.0 : 2.0;
+        return -slantRange * Math.sin(incidenceAngle) /
+                (pathFactor * waveNumber * (bpar * Math.sin(flatAngle) + bperp * Math.cos(flatAngle)));
+    }
+
+    /** Factor converting a measured phase to the repeat-pass (4 pi / lambda) equivalent: 2 bistatic, 1 otherwise. */
+    static double repeatPassPhaseScale(final boolean bistatic) {
+        return bistatic ? 2.0 : 1.0;
     }
 
     /**
@@ -625,8 +658,7 @@ public final class PhaseToElevationOp extends Operator {
             bn = baseline.getBperp(seed.y, seed.x);
             bp = baseline.getBpar(seed.y, seed.x);
             flatAngle = lookAngles[seed.x] - lookAngles[xc];
-            alpha = -slantRange * FastMath.sin(incidenceAngle) /
-                    (2 * waveNumber * (bp * FastMath.sin(flatAngle) + bn * FastMath.cos(flatAngle)));
+            alpha = heightPerPhase(slantRange, incidenceAngle, waveNumber, bp, bn, flatAngle, isBistatic);
 //            alpha = -slantRange*Math.sin(incidenceAngle)/(2*waveNumber*bn);
             a += -alpha * alpha;
             b += alpha;
@@ -660,7 +692,7 @@ public final class PhaseToElevationOp extends Operator {
         lookAngles = new double[sourceImageWidth];
         for (int x = 0; x < sourceImageWidth; x++) {
             final double sr = slantRangeTimeTPG.getPixelDouble(x, 0) / Constants.oneBillion * Constants.halfLightSpeed;
-            lookAngles[x] = FastMath.acos((sr * sr + ht * ht - er * er) / (2.0 * sr * ht));
+            lookAngles[x] = Math.acos((sr * sr + ht * ht - er * er) / (2.0 * sr * ht));
         }
     }
 
@@ -687,8 +719,8 @@ public final class PhaseToElevationOp extends Operator {
     private static double computeEarthRadius(final double senPosZ, final double satelliteHeight) {
         final double re = Constants.semiMajorAxis;
         final double rp = Constants.semiMinorAxis;
-        final double lat = FastMath.asin(senPosZ / satelliteHeight);
-        return (re * rp) / Math.sqrt(rp * rp * FastMath.cos(lat) * FastMath.cos(lat) + re * re * FastMath.sin(lat) * FastMath.sin(lat));
+        final double lat = Math.asin(senPosZ / satelliteHeight);
+        return (re * rp) / Math.sqrt(rp * rp * Math.cos(lat) * Math.cos(lat) + re * re * Math.sin(lat) * Math.sin(lat));
     }
 
     private double getElevation(final int x, final int y) throws Exception {

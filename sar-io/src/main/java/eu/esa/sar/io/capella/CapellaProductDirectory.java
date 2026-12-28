@@ -52,6 +52,7 @@ public class CapellaProductDirectory extends JSONProductDirectory {
     private int width, height;
     private final String productName;
     private String pol;
+    private String productType;
     private double scaleFactor;
     private String calibration = null;
     private Product bandProduct;
@@ -79,6 +80,7 @@ public class CapellaProductDirectory extends JSONProductDirectory {
 
         final MetadataElement productMetadata = origProdRoot.getElement("ProductMetadata");
         final MetadataElement collect = productMetadata.getElement("collect");
+        productType = resolveProductType(productMetadata.getAttributeString("product_type", null), productName);
         setSLC(getProductType().equals("SLC"));
 
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.MISSION, "Capella");
@@ -86,6 +88,9 @@ public class CapellaProductDirectory extends JSONProductDirectory {
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.PRODUCT_TYPE, getProductType());
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.SPH_DESCRIPTOR, getProductDescription());
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.SAMPLE_TYPE, getProductType().equals("SLC") ? "COMPLEX" : "DETECTED");
+        if (isTerrainCorrectedProductType(getProductType())) {
+            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.is_terrain_corrected, 1);
+        }
 
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.PROC_TIME, ReaderUtils.getTime(productMetadata, "processing_time", standardDateFormat));
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.ACQUISITION_MODE, collect.getAttributeString("mode"));
@@ -182,12 +187,48 @@ public class CapellaProductDirectory extends JSONProductDirectory {
 
     @Override
     protected String getProductType() {
-        return productName.contains("SLC") ? "SLC" : "GEO";
+        return productType != null ? productType : productTypeFromName(productName);
+    }
+
+    /**
+     * The product type from the metadata's top-level {@code product_type} (SLC, GEO, GEC, ...) when
+     * present; otherwise derived from the file name.
+     */
+    static String resolveProductType(final String jsonProductType, final String productName) {
+        if (jsonProductType != null && !jsonProductType.trim().isEmpty()) {
+            return jsonProductType.trim().toUpperCase();
+        }
+        return productTypeFromName(productName);
+    }
+
+    static String productTypeFromName(final String productName) {
+        if (productName.contains("SLC")) {
+            return "SLC";
+        }
+        // GEC is projected onto the ellipsoid; do not report it as the DEM-corrected GEO product.
+        return productName.contains("_GEC_") ? "GEC" : "GEO";
+    }
+
+    /**
+     * True for the GEO (Geocoded Terrain Corrected) product, which Capella geocodes and terrain corrects
+     * with a DEM. GEC (Geocoded Ellipsoid Corrected) uses the WGS84 ellipsoid at the average scene
+     * height without a DEM; SLC and SICD stay in radar geometry.
+     */
+    static boolean isTerrainCorrectedProductType(final String productType) {
+        return productType != null && productType.trim().equalsIgnoreCase("GEO");
     }
 
     @Override
     protected String getProductDescription() {
-        return getProductType().equals("SLC") ? "Single Look Complex" : "GEO";
+        return productDescription(getProductType());
+    }
+
+    /**
+     * SLC keeps its long name; every other type, GEO and GEC included, is described by its product type
+     * (GEO has always been described as "GEO", so existing outputs are unchanged).
+     */
+    static String productDescription(final String productType) {
+        return "SLC".equals(productType) ? "Single Look Complex" : productType;
     }
 
     double getScaleFactor() {
@@ -201,16 +242,18 @@ public class CapellaProductDirectory extends JSONProductDirectory {
                 ImageInputStream imgStream = null;
                 if(!productDir.isCompressed()) {
                     File file = productDir.getFile(imgPath);
-                    if (file.exists() && file.length() > 0) {
-                        imgStream = ImageUtils.getImageInputStream(file);
+                    if (file.length() == 0) {
+                        throw new IOException("Product is corrupt or incomplete: " + imgPath + " is empty"); // was skipped: the band went missing
                     }
+                    imgStream = ImageUtils.getImageInputStream(file);
                 } else {
                     final Dimension bandDimensions = new Dimension(width, height);
                     final InputStream inStream = getInputStream(imgPath);
                     if (inStream.available() > 0) {
-                        imgStream = ImageIOFile.createImageInputStream(inStream, bandDimensions);
+                        imgStream = checkImageExtent(ImageIOFile.createImageInputStream(inStream, bandDimensions), imgPath);
                     } else {
                         inStream.close();
+                        throw new IOException("Product is corrupt or incomplete: " + imgPath + " is empty"); // was skipped: the band went missing
                     }
                 }
                 if(imgStream != null) {
@@ -235,6 +278,33 @@ public class CapellaProductDirectory extends JSONProductDirectory {
         return processingVersion;
     }
 
+    /**
+     * Numeric comparison of a dotted version ("1.10.0" is after "1.6.20"); the string compare got that wrong and a
+     * missing version was an NPE (review 3f). Unknown / unparsable versions count as not before (no no-data guess).
+     */
+    static boolean isVersionBefore(final String version, final int... reference) {
+        if (version == null || version.trim().isEmpty()) {
+            return false;
+        }
+        final String[] parts = version.trim().replaceFirst("^[vV]", "").split("[.\\-_]");
+        if (parts.length == 0 || !parts[0].matches("\\d.*")) {
+            return false; // no leading number: unparsable
+        }
+        for (int i = 0; i < reference.length; i++) {
+            final int v;
+            try {
+                v = i < parts.length && !parts[i].isEmpty()
+                        ? Integer.parseInt(parts[i].replaceAll("\\D.*$", "")) : 0;
+            } catch (NumberFormatException e) {
+                return false;
+            }
+            if (v != reference[i]) {
+                return v < reference[i];
+            }
+        }
+        return false;
+    }
+
     @Override
     protected void addBands(final Product product) {
 
@@ -245,7 +315,7 @@ public class CapellaProductDirectory extends JSONProductDirectory {
         final MetadataElement absRoot = AbstractMetadata.getAbstractedMetadata(product);
 
         double NoDataValue = 0;
-        if(!isSLC() && "1.6.20".compareToIgnoreCase(getProcessorVersion(absRoot)) > 0) {
+        if(!isSLC() && isVersionBefore(getProcessorVersion(absRoot), 1, 6, 20)) {
             NoDataValue = bandProduct.getBandAt(0).getSampleFloat(0,0);
         }
 
@@ -351,9 +421,10 @@ public class CapellaProductDirectory extends JSONProductDirectory {
         String xPosName = positionElem.containsAttribute("x") ? "x" : "position1";
         String yPosName = positionElem.containsAttribute("y") ? "y" : "position2";
         String zPosName = positionElem.containsAttribute("z") ? "z" : "position3";
-        String xVelName = positionElem.containsAttribute("x") ? "x" : "velocity1";
-        String yVelName = positionElem.containsAttribute("y") ? "y" : "velocity2";
-        String zVelName = positionElem.containsAttribute("z") ? "z" : "velocity3";
+        // velocity names from the velocity element (were chosen by testing the position element, review 3f)
+        String xVelName = velocityElem.containsAttribute("x") ? "x" : "velocity1";
+        String yVelName = velocityElem.containsAttribute("y") ? "y" : "velocity2";
+        String zVelName = velocityElem.containsAttribute("z") ? "z" : "velocity3";
 
         orbitVectorElem.setAttributeDouble(AbstractMetadata.orbit_vector_x_pos,
                 positionElem.getAttributeDouble(xPosName, 0));

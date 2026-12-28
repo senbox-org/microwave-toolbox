@@ -16,6 +16,8 @@
 package eu.esa.sar.io.nisar;
 
 
+
+import eu.esa.sar.commons.test.TestData;
 import eu.esa.sar.io.cosmo.TestCosmoSkymedReader;
 import org.esa.snap.core.dataio.DecodeQualification;
 import org.esa.snap.core.dataio.ProductIO;
@@ -60,7 +62,7 @@ public class TestNISARProductReaderPlugIn {
     }
 
     protected void isValidDecodeQualification(final File file) {
-        if(!file.exists()) {
+        if(!TestData.checkAvailable(file)) {
             SystemUtils.LOG.warning(plugin +": isValidDecodeQualification file " + file + " not found");
             return;
         }

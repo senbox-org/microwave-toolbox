@@ -55,11 +55,9 @@ public class NisarGSLCProductReader extends NisarSubReader {
 
         final MetadataElement absRoot = AbstractMetadata.getAbstractedMetadata(product);
 
-        // A GSLC is geocoded by definition — its raster is on a map grid, not in slant range.
-        // This is the primary GSLC-detection flag for CreateStackOp.isGeocoded() and for
-        // InterferogramOp's GSLC-mode auto-detect; without it a NISAR GSLC is treated as
-        // slant-range data and silently routed through the wrong coregistration path.
-        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.is_terrain_corrected, 1);
+        // is_terrain_corrected = 1 is set by the shared header (NisarSubReader) for every Level 2
+        // product, GSLC included. It is the primary GSLC-detection flag for CreateStackOp.isGeocoded()
+        // and for InterferogramOp's GSLC-mode auto-detect.
 
         // Azimuth-carrier state. NISAR is not a TOPS mission, so there is no beam-steering
         // per-burst azimuth carrier to either keep or remove — the honest value is neither
@@ -168,11 +166,13 @@ public class NisarGSLCProductReader extends NisarSubReader {
         for (String pol : pols) {
             Variable variable = groupFrequency.findVariable(pol);
             if (variable != null) {
-
-                Band i = newBand(variable, "i_" + pol, "real", Unit.REAL, 0);
-                Band q = newBand(variable, "q_" + pol, "imag", Unit.IMAGINARY, 0);
-                ReaderUtils.createVirtualIntensityBand(product, i, q, pol);
-                ReaderUtils.createVirtualPhaseBand(product, i, q, pol);
+                // the suffix keeps frequency B apart from A in dual-frequency products
+                final String name = '_' + pol + suffix;
+                // fill is NaN+NaNj (review N6: no-data was 0, which NaN fill never matched)
+                Band i = newBand(variable, "i" + name, "real", Unit.REAL, Float.NaN);
+                Band q = newBand(variable, "q" + name, "imag", Unit.IMAGINARY, Float.NaN);
+                ReaderUtils.createVirtualIntensityBand(product, i, q, name);
+                ReaderUtils.createVirtualPhaseBand(product, i, q, name);
             }
         }
     }
@@ -199,5 +199,10 @@ public class NisarGSLCProductReader extends NisarSubReader {
             }
         }
         return band;
+    }
+
+    @Override
+    protected boolean complexZeroIsFill() {
+        return true;
     }
 }

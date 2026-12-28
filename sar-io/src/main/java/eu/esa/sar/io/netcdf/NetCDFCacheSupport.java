@@ -48,7 +48,8 @@ public class NetCDFCacheSupport implements CacheDataProvider {
     public static boolean USE_PRODUCT_CACHE =
             Boolean.parseBoolean(System.getProperty("sar.netcdf.useProductCache", "true"));
 
-    private ProductCache productCache;
+    // volatile: dispose() runs on the closing thread while JAI tile threads may still be reading
+    private volatile ProductCache productCache;
 
     // Band name → Variable mapping
     private final Map<String, Variable> bandNameToVariable = new HashMap<>();
@@ -111,16 +112,21 @@ public class NetCDFCacheSupport implements CacheDataProvider {
         final int[] offsets = {destOffsetY, destOffsetX};
         final int[] shapes = {destHeight, destWidth};
         final DataBuffer target = new DataBuffer(destBuffer, offsets, shapes);
-        productCache.read(bandName, offsets, shapes, target);
+        final ProductCache cache = productCache;
+        if (cache == null) {
+            throw new IOException("Product closed: cannot read " + bandName); // was an NPE after dispose (review X6)
+        }
+        cache.read(bandName, offsets, shapes, target);
     }
 
     /**
      * Dispose the cache and clear internal state.
      */
     public void dispose() {
-        if (productCache != null) {
-            CacheManager.getInstance().remove(productCache);
-            productCache = null;
+        final ProductCache cache = productCache;
+        productCache = null;
+        if (cache != null) {
+            CacheManager.getInstance().remove(cache);
         }
         bandNameToVariable.clear();
         imaginaryBandNames.clear();

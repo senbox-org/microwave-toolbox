@@ -16,7 +16,6 @@
 package eu.esa.sar.insar.gpf;
 
 import com.bc.ceres.core.ProgressMonitor;
-import org.apache.commons.math3.util.FastMath;
 import org.esa.snap.core.datamodel.Band;
 import org.esa.snap.core.datamodel.MetadataElement;
 import org.esa.snap.core.datamodel.Product;
@@ -274,8 +273,10 @@ public class HorizontalVerticalMotionOp extends Operator {
         final Tile unwrappedPhaseTileAsc = getSourceTile(unwrappedPhaseAsc, rectangle);
         refOffsetDsc = unwrappedPhaseTileDsc.getSampleDouble(refPixelX, refPixelY);
         refOffsetAsc = unwrappedPhaseTileAsc.getSampleDouble(refPixelX, refPixelY);
-        if (Double.isNaN(refOffsetDsc) || Double.isNaN(refOffsetAsc)) {
-            throw new OperatorException("Reference pixel (" + refPixelX + "," + refPixelY + ") sampled to NaN; "
+        // a 0-filled no-data reference (typical at the (0,0) corner of terrain-corrected products)
+        // would leave both interferograms unreferenced
+        if (!isValid(refOffsetDsc, unwrappedPhaseDsc) || !isValid(refOffsetAsc, unwrappedPhaseAsc)) {
+            throw new OperatorException("Reference pixel (" + refPixelX + "," + refPixelY + ") is no-data; "
                     + "pick a pixel where both ascending and descending unwrapped phases are valid.");
         }
 
@@ -318,15 +319,26 @@ public class HorizontalVerticalMotionOp extends Operator {
                 final double valueIncAngleDsc = sourceBufferIncidenceAngleDsc.getElemDoubleAt(sourceIdx);
                 final double valueIncAngleAsc = sourceBufferIncidenceAngleAsc.getElemDoubleAt(sourceIdx);
 
-                // Compute LOS defo
-                final double defoDsc = (valueUnwPhaseDsc - refOffsetDsc) * wavelength / 4 / Constants.PI * 1E3;
-                final double defoAsc = (valueUnwPhaseAsc - refOffsetAsc) * wavelength / 4 / Constants.PI * 1E3;
+                // where either pass has no data the inversion has one equation, not two
+                if (!isValid(valueUnwPhaseDsc, unwrappedPhaseDsc) || !isValid(valueUnwPhaseAsc, unwrappedPhaseAsc)
+                        || !isValid(valueIncAngleDsc, incidenceAngleDsc) || !isValid(valueIncAngleAsc, incidenceAngleAsc)) {
+                    targetBufferHorizontalMotion.setElemDoubleAt(targetIdx, Double.NaN);
+                    targetBufferVerticalMotion.setElemDoubleAt(targetIdx, Double.NaN);
+                    continue;
+                }
+
+                // LOS displacement in mm, positive towards the satellite. The interferogram is
+                // ref * conj(sec), so phi = 4*pi/lambda * (R_sec - R_ref) and d_LOS = -lambda/(4*pi) * phi,
+                // the same convention as PhaseToDisplacementOp and SBASInversionOp. The inversion
+                // below (b = cos(theta) for up) expects towards-the-satellite positive.
+                final double defoDsc = -(valueUnwPhaseDsc - refOffsetDsc) * wavelength / 4 / Constants.PI * 1E3;
+                final double defoAsc = -(valueUnwPhaseAsc - refOffsetAsc) * wavelength / 4 / Constants.PI * 1E3;
 
                 // Perform inversion
-                final double a1 = -FastMath.cos(FastMath.toRadians(headingDsc)) * FastMath.sin(FastMath.toRadians(valueIncAngleDsc));
-                final double a2 = -FastMath.cos(FastMath.toRadians(headingAsc)) * FastMath.sin(FastMath.toRadians(valueIncAngleAsc));
-                final double b1 = FastMath.cos(FastMath.toRadians(valueIncAngleDsc));
-                final double b2 = FastMath.cos(FastMath.toRadians(valueIncAngleAsc));
+                final double a1 = -Math.cos(Math.toRadians(headingDsc)) * Math.sin(Math.toRadians(valueIncAngleDsc));
+                final double a2 = -Math.cos(Math.toRadians(headingAsc)) * Math.sin(Math.toRadians(valueIncAngleAsc));
+                final double b1 = Math.cos(Math.toRadians(valueIncAngleDsc));
+                final double b2 = Math.cos(Math.toRadians(valueIncAngleAsc));
 
                 final double[] solution = invertSystem(a1, a2, b1, b2, defoDsc, defoAsc);
                 final double horizontalMotion = solution[0];
@@ -339,6 +351,12 @@ public class HorizontalVerticalMotionOp extends Operator {
         }
     }
 
+    static final double MIN_DETERMINANT = 1e-3;
+
+    private static boolean isValid(final double value, final Band band) {
+        return !Double.isNaN(value) && !(band.isNoDataValueUsed() && value == band.getNoDataValue());
+    }
+
     /**
      * Solves for y1 and y2, given the following system of equations:
      * x1 = a1 * y1 + b1 * y2
@@ -349,6 +367,10 @@ public class HorizontalVerticalMotionOp extends Operator {
                                          final double x1, final double x2) {
 
         final double denominator = a1 * b2 - b1 * a2;
+        // asc/desc geometry gives |det| ~ 1; near-parallel lines of sight amplify LOS noise by 1/|det|
+        if (!(Math.abs(denominator) >= MIN_DETERMINANT)) {
+            return new double[]{Double.NaN, Double.NaN};
+        }
         final double y1 = (x1 * b2 - b1 * x2) / denominator;
         final double y2 = (a1 * x2 - x1 * a2) / denominator;
         return new double[]{y1, y2};

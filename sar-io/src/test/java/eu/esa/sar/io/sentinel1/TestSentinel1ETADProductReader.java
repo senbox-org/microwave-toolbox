@@ -42,9 +42,9 @@ public class TestSentinel1ETADProductReader extends ReaderTest {
     @Before
     public void setUp() {
         // If any of the file does not exist: the test will be ignored
-        assumeTrue(inputS1ETAD_IW + " not found", inputS1ETAD_IW.exists());
-        assumeTrue(inputS1ETAD_SM + " not found", inputS1ETAD_SM.exists());
-        assumeTrue(inputS1ETAD_SM_ZIP + " not found", inputS1ETAD_SM_ZIP.exists());
+        assumeTrue(inputS1ETAD_IW + " not found", TestData.checkAvailable(inputS1ETAD_IW));
+        assumeTrue(inputS1ETAD_SM + " not found", TestData.checkAvailable(inputS1ETAD_SM));
+        assumeTrue(inputS1ETAD_SM_ZIP + " not found", TestData.checkAvailable(inputS1ETAD_SM_ZIP));
     }
 
     @Test

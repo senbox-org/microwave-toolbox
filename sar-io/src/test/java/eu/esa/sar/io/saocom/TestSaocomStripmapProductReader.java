@@ -15,15 +15,25 @@
  */
 package eu.esa.sar.io.saocom;
 
+
+import eu.esa.sar.commons.test.TestData;
+import com.bc.ceres.annotation.STTM;
 import eu.esa.sar.commons.test.ProductValidator;
 import eu.esa.sar.commons.test.ReaderTest;
 import eu.esa.sar.commons.test.SARTests;
 import org.esa.snap.core.datamodel.Product;
+import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import org.junit.Before;
 import org.junit.Test;
+import org.esa.snap.engine_utilities.gpf.InputProductValidator;
+import org.junit.After;
 
 import java.io.File;
+import java.io.IOException;
 
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assume.assumeTrue;
 
 /**
@@ -56,20 +66,20 @@ public class TestSaocomStripmapProductReader extends ReaderTest {
     @Before
     public void setUp() {
         // If the file does not exist: the test will be ignored
-        assumeTrue(SM_GEC_DP_MetadataFile + " not found", SM_GEC_DP_MetadataFile.exists());
-        assumeTrue(SM_GEC_SP_MetadataFile2 + " not found", SM_GEC_SP_MetadataFile2.exists());
-        assumeTrue(SM_GEC_SP_Folder + " not found", SM_GEC_SP_Folder.exists());
-        assumeTrue(SM_GEC_QP_MetadataFile + " not found", SM_GEC_QP_MetadataFile.exists());
+        assumeTrue(SM_GEC_DP_MetadataFile + " not found", TestData.checkAvailable(SM_GEC_DP_MetadataFile));
+        assumeTrue(SM_GEC_SP_MetadataFile2 + " not found", TestData.checkAvailable(SM_GEC_SP_MetadataFile2));
+        assumeTrue(SM_GEC_SP_Folder + " not found", TestData.checkAvailable(SM_GEC_SP_Folder));
+        assumeTrue(SM_GEC_QP_MetadataFile + " not found", TestData.checkAvailable(SM_GEC_QP_MetadataFile));
 
-        assumeTrue(SM_GTC_QP_MetadataFile + " not found", SM_GTC_QP_MetadataFile.exists());
+        assumeTrue(SM_GTC_QP_MetadataFile + " not found", TestData.checkAvailable(SM_GTC_QP_MetadataFile));
 
-        assumeTrue(SM_DI_SP_MetadataFile + " not found", SM_DI_SP_MetadataFile.exists());
-        assumeTrue(SM_DI_DP_MetadataFile + " not found", SM_DI_DP_MetadataFile.exists());
-        assumeTrue(SM_DI_QP_MetadataFile + " not found", SM_DI_QP_MetadataFile.exists());
+        assumeTrue(SM_DI_SP_MetadataFile + " not found", TestData.checkAvailable(SM_DI_SP_MetadataFile));
+        assumeTrue(SM_DI_DP_MetadataFile + " not found", TestData.checkAvailable(SM_DI_DP_MetadataFile));
+        assumeTrue(SM_DI_QP_MetadataFile + " not found", TestData.checkAvailable(SM_DI_QP_MetadataFile));
 
-        assumeTrue(SM_SLC_SP_MetadataFile + " not found", SM_SLC_SP_MetadataFile.exists());
-        assumeTrue(SM_SLC_DP_MetadataFile + " not found", SM_SLC_DP_MetadataFile.exists());
-        assumeTrue(SM_SLC_QP_MetadataFile + " not found", SM_SLC_QP_MetadataFile.exists());
+        assumeTrue(SM_SLC_SP_MetadataFile + " not found", TestData.checkAvailable(SM_SLC_SP_MetadataFile));
+        assumeTrue(SM_SLC_DP_MetadataFile + " not found", TestData.checkAvailable(SM_SLC_DP_MetadataFile));
+        assumeTrue(SM_SLC_QP_MetadataFile + " not found", TestData.checkAvailable(SM_SLC_QP_MetadataFile));
     }
 
     public TestSaocomStripmapProductReader() {
@@ -200,5 +210,44 @@ public class TestSaocomStripmapProductReader extends ReaderTest {
                 "i_VV","q_VV","Intensity_VV",
                 "i_VH","q_VH","Intensity_VH"});
         validator.validateBandData();
+    }
+
+    @Test
+    @STTM("SNAP-4380")
+    public void testGTCIsFlaggedTerrainCorrected() throws Exception {
+        // L1D "Ground Terrain Corrected Image"
+        final Product prod = testReader(SM_GTC_QP_MetadataFile.toPath());
+        assertEquals(1, AbstractMetadata.getAbstractedMetadata(prod).getAttributeInt(AbstractMetadata.is_terrain_corrected));
+    }
+
+    @Test
+    @STTM("SNAP-4380")
+    public void testGECAndDIAreNotFlaggedTerrainCorrected() throws Exception {
+        // L1C "Ground Ellipsoid Corrected Image" and L1B detected image
+        final Product gec = testReader(SM_GEC_QP_MetadataFile.toPath());
+        assertEquals(0, AbstractMetadata.getAbstractedMetadata(gec).getAttributeInt(AbstractMetadata.is_terrain_corrected));
+        final Product di = testReader(SM_DI_QP_MetadataFile.toPath());
+        assertEquals(0, AbstractMetadata.getAbstractedMetadata(di).getAttributeInt(AbstractMetadata.is_terrain_corrected));
+    }
+
+    @Test
+    @STTM("SNAP-4380")
+    public void testGECAndGTCAreMapProjected() throws Exception {
+        for (final File file : new File[]{SM_GEC_DP_MetadataFile, SM_GTC_QP_MetadataFile}) {
+            final Product prod = testReader(file.toPath());
+            final String mapProjection = AbstractMetadata.getAbstractedMetadata(prod)
+                    .getAttributeString(AbstractMetadata.map_projection);
+            assertTrue(file.getName() + " map_projection was '" + mapProjection + "'",
+                    mapProjection.startsWith("+proj=utm"));
+            assertTrue(InputProductValidator.isMapProjected(prod));
+        }
+        final Product di = testReader(SM_DI_QP_MetadataFile.toPath());
+        assertFalse(InputProductValidator.isMapProjected(di));
+    }
+
+    /** Disposes every product read with testReader, also when a test fails. */
+    @After
+    public void tearDown() throws IOException {
+        close();
     }
 }

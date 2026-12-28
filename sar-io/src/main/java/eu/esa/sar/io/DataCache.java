@@ -47,10 +47,17 @@ public class DataCache {
     public static class DataKey {
         private final ImageIOFile img;
         private final Rectangle rect;
+        private final int sample;
 
         public DataKey(final ImageIOFile img, final Rectangle rect) {
+            this(img, rect, 0);
+        }
+
+        /** @param sample the sample (band) of a multi-sample image the cached data holds */
+        public DataKey(final ImageIOFile img, final Rectangle rect, final int sample) {
             this.img = img;
             this.rect = rect;
+            this.sample = sample;
         }
 
         @Override
@@ -61,6 +68,7 @@ public class DataCache {
                     rect.y == key.rect.y &&
                     rect.width == key.rect.width &&
                     rect.height == key.rect.height &&
+                    sample == key.sample &&
                     img == key.img);
         }
 

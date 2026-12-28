@@ -44,9 +44,9 @@ public class TestSentinel1GDALProductReader extends ReaderTest {
     @Before
     public void setUp() {
         // If the file does not exist: the test will be ignored
-        assumeTrue(inputS1_COGGRD + " not found", inputS1_COGGRD.exists());
-        assumeTrue(inputS1_COGGRD_ZIP + " not found", inputS1_COGGRD_ZIP.exists());
-        assumeTrue(inputS1_COGGRD_COMPRESSED_ZIP + " not found", inputS1_COGGRD_COMPRESSED_ZIP.exists());
+        assumeTrue(inputS1_COGGRD + " not found", TestData.checkAvailable(inputS1_COGGRD));
+        assumeTrue(inputS1_COGGRD_ZIP + " not found", TestData.checkAvailable(inputS1_COGGRD_ZIP));
+        assumeTrue(inputS1_COGGRD_COMPRESSED_ZIP + " not found", TestData.checkAvailable(inputS1_COGGRD_COMPRESSED_ZIP));
     }
 
     public TestSentinel1GDALProductReader() {

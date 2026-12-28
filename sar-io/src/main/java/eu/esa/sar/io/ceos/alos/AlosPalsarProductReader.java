@@ -111,8 +111,12 @@ public class AlosPalsarProductReader extends CEOSProductReader {
                 }
             } else {
                 if (flipToSARGeometry) {
-                    imageFile.readBandRasterDataShort(sourceOffsetX, imageHeight - sourceOffsetY - destHeight,
-                            sourceWidth, sourceHeight,
+                    // scene row r is file row imageHeight-1-r; read the file span covering exactly the
+                    // sampled rows sourceOffsetY + k*sourceStepY (review X2: used destHeight as the span)
+                    final int span = (destHeight - 1) * sourceStepY + 1;
+                    final int lastRow = sourceOffsetY + span - 1;
+                    imageFile.readBandRasterDataShort(sourceOffsetX, imageHeight - 1 - lastRow,
+                            sourceWidth, span,
                             sourceStepX, sourceStepY,
                             destWidth, destBuffer, flipToSARGeometry, pm);
                 } else {

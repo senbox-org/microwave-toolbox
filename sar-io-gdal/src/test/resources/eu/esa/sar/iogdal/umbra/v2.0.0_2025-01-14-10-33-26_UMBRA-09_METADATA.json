@@ -1,0 +1,146 @@
+{
+  "version": "2.0.0",
+  "vendor": "Umbra Space",
+  "imagingMode": "SPOTLIGHT",
+  "orderType": "SNAPSHOT",
+  "productSku": "UMB-SPOTLIGHT-35-2",
+  "baseIpr": 0.175,
+  "targetIpr": 0.35,
+  "umbraSatelliteName": "UMBRA_09",
+  "collects": [
+    {
+      "id": "e0b7d40d-a0e4-4fd1-9121-d438e0dfbf7c",
+      "taskId": "22594b5a-2d80-4090-ab6e-d5fbfd1d6c83",
+      "revisitId": null,
+      "startAtUTC": "2025-01-14T10:33:27+00:00",
+      "endAtUTC": "2025-01-14T10:33:37.298360+00:00",
+      "radarBand": "X",
+      "radarCenterFrequencyHz": 9799990049.796179,
+      "polarizations": [
+        "VV"
+      ],
+      "angleAzimuthDegrees": 84.44874624198134,
+      "angleGrazingDegrees": 46.16619545808595,
+      "angleIncidenceDegrees": 43.83380454191405,
+      "angleSquintDegrees": 19.703041076660156,
+      "slantRangeMeters": 770023.7270874375,
+      "antennaGainDb": 0.0,
+      "satelliteTrack": "DESCENDING",
+      "observationDirection": "RIGHT",
+      "timeOfCenterOfAperturePolynomial": {
+        "Coefs": [
+          [
+            6.16019046672828
+          ]
+        ]
+      },
+      "sceneCenterPointLla": {
+        "type": "Point",
+        "coordinates": [
+          4.351755423230377,
+          51.26068840990875,
+          44.98247347721691
+        ]
+      },
+      "footprintPolygonLla": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              4.3839557741119854,
+              51.285224320540316,
+              45.96198992005189
+            ],
+            [
+              4.31262257771376,
+              51.28087433931501,
+              45.96157870042017
+            ],
+            [
+              4.319586532137519,
+              51.23614140082914,
+              45.9621640903464
+            ],
+            [
+              4.390851177117191,
+              51.24048719526038,
+              45.961581186430514
+            ],
+            [
+              4.3839557741119854,
+              51.285224320540316,
+              45.96198992005189
+            ]
+          ]
+        ]
+      },
+      "maxGroundResolution": {
+        "azimuthMeters": 0.13370789529767566,
+        "rangeMeters": 0.3031922105466824
+      },
+      "sceneSize": "5x5_KM"
+    }
+  ],
+  "derivedProducts": {
+    "GEC": [
+      {
+        "numRows": 22859,
+        "numColumns": 22859,
+        "groundResolution": {
+          "azimuthMeters": 0.35,
+          "rangeMeters": 0.35
+        },
+        "looks": {
+          "azimuth": 2.0,
+          "range": 1.0
+        }
+      }
+    ],
+    "SICD": [
+      {
+        "numRows": 19008,
+        "numColumns": 43560,
+        "groundResolution": {
+          "azimuthMeters": 0.17500000020570594,
+          "rangeMeters": 0.3499999996120357
+        },
+        "slantResolution": {
+          "azimuthMeters": 0.17149527109702828,
+          "rangeMeters": 0.2423991120417886
+        },
+        "apertureReferencePointPolynomial": {
+          "X": {
+            "Coefs": [
+              4216753.594273511,
+              6084.760155635293,
+              -2.5500570148493837,
+              -0.0012483373127349122,
+              2.5971894777749444e-07,
+              8.018863498674608e-11
+            ]
+          },
+          "Y": {
+            "Coefs": [
+              860762.6243489579,
+              -757.0082891795485,
+              -0.9530181408644917,
+              0.0002729334078383128,
+              1.3953867814973664e-07,
+              -2.3823649808268438e-11
+            ]
+          },
+          "Z": {
+            "Coefs": [
+              5445642.823528395,
+              -4577.624856739765,
+              -3.245336332949559,
+              0.0009068562543110558,
+              3.235969087919321e-07,
+              -5.163038321447335e-11
+            ]
+          }
+        }
+      }
+    ]
+  }
+}

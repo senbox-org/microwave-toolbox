@@ -5,7 +5,6 @@ import com.bc.ceres.core.ProgressMonitor;
 import eu.esa.sar.io.pyrate.pyrateheader.PyRateHeaderWriter;
 import org.apache.commons.io.FileUtils;
 import org.esa.snap.core.dataio.ProductIO;
-import org.esa.snap.core.dataio.ProductWriter;
 import org.esa.snap.core.dataio.ProductWriterPlugIn;
 
 import org.esa.snap.core.datamodel.Band;
@@ -15,7 +14,6 @@ import org.esa.snap.core.datamodel.ProductData;
 import org.esa.snap.core.util.ProductUtils;
 
 import org.esa.snap.dataio.geotiff.GeoTiffProductWriter;
-import org.esa.snap.dataio.geotiff.GeoTiffProductWriterPlugIn;
 import org.esa.snap.engine_utilities.datamodel.Unit;
 
 import java.io.File;
@@ -25,14 +23,12 @@ import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoField;
 import java.time.temporal.TemporalAccessor;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.Locale;
 
 public class PyRateProductWriter extends GeoTiffProductWriter {
 
     private File processingLocation;
 
-    private HashMap<String, ProductWriter> bandProductWriterHashMap = new HashMap<>();
 
 
     private final String BANNED = "BANNED_DATE";
@@ -92,11 +88,11 @@ public class PyRateProductWriter extends GeoTiffProductWriter {
             }else{
                 outputGeoTiff = new File(processingLocation, "DEM.tif");
             }
-            bandProductWriterHashMap.put(b.getName(), new GeoTiffProductWriterPlugIn().createWriterInstance() );
             Product singleBandProduct = new Product(b.getName(), getSourceProduct().getProductType(), getSourceProduct().getSceneRasterWidth(), getSourceProduct().getSceneRasterHeight());
             ProductUtils.copyProductNodes(getSourceProduct(), singleBandProduct);
             ProductUtils.copyBand(b.getName(), getSourceProduct(), singleBandProduct, true);
-            bandProductWriterHashMap.get(b.getName()).writeProductNodes(singleBandProduct, outputGeoTiff);
+            // ProductIO writes and closes the file; a second GeoTIFF writer used to open the same file first and was
+            // never closed (review X6). singleBandProduct shares the source band's image: not disposed here.
             ProductIO.writeProduct(singleBandProduct, outputGeoTiff, "GeoTIFF", false);
         }
 

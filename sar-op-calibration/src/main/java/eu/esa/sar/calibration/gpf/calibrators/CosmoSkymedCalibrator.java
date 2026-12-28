@@ -15,13 +15,13 @@
 package eu.esa.sar.calibration.gpf.calibrators;
 
 import com.bc.ceres.core.ProgressMonitor;
-import org.apache.commons.math3.util.FastMath;
 import eu.esa.sar.calibration.gpf.support.BaseCalibrator;
 import eu.esa.sar.calibration.gpf.support.Calibrator;
 import org.esa.snap.core.datamodel.Band;
 import org.esa.snap.core.datamodel.MetadataElement;
 import org.esa.snap.core.datamodel.Product;
 import org.esa.snap.core.datamodel.ProductData;
+import org.esa.snap.core.datamodel.TiePointGrid;
 import org.esa.snap.core.gpf.Operator;
 import org.esa.snap.core.gpf.OperatorException;
 import org.esa.snap.core.gpf.Tile;
@@ -54,12 +54,19 @@ public class CosmoSkymedCalibrator extends BaseCalibrator implements Calibrator 
     private boolean applyRangeSpreadingLossCorrection = false;
     private boolean applyIncidenceAngleCorrection = false;
     private boolean applyConstantCorrection = false;
+    private boolean secondGeneration = false;
+    private TiePointGrid incidenceAngle = null;
 
     /**
      * Default constructor. The graph processing framework
      * requires that an operator has a default constructor.
      */
     public CosmoSkymedCalibrator() {
+    }
+
+    @Override
+    public boolean acceptsCalibratedInput() {
+        return true;
     }
 
     @Override
@@ -102,11 +109,26 @@ public class CosmoSkymedCalibrator extends BaseCalibrator implements Calibrator 
             if (productType.equals("SCS_U"))
                 throw new OperatorException(productType + " calibration is not supported");
 
-            getCalibrationFlags();
+            final MetadataElement productAttributes = getProductAttributes();
+            secondGeneration = isSecondGeneration(productAttributes);
+            if (secondGeneration) {
+                initializeSecondGeneration(productAttributes);
+            } else {
+                if (origMetadataRoot.getElement("Global_Attributes") == null) {
+                    // the GeoTIFF reader (attribs.xml, element HDF5Attributes) has no reference slant range, exponent
+                    // or incidence angle, which the first-generation formula needs
+                    throw new OperatorException("Calibration of first-generation COSMO-SkyMed GeoTIFF products is not"
+                            + " supported: they carry no reference slant range or incidence angle");
+                }
+                getCalibrationFlags();
 
-            getCalibrationFactors();
+                getCalibrationFactors();
+                checkReferenceValues();
+            }
 
             getSampleType();
+
+            incidenceAngle = OperatorUtils.getIncidenceAngle(sourceProduct);
 
             if (mustUpdateMetadata) {
                 updateTargetProductMetadata();
@@ -125,6 +147,60 @@ public class CosmoSkymedCalibrator extends BaseCalibrator implements Calibrator 
         final MetadataElement abs = AbstractMetadata.getAbstractedMetadata(targetProduct);
         if (abs != null) {
             abs.getAttribute(AbstractMetadata.abs_calibration_flag).getData().setElemBoolean(true);
+        }
+    }
+
+    /** The attributes at the root of the product: the HDF5 reader's, or the GeoTIFF reader's (attribs.xml). */
+    private MetadataElement getProductAttributes() {
+        final MetadataElement globalElem = origMetadataRoot.getElement("Global_Attributes");
+        if (globalElem != null) {
+            return globalElem;
+        }
+        final MetadataElement hdf5Attributes = origMetadataRoot.getElement("HDF5Attributes");
+        if (hdf5Attributes == null) {
+            return null;
+        }
+        final MetadataElement rootElem = hdf5Attributes.getElement("_Root_");
+        return rootElem != null ? rootElem : hdf5Attributes.getElement("_ROOT_");
+    }
+
+    /** Attribute names have spaces in the product and underscores in the HDF5 reader's metadata. */
+    private static String getProductAttribute(final MetadataElement elem, final String name) {
+        for (String key : new String[]{name, name.replace(' ', '_')}) {
+            if (elem.containsAttribute(key)) {
+                return elem.getAttribute(key).getData().getElemString().trim();
+            }
+        }
+        return "";
+    }
+
+    private static boolean isSecondGeneration(final MetadataElement productAttributes) {
+        return productAttributes != null
+                && getProductAttribute(productAttributes, "Mission ID").equalsIgnoreCase("CSG");
+    }
+
+    /**
+     * COSMO-SkyMed Second Generation: the range spreading loss, incidence angle, antenna pattern and calibration
+     * constant are already applied, so sigma0 = DN^2 / F^2 (e-geos "CSK and CSG Image Calibration"; ASI
+     * CE-UOT-2021-002, "Rescaling Factor"). F multiplied the amplitude at processing time. It is 1 in most products
+     * but not in all: early ScanSAR ones have 0.0024, which is 52 dB.
+     */
+    private void initializeSecondGeneration(final MetadataElement productAttributes) {
+        if (absRoot.getAttribute(AbstractMetadata.abs_calibration_flag).getData().getElemBoolean()) {
+            if (outputImageInComplex) {
+                throw new OperatorException("Absolute radiometric calibration has already been applied to the product");
+            }
+            inputSigma0 = true;
+        }
+        final String constantApplied = getProductAttribute(productAttributes, "Calibration Constant Compensation Flag");
+        if (!constantApplied.equals("1")) {
+            throw new OperatorException("COSMO-SkyMed Second Generation calibration is not supported for this product:"
+                    + " its calibration constant is not applied (Calibration Constant Compensation Flag '"
+                    + constantApplied + "')");
+        }
+        rescalingFactor = absRoot.getAttributeDouble(AbstractMetadata.rescaling_factor);
+        if (isMissing(rescalingFactor) || rescalingFactor == 0.0) {
+            throw new OperatorException("COSMO-SkyMed Second Generation calibration: no rescaling factor");
         }
     }
 
@@ -159,6 +235,35 @@ public class CosmoSkymedCalibrator extends BaseCalibrator implements Calibrator 
         if (!constantCompFlag) {
             applyConstantCorrection = true;
         }
+    }
+
+    /**
+     * The first-generation formula needs the reference slant range, exponent and incidence angle and the rescaling
+     * factor. The reader leaves NO_METADATA (99999) when one is absent, and the range spreading term then became
+     * 99999^199998 = Inf on every pixel (IO review). Second-generation products do not come here.
+     */
+    private void checkReferenceValues() {
+        final java.util.List<String> missing = new java.util.ArrayList<>();
+        if (applyRangeSpreadingLossCorrection && (isMissing(referenceSlantRange) || isMissing(referenceSlantRangeExp))) {
+            missing.add("reference slant range");
+        }
+        if (applyIncidenceAngleCorrection && isMissing(absRoot.getAttributeDouble(AbstractMetadata.ref_inc_angle))) {
+            missing.add("reference incidence angle");
+        }
+        if (isMissing(rescalingFactor) || rescalingFactor == 0.0) {
+            missing.add("rescaling factor");
+        }
+        if (calibrationFactor.isEmpty()) {
+            missing.add("calibration constant");
+        }
+        if (!missing.isEmpty()) {
+            throw new OperatorException("COSMO-SkyMed calibration is not supported for this product: no "
+                    + String.join(", ", missing));
+        }
+    }
+
+    private static boolean isMissing(final double value) {
+        return value == AbstractMetadata.NO_METADATA || Double.isNaN(value);
     }
 
     /**
@@ -225,6 +330,16 @@ public class CosmoSkymedCalibrator extends BaseCalibrator implements Calibrator 
             final double v, final double rangeIndex, final double azimuthIndex, final double slantRange,
             final double satelliteHeight, final double sceneToEarthCentre, final double localIncidenceAngle,
             final String bandName, final String bandPolar, final Unit.UnitType bandUnit, int[] subSwathIndex) {
+        return applyCalibration(v, rangeIndex, azimuthIndex, slantRange, satelliteHeight, sceneToEarthCentre,
+                localIncidenceAngle, bandName, bandPolar, bandUnit, subSwathIndex, bandName);
+    }
+
+    @Override
+    public double applyCalibration(
+            final double v, final double rangeIndex, final double azimuthIndex, final double slantRange,
+            final double satelliteHeight, final double sceneToEarthCentre, final double localIncidenceAngle,
+            final String bandName, final String bandPolar, final Unit.UnitType bandUnit, int[] subSwathIndex,
+            final String sourceBandName) {
 
         double Ks = 1.0;
         if (applyConstantCorrection) {
@@ -237,18 +352,31 @@ public class CosmoSkymedCalibrator extends BaseCalibrator implements Calibrator 
         } else if (bandUnit == Unit.UnitType.INTENSITY || bandUnit == Unit.UnitType.REAL || bandUnit == Unit.UnitType.IMAGINARY) {
             sigma = v;
         } else if (bandUnit == Unit.UnitType.INTENSITY_DB) {
-            sigma = FastMath.pow(10, v / 10.0); // convert dB to linear scale
+            sigma = Math.pow(10, v / 10.0); // convert dB to linear scale
         } else {
             throw new OperatorException("Unknown band unit");
         }
 
-        if (applyRangeSpreadingLossCorrection)
-            sigma *= FastMath.pow(referenceSlantRange, 2 * referenceSlantRangeExp);
+        if (!inputSigma0) { // a calibrated product was calibrated once more
+            if (applyRangeSpreadingLossCorrection)
+                sigma *= Math.pow(referenceSlantRange, 2 * referenceSlantRangeExp);
 
-        if (applyIncidenceAngleCorrection)
-            sigma *= FastMath.sin(referenceIncidenceAngle);
+            if (applyIncidenceAngleCorrection)
+                sigma *= Math.sin(referenceIncidenceAngle);
 
-        sigma /= (rescalingFactor * rescalingFactor * Ks);
+            sigma /= (rescalingFactor * rescalingFactor * Ks);
+        } else {
+            sigma = calibratedToSigma0(sigma, getQuantity(sourceBandName), rangeIndex, azimuthIndex);
+        }
+
+        // sigma0 on the ellipsoid so far. Terrain correction derives its other bands from sigma0 on the projected
+        // local incidence angle, whatever angle is selected (CalibrationFactory)
+        final double ellipsoidAngle = incidenceAngle == null ? 0 : incidenceAngle.getPixelDouble(rangeIndex, azimuthIndex);
+        if (!(ellipsoidAngle > 0)) {
+            throw new OperatorException("COSMO-SkyMed: an incidence angle tie-point grid is needed to normalise by the"
+                    + " local incidence angle, and the product has none");
+        }
+        sigma *= Math.sin(localIncidenceAngle * Constants.DTOR) / Math.sin(ellipsoidAngle * Constants.DTOR);
 
         if (outputImageScaleInDb) { // convert calibration result to dB
             if (sigma < underFlowFloat) {
@@ -296,7 +424,7 @@ public class CosmoSkymedCalibrator extends BaseCalibrator implements Calibrator 
         final Unit.UnitType srcBandUnit = Unit.getUnitType(sourceBand1);
 
         // copy band if unit is phase
-        if (tgtBandUnit == Unit.UnitType.PHASE) {
+        if (tgtBandUnit == Unit.UnitType.PHASE || tgtBandUnit == Unit.UnitType.ABS_PHASE) {
             targetTile.setRawSamples(sourceRaster1.getRawSamples());
             return;
         }
@@ -315,9 +443,11 @@ public class CosmoSkymedCalibrator extends BaseCalibrator implements Calibrator 
         final int maxX = x0 + w;
 
         double sigma, dn, i, q, phaseTerm = 0.0;
+        final CalibratedQuantity quantity = getTargetQuantity(targetBand);
+        final CalibratedQuantity sourceQuantity = inputSigma0 ? getTargetQuantity(sourceBand1) : CalibratedQuantity.SIGMA0;
         int srcIdx, tgtIdx;
-        final double powFactor = FastMath.pow(referenceSlantRange, 2 * referenceSlantRangeExp);
-        final double sinRefIncidenceAngle = FastMath.sin(referenceIncidenceAngle);
+        final double powFactor = Math.pow(referenceSlantRange, 2 * referenceSlantRangeExp);
+        final double sinRefIncidenceAngle = Math.sin(referenceIncidenceAngle);
         final double rescaleCalFactor = rescalingFactor * rescalingFactor * Ks;
 
         for (int y = y0; y < maxY; ++y) {
@@ -347,13 +477,13 @@ public class CosmoSkymedCalibrator extends BaseCalibrator implements Calibrator 
                         phaseTerm = 0.0;
                     }
                 } else if (srcBandUnit == Unit.UnitType.INTENSITY_DB) {
-                    dn = FastMath.pow(10, dn / 10.0); // convert dB to linear scale
+                    dn = Math.pow(10, dn / 10.0); // convert dB to linear scale
                 } else {
                     throw new OperatorException("CosmoSkymed Calibration: unhandled unit");
                 }
 
                 if (inputSigma0) {
-                    sigma = dn;
+                    sigma = calibratedToSigma0(dn, sourceQuantity, x, y);
                 } else {
                     double calFactor = 1.0;
                     if (applyRangeSpreadingLossCorrection)
@@ -370,6 +500,8 @@ public class CosmoSkymedCalibrator extends BaseCalibrator implements Calibrator 
                         sigma = Math.sqrt(sigma) * phaseTerm;
                     }
                 }
+
+                sigma = sigma0ToTargetQuantity(sigma, quantity, x, y);
 
                 if (outputImageScaleInDb) { // convert calibration result to dB
                     if (sigma < underFlowFloat) {

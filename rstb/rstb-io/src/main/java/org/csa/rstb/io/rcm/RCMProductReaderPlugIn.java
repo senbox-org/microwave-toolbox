@@ -32,7 +32,9 @@ import java.util.Locale;
 public class RCMProductReaderPlugIn implements ProductReaderPlugIn {
 
     private final static String[] FORMAT_NAMES = {"RCM"};
-    private final static String[] FORMAT_FILE_EXTENSIONS = {"xml", "zip"};
+    // getDecodeQualification accepts an RCM*.zip, an RCM* product folder or the manifest.safe inside it;
+    // product.xml is not accepted, so "xml" must not be offered (it hid manifest.safe in the import dialog).
+    private final static String[] FORMAT_FILE_EXTENSIONS = {".safe", ".zip"};
     final static String PRODUCT_PREFIX = "RCM";
     final static String[] PRODUCT_HEADER_PREFIX = {"MANIFEST"};
     final static String[] PRODUCT_HEADER_EXT = {".SAFE"};
@@ -79,8 +81,28 @@ public class RCMProductReaderPlugIn implements ProductReaderPlugIn {
             }
         } else if (isValidProductName(folderName) && parentName.startsWith(PRODUCT_PREFIX)) {
             return folder;
+        } else {
+            return manifestForMetadataProductXml(folder);
         }
         return null;
+    }
+
+    /**
+     * {@code <RCM product>/metadata/product.xml} is the RCM product's annotation: map it to the product's
+     * manifest.safe (the RS2 reader used to take it, review X4). Null for any other file.
+     */
+    static File manifestForMetadataProductXml(final File file) {
+        final File metadataDir = file.getParentFile();
+        if (!file.getName().equalsIgnoreCase("product.xml") || metadataDir == null
+                || !metadataDir.getName().equalsIgnoreCase("metadata")) {
+            return null;
+        }
+        final File productDir = metadataDir.getParentFile();
+        if (productDir == null || !productDir.getName().startsWith(PRODUCT_PREFIX)) {
+            return null;
+        }
+        final File manifest = new File(productDir, "manifest.safe");
+        return manifest.isFile() ? manifest : null;
     }
 
     public static boolean isValidProductName(final String name) {
@@ -161,7 +183,7 @@ public class RCMProductReaderPlugIn implements ProductReaderPlugIn {
 
         public FileFilter() {
             super();
-            setFormatName(FORMAT_FILE_EXTENSIONS[0]);
+            setFormatName(FORMAT_NAMES[0]);
             setExtensions(FORMAT_FILE_EXTENSIONS);
             setDescription(PLUGIN_DESCRIPTION);
         }

@@ -18,7 +18,8 @@ package eu.esa.sar.calibration.gpf.calibrators;
 import com.bc.ceres.core.ProgressMonitor;
 import eu.esa.sar.calibration.gpf.support.BaseCalibrator;
 import eu.esa.sar.calibration.gpf.support.Calibrator;
-import org.apache.commons.math3.util.FastMath;
+import org.esa.snap.core.datamodel.TiePointGeoCoding;
+import org.esa.snap.core.datamodel.GeoCoding;
 import org.esa.snap.core.datamodel.Band;
 import org.esa.snap.core.datamodel.MetadataElement;
 import org.esa.snap.core.datamodel.Product;
@@ -284,6 +285,7 @@ public final class NisarCalibrator extends BaseCalibrator implements Calibrator 
 
             final CALTYPE calType = getCalibrationType(targetBandName);
             final String bandPol = OperatorUtils.getPolarizationFromBandName(targetBandName);
+            final TiePointGrid incidenceAngle = incidenceAngleFor(sourceBand1);
             final double srcNodataValue = sourceBand1.getNoDataValue();
             final double trgNodataValue = targetBand.getNoDataValue();
 
@@ -303,18 +305,18 @@ public final class NisarCalibrator extends BaseCalibrator implements Calibrator 
 
                     double calibrationFactor = 1.0;
                     if (calType != null) {
-                        calibrationFactor = getLutValue(calType, x, y, bandPol);
+                        calibrationFactor = getLutValue(calType, x, y, bandPol, incidenceAngle);
                     }
 
                     if (doRetroCalibration && dataType != null) {
-                        final double inv = getLutValue(dataType, x, y, bandPol);
+                        final double inv = getLutValue(dataType, x, y, bandPol, incidenceAngle);
                         if (inv != 0.0) calibrationFactor /= inv;
                     }
 
                     if (isUnitAmplitude) {
                         dn *= dn;
                     } else if (isUnitIntensitydB) {
-                        dn = FastMath.pow(10, dn / 10.0);
+                        dn = Math.pow(10, dn / 10.0);
                     } else if (isUnitReal) {
                         i = dn;
                         q = (srcData2 != null) ? srcData2.getElemDoubleAt(srcIdx) : 0.0;
@@ -357,7 +359,28 @@ public final class NisarCalibrator extends BaseCalibrator implements Calibrator 
         return CALTYPE.SIGMA0;
     }
 
-    private double getLutValue(final CALTYPE calType, final double x, final double y, final String bandPol) {
+    /**
+     * The incidence angle grid on the band's own pixels. A band on a grid other than the scene's (NISAR
+     * frequency B) is geocoded from its own latitude grid, "latitude" plus a tag such as "_S", and its
+     * incidence angle is "incident_angle" with the same tag.
+     */
+    private TiePointGrid incidenceAngleFor(final Band band) {
+        final GeoCoding geoCoding = band.getGeoCoding();
+        if (geoCoding instanceof TiePointGeoCoding) {
+            final String lat = ((TiePointGeoCoding) geoCoding).getLatGrid().getName();
+            if (lat.startsWith(OperatorUtils.TPG_LATITUDE) && !lat.equals(OperatorUtils.TPG_LATITUDE)) {
+                final TiePointGrid own = sourceProduct.getTiePointGrid(
+                        OperatorUtils.TPG_INCIDENT_ANGLE + lat.substring(OperatorUtils.TPG_LATITUDE.length()));
+                if (own != null) {
+                    return own;
+                }
+            }
+        }
+        return incidenceAngleTPG;
+    }
+
+    private double getLutValue(final CALTYPE calType, final double x, final double y, final String bandPol,
+                               final TiePointGrid incidenceAngleTPG) {
         // Pre-computed LUT tie-point grids would override the per-polarisation constant.
         // NISAR Phase-1 calibrator: not yet populated by the reader.
         if (calType == CALTYPE.SIGMA0 && sigma0TPG != null) {
@@ -397,22 +420,34 @@ public final class NisarCalibrator extends BaseCalibrator implements Calibrator 
             final double v, final double rangeIndex, final double azimuthIndex, final double slantRange,
             final double satelliteHeight, final double sceneToEarthCentre, final double localIncidenceAngle,
             final String bandName, final String bandPolar, final Unit.UnitType bandUnit, int[] subSwathIndex) {
-        final CALTYPE calType = getCalibrationType(bandName);
-        final double lutVal = getLutValue(calType, rangeIndex, azimuthIndex, bandPolar);
+        return applyCalibration(v, rangeIndex, azimuthIndex, slantRange, satelliteHeight, sceneToEarthCentre,
+                localIncidenceAngle, bandName, bandPolar, bandUnit, subSwathIndex, bandName);
+    }
 
+    @Override
+    public double applyCalibration(
+            final double v, final double rangeIndex, final double azimuthIndex, final double slantRange,
+            final double satelliteHeight, final double sceneToEarthCentre, final double localIncidenceAngle,
+            final String bandName, final String bandPolar, final Unit.UnitType bandUnit, int[] subSwathIndex,
+            final String sourceBandName) {
+        final CALTYPE calType = getCalibrationType(bandName);
+        final Band band = sourceProduct == null ? null : sourceProduct.getBand(sourceBandName);
+        final TiePointGrid angle = band != null ? incidenceAngleFor(band) : incidenceAngleTPG;
+        final double lutVal = getLutValue(calType, rangeIndex, azimuthIndex, bandPolar, angle);
+
+        final double calibrated;
         if (bandUnit == Unit.UnitType.AMPLITUDE) {
-            return v * v * lutVal;
+            calibrated = v * v * lutVal;
+        } else if (bandUnit == Unit.UnitType.INTENSITY
+                || bandUnit == Unit.UnitType.REAL || bandUnit == Unit.UnitType.IMAGINARY) {
+            calibrated = v * lutVal; // of an i/q pair the caller passes i^2 + q^2
+        } else if (bandUnit == Unit.UnitType.INTENSITY_DB) {
+            calibrated = Math.pow(10, v / 10.0) * lutVal;
+        } else {
+            throw new OperatorException("Unknown band unit");
         }
-        if (bandUnit == Unit.UnitType.INTENSITY) {
-            return v * lutVal;
-        }
-        if (bandUnit == Unit.UnitType.INTENSITY_DB) {
-            return FastMath.pow(10, v / 10.0) * lutVal;
-        }
-        if (bandUnit == Unit.UnitType.REAL || bandUnit == Unit.UnitType.IMAGINARY) {
-            return v * Math.sqrt(lutVal);
-        }
-        throw new OperatorException("Unknown band unit");
+        return calType == CALTYPE.SIGMA0 ?
+                toProjectedLocalAngle(calibrated, angle, rangeIndex, azimuthIndex, localIncidenceAngle) : calibrated;
     }
 
     public double applyRetroCalibration(

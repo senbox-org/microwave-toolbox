@@ -17,7 +17,6 @@ package eu.esa.sar.sar.gpf.geometric;
 
 import Jama.Matrix;
 import com.bc.ceres.core.ProgressMonitor;
-import org.apache.commons.math3.util.FastMath;
 import org.esa.snap.core.datamodel.*;
 import org.esa.snap.core.gpf.Operator;
 import org.esa.snap.core.gpf.OperatorException;
@@ -315,7 +314,7 @@ public class SRGROp extends Operator {
         final double dg = groundRangeSpacing * x;
         double ds = 0.0;
         for (int j = 0; j < warpPolynomialOrder + 1; j++) {
-            ds += FastMath.pow(dg, (double) j) * warpPolynomialCoef[j];
+            ds += Math.pow(dg, (double) j) * warpPolynomialCoef[j];
         }
         return ds / slantRangeSpacing;
     }
@@ -357,7 +356,7 @@ public class SRGROp extends Operator {
      * Compute ground range spacing.
      */
     private void computeGroundRangeSpacing() {
-        groundRangeSpacing = slantRangeSpacing / FastMath.sin(nearRangeIncidenceAngle * Constants.PI / 180.0);
+        groundRangeSpacing = slantRangeSpacing / Math.sin(nearRangeIncidenceAngle * Constants.PI / 180.0);
     }
 
     /**
@@ -403,9 +402,9 @@ public class SRGROp extends Operator {
 
             geoPos = geoCoding.getGeoPos(new PixelPos(i, 0), null);
             GeoUtils.geo2xyz(geoPos, xyz);
-            totalDistance += Math.sqrt(FastMath.pow(xP0 - xyz[0], 2) +
-                    FastMath.pow(yP0 - xyz[1], 2) +
-                    FastMath.pow(zP0 - xyz[2], 2));
+            totalDistance += Math.sqrt(Math.pow(xP0 - xyz[0], 2) +
+                    Math.pow(yP0 - xyz[1], 2) +
+                    Math.pow(zP0 - xyz[2], 2));
 
             xP0 = xyz[0];
             yP0 = xyz[1];

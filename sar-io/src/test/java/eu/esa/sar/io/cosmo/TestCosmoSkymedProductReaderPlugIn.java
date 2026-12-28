@@ -15,6 +15,8 @@
  */
 package eu.esa.sar.io.cosmo;
 
+
+import eu.esa.sar.commons.test.TestData;
 import org.esa.snap.core.dataio.DecodeQualification;
 import org.esa.snap.core.dataio.ProductIO;
 import org.esa.snap.core.dataio.ProductReader;
@@ -58,7 +60,7 @@ public class TestCosmoSkymedProductReaderPlugIn {
     }
 
     protected void isValidDecodeQualification(final File file) {
-        if(!file.exists()) {
+        if(!TestData.checkAvailable(file)) {
             SystemUtils.LOG.warning(plugin +": isValidDecodeQualification file " + file + " not found");
             return;
         }

@@ -15,6 +15,7 @@
  */
 package eu.esa.sar.io.sentinel1;
 
+import java.io.IOException;
 import org.esa.snap.core.datamodel.Band;
 import org.esa.snap.core.datamodel.MetadataElement;
 import org.esa.snap.core.datamodel.PlainFeatureFactory;
@@ -82,7 +83,7 @@ public class WindVectors {
         this.OCNReader = OCNReader;
     }
 
-    public void addWindDataToVectorNodes(final Product product){
+    public void addWindDataToVectorNodes(final Product product) throws IOException {
 
         // This is not expected to do anything but leave it anyhow.
         // osw data will be handled in addOSWDataToVectorNode()
@@ -91,7 +92,7 @@ public class WindVectors {
         addOneWindDataToVectorNode(product, "owi");
     }
 
-    public void addOneWindDataToVectorNode(final Product product, final String componentName){
+    public void addOneWindDataToVectorNode(final Product product, final String componentName) throws IOException {
 
         List<Band> windBands = new ArrayList<>();
         SimpleFeatureType windFeatureType = createWindSimpleFeatureType(product, componentName , windBands);

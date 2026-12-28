@@ -25,7 +25,6 @@ import org.esa.snap.core.datamodel.ProductData;
 import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import org.esa.snap.engine_utilities.eo.Constants;
 import org.esa.snap.engine_utilities.gpf.OperatorUtils;
-import org.jblas.DoubleMatrix;
 
 import java.io.IOException;
 import java.text.DateFormat;

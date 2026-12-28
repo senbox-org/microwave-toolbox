@@ -16,7 +16,6 @@
 package eu.esa.sar.insar.gpf.coregistration;
 
 import com.bc.ceres.core.ProgressMonitor;
-import org.apache.commons.math3.util.FastMath;
 import eu.esa.sar.insar.gpf.support.JAIFunctions;
 import org.esa.snap.core.datamodel.*;
 import org.esa.snap.core.dataop.dem.ElevationModel;
@@ -41,9 +40,9 @@ import org.esa.snap.engine_utilities.gpf.InputProductValidator;
 import org.esa.snap.engine_utilities.gpf.OperatorUtils;
 import org.esa.snap.engine_utilities.gpf.StackUtils;
 import org.esa.snap.engine_utilities.gpf.TileIndex;
-import org.jblas.ComplexDoubleMatrix;
 import org.jlinda.core.coregistration.utils.CoregistrationUtils;
 import org.jlinda.core.utils.TileUtilsDoris;
+import org.jlinda.core.utils.complex.DComplexMatrix;
 
 import javax.media.jai.PlanarImage;
 import javax.media.jai.RasterFactory;
@@ -104,10 +103,16 @@ public class CrossCorrelationOp extends Operator {
     private double gcpTolerance = 0.5;
 
     // ==================== input parameters used for complex co-registration ==================
-    @Parameter(defaultValue = "false", label = "Apply Fine Registration")
-    private boolean applyFineRegistration = false;
-    @Parameter(defaultValue = "false", label = "Optimize for InSAR")
-    private boolean inSAROptimized = false;
+    // Both default to true, which is what complex (SLC) coregistration always did: until 2026-11 they were forced
+    // on for complex input regardless of their values. They are now honoured, so a decorrelated SLC pair can be
+    // coregistered on amplitude alone (applyFineRegistration=false). They have no effect on detected data.
+    @Parameter(defaultValue = "true", label = "Apply Fine Registration",
+            description = "For complex (SLC) data, refine each coarse GCP by fine registration. Switch off to " +
+                    "keep the coarse GCPs only, e.g. for temporally decorrelated pairs")
+    private boolean applyFineRegistration = true;
+    @Parameter(defaultValue = "true", label = "Optimize for InSAR",
+            description = "Fine registration by oversampled cross-correlation (true) or by coherence maximisation (false)")
+    private boolean inSAROptimized = true;
 
     @Parameter(valueSet = {"8", "16", "32", "64", "128", "256", "512"}, defaultValue = "32", label = "Fine Registration Window Width")
     private String fineRegistrationWindowWidth = "32";
@@ -206,10 +211,8 @@ public class CrossCorrelationOp extends Operator {
 
             getMasterBands();
 
-            if (isComplex && complexCoregistration) {
-                applyFineRegistration = true;
-                inSAROptimized = true;
-            }
+            // Fine registration needs complex data; on detected data it is simply not applied.
+            applyFineRegistration = applyFineRegistration && isComplex && complexCoregistration;
 
             // parameters: Fine
             if(applyFineRegistration) {
@@ -664,14 +667,14 @@ public class CrossCorrelationOp extends Operator {
             if (!srgrFlag && incidenceAngle != null) {
                 final double incidenceAngleAtCentreRangePixel =
                         incidenceAngle.getPixelDouble(sourceImageWidth / 2f, sourceImageHeight / 2f);
-                groundRangeSpacing /= FastMath.sin(incidenceAngleAtCentreRangePixel * Constants.DTOR);
+                groundRangeSpacing /= Math.sin(incidenceAngleAtCentreRangePixel * Constants.DTOR);
             }
             final int nRgLooks = Math.max(1, sourceImageWidth / 2048);
             final int nAzLooks = Math.max(1, (int) ((double) nRgLooks * groundRangeSpacing / azimuthSpacing + 0.5));
             final int targetImageWidth = sourceImageWidth / nRgLooks;
             final int targetImageHeight = sourceImageHeight / nAzLooks;
-            final int windowWidth = (int) FastMath.pow(2, (int) (Math.log10(targetImageWidth) / Math.log10(2)));
-            final int windowHeight = (int) FastMath.pow(2, (int) (Math.log10(targetImageHeight) / Math.log10(2)));
+            final int windowWidth = (int) Math.pow(2, (int) (Math.log10(targetImageWidth) / Math.log10(2)));
+            final int windowHeight = (int) Math.pow(2, (int) (Math.log10(targetImageHeight) / Math.log10(2)));
             final double[] mI = new double[windowWidth * windowHeight];
             final double[] sI = new double[windowWidth * windowHeight];
 
@@ -894,8 +897,8 @@ public class CrossCorrelationOp extends Operator {
             //SystemUtils.LOG.info("mGCP = ({}, {})" + mGCPPixelPos.x + mGCPPixelPos.y);
             //SystemUtils.LOG.info("Initial sGCP = ({}, {})" + sGCPPixelPos.x + sGCPPixelPos.y);
 
-            ComplexDoubleMatrix mI = getComplexDoubleMatrix(masterBand1, masterBand2, mGCPPixelPos, fineWin);
-            ComplexDoubleMatrix sI = getComplexDoubleMatrix(slaveBand1, slaveBand2, sGCPPixelPos, fineWin);
+            DComplexMatrix mI = getComplexDoubleMatrix(masterBand1, masterBand2, mGCPPixelPos, fineWin);
+            DComplexMatrix sI = getComplexDoubleMatrix(slaveBand1, slaveBand2, sGCPPixelPos, fineWin);
 
             final double[] fineOffset = {0.0, 0.0};
 
@@ -919,7 +922,7 @@ public class CrossCorrelationOp extends Operator {
         return false;
     }
 
-    private ComplexDoubleMatrix getComplexDoubleMatrix(
+    private DComplexMatrix getComplexDoubleMatrix(
             final Band band1, final Band band2, final PixelPos pixelPos, final CorrelationWindow corrWindow) {
 
         Rectangle rectangle = corrWindow.defineRectangleMask(pixelPos);

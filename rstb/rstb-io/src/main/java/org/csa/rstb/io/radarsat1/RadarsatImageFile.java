@@ -44,6 +44,10 @@ class RadarsatImageFile extends CEOSImageFile {
         imageFDR = new BinaryRecord(binaryReader, -1, imgDefXML, image_recordDefinitionFile);
         binaryReader.seek(imageFDR.getAbsolutPosition(imageFDR.getRecordLength()));
         if (getRasterHeight() == 0) {
+            if (histogramRecord == null) { // needed only here: most products give the number of lines themselves
+                throw new IOException("RADARSAT-1: the image file gives no number of lines and there is no histogram"
+                        + " record in the leader or trailer file");
+            }
             final int height = histogramRecord.getAttributeInt("Data samples in line");
             imageFDR.getBinaryDatabase().set("Number of lines per data set", height);
         }
@@ -52,7 +56,7 @@ class RadarsatImageFile extends CEOSImageFile {
 
         _imageRecordLength = imageRecords[0].getRecordLength();
         startPosImageRecords = imageRecords[0].getStartPos();
-        imageHeaderLength = imageFDR.getAttributeInt("Number of bytes of prefix data per record");
+        imageHeaderLength = imageDataOffset();
     }
 
     protected BinaryRecord createNewImageRecord(final int line) throws IOException {

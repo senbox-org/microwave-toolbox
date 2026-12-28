@@ -18,7 +18,6 @@ package eu.esa.sar.sentinel1.gpf;
 
 import com.bc.ceres.core.ProgressMonitor;
 import edu.emory.mathcs.jtransforms.fft.DoubleFFT_1D;
-import org.apache.commons.math3.util.FastMath;
 import eu.esa.sar.commons.Sentinel1Utils;
 import eu.esa.sar.sentinel1.gpf.util.ArcDataIntegration;
 import eu.esa.sar.sentinel1.gpf.util.GraphUtils;
@@ -51,13 +50,13 @@ import org.esa.snap.engine_utilities.gpf.ReaderUtils;
 import org.esa.snap.engine_utilities.gpf.StackUtils;
 import org.esa.snap.engine_utilities.gpf.TileIndex;
 import org.esa.snap.engine_utilities.util.ResourceUtils;
-import org.jblas.ComplexDoubleMatrix;
 import org.jlinda.core.SLCImage;
 import org.jlinda.core.coregistration.utils.CoregistrationUtils;
 import org.jlinda.core.utils.BandUtilsDoris;
 import org.jlinda.core.utils.CplxContainer;
 import org.jlinda.core.utils.ProductContainer;
 import org.jlinda.core.utils.TileUtilsDoris;
+import org.jlinda.core.utils.complex.DComplexMatrix;
 import org.json.simple.JSONObject;
 
 import java.awt.*;
@@ -69,6 +68,7 @@ import java.io.PrintStream;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.Date;
 import java.util.HashMap;
@@ -967,10 +967,10 @@ public class SpectralDiversityOp extends Operator {
                                 final PixelPos mGCPPixelPos, final PixelPos sGCPPixelPos, final double[] offset) {
 
         try {
-            ComplexDoubleMatrix mI = getComplexDoubleMatrix(
+            DComplexMatrix mI = getComplexDoubleMatrix(
                     mBandI, mBandQ, mGCPPixelPos, fineWinWidth, fineWinHeight);
 
-            ComplexDoubleMatrix sI = getComplexDoubleMatrix(
+            DComplexMatrix sI = getComplexDoubleMatrix(
                     sBandI, sBandQ, sGCPPixelPos, fineWinWidth, fineWinHeight);
 
             final double[] fineOffset = {0, 0};
@@ -990,7 +990,7 @@ public class SpectralDiversityOp extends Operator {
         }
     }
 
-    private ComplexDoubleMatrix getComplexDoubleMatrix(
+    private DComplexMatrix getComplexDoubleMatrix(
             final Band band1, final Band band2, final PixelPos pixelPos, final int fineWinWidth, final int fineWinHeight) {
 
         Rectangle rectangle = defineRectangleMask(pixelPos, fineWinWidth, fineWinHeight);
@@ -1055,6 +1055,7 @@ public class SpectralDiversityOp extends Operator {
                     status.beginTask("Azimuth shift: ESD for overlap blocks (" + imagesKey + ")...", numOverlaps * numBlocksPerOverlap);
                     for (int i = 0; i < numOverlaps; i++) {
                         final ThreadExecutor executor = new ThreadExecutor();
+                        final WorkerFailures failures = new WorkerFailures();
                         SystemUtils.LOG.info("Estimating azimuth offset for blocks in overlap: " +
                                                      (i + 1) + "/" + numOverlaps);
                         final Rectangle overlapInBurstOneRectangle = new Rectangle();
@@ -1081,28 +1082,26 @@ public class SpectralDiversityOp extends Operator {
                             final Rectangle blockRectangle2 = new Rectangle(x0, y0BurstTwo, w, h);
 
                             // apply ESD for pairs in this block stack
-                            final ThreadRunnable worker = new ThreadRunnable() {
-                                @Override
-                                public void process() {
-                                    ShiftData[] azimuthShiftsPerBlock = applyESDToBlockStack(
-                                            swath,
-                                            polarization,
-                                            overlapIndex,
-                                            blockIndex,
-                                            blockRectangle1,
-                                            blockRectangle2,
-                                            spectralSeparation,
-                                            searchBoundary,
-                                            usePeriodogram);
-                                    synchronized (shiftAllBlocks) {
-                                        shiftAllBlocks[overlapIndex][blockIndex] = azimuthShiftsPerBlock;
-                                    }
+                            final ThreadRunnable worker = failures.wrap(() -> {
+                                ShiftData[] azimuthShiftsPerBlock = applyESDToBlockStack(
+                                        swath,
+                                        polarization,
+                                        overlapIndex,
+                                        blockIndex,
+                                        blockRectangle1,
+                                        blockRectangle2,
+                                        spectralSeparation,
+                                        searchBoundary,
+                                        usePeriodogram);
+                                synchronized (shiftAllBlocks) {
+                                    shiftAllBlocks[overlapIndex][blockIndex] = azimuthShiftsPerBlock;
                                 }
-                            };
+                            });
                             executor.execute(worker);
                             status.worked(1);
                         }
                         executor.complete();
+                        failures.throwIfAny("Azimuth shift estimation for overlap " + (i + 1));
                     }
                     status.done();
 
@@ -1429,32 +1428,27 @@ public class SpectralDiversityOp extends Operator {
             final List<Integer> burstIndexArray = new ArrayList<>(numBursts);
 
             final ThreadExecutor executor = new ThreadExecutor();
+            final WorkerFailures failures = new WorkerFailures();
             for (int i = 0; i < numBursts; i++) {
                 checkForCancellation();
                 final int burstIndex = i;
 
-                final ThreadRunnable worker = new ThreadRunnable() {
-                    @Override
-                    public void process() {
-                        try {
-                            final double[] offset = new double[2]; // az/rg offset
+                final ThreadRunnable worker = failures.wrap(() -> {
+                    final double[] offset = new double[2]; // az/rg offset
 
-                            estimateAzRgOffsets(image1.realBand, image1.imagBand, image2.realBand, image2.imagBand,
-                                                burstIndex, offset);
+                    estimateAzRgOffsets(image1.realBand, image1.imagBand, image2.realBand, image2.imagBand,
+                                        burstIndex, offset);
 
-                            synchronized (azOffsetArray) {
-                                azOffsetArray.add(offset[0]);
-                                rgOffsetArray.add(offset[1]);
-                                burstIndexArray.add(burstIndex);
-                            }
-                        } catch (Throwable e) {
-                            OperatorUtils.catchOperatorException("estimateOffset", e);
-                        }
+                    synchronized (azOffsetArray) {
+                        azOffsetArray.add(offset[0]);
+                        rgOffsetArray.add(offset[1]);
+                        burstIndexArray.add(burstIndex);
                     }
-                };
+                });
                 executor.execute(worker);
             }
             executor.complete();
+            failures.throwIfAny("Range shift estimation for " + imagePairTag);
 
             double sumRgOffset = 0.0;
             int count = 0;
@@ -1528,7 +1522,7 @@ public class SpectralDiversityOp extends Operator {
         double maxSpectralSeparation = 0.0;
 
         for (int i = 0; i < spectralSeparation.length; i++) {
-            maxSpectralSeparation = FastMath.max(spectralSeparation[i], maxSpectralSeparation);
+            maxSpectralSeparation = Math.max(spectralSeparation[i], maxSpectralSeparation);
         }
 
         // Calculate boundary of the search space
@@ -1938,8 +1932,8 @@ public class SpectralDiversityOp extends Operator {
 
         // Set-up summation
         for (int i = 0; i < noOfSamples; i++) {
-            sumReal += FastMath.cos(esdPhase[i]) * weight[i];
-            sumImaginary += FastMath.sin(esdPhase[i]) * weight[i];
+            sumReal += Math.cos(esdPhase[i]) * weight[i];
+            sumImaginary += Math.sin(esdPhase[i]) * weight[i];
             sumDCFrequencyDiffs += spectralSeparation[i] * weight[i];
         }
 
@@ -2041,14 +2035,14 @@ public class SpectralDiversityOp extends Operator {
                 for (int j = 0; j < esdPhase.length; j++) {
                     double simPhase = 2 * Constants.PI * spectralSeparation[j] * azimuthShift * azimuthTimeInterval;
                     double resPhase = esdPhase[j] - simPhase;
-                    imag += FastMath.sin(resPhase) * weight[j];
-                    real += FastMath.cos(resPhase) * weight[j];
+                    imag += Math.sin(resPhase) * weight[j];
+                    real += Math.cos(resPhase) * weight[j];
                 }
 
                 // Find shift according to optimization criterion
                 double currentValue;
                 if (findMinArgument) {  // minArgument: phase minimization
-                    currentValue = FastMath.abs(FastMath.atan2(imag, real));
+                    currentValue = Math.abs(Math.atan2(imag, real));
                     if (currentValue < bestValue) {
                         bestValue = currentValue;
                         bestIndex = i;
@@ -2070,7 +2064,7 @@ public class SpectralDiversityOp extends Operator {
             }
 
             // Check if the tolerance is met
-            double difference = FastMath.abs(previousBestValue - bestValue);
+            double difference = Math.abs(previousBestValue - bestValue);
             if (difference < optTolerance && solutionsSeparation < optTolerance) {
                 SystemUtils.LOG.fine(new StringBuilder("Iteration: ").append(iteration)
                                              .append(". Tolerance threshold met. Difference ").append(difference)
@@ -2178,8 +2172,8 @@ public class SpectralDiversityOp extends Operator {
                 phaseK = phase * (k - signalLength);
             }
             k2 = k * 2;
-            phaseArray[k2] = FastMath.cos(phaseK);
-            phaseArray[k2 + 1] = FastMath.sin(phaseK);
+            phaseArray[k2] = Math.cos(phaseK);
+            phaseArray[k2 + 1] = Math.sin(phaseK);
         }
     }
 
@@ -2337,8 +2331,8 @@ public class SpectralDiversityOp extends Operator {
         final double[][] derampDemodQ = new double[h][w];
         for (int r = 0; r < h; r++) {
             for (int c = 0; c < w; c++) {
-                final double cosPhase = FastMath.cos(derampDemodPhase[r][c]);
-                final double sinPhase = FastMath.sin(derampDemodPhase[r][c]);
+                final double cosPhase = Math.cos(derampDemodPhase[r][c]);
+                final double sinPhase = Math.sin(derampDemodPhase[r][c]);
                 derampDemodI[r][c] = rangeShiftedI[r][c] * cosPhase - rangeShiftedQ[r][c] * sinPhase;
                 derampDemodQ[r][c] = rangeShiftedI[r][c] * sinPhase + rangeShiftedQ[r][c] * cosPhase;
             }
@@ -2385,8 +2379,8 @@ public class SpectralDiversityOp extends Operator {
                     final int y = y0 + r;
                     final int idx = tgtTileI.getDataBufferIndex(x, y);
 
-                    final double cosPhase = FastMath.cos(col2[r2]);
-                    final double sinPhase = FastMath.sin(col2[r2]);
+                    final double cosPhase = Math.cos(col2[r2]);
+                    final double sinPhase = Math.sin(col2[r2]);
                     tgtDataI.setElemDoubleAt(idx, col1[r2] * cosPhase + col1[r2 + 1] * sinPhase);
                     tgtDataQ.setElemDoubleAt(idx, -col1[r2] * sinPhase + col1[r2 + 1] * cosPhase);
                 }
@@ -2430,7 +2424,7 @@ public class SpectralDiversityOp extends Operator {
     public enum WeightFunction {
         linear(WEIGHT_FN_LINEAR, (coherence, threshold) -> (coherence > threshold) ? coherence : 0),
         quadratic(WEIGHT_FN_QUAD, (coherence, threshold) -> (coherence > threshold) ? coherence * coherence : 0),
-        inverseQuadratic(WEIGHT_FN_INVQUAD, (coherence, threshold) -> (coherence > threshold) ? FastMath.sqrt(coherence) : 0),
+        inverseQuadratic(WEIGHT_FN_INVQUAD, (coherence, threshold) -> (coherence > threshold) ? Math.sqrt(coherence) : 0),
         none(WEIGHT_FN_NONE, (coherence, threshold) -> (coherence > threshold) ? 1 : 0);
 
         final private String caption;
@@ -2521,4 +2515,45 @@ public class SpectralDiversityOp extends Operator {
         }
     }
 
+    /**
+     * Collects every failure of the worker tasks of one ThreadExecutor. ThreadExecutor.complete() reports only
+     * the last submitted task's Exception and never an Error, so an OutOfMemoryError in any other task used to
+     * leave the operator running on partial results.
+     */
+    static final class WorkerFailures {
+
+        interface Task {
+            void run() throws Exception;
+        }
+
+        private final List<Throwable> failures = Collections.synchronizedList(new ArrayList<>());
+
+        ThreadRunnable wrap(final Task task) {
+            return new ThreadRunnable() {
+                @Override
+                public void process() {
+                    try {
+                        task.run();
+                    } catch (Throwable e) {
+                        failures.add(e);
+                    }
+                }
+            };
+        }
+
+        void throwIfAny(final String what) {
+            synchronized (failures) {
+                if (failures.isEmpty()) {
+                    return;
+                }
+                final Throwable first = failures.get(0);
+                final OperatorException e = new OperatorException(
+                        what + " failed in " + failures.size() + " task(s): " + first, first);
+                for (int i = 1; i < failures.size(); i++) {
+                    e.addSuppressed(failures.get(i));
+                }
+                throw e;
+            }
+        }
+    }
 }

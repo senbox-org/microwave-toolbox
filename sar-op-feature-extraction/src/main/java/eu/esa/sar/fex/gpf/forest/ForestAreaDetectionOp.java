@@ -16,7 +16,6 @@
 package eu.esa.sar.fex.gpf.forest;
 
 import com.bc.ceres.core.ProgressMonitor;
-import org.apache.commons.math3.util.FastMath;
 import org.esa.snap.core.datamodel.Band;
 import org.esa.snap.core.datamodel.Mask;
 import org.esa.snap.core.datamodel.Product;
@@ -392,7 +391,7 @@ public class ForestAreaDetectionOp extends Operator {
                     for (int x = x0; x < maxx; x++) {
                         final double v = srcData.getElemDoubleAt(tileIndex.getIndex(x));
                         if (v != noDataValue) {
-                            samples[numSamples++] = FastMath.pow(10.0, v / 10.0);
+                            samples[numSamples++] = Math.pow(10.0, v / 10.0);
                         }
                     }
                 }
@@ -405,7 +404,7 @@ public class ForestAreaDetectionOp extends Operator {
                     for (int x = x0; x < maxx; x++) {
                         final double v = srcData.getElemDoubleAt(tileIndex.getIndex(x));
                         if (v != noDataValue) {
-                            samples[numSamples++] = FastMath.pow(10.0, v / 10.0);
+                            samples[numSamples++] = Math.pow(10.0, v / 10.0);
                         }
                     }
                 }

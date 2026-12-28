@@ -1,9 +1,8 @@
 package org.jlinda.core.filtering;
 
-import org.jblas.ComplexDoubleMatrix;
-import org.jblas.DoubleMatrix;
-import org.jblas.FloatMatrix;
+import org.ejml.data.DMatrixRMaj;
 import org.jlinda.core.SLCImage;
+import org.jlinda.core.utils.complex.DComplexMatrix;
 import org.junit.Assert;
 import org.junit.BeforeClass;
 import org.junit.Ignore;
@@ -13,6 +12,7 @@ import java.io.File;
 import java.io.FileNotFoundException;
 
 import static org.jlinda.core.io.DataReader.readCplxFloatData;
+import static org.jlinda.core.utils.MatrixAssert.assertMatrixEquals;
 import static org.jlinda.core.io.DataReader.readFloatData;
 
 public class RangeFilterTest {
@@ -25,11 +25,11 @@ public class RangeFilterTest {
     private static int nRows = 128;
     private static int nCols = 128;
 
-    private static ComplexDoubleMatrix masterCplx;
-    private static ComplexDoubleMatrix slaveCplx;
+    private static DComplexMatrix masterCplx;
+    private static DComplexMatrix slaveCplx;
 
-    private static ComplexDoubleMatrix masterCplx_ACTUAL;
-    private static ComplexDoubleMatrix slaveCplx_ACTUAL;
+    private static DComplexMatrix masterCplx_ACTUAL;
+    private static DComplexMatrix slaveCplx_ACTUAL;
 
     @BeforeClass
     public static void setUpTestData() {
@@ -92,12 +92,18 @@ public class RangeFilterTest {
 
         rangeFilter.defineParameters();
         rangeFilter.defineFilter();
-        DoubleMatrix rngFilter_ACTUAL = rangeFilter.getFilter();
+        DMatrixRMaj rngFilter_ACTUAL = rangeFilter.getFilter();
 
         String fileNameFilter = "filter_hamm_1_OFF.r4.swap";
-        FloatMatrix rngFilter_EXPECTED = readFloatData(testDirectory + fileNameFilter, nRows, nCols);
+        float[][] rngFilter_EXPECTED = readFloatData(testDirectory + fileNameFilter, nRows, nCols);
 
-        Assert.assertEquals(rngFilter_EXPECTED, rngFilter_ACTUAL.toFloat());
+        Assert.assertEquals(rngFilter_EXPECTED.length, rngFilter_ACTUAL.numRows);
+        for (int r = 0; r < rngFilter_EXPECTED.length; r++) {
+            Assert.assertEquals(rngFilter_EXPECTED[r].length, rngFilter_ACTUAL.numCols);
+            for (int c = 0; c < rngFilter_EXPECTED[r].length; c++) {
+                Assert.assertEquals(rngFilter_EXPECTED[r][c], (float) rngFilter_ACTUAL.get(r, c), 0.0f);
+            }
+        }
     }
 
 
@@ -130,13 +136,13 @@ public class RangeFilterTest {
 
         /// load Expected Data
         String fileMasterDataNameFiltered = "slc_image_filtered_hamm_1_OFF.cr4.swap";
-        ComplexDoubleMatrix rngFilter_DATA_EXPECTED = loadExpectedData(fileMasterDataNameFiltered);
+        DComplexMatrix rngFilter_DATA_EXPECTED = loadExpectedData(fileMasterDataNameFiltered);
 
         String fileSlaveDataNameFiltered = "slc_image1_filtered_hamm_1_OFF.cr4.swap";
-        ComplexDoubleMatrix rngFilter_DATA1_EXPECTED = loadExpectedData(fileSlaveDataNameFiltered);
+        DComplexMatrix rngFilter_DATA1_EXPECTED = loadExpectedData(fileSlaveDataNameFiltered);
 
-        Assert.assertEquals(rngFilter_DATA_EXPECTED, rangeFilter.getData());
-        Assert.assertEquals(rngFilter_DATA1_EXPECTED, rangeFilter.getData1());
+        assertMatrixEquals(rngFilter_DATA_EXPECTED, rangeFilter.getData());
+        assertMatrixEquals(rngFilter_DATA1_EXPECTED, rangeFilter.getData1());
 
     }
 
@@ -170,13 +176,13 @@ public class RangeFilterTest {
 
         /// load Expected Data
         String fileMasterDataNameFiltered = "slc_image_filtered_rect_1_OFF.cr4.swap";
-        ComplexDoubleMatrix rngFilter_DATA_EXPECTED = loadExpectedData(fileMasterDataNameFiltered);
+        DComplexMatrix rngFilter_DATA_EXPECTED = loadExpectedData(fileMasterDataNameFiltered);
 
         String fileSlaveDataNameFiltered = "slc_image1_filtered_rect_1_OFF.cr4.swap";
-        ComplexDoubleMatrix rngFilter_DATA1_EXPECTED = loadExpectedData(fileSlaveDataNameFiltered);
+        DComplexMatrix rngFilter_DATA1_EXPECTED = loadExpectedData(fileSlaveDataNameFiltered);
 
-        Assert.assertEquals(rngFilter_DATA_EXPECTED, rangeFilter.getData());
-        Assert.assertEquals(rngFilter_DATA1_EXPECTED, rangeFilter.getData1());
+        assertMatrixEquals(rngFilter_DATA_EXPECTED, rangeFilter.getData());
+        assertMatrixEquals(rngFilter_DATA1_EXPECTED, rangeFilter.getData1());
 
     }
 
@@ -210,13 +216,13 @@ public class RangeFilterTest {
 
         /// load Expected Data
         String fileMasterDataNameFiltered = "slc_image_filtered_hamm_2_OFF.cr4.swap";
-        ComplexDoubleMatrix rngFilter_DATA_EXPECTED = loadExpectedData(fileMasterDataNameFiltered);
+        DComplexMatrix rngFilter_DATA_EXPECTED = loadExpectedData(fileMasterDataNameFiltered);
 
         String fileSlaveDataNameFiltered = "slc_image1_filtered_hamm_2_OFF.cr4.swap";
-        ComplexDoubleMatrix rngFilter_DATA1_EXPECTED = loadExpectedData(fileSlaveDataNameFiltered);
+        DComplexMatrix rngFilter_DATA1_EXPECTED = loadExpectedData(fileSlaveDataNameFiltered);
 
-        Assert.assertEquals(rngFilter_DATA_EXPECTED, rangeFilter.getData());
-        Assert.assertEquals(rngFilter_DATA1_EXPECTED, rangeFilter.getData1());
+        assertMatrixEquals(rngFilter_DATA_EXPECTED, rangeFilter.getData());
+        assertMatrixEquals(rngFilter_DATA1_EXPECTED, rangeFilter.getData1());
 
     }
 
@@ -251,26 +257,26 @@ public class RangeFilterTest {
 
         /// load Expected Data
         String fileMasterDataNameFiltered = "slc_image_filtered_hamm_2_OFF.cr4.swap";
-        ComplexDoubleMatrix rngFilter_DATA_EXPECTED = loadExpectedData(fileMasterDataNameFiltered);
+        DComplexMatrix rngFilter_DATA_EXPECTED = loadExpectedData(fileMasterDataNameFiltered);
 
         String fileSlaveDataNameFiltered = "slc_image1_filtered_hamm_2_OFF.cr4.swap";
-        ComplexDoubleMatrix rngFilter_DATA1_EXPECTED = loadExpectedData(fileSlaveDataNameFiltered);
+        DComplexMatrix rngFilter_DATA1_EXPECTED = loadExpectedData(fileSlaveDataNameFiltered);
 
-        Assert.assertEquals(rngFilter_DATA_EXPECTED, rangeFilter.getData());
-        Assert.assertEquals(rngFilter_DATA1_EXPECTED, rangeFilter.getData1());
+        assertMatrixEquals(rngFilter_DATA_EXPECTED, rangeFilter.getData());
+        assertMatrixEquals(rngFilter_DATA1_EXPECTED, rangeFilter.getData1());
 
     }
 
 
     /// HELPER FUNCTIONS ///
 
-    private ComplexDoubleMatrix loadExpectedData(String fileMasterDataNameFiltered) throws FileNotFoundException {
+    private DComplexMatrix loadExpectedData(String fileMasterDataNameFiltered) throws FileNotFoundException {
         return readCplxFloatData(testDirectory + fileMasterDataNameFiltered, nRows, nCols);
     }
 
-    private void assertFilterBlock(ComplexDoubleMatrix masterCplx_rngFilter_EXPECTED, ComplexDoubleMatrix slaveCplx_rngFilter_EXPECTED) {
-        Assert.assertArrayEquals(masterCplx_rngFilter_EXPECTED.toDoubleArray(), masterCplx_ACTUAL.toDoubleArray(), DELTA_03);
-        Assert.assertArrayEquals(slaveCplx_rngFilter_EXPECTED.toDoubleArray(), slaveCplx_ACTUAL.toDoubleArray(), DELTA_03);
+    private void assertFilterBlock(DComplexMatrix masterCplx_rngFilter_EXPECTED, DComplexMatrix slaveCplx_rngFilter_EXPECTED) {
+        Assert.assertArrayEquals(masterCplx_rngFilter_EXPECTED.data, masterCplx_ACTUAL.data, DELTA_03);
+        Assert.assertArrayEquals(slaveCplx_rngFilter_EXPECTED.data, slaveCplx_ACTUAL.data, DELTA_03);
     }
 
 }

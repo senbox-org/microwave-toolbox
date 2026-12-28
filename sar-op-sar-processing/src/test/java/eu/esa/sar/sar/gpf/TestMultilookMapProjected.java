@@ -1,10 +1,12 @@
 package eu.esa.sar.sar.gpf;
 
+import com.bc.ceres.annotation.STTM;
 import org.esa.snap.core.datamodel.Band;
 import org.esa.snap.core.datamodel.CrsGeoCoding;
 import org.esa.snap.core.datamodel.MetadataElement;
 import org.esa.snap.core.datamodel.Product;
 import org.esa.snap.core.datamodel.ProductData;
+import org.esa.snap.core.datamodel.TiePointGeoCoding;
 import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import org.esa.snap.engine_utilities.datamodel.Unit;
 import org.esa.snap.engine_utilities.util.TestUtils;
@@ -183,5 +185,41 @@ public class TestMultilookMapProjected {
         assertEquals("range spacing should scale with looks",
                 13.89 * 8, abs.getAttributeDouble(AbstractMetadata.range_spacing), 1.0e-6);
         assertEquals(1, abs.getAttributeInt(AbstractMetadata.multilook_flag));
+    }
+
+    /**
+     * RADARSAT-2 SSG/SPG and RCM GCD/GCC are now marked map-projected through map_projection while
+     * keeping a tie-point geo-coding. Multilook still accepts them and resamples the tie-point
+     * geo-coding (there is no affine to scale), and leaves the radar timing alone like any map grid.
+     */
+    @Test
+    @STTM("SNAP-4380")
+    public void testTiePointProductMarkedByMapProjection() throws Exception {
+        final Product src = TestUtils.createProduct("SSG", W, H);
+        final MetadataElement abs = AbstractMetadata.getAbstractedMetadata(src);
+        AbstractMetadata.setAttribute(abs, AbstractMetadata.radar_frequency, 5405.0);
+        AbstractMetadata.setAttribute(abs, AbstractMetadata.map_projection, "UTM Zone 10 N / WGS 1984");
+        AbstractMetadata.setAttribute(abs, AbstractMetadata.range_spacing, 12.5);
+        AbstractMetadata.setAttribute(abs, AbstractMetadata.azimuth_spacing, 12.5);
+        AbstractMetadata.setAttribute(abs, AbstractMetadata.line_time_interval, 0.002);
+        AbstractMetadata.setAttribute(abs, AbstractMetadata.first_line_time, AbstractMetadata.parseUTC(FIRST_LINE_TIME));
+        final float[] amp = new float[W * H];
+        java.util.Arrays.fill(amp, 5.0f);
+        addBand(src, "Amplitude_HH", Unit.AMPLITUDE, amp);
+        assertTrue("precondition: a tie-point geo-coding", src.getSceneGeoCoding() instanceof TiePointGeoCoding);
+
+        final Product tgt = multilook(src, 2, 2);
+        assertEquals(W / 2, tgt.getSceneRasterWidth());
+        assertEquals(H / 2, tgt.getSceneRasterHeight());
+        assertTrue("the tie-point geo-coding is resampled", tgt.getSceneGeoCoding() instanceof TiePointGeoCoding);
+        final MetadataElement tgtAbs = AbstractMetadata.getAbstractedMetadata(tgt);
+        assertEquals("first line time is not advanced on a map grid",
+                AbstractMetadata.parseUTC(FIRST_LINE_TIME).getMJD(),
+                tgtAbs.getAttributeUTC(AbstractMetadata.first_line_time).getMJD(), 1.0e-12);
+        assertEquals(0.002, tgtAbs.getAttributeDouble(AbstractMetadata.line_time_interval), 1.0e-12);
+        assertEquals(25.0, tgtAbs.getAttributeDouble(AbstractMetadata.range_spacing), 1.0e-9);
+        final float[] out = new float[tgt.getSceneRasterWidth() * tgt.getSceneRasterHeight()];
+        tgt.getBand("Amplitude_HH").readPixels(0, 0, tgt.getSceneRasterWidth(), tgt.getSceneRasterHeight(), out);
+        assertEquals(5.0f, out[0], 1.0e-4f);
     }
 }

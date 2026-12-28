@@ -15,7 +15,6 @@
  */
 package eu.esa.sar.commons;
 
-import org.apache.commons.math3.util.FastMath;
 import org.esa.snap.core.datamodel.*;
 import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import org.esa.snap.engine_utilities.datamodel.OrbitStateVector;
@@ -56,6 +55,25 @@ public final class Sentinel1Utils {
     public boolean nearRangeOnLeft = true;
     public boolean srgrFlag = false;
     public AbstractMetadata.SRGRCoefficientList[] srgrConvParams = null;
+
+    /** Band metadata of a subset: where its swath starts, relative to the abstracted metadata's subset offset. */
+    public static final String SWATH_OFFSET_X = "swath_offset_x";
+    public static final String SWATH_OFFSET_Y = "swath_offset_y";
+
+    /**
+     * The pixel of the original swath a product's pixel (0, 0) is. The swaths of an SLC are rasters of their own, each
+     * cut at an offset of its own.
+     */
+    public static Point getSubsetOffset(final MetadataElement absRoot, final String swath, final String polarization) {
+        final Point offset = new Point(absRoot.getAttributeInt(AbstractMetadata.subset_offset_x, 0),
+                absRoot.getAttributeInt(AbstractMetadata.subset_offset_y, 0));
+        final MetadataElement band = swath == null || polarization == null ? null
+                : absRoot.getElement(AbstractMetadata.BAND_PREFIX + swath + '_' + polarization);
+        if (band != null) {
+            offset.translate(band.getAttributeInt(SWATH_OFFSET_X, 0), band.getAttributeInt(SWATH_OFFSET_Y, 0));
+        }
+        return offset;
+    }
 
     public Sentinel1Utils(final Product sourceProduct) throws Exception {
 
@@ -637,7 +655,7 @@ public final class Sentinel1Utils {
                     final double dt = slrt - dcBurstList[b].t0;
                     double dcValue = 0.0;
                     for (int i = 0; i < dcBurstList[b].dataDcPolynomial.length; i++) {
-                        dcValue += dcBurstList[b].dataDcPolynomial[i] * FastMath.pow(dt, i);
+                        dcValue += dcBurstList[b].dataDcPolynomial[i] * Math.pow(dt, i);
                     }
                     subSwath[s].dopplerCentroid[b][x] = dcValue;
                 }

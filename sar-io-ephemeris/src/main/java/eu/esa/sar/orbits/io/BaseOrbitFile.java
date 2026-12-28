@@ -46,6 +46,16 @@ public abstract class BaseOrbitFile implements OrbitFile {
         return orbitFile;
     }
 
+    /**
+     * Index of the first of the {@code polyDegree + 1} consecutive vectors to fit around vector
+     * {@code vecIdx}, shifted where needed so that all of them lie within the {@code numVectors}
+     * available (which must be at least {@code polyDegree + 1}).
+     */
+    protected static int firstFitVector(final int vecIdx, final int polyDegree, final int numVectors) {
+        final int numFit = polyDegree + 1;
+        return Math.max(0, Math.min(vecIdx - numFit / 2 + 1, numVectors - numFit));
+    }
+
     protected static void getRemoteFiles(final FtpDownloader ftp, final Map<String, Long> fileSizeMap,
                                          final String remotePath, final File localPath, final ProgressMonitor pm) {
         final Set<String> remoteFileNames = fileSizeMap.keySet();

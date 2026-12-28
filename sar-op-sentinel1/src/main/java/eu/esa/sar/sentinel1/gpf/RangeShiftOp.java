@@ -17,7 +17,6 @@ package eu.esa.sar.sentinel1.gpf;
 
 import com.bc.ceres.core.ProgressMonitor;
 import edu.emory.mathcs.jtransforms.fft.DoubleFFT_1D;
-import org.apache.commons.math3.util.FastMath;
 import eu.esa.sar.commons.Sentinel1Utils;
 import org.esa.snap.core.datamodel.*;
 import org.esa.snap.core.dataop.downloadable.StatusProgressMonitor;
@@ -36,9 +35,9 @@ import org.esa.snap.core.util.ThreadRunnable;
 import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import org.esa.snap.engine_utilities.datamodel.Unit;
 import org.esa.snap.engine_utilities.gpf.*;
-import org.jblas.ComplexDoubleMatrix;
 import org.jlinda.core.coregistration.utils.CoregistrationUtils;
 import org.jlinda.core.utils.TileUtilsDoris;
+import org.jlinda.core.utils.complex.DComplexMatrix;
 
 import java.awt.*;
 import java.util.ArrayList;
@@ -494,10 +493,10 @@ public class RangeShiftOp extends Operator {
     private void getFineOffsets(final PixelPos mGCPPixelPos, final PixelPos sGCPPixelPos, final double[] offset) {
 
         try {
-            ComplexDoubleMatrix mI = getComplexDoubleMatrix(
+            DComplexMatrix mI = getComplexDoubleMatrix(
                     refBandI, refBandQ, mGCPPixelPos, fineWinWidth, fineWinHeight);
 
-            ComplexDoubleMatrix sI = getComplexDoubleMatrix(
+            DComplexMatrix sI = getComplexDoubleMatrix(
                     secBandI, secBandQ, sGCPPixelPos, fineWinWidth, fineWinHeight);
 
             final double[] fineOffset = {0, 0};
@@ -563,7 +562,7 @@ public class RangeShiftOp extends Operator {
         }
     }
 
-    private ComplexDoubleMatrix getComplexDoubleMatrix(
+    private DComplexMatrix getComplexDoubleMatrix(
             final Band band1, final Band band2, final PixelPos pixelPos, final int fineWinWidth, final int fineWinHeight) {
 
         Rectangle rectangle = defineRectangleMask(pixelPos, fineWinWidth, fineWinHeight);
@@ -609,8 +608,8 @@ public class RangeShiftOp extends Operator {
                 phaseK = phase * (k - signalLength);
             }
             k2 = k * 2;
-            phaseArray[k2] = FastMath.cos(phaseK);
-            phaseArray[k2 + 1] = FastMath.sin(phaseK);
+            phaseArray[k2] = Math.cos(phaseK);
+            phaseArray[k2 + 1] = Math.sin(phaseK);
         }
     }
 

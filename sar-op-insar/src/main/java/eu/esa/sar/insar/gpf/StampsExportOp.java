@@ -32,6 +32,7 @@ import org.esa.snap.core.util.ProductUtils;
 import org.esa.snap.core.util.SystemUtils;
 import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import org.esa.snap.engine_utilities.gpf.InputProductValidator;
+import org.jlinda.core.geom.DemReadException;
 
 import java.awt.*;
 import java.io.File;
@@ -288,7 +289,8 @@ public class StampsExportOp extends Operator {
             projectedDEMInfo.productWriter.writeBandRasterData(elevationBand,
                     trgRect.x, trgRect.y, trgRect.width, trgRect.height, rawSamples, ProgressMonitor.NULL);
         } catch (Exception e) {
-            e.printStackTrace();
+            DemReadException.rethrow(e);
+            throw new OperatorException("Unable to write the projected DEM: " + e.getMessage(), e);
         }
         projectedDEMWritten = true;
     }
@@ -384,18 +386,22 @@ public class StampsExportOp extends Operator {
 
     @Override
     public void dispose() {
-        try {
-            for (WriterInfo info : tgtBandToInfoMap.values()) {
-                if (info != null) {
-                    if (info.productWriter != null) {
-                        info.productWriter.close();
-                        info.productWriter = null;
-                    }
-                }
-            }
-        } catch (IOException ignore) {
+        for (WriterInfo info : tgtBandToInfoMap.values()) {
+            close(info);
         }
+        close(projectedDEMInfo);
         super.dispose();
+    }
+
+    private static void close(final WriterInfo info) {
+        if (info != null && info.productWriter != null) {
+            try {
+                info.productWriter.close();
+            } catch (IOException e) {
+                SystemUtils.LOG.warning("StampsExport: unable to close " + info.targetBandName + ": " + e.getMessage());
+            }
+            info.productWriter = null;
+        }
     }
 
     private static class WriterInfo {

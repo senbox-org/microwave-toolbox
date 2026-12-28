@@ -18,7 +18,6 @@ package eu.esa.microwave.benchmark;
 import Jama.Matrix;
 import org.apache.commons.math3.linear.Array2DRowRealMatrix;
 import org.apache.commons.math3.linear.RealMatrix;
-import org.jblas.DoubleMatrix;
 import org.junit.Test;
 
 /**
@@ -69,25 +68,6 @@ public class TestMatrices {
     }
 
     @Test
-    public void testMatrixAddT3JBlas() {
-        matrixAddJBlas(t3);
-    }
-
-    @Test
-    public void testMatrixAddLargeJBlas() {
-        matrixAddJBlas(large);
-    }
-
-    public void matrixAddJBlas(final int size) {
-        final double[][] tempTr = new double[size][size];
-        final DoubleMatrix TrMat = new DoubleMatrix(size, size);
-
-        for (int i = 0; i < iterations; ++i) {
-            TrMat.add(new DoubleMatrix(tempTr));
-        }
-    }
-
-    @Test
     public void testMatrixMultT3Commons() {
         matrixMultCommons(t3);
     }
@@ -125,22 +105,4 @@ public class TestMatrices {
         }
     }
 
-    @Test
-    public void testMatrixMultT3JBlas() {
-        matrixMultJBlas(t3);
-    }
-
-    @Test
-    public void testMatrixMultLargeJBlas() {
-        matrixMultJBlas(large);
-    }
-
-    public void matrixMultJBlas(final int size) {
-        final double[][] tempTr = new double[size][size];
-        final DoubleMatrix TrMat = new DoubleMatrix(size, size);
-
-        for (int i = 0; i < iterations; ++i) {
-            TrMat.mul(new DoubleMatrix(tempTr));
-        }
-    }
 }

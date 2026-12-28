@@ -116,6 +116,14 @@ public class Risat1ProductReader extends SARReader {
 
             return product;
         } catch (Exception e) {
+            if (dataDir != null) {
+                try {
+                    dataDir.close(); // a failed open must not keep the product's files open (review X6)
+                } catch (IOException | RuntimeException closeError) {
+                    e.addSuppressed(closeError);
+                }
+                dataDir = null;
+            }
             handleReaderException(e);
         }
         return null;
@@ -293,7 +301,8 @@ public class Risat1ProductReader extends SARReader {
             }
         }
     } catch (Exception e) {
-        org.esa.snap.core.util.SystemUtils.LOG.severe("Error reading RISAT band raster data: " + e.getMessage());
+        // raise: a logged error left a zero tile that looked like valid data (review X3)
+        throw new IOException("Error reading RISAT-1 image " + img.getName() + ": " + e.getMessage(), e);
     }
     }
 

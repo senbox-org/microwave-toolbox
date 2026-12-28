@@ -113,6 +113,14 @@ public class SpacetyProductReader extends SARReader {
 
             return product;
         } catch (Exception e) {
+            if (dataDir != null) {
+                try {
+                    dataDir.close(); // a failed open must not keep the product's files open (review X6)
+                } catch (IOException | RuntimeException closeError) {
+                    e.addSuppressed(closeError);
+                }
+                dataDir = null;
+            }
             handleReaderException(e);
         }
 
@@ -158,85 +166,35 @@ public class SpacetyProductReader extends SARReader {
                                    final ProductData destBuffer,
                                    final int destOffsetX, final int destOffsetY,
                                    int destWidth, int destHeight,
-                                   final ImageIOFile.BandInfo bandInfo) {
+                                   final ImageIOFile.BandInfo bandInfo) throws IOException {
 
-        final int length;
         final int[] srcArray;
         final Rectangle destRect = new Rectangle(destOffsetX, destOffsetY, destWidth, destHeight);
 
-        if (useCache) {
-            final DataCache.DataKey datakey = new DataCache.DataKey(bandInfo.img, destRect);
+        // cache only full-resolution reads: a step-n read of the same destination rectangle holds other pixels
+        if (useCache && sourceStepX == 1 && sourceStepY == 1) {
+            final DataCache.DataKey datakey = new DataCache.DataKey(bandInfo.img, destRect, bandInfo.bandSampleOffset);
             DataCache.Data cachedData = cache.get(datakey);
-            if (cachedData != null && cachedData.valid) {
-                srcArray = cachedData.intArray;
-                length = srcArray.length;
-            } else {
-                cachedData = readRect(datakey, bandInfo,
-                        sourceOffsetX, sourceOffsetY, sourceStepX, sourceStepY,
-                        destRect);
-
-                srcArray = cachedData.intArray;
-                length = srcArray.length;
+            if (cachedData == null || !cachedData.valid) {
+                cachedData = readRect(datakey, bandInfo, sourceOffsetX, sourceOffsetY, sourceStepX, sourceStepY, destRect);
             }
-        } else {
-
-            DataCache.Data cachedData = readRect(null, bandInfo,
-                    sourceOffsetX, sourceOffsetY, sourceStepX, sourceStepY, destRect);
-
             srcArray = cachedData.intArray;
-            length = srcArray.length;
+        } else {
+            srcArray = readRect(null, bandInfo, sourceOffsetX, sourceOffsetY, sourceStepX, sourceStepY, destRect).intArray;
         }
 
-        if (destBuffer.getElemSize() > 2) {
-            final short[] destArray = (short[]) destBuffer.getElems();
-            if (!bandInfo.isImaginary || !bandInfo.isComplexSample) {
-                if (sourceStepX == 1) {
-                    int i = 0;
-                    for (int srcVal : srcArray) {
-                        destArray[i++] = (short)srcVal;
-                    }
-                } else {
-                    for (int i = 0; i < length; i += sourceStepX) {
-                        destArray[i] = (short)srcArray[i];
-                    }
-                }
-            } else {
-                if (sourceStepX == 1) {
-                    int i = 0;
-                    for (int srcVal : srcArray) {
-                        destArray[i++] = (short)(srcVal >> 16);
-                    }
-                } else {
-                    for (int i = 0; i < length; i += sourceStepX) {
-                        destArray[i] = (short)(srcArray[i] >> 16);
-                    }
-                }
-            }
-        } else {
-            final short[] destArray = (short[]) destBuffer.getElems();
-            if (!bandInfo.isImaginary || !bandInfo.isComplexSample) {
-                int i = 0;
-                for (int srcVal : srcArray) {
-                    destArray[i++] = (short) srcVal;
-                }
-            } else {
-                if (sourceStepX == 1) {
-                    int i = 0;
-                    for (int srcVal : srcArray) {
-                        destArray[i++] = (short) (srcVal >> 16);
-                    }
-                } else {
-                    for (int i = 0; i < length; i += sourceStepX) {
-                        destArray[i] = (short) (srcArray[i] >> 16);
-                    }
-                }
-            }
+        // srcArray is already sub-sampled (one value per destination pixel): copy it all (review X2: the copy
+        // strode through it by sourceStepX, leaving zeros, and cast float/int buffers to short[])
+        final boolean highHalf = bandInfo.isImaginary && bandInfo.isComplexSample;
+        final int n = Math.min(srcArray.length, destBuffer.getNumElems());
+        for (int i = 0; i < n; i++) {
+            destBuffer.setElemIntAt(i, highHalf ? (short) (srcArray[i] >> 16) : (short) srcArray[i]);
         }
     }
 
     private synchronized DataCache.Data readRect(final DataCache.DataKey datakey, final ImageIOFile.BandInfo bandInfo,
                                                  int sourceOffsetX, int sourceOffsetY, int sourceStepX, int sourceStepY,
-                                                 final Rectangle destRect) {
+                                                 final Rectangle destRect) throws IOException {
         try {
             final ImageReader imageReader = bandInfo.img.getReader();
             final ImageReadParam readParam = imageReader.getDefaultReadParam();
@@ -262,12 +220,8 @@ public class SpacetyProductReader extends SARReader {
             }
             return cachedData;
         } catch (Exception e) {
-            final int[] srcArray = new int[(int) destRect.getWidth() * (int) destRect.getHeight()];
-            DataCache.Data cachedData = new DataCache.Data(srcArray);
-            if (datakey != null) {
-                cache.put(datakey, cachedData);
-            }
-            return cachedData;
+            // review X3: a zero array was returned (and cached as valid for Spacety/Gaofen-3)
+            throw new IOException("Error reading " + bandInfo.img.getName() + " at " + destRect + ": " + e, e);
         }
     }
 }

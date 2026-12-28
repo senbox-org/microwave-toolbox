@@ -16,10 +16,10 @@
 package eu.esa.sar.insar.rcp.dialogs;
 
 import org.esa.snap.core.datamodel.Product;
+import org.esa.snap.core.gpf.OperatorException;
 import org.esa.snap.core.util.io.FileUtils;
 import org.esa.snap.engine_utilities.gpf.CommonReaders;
 import org.esa.snap.graphbuilder.rcp.dialogs.BatchGraphDialog;
-import org.esa.snap.graphbuilder.rcp.dialogs.support.GraphExecuter;
 import org.esa.snap.graphbuilder.rcp.dialogs.support.GraphNode;
 import org.esa.snap.ui.AppContext;
 
@@ -47,31 +47,63 @@ public class VirtualStackCoregistrationDialog extends BatchGraphDialog {
                         "MultiOutputCoregister.xml");
     }
 
+    /**
+     * One graph per secondary product; all use the parameters shown in the tabs.
+     */
     @Override
     protected void cloneGraphs() throws Exception {
-        final GraphExecuter graphEx = graphExecutorList.get(0);
-        for (int graphIndex = 1; graphIndex < graphExecutorList.size(); ++graphIndex) {
-            final GraphExecuter cloneGraphEx = graphExecutorList.get(graphIndex);
-            cloneGraphEx.clearGraph();
+        cloneGraphs(productSetPanel.getFileList().length - 1);
+    }
+
+    /**
+     * The output format: the one chosen in the Write tab of the graph (all stacks use the same).
+     */
+    private String getTargetFormat() {
+        final String panelFormat = productSetPanel.getTargetFormat();
+        if (panelFormat != null) {
+            return panelFormat;
         }
-        graphExecutorList.clear();
-        graphExecutorList.add(graphEx);
-
-        final File[] fileList = productSetPanel.getFileList();
-        for (int graphIndex = 1; graphIndex < fileList.length - 1; ++graphIndex) {
-
-            final GraphExecuter cloneGraphEx = new GraphExecuter();
-            loadGraph(cloneGraphEx, graphFile, false);
-            graphExecutorList.add(cloneGraphEx);
-
-            // copy UI parameter to clone
-            final GraphNode[] cloneGraphNodes = cloneGraphEx.getGraphNodes();
-            for (GraphNode cloneNode : cloneGraphNodes) {
-                final GraphNode node = graphEx.getGraphNodeList().findGraphNode(cloneNode.getID());
-                //               if (node != null)
-                //                   cloneNode.setOperatorUI(node.getOperatorUI());
+        if (!graphExecutorList.isEmpty()) {
+            for (GraphNode n : graphExecutorList.get(0).getGraphNodes()) {
+                if ("Write".equals(n.getOperatorName()) && n.getOperatorUI() != null) {
+                    final Object format = n.getOperatorUIParameterMap().get("formatName");
+                    if (format != null) {
+                        return format.toString();
+                    }
+                }
             }
         }
+        return null;
+    }
+
+    /**
+     * The folder of the stacks: the target folder if one was set, otherwise the directory chosen in the Write tab
+     * of the graph.
+     */
+    private File getTargetDirectory() {
+        final File folder = getTargetFolder();
+        if (folder != null) {
+            return folder;
+        }
+        if (!graphExecutorList.isEmpty()) {
+            for (GraphNode n : graphExecutorList.get(0).getGraphNodes()) {
+                if ("Write".equals(n.getOperatorName()) && n.getOperatorUI() != null) {
+                    final Object file = n.getOperatorUIParameterMap().get("file");
+                    if (file instanceof File && ((File) file).getAbsoluteFile().getParentFile() != null) {
+                        return ((File) file).getAbsoluteFile().getParentFile();
+                    }
+                }
+            }
+        }
+        return new File(System.getProperty("user.home"));
+    }
+
+    /**
+     * Graph i coregisters the secondary product i + 1 with the reference (first) product.
+     */
+    @Override
+    protected String getInputName(final int graphIndex, final File[] fileList) {
+        return graphIndex + 1 < fileList.length ? fileList[graphIndex + 1].getName() : super.getInputName(graphIndex, fileList);
     }
 
     private File[] getSecondaryFileList() {
@@ -98,18 +130,32 @@ public class VirtualStackCoregistrationDialog extends BatchGraphDialog {
 
         final File referenceFile = fileList[0];
         final File[] secondaryList = getSecondaryFileList();
+        if (secondaryList == null || secondaryList.length == 0) {
+            throw new OperatorException("Select a reference product and at least one secondary product");
+        }
 
+        final File targetFolder = getTargetDirectory();
         int graphIndex = 0;
         for (File secondaryFile : secondaryList) {
-            String name;
+            String name = null;
+            Product secProduct = null;
             try {
-                final Product secProduct = CommonReaders.readProduct(secondaryFile);
-                name = secProduct.getName();
+                secProduct = CommonReaders.readProduct(secondaryFile);
+                if (secProduct != null) {
+                    name = secProduct.getName();
+                }
             } catch (IOException e) {
+                // named after the file below
+            } finally {
+                if (secProduct != null) {
+                    secProduct.dispose();   // only the name is needed
+                }
+            }
+            if (name == null) {
                 name = FileUtils.getFilenameWithoutExtension(secondaryFile);
             }
-            final File targetFile = new File(productSetPanel.getTargetFolder(), name);
-            final String targetFormat = productSetPanel.getTargetFormat();
+            final File targetFile = new File(targetFolder, name);
+            final String targetFormat = getTargetFormat();
 
             setIO(graphExecutorList.get(graphIndex),
                   referenceFile, targetFile, targetFormat);

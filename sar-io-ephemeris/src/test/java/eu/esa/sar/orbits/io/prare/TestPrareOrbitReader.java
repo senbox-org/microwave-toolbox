@@ -15,6 +15,7 @@
  */
 package eu.esa.sar.orbits.io.prare;
 
+import com.bc.ceres.annotation.STTM;
 import org.junit.Test;
 
 import static org.junit.Assert.*;
@@ -170,5 +171,39 @@ public class TestPrareOrbitReader {
         PrareOrbitReader reader = PrareOrbitReader.getInstance();
         assertNull(reader.getDataSetIdentificationRecord());
         assertNull(reader.getDataHeaderRecord());
+    }
+
+    @Test
+    @STTM("SNAP-4407")
+    public void testZippedOrbitNextToAFolder() throws Exception {
+        final String name = "PRC_test_" + System.nanoTime() + ".zip";
+        final java.io.File dir = java.nio.file.Files.createTempDirectory("prare").toFile();
+        final java.io.File zip = new java.io.File(dir, name);
+        final StringBuilder content = new StringBuilder(String.format("%-130s", "DSIDP PRC_950101     PRCRES"));
+        content.append("STTERR").append("  100 ").append("  155 ").append("DOPPL ").append("PRELIM").append(" 2 1")
+                .append("  50  30  10").append("1").append("64.18").append(String.format("%-78s", "comment"));
+        try (java.util.zip.ZipOutputStream out = new java.util.zip.ZipOutputStream(new java.io.FileOutputStream(zip))) {
+            out.putNextEntry(new java.util.zip.ZipEntry("PRC_950101.001"));
+            out.write(content.toString().getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+            out.closeEntry();
+        }
+        // where the reader extracts to: another process extracting the same file has its temporary folder there
+        final java.io.File cache = new java.io.File(org.esa.snap.core.util.SystemUtils.getCacheDir() + "\\s1tbx\\orbits", name);
+        final java.io.File other = new java.io.File(cache, "aaa");
+        assertTrue(other.mkdirs());
+        try {
+            // not the shared instance: other tests check its initial state
+            final java.lang.reflect.Constructor<PrareOrbitReader> constructor = PrareOrbitReader.class.getDeclaredConstructor();
+            constructor.setAccessible(true);
+            final PrareOrbitReader reader = constructor.newInstance();
+            reader.readOrbitHeader(zip);    // threw "File not found: .../aaa"
+            assertEquals("DSIDP ", reader.getDataSetIdentificationRecord().recKey);
+        } finally {
+            new java.io.File(cache, "PRC_950101.001").delete();
+            other.delete();
+            cache.delete();
+            zip.delete();
+            dir.delete();
+        }
     }
 }
