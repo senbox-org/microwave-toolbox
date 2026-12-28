@@ -49,6 +49,23 @@ public abstract class CEOSProductReaderPlugIn implements ProductReaderPlugIn {
 
     protected abstract DecodeQualification checkProductQualification(final Path path);
 
+    /**
+     * Runs a reader-side qualification check and closes the reader, whose product directory and VirtualDir used to
+     * stay open after every check (review X6).
+     */
+    protected static DecodeQualification checkAndClose(final CEOSProductReader reader,
+                                                       final java.util.function.Supplier<DecodeQualification> check) {
+        try {
+            return check.get();
+        } finally {
+            try {
+                reader.close();
+            } catch (java.io.IOException | RuntimeException ignored) {
+                // a qualification check does not fail on cleanup
+            }
+        }
+    }
+
     protected boolean isVolumeFile(final String name) {
         for (String prefix : constants.getVolumeFilePrefix()) {
             if (name.startsWith(prefix) || name.endsWith('.' + prefix)) {

@@ -16,7 +16,6 @@
 package eu.esa.sar.sar.gpf.filtering.SpeckleFilters;
 
 import com.bc.ceres.core.ProgressMonitor;
-import org.apache.commons.math3.util.FastMath;
 import org.esa.snap.core.datamodel.Band;
 import org.esa.snap.core.datamodel.Product;
 import org.esa.snap.core.datamodel.ProductData;
@@ -192,7 +191,7 @@ public class Frost implements SpeckleFilter {
         double totalWeight = 0.0;
         for (int i = 0; i < neighborValues.length; i++) {
             if (neighborValues[i] != noDataValue) {
-                final double weight = FastMath.exp(-k * mask[i]);
+                final double weight = Math.exp(-k * mask[i]);
                 sum += weight * neighborValues[i];
                 totalWeight += weight;
             }

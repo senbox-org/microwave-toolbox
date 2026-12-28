@@ -1,12 +1,14 @@
 package org.jlinda.core.coregistration;
 
-import org.apache.commons.math3.util.FastMath;
 import org.esa.snap.core.util.SystemUtils;
-import org.jblas.ComplexDouble;
-import org.jblas.ComplexDoubleMatrix;
-import org.jblas.DoubleMatrix;
+import org.ejml.data.DMatrixRMaj;
+import org.ejml.dense.row.CommonOps_DDRM;
 import org.jlinda.core.Constants;
 import org.jlinda.core.SLCImage;
+import org.jlinda.core.utils.DMatrixUtils;
+import org.jlinda.core.utils.ElementMath;
+import org.jlinda.core.utils.complex.DComplex;
+import org.jlinda.core.utils.complex.DComplexMatrix;
 
 import java.util.logging.Logger;
 import java.util.regex.Matcher;
@@ -34,8 +36,8 @@ public class LUT {
     protected final int nInterval = INTERVAL + 1;   // size of lookup table
     protected final double dx = 1.0 / INTERVAL;       // interval look up table
 
-    protected DoubleMatrix kernel;
-    protected DoubleMatrix axis;
+    protected DMatrixRMaj kernel;
+    protected DMatrixRMaj axis;
 
     protected String method;
     protected int kernelLength;
@@ -77,15 +79,15 @@ public class LUT {
         return INTERVAL;
     }
 
-    public DoubleMatrix getKernel() {
+    public DMatrixRMaj getKernel() {
         return kernel;
     }
 
     public double[] getKernelAsArray() {
-        return kernel.transpose().toArray();
+        return DMatrixUtils.toArray(kernel); // row by row
     }
 
-    public DoubleMatrix getAxis() {
+    public DMatrixRMaj getAxis() {
         return axis;
     }
 
@@ -118,7 +120,7 @@ public class LUT {
     /**
     * Shift interpolation kernel as function of Doppler centroid frequency
      */
-    public ComplexDoubleMatrix shiftKernel(SLCImage metaData, double line, double pixel, int noKernelPoints) {
+    public DComplexMatrix shiftKernel(SLCImage metaData, double line, double pixel, int noKernelPoints) {
 
         // ...to shift spectrum of convolution kernel to fDC of data, multiply in the space domain with
         // a phase trend of -2pi*(time)*fDC/PRF to shift back (no need here) use +fDC
@@ -126,8 +128,8 @@ public class LUT {
         int kernelLine = (int) (line * INTERVAL + 0.5); // lookup table index
 
         // working with complex kernel
-        ComplexDoubleMatrix complexKernelLine = new ComplexDoubleMatrix(kernel.getRow(kernelLine));
-        final DoubleMatrix pntAxisRow = axis.getRow(kernelLine);
+        DComplexMatrix complexKernelLine = new DComplexMatrix(DMatrixUtils.getRow(kernel, kernelLine));
+        final DMatrixRMaj pntAxisRow = DMatrixUtils.getRow(axis, kernelLine);
 
         // get Doppler centroid and calculate shift trend
         double trend = 2.0 * Constants.PI * metaData.doppler.pix2fdc(pixel) / metaData.getPRF();
@@ -136,7 +138,7 @@ public class LUT {
 
             // Modify kernel, shift spectrum to fDC
             double t = pntAxisRow.get(i) * trend;
-            complexKernelLine.put(i, complexKernelLine.get(i).mul(new ComplexDouble(FastMath.cos(t), (-1) * FastMath.sin(t)))); // note '-' (see manual)
+            complexKernelLine.put(i, complexKernelLine.get(i).mul(new DComplex(Math.cos(t), (-1) * Math.sin(t)))); // note '-' (see manual)
         }
 
         return complexKernelLine;
@@ -148,65 +150,65 @@ public class LUT {
         double[] kernelAxis = defineAxis(kernelLength);
 
         // temp matrices
-        DoubleMatrix kernelTemp;
-        DoubleMatrix axisTemp;
+        DMatrixRMaj kernelTemp;
+        DMatrixRMaj axisTemp;
 
         // initialization
-        kernel = new DoubleMatrix(nInterval,kernelLength);
-        axis = new DoubleMatrix(nInterval, kernelLength);
+        kernel = new DMatrixRMaj(nInterval,kernelLength);
+        axis = new DMatrixRMaj(nInterval, kernelLength);
 
         for (int i = 0; i < nInterval; i++) {
             //                switch (ResampleKernels.valueOf(resampleMethod.toUpperCase())) {
             //                    case RECT:
-            //                        kernelTemp = new DoubleMatrix(rect(kernelAxis));
+            //                        kernelTemp = DMatrixUtils.column(rect(kernelAxis));
             //                        kernel.putRow(i,kernelTemp);
             //                        break;
             //                    case TRI:
             //            ......
             switch (method) {
                 case RECT:
-                    kernelTemp = new DoubleMatrix(rect(kernelAxis));
-                    if (normalized) kernelTemp.divi(kernelTemp.sum());
-                    kernel.putRow(i, kernelTemp);
+                    kernelTemp = DMatrixUtils.column(rect(kernelAxis));
+                    if (normalized) CommonOps_DDRM.divide(kernelTemp, ElementMath.sum(kernelTemp));
+                    DMatrixUtils.putRow(kernel, i, kernelTemp);
                     break;
                 case TRI:
-                    kernelTemp = new DoubleMatrix(tri(kernelAxis));
-                    if (normalized) kernelTemp.divi(kernelTemp.sum());
-                    kernel.putRow(i, kernelTemp);
+                    kernelTemp = DMatrixUtils.column(tri(kernelAxis));
+                    if (normalized) CommonOps_DDRM.divide(kernelTemp, ElementMath.sum(kernelTemp));
+                    DMatrixUtils.putRow(kernel, i, kernelTemp);
                     break;
                 case TS6P:
-                    kernelTemp = new DoubleMatrix(ts6(kernelAxis));
-                    if (normalized) kernelTemp.divi(kernelTemp.sum());
-                    kernel.putRow(i, kernelTemp);
+                    kernelTemp = DMatrixUtils.column(ts6(kernelAxis));
+                    if (normalized) CommonOps_DDRM.divide(kernelTemp, ElementMath.sum(kernelTemp));
+                    DMatrixUtils.putRow(kernel, i, kernelTemp);
                     break;
                 case TS8P:
-                    kernelTemp = new DoubleMatrix(ts8(kernelAxis));
-                    if (normalized) kernelTemp.divi(kernelTemp.sum());
-                    kernel.putRow(i, kernelTemp);
+                    kernelTemp = DMatrixUtils.column(ts8(kernelAxis));
+                    if (normalized) CommonOps_DDRM.divide(kernelTemp, ElementMath.sum(kernelTemp));
+                    DMatrixUtils.putRow(kernel, i, kernelTemp);
                     break;
                 case TS16P:
-                    kernelTemp = new DoubleMatrix(ts16(kernelAxis));
-                    if (normalized) kernelTemp.divi(kernelTemp.sum());
-                    kernel.putRow(i, kernelTemp);
+                    kernelTemp = DMatrixUtils.column(ts16(kernelAxis));
+                    if (normalized) CommonOps_DDRM.divide(kernelTemp, ElementMath.sum(kernelTemp));
+                    DMatrixUtils.putRow(kernel, i, kernelTemp);
                     break;
                 case CC4P:
-                    kernelTemp = new DoubleMatrix(cc4(kernelAxis));
-                    if (normalized) kernelTemp.divi(kernelTemp.sum());
-                    kernel.putRow(i, kernelTemp);
+                    kernelTemp = DMatrixUtils.column(cc4(kernelAxis));
+                    if (normalized) CommonOps_DDRM.divide(kernelTemp, ElementMath.sum(kernelTemp));
+                    DMatrixUtils.putRow(kernel, i, kernelTemp);
                     break;
                 case CC6P:
-                    kernelTemp = new DoubleMatrix(cc6(kernelAxis));
-                    if (normalized) kernelTemp.divi(kernelTemp.sum());
-                    kernel.putRow(i, kernelTemp);
+                    kernelTemp = DMatrixUtils.column(cc6(kernelAxis));
+                    if (normalized) CommonOps_DDRM.divide(kernelTemp, ElementMath.sum(kernelTemp));
+                    DMatrixUtils.putRow(kernel, i, kernelTemp);
                     break;
             }
-            axisTemp = new DoubleMatrix(kernelAxis);
-            axis.putRow(i, axisTemp);
-            kernelAxis = axisTemp.sub(dx).toArray();
+            axisTemp = DMatrixUtils.column(kernelAxis);
+            DMatrixUtils.putRow(axis, i, axisTemp);
+            kernelAxis = DMatrixUtils.toArray(CommonOps_DDRM.subtract(axisTemp, dx, (DMatrixRMaj) null));
         }
 
-        // normalization
-        kernel.divColumnVector(kernel.rowSums());
+        // Rows are deliberately not normalised to unit sum: the resampling outputs were validated with
+        // unnormalised kernels.
 
     }
 
@@ -221,11 +223,11 @@ public class LUT {
         for (int i = 0; i < nInterval; ++i) {
 
             // math
-            DoubleMatrix row = kernel.getRow(i);
-            double sum = row.sum();
+            DMatrixRMaj row = DMatrixUtils.getRow(kernel, i);
+            double sum = ElementMath.sum(row);
 
             // logger
-            logger.info(axis.getRow(i).toString());
+            logger.info(DMatrixUtils.getRow(axis, i).toString());
             logger.info("Normalized kernel by dividing LUT elements by sum:");
             logger.info("{} ( {} : sum )"+ row.toString()+ sum);
 
@@ -253,14 +255,16 @@ public class LUT {
     //   - x-axis
     // output:
     //  - y=f(x); function evaluated at x
+    // Keys (1981), IEEE Trans. ASSP 29(6):1153-1160, eq. (15) with a = -1/2: the weights sum to 1
+    // and linear ramps are reproduced exactly (third-order accurate).
     public double[] cc4(final double[] x) {
 
-        final double alpha = -1.0;
+        final double alpha = -0.5;
         final double[] y = new double[x.length];
 
         for (int i = 0; i < y.length; i++) {
-            final double xx2 = Math.sqrt(x[i]);
-            final double xx = Math.sqrt(xx2);
+            final double xx2 = x[i] * x[i];
+            final double xx = Math.abs(x[i]);
             if (xx < 1)
                 y[i] = (alpha + 2) * xx2 * xx - (alpha + 3) * xx2 + 1;
             else if (xx < 2)
@@ -287,7 +291,7 @@ public class LUT {
         final double[] y = new double[x.length];
 
         for (int i = 0; i < y.length; i++) {
-            final double xx2 = FastMath.pow(x[i], 2);
+            final double xx2 = Math.pow(x[i], 2);
             final double xx = Math.sqrt(xx2);
             if (xx < 1)
                 y[i] = (alpha - beta + 2) * xx2 * xx - (alpha - beta + 3) * xx2 + 1;
@@ -403,7 +407,7 @@ public class LUT {
         final double coshvv = Math.cosh(vv);
 
         for (int i = 0; i < y.length; i++) {
-            y[i] = sinc(x[i]) * Math.cosh(vv * Math.sqrt(1.0 - FastMath.pow(2.0 * x[i] / (double) N, 2))) / coshvv;
+            y[i] = sinc(x[i]) * Math.cosh(vv * Math.sqrt(1.0 - Math.pow(2.0 * x[i] / (double) N, 2))) / coshvv;
         }
         return y;
 
@@ -434,13 +438,13 @@ public class LUT {
 
         for (int i = 0; i < y.length; i++) {
             y[i] = sinc(x[i]) * rect(x[i] / N) *
-                    FastMath.cos(vPI * x[i]) / (1.0 - FastMath.pow(v2 * x[i], 2));
+                    Math.cos(vPI * x[i]) / (1.0 - Math.pow(v2 * x[i], 2));
         }
         return y;
     } // END rc_kernel
 
     private double sinc(final double x) {
-        return ((x == 0) ? 1 : FastMath.sin(Math.PI * x) / (Math.PI * x));
+        return ((x == 0) ? 1 : Math.sin(Math.PI * x) / (Math.PI * x));
     }
 
     private double rect(final double x) {

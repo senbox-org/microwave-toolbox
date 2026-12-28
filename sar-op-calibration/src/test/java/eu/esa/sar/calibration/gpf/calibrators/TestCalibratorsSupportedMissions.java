@@ -126,6 +126,11 @@ public class TestCalibratorsSupportedMissions {
     }
 
     @Test
+    public void testUmbraSupportedMissions() {
+        assertMissions(new UmbraCalibrator(), "Umbra");
+    }
+
+    @Test
     public void testAllRegisteredCalibratorsExposeMissions() throws Exception {
         final Calibrator[] all = CalibratorRegistry.getInstance().getAllCalibrators();
         assertNotNull(all);
@@ -160,7 +165,8 @@ public class TestCalibratorsSupportedMissions {
                 new PazCalibrator(),
                 new CosmoSkymedCalibrator(),
                 new Kompsat5Calibrator(),
-                new SaocomCalibrator()
+                new SaocomCalibrator(),
+                new UmbraCalibrator()
         };
         for (Calibrator cal : rejectsAuxFile) {
             try {

@@ -20,8 +20,15 @@ public class GeoTiffUtils {
                 break;
             }
         }
-        if (reader == null)
-            throw new IOException("Unable to open " + stream.toString());
+        if (reader == null) {
+            // the caller hands the stream on to an ImageIOFile only after this returns: close it here, it leaked
+            try {
+                stream.close();
+            } catch (IOException ignored) {
+                // refusing anyway
+            }
+            throw new IOException("Unable to open " + stream + ": not a TIFF");
+        }
         reader.setInput(stream, true, true);
         return reader;
     }

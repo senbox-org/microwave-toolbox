@@ -36,16 +36,16 @@ public class TriangleInterpolatorTest {
         String bufferFileName;
 
         bufferFileName = testDataDir + "dem_line_buffer.r8.swap";
-        DEMline_buffer = readDoubleData(bufferFileName, nRows, nCols).toArray2();
+        DEMline_buffer = DMatrixUtils.toArray2(readDoubleData(bufferFileName, nRows, nCols));
 
         bufferFileName = testDataDir + "dem_pixel_buffer.r8.swap";
-        DEMpixel_buffer = readDoubleData(bufferFileName, nRows, nCols).toArray2();
+        DEMpixel_buffer = DMatrixUtils.toArray2(readDoubleData(bufferFileName, nRows, nCols));
 
         bufferFileName = testDataDir + "dem_buffer.r8.swap";
-        input_buffer = readDoubleData(bufferFileName, nRows, nCols).toArray2();
+        input_buffer = DMatrixUtils.toArray2(readDoubleData(bufferFileName, nRows, nCols));
 
         bufferFileName = testDataDir + "output_buffer.r8.swap";
-        grd_EXPECTED = readDoubleData(bufferFileName, 128, 512).toArray2();
+        grd_EXPECTED = DMatrixUtils.toArray2(readDoubleData(bufferFileName, 128, 512));
         double[][] grd_ACTUAL = new double[128][512];
 
         /* computation */

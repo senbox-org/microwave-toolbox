@@ -1,0 +1,10 @@
+{
+  "description": "Sentinel-1A SM SLC VV 20140807 (S1/Stripmap/S1A_S1_SLC__1SSV_20140807T142342...SAFE). Measurement GeoTIFF is CInt16 (TIFF SampleFormat complex int, read by tifffile as complex): i = real, q = imag, per the S1 Product Specification (S1-RS-MDA-52-7441 §6.2: complex samples, I then Q). No scaling, no flips. The S1 reader is the validated reference for the complex-int16 convention (review B1).",
+  "tolerance": 0,
+  "relativeTolerance": 0,
+  "points": {"count": 24, "seed": 3, "avoidZero": "i_VV"},
+  "bands": {
+    "i_VV": {"source": "tiff", "file": "S1/Stripmap/S1A_S1_SLC__1SSV_20140807T142342_20140807T142411_001835_001BC1_05AA.SAFE/measurement/s1a-s1-slc-vv-20140807t142342-20140807t142411-001835-001bc1-001.tiff", "component": "real"},
+    "q_VV": {"source": "tiff", "file": "S1/Stripmap/S1A_S1_SLC__1SSV_20140807T142342_20140807T142411_001835_001BC1_05AA.SAFE/measurement/s1a-s1-slc-vv-20140807t142342-20140807t142411-001835-001bc1-001.tiff", "component": "imag"}
+  }
+}

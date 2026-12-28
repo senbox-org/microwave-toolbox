@@ -16,11 +16,12 @@
 package eu.esa.sar.sar.gpf.geometric;
 
 import com.bc.ceres.core.ProgressMonitor;
-import org.apache.commons.math3.util.FastMath;
 import eu.esa.sar.calibration.gpf.CalibrationOp;
 import eu.esa.sar.calibration.gpf.calibrators.Sentinel1Calibrator;
 import eu.esa.sar.calibration.gpf.support.CalibrationFactory;
 import eu.esa.sar.calibration.gpf.support.Calibrator;
+import eu.esa.sar.commons.SARGeometryValidator;
+import eu.esa.sar.commons.S1BistaticCorrection;
 import eu.esa.sar.commons.CRSGeoCodingHandler;
 import eu.esa.sar.commons.OrbitStateVectors;
 import eu.esa.sar.commons.SARGeocoding;
@@ -44,7 +45,7 @@ import org.esa.snap.core.util.SystemUtils;
 import org.esa.snap.core.util.ThreadExecutor;
 import org.esa.snap.core.util.ThreadRunnable;
 import org.esa.snap.dem.dataio.DEMFactory;
-import org.esa.snap.dem.dataio.EarthGravitationalModel96;
+import org.esa.snap.dem.dataio.GeoidModel;
 import org.esa.snap.dem.dataio.FileElevationModel;
 import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import org.esa.snap.engine_utilities.datamodel.OrbitStateVector;
@@ -80,7 +81,8 @@ import java.util.logging.Logger;
  * (8.2) Convert (lat(i,j), lon(i,j), h(i,j)) to global Cartesian coordinates p(Px, Py, Pz);
  * (8.3) Compute zero Doppler time t(i,j) for point p(Px, Py, Pz) using Doppler frequency function;
  * (8.4) Compute satellite position s(i,j) and slant range r(i,j) = |s(i,j) - p| for zero Doppler time t(i,j);
- * (8.5) Compute bias-corrected zero Doppler time tc(i,j) = t(i,j) + r(i,j)*2/c, where c is the light speed;
+ * (8.5) Compute bias-corrected zero Doppler time tc(i,j) = t(i,j) + r(i,j)/c, where c is the light speed
+ *       (if bistatic_correction_applied, replaced by the Sentinel-1 residual of S1BistaticCorrection, else none);
  * (8.6) Update satellite position s(tc(i,j)) and slant range r(tc(i,j)) = |s(tc(i,j)) - p| for time tc(i,j);
  * (8.7) Compute azimuth image index Ia using zero Doppler time tc(i,j);
  * (8.8) Compute range image index Ir using slant range r(tc(i,j)) or ground range;
@@ -203,12 +205,14 @@ public class RangeDopplerGeocodingOp extends Operator {
 
     @Parameter(valueSet = {SARGeocoding.USE_INCIDENCE_ANGLE_FROM_ELLIPSOID, SARGeocoding.USE_LOCAL_INCIDENCE_ANGLE_FROM_DEM,
             SARGeocoding.USE_PROJECTED_INCIDENCE_ANGLE_FROM_DEM},
-            defaultValue = SARGeocoding.USE_PROJECTED_INCIDENCE_ANGLE_FROM_DEM, label = "")
+            defaultValue = SARGeocoding.USE_PROJECTED_INCIDENCE_ANGLE_FROM_DEM,
+            description = "Incidence angle used when computing sigma0: ellipsoid, local (DEM) or projected local (DEM)", label = "")
     private String incidenceAngleForSigma0 = SARGeocoding.USE_PROJECTED_INCIDENCE_ANGLE_FROM_DEM;
 
     @Parameter(valueSet = {SARGeocoding.USE_INCIDENCE_ANGLE_FROM_ELLIPSOID, SARGeocoding.USE_LOCAL_INCIDENCE_ANGLE_FROM_DEM,
             SARGeocoding.USE_PROJECTED_INCIDENCE_ANGLE_FROM_DEM},
-            defaultValue = SARGeocoding.USE_PROJECTED_INCIDENCE_ANGLE_FROM_DEM, label = "")
+            defaultValue = SARGeocoding.USE_PROJECTED_INCIDENCE_ANGLE_FROM_DEM,
+            description = "Incidence angle used when computing gamma0: ellipsoid, local (DEM) or projected local (DEM)", label = "")
     private String incidenceAngleForGamma0 = SARGeocoding.USE_PROJECTED_INCIDENCE_ANGLE_FROM_DEM;
 
     @Parameter(valueSet = {CalibrationOp.LATEST_AUX, CalibrationOp.PRODUCT_AUX, CalibrationOp.EXTERNAL_AUX},
@@ -270,7 +274,7 @@ public class RangeDopplerGeocodingOp extends Operator {
     private boolean nearRangeOnLeft = true; // temp fix for descending Radarsat2
     private String mission = null;
     private boolean skipBistaticCorrection = false;
-    private double bistaticCorrectionRefRange = 0.0; // reference slant range used by IPF for bistatic correction
+    private S1BistaticCorrection bistaticResidual = null; // Sentinel-1 bistatic azimuth residual; null = none
 
     private boolean isLayoverShadowMaskAvailable = false;
     private byte[][] layoverShadowMask = null;
@@ -297,7 +301,15 @@ public class RangeDopplerGeocodingOp extends Operator {
             final InputProductValidator validator = new InputProductValidator(sourceProduct);
             validator.checkIfSARProduct();
             validator.checkIfMapProjected(false);
+            SARGeometryValidator.checkIfTerrainCorrected(sourceProduct, OperatorSpi.getOperatorAlias(getClass()));
             validator.checkIfTOPSARBurstProduct(false);
+
+            if ("PFA".equals(AbstractMetadata.getAbstractedMetadata(sourceProduct)
+                    .getAttributeString(AbstractMetadata.algorithm, ""))) {
+                throw new OperatorException("Source is a PFA-focused product (e.g. Umbra SICD). " +
+                        "Run the Inverse-PFA Reformat operator first to obtain a zero-Doppler SLC, " +
+                        "then re-run Terrain Correction.");
+            }
 
             checkUserInput();
 
@@ -325,6 +337,9 @@ public class RangeDopplerGeocodingOp extends Operator {
 
             if (saveSigmaNought) {
                 calibrator = CalibrationFactory.createCalibrator(sourceProduct);
+                CalibrationFactory.checkNormalisationInput(calibrator, sourceProduct);
+                CalibrationFactory.checkNormalisationOutput(outputComplex && !isPolsar,
+                        OperatorUtils.getSourceBands(sourceProduct, sourceBandNames, false));
 
                 if (calibrator instanceof Sentinel1Calibrator) {
                     final Band[] sourceBands = OperatorUtils.getSourceBands(sourceProduct, sourceBandNames, false);
@@ -452,13 +467,14 @@ public class RangeDopplerGeocodingOp extends Operator {
             nearEdgeSlantRange = AbstractMetadata.getAttributeDouble(absRoot, AbstractMetadata.slant_range_to_first_pixel);
         }
 
-        // Bistatic residual correction applies only to Sentinel-1 (Section 4.7.3 of UZH-S1-GC-AD v1.12).
-        // The S-1 IPF applies a bulk bistatic correction using a near-range reference; the residual
-        // accounts for the range-dependent variation not covered by the bulk correction.
-        // Other missions (TerraSAR-X, COSMO, RCM, etc.) apply a full per-sample correction,
-        // so no residual is needed.
-        if (skipBistaticCorrection && mission != null && mission.startsWith("SENTINEL-1")) {
-            bistaticCorrectionRefRange = AbstractMetadata.getAttributeDouble(absRoot, AbstractMetadata.slant_range_to_first_pixel);
+        // The Sentinel-1 IPF tags azimuth with a bulk bistatic correction for one reference range; what is
+        // left is a range-dependent residual plus a per-sub-swath constant, rank*PRI - (tau + tau_mid)/2
+        // (Gisinger et al. 2021, IEEE TGRS, eq. 21; S1 ETAD ATBD; isce s1-reader bistatic_delay), modelled by
+        // S1BistaticCorrection - null when not Sentinel-1 or when ETAD already applied it. Other missions
+        // with bistatic_correction_applied apply a full per-sample correction, so no residual is needed.
+        if (skipBistaticCorrection) {
+            bistaticResidual = S1BistaticCorrection.createForGeocoding(absRoot,
+                    AbstractMetadata.getOriginalProductMetadata(sourceProduct), mission, "Terrain-Correction");
         }
 
         // used for retro-calibration or when useAvgSceneHeight is true
@@ -682,7 +698,9 @@ public class RangeDopplerGeocodingOp extends Operator {
                     } else {
                         targetBandName = "Sigma0";
                     }
-                    if (addTargetBand(targetBandName, Unit.INTENSITY, srcBand) != null) {
+                    final Band targetBand = addTargetBand(targetBandName, Unit.INTENSITY, srcBand);
+                    if (targetBand != null) {
+                        targetBandName = targetBand.getName(); // numbered when the name was taken
                         targetBandNameToSourceBand.put(targetBandName, srcBands);
                         targetBandApplyRadiometricNormalizationFlag.put(targetBandName, true);
                         if (usePreCalibrationOp) {
@@ -703,7 +721,9 @@ public class RangeDopplerGeocodingOp extends Operator {
                     } else {
                         targetBandName = "Intensity";
                     }
-                    if (addTargetBand(targetBandName, Unit.INTENSITY, srcBand) != null) {
+                    final Band targetBand = addTargetBand(targetBandName, Unit.INTENSITY, srcBand);
+                    if (targetBand != null) {
+                        targetBandName = targetBand.getName(); // numbered when the name was taken
                         targetBandNameToSourceBand.put(targetBandName, srcBands);
                         targetBandApplyRadiometricNormalizationFlag.put(targetBandName, false);
                         targetBandApplyRetroCalibrationFlag.put(targetBandName, false);
@@ -725,7 +745,9 @@ public class RangeDopplerGeocodingOp extends Operator {
                             targetBandName += '_' + suffix;
                         }
                     }
-                    if (addTargetBand(targetBandName, Unit.INTENSITY, srcBand) != null) {
+                    final Band targetBand = addTargetBand(targetBandName, Unit.INTENSITY, srcBand);
+                    if (targetBand != null) {
+                        targetBandName = targetBand.getName(); // numbered when the name was taken
                         targetBandNameToSourceBand.put(targetBandName, srcBands);
                         targetBandApplyRadiometricNormalizationFlag.put(targetBandName, true);
                         if (usePreCalibrationOp) {
@@ -743,10 +765,12 @@ public class RangeDopplerGeocodingOp extends Operator {
                     }
                     int dataType = ProductData.TYPE_FLOAT32;
                     // use original dataType for nearest neighbour and indexCoding bands
-                    if (imgResampling.equals(Resampling.NEAREST_NEIGHBOUR))
+                    if (imgResampling.equals(Resampling.NEAREST_NEIGHBOUR) && !srcBand.isScalingApplied())
                         dataType = srcBand.getDataType();
-                    if (addTargetBand(targetProduct, targetImageWidth, targetImageHeight,
-                                      targetBandName, unit, srcBand, dataType) != null) {
+                    final Band targetBand = addTargetBand(targetProduct, targetImageWidth, targetImageHeight,
+                                                          targetBandName, unit, srcBand, dataType);
+                    if (targetBand != null) {
+                        targetBandName = targetBand.getName(); // numbered when the name was taken
                         targetBandNameToSourceBand.put(targetBandName, srcBands);
                         targetBandApplyRadiometricNormalizationFlag.put(targetBandName, false);
                         targetBandApplyRetroCalibrationFlag.put(targetBandName, false);
@@ -803,22 +827,34 @@ public class RangeDopplerGeocodingOp extends Operator {
             addTargetBand("incidenceAngleFromEllipsoid", Unit.DEGREES, null);
         }
 
+        final List<String> normalised = normalisedBands(targetBandApplyRadiometricNormalizationFlag);
         if (saveSigmaNought && !incidenceAngleForSigma0.contains(SARGeocoding.USE_PROJECTED_INCIDENCE_ANGLE_FROM_DEM)) {
-            CalibrationFactory.createSigmaNoughtVirtualBand(targetProduct, incidenceAngleForSigma0);
+            CalibrationFactory.createSigmaNoughtVirtualBand(targetProduct, incidenceAngleForSigma0, normalised);
         }
 
         if (saveGammaNought) {
-            CalibrationFactory.createGammaNoughtVirtualBand(targetProduct, incidenceAngleForGamma0);
+            CalibrationFactory.createGammaNoughtVirtualBand(targetProduct, incidenceAngleForGamma0, normalised);
         }
 
         if (saveBetaNought) {
-            CalibrationFactory.createBetaNoughtVirtualBand(targetProduct);
+            CalibrationFactory.createBetaNoughtVirtualBand(targetProduct, normalised);
         }
 
         if (saveLayoverShadowMask) {
             addTargetBand(targetProduct, targetImageWidth, targetImageHeight,"layoverShadowMask",
                     Unit.BIT, null, ProductData.TYPE_INT8);
         }
+    }
+
+    /** The target bands that are normalised, not the source bands copied beside them. */
+    static List<String> normalisedBands(final Map<String, Boolean> normalisationFlags) {
+        final List<String> names = new ArrayList<>();
+        normalisationFlags.forEach((name, normalised) -> {
+            if (normalised) {
+                names.add(name);
+            }
+        });
+        return names;
     }
 
     private Band addTargetBand(final String bandName, final String bandUnit, final Band sourceBand) {
@@ -1047,7 +1083,12 @@ public class RangeDopplerGeocodingOp extends Operator {
             final int maxY = y0 + h;
             final int maxX = x0 + w;
 
-            final EarthGravitationalModel96 egm = EarthGravitationalModel96.instance();
+            final GeoidModel egm = DEMFactory.getGeoidModel(dem);   // EGM2008 for the Copernicus DEM
+            final double[][] egmWorkspace = new double[4][4];   // reused for every sea pixel
+            // per-tile scratch, reset before each use: allocating these per pixel (and per band)
+            // was ~24 GB of int[]/double[] churn over one S1 GRD terrain correction
+            final double[] localIncidenceAngles = new double[2];
+            final int[] subSwathIndex = new int[1];
 
             final GeoPos posFirst = targetProduct.getSceneGeoCoding().getGeoPos(new PixelPos(0, 0), null);
             // Use targetImageHeight - 1 (the last valid row), not targetImageHeight (one past).
@@ -1081,7 +1122,7 @@ public class RangeDopplerGeocodingOp extends Operator {
                     }
 
                     if (altIsNoData && !nodataValueAtSea) { // get corrected elevation for 0
-                        alt = egm.getEGM(lat, lon);
+                        alt = egm.getEGM(lat, lon, egmWorkspace);
                     }
 
                     if (!getPosition(lat, lon, alt, posData)) {
@@ -1094,8 +1135,8 @@ public class RangeDopplerGeocodingOp extends Operator {
                         saveNoDataValueToTarget(index, tgtTiles, demBuffer);
                     } else {
 
-                        final double[] localIncidenceAngles = {SARGeocoding.NonValidIncidenceAngle,
-                                SARGeocoding.NonValidIncidenceAngle};
+                        localIncidenceAngles[0] = SARGeocoding.NonValidIncidenceAngle;
+                        localIncidenceAngles[1] = SARGeocoding.NonValidIncidenceAngle;
 
                         if (saveLocalIncidenceAngle || saveProjectedLocalIncidenceAngle || saveSigmaNought) {
 
@@ -1145,7 +1186,7 @@ public class RangeDopplerGeocodingOp extends Operator {
                         }
 
                         for (TileData tileData : tgtTiles) {
-                            int[] subSwathIndex = {INVALID_SUB_SWATH_INDEX};
+                            subSwathIndex[0] = INVALID_SUB_SWATH_INDEX;
                             double v = getPixelValue(posData.azimuthIndex, posData.rangeIndex, tileData, subSwathIndex);
 
                             if (v != tileData.noDataValue && tileData.applyRadiometricNormalization) {
@@ -1153,7 +1194,8 @@ public class RangeDopplerGeocodingOp extends Operator {
                                     v = calibrator.applyCalibration(
                                             v, posData.rangeIndex, posData.azimuthIndex, posData.slantRange,
                                             satelliteHeight, sceneToEarthCentre, localIncidenceAngles[1],
-                                            tileData.bandName, tileData.bandPolar, tileData.bandUnit, subSwathIndex);
+                                            tileData.bandName, tileData.bandPolar, tileData.bandUnit, subSwathIndex,
+                                            tileData.srcBands[0].getName());
                                     // use projected incidence angle
                                 } else {
                                     //v = tileData.noDataValue;
@@ -1228,6 +1270,8 @@ public class RangeDopplerGeocodingOp extends Operator {
                                 srgrConvParams
                         );
                         sarPosition.setTileConstraints(x0, y0, w, h);
+                        // same azimuth geometry as getPosition, including the bistatic term
+                        sarPosition.setBistaticCorrection(skipBistaticCorrection, bistaticResidual);
 
                         final SARPosition.PositionData posData = new SARPosition.PositionData();
                         final GeoPos geoPos = new GeoPos();
@@ -1302,7 +1346,7 @@ public class RangeDopplerGeocodingOp extends Operator {
         final double H2 = sensorPos.x * sensorPos.x + sensorPos.y * sensorPos.y + sensorPos.z * sensorPos.z;
         final double R2 = earthPoint.x * earthPoint.x + earthPoint.y * earthPoint.y + earthPoint.z * earthPoint.z;
 
-        return (float)(FastMath.acos((slantRange * slantRange + H2 - R2) / (2 * slantRange * Math.sqrt(H2))) * Constants.RTOD);
+        return (float)(Math.acos((slantRange * slantRange + H2 - R2) / (2 * slantRange * Math.sqrt(H2))) * Constants.RTOD);
     }
 
 
@@ -1574,10 +1618,9 @@ public class RangeDopplerGeocodingOp extends Operator {
             zeroDopplerTime += data.slantRange / Constants.lightSpeedInMetersPerDay;
             data.slantRange = SARGeocoding.computeSlantRangeFast(orbit, firstLineUTC, lineTimeInterval,
                     zeroDopplerTime, data.earthPoint, data.sensorPos);
-        } else if (bistaticCorrectionRefRange > 0.0) {
-            // Bistatic residual correction (Section 4.7.3 of UZH-S1-GC-AD v1.12):
-            // IPF applied bulk correction using a reference range; apply the range-dependent residual.
-            zeroDopplerTime += (data.slantRange - bistaticCorrectionRefRange) / Constants.lightSpeedInMetersPerDay;
+        } else if (bistaticResidual != null) {
+            // Sentinel-1: IPF bulk correction applied; add the residual rank*PRI - (tau + tau_mid)/2
+            zeroDopplerTime += bistaticResidual.getAzimuthTimeOffsetDays(data.slantRange);
             data.slantRange = SARGeocoding.computeSlantRangeFast(orbit, firstLineUTC, lineTimeInterval,
                     zeroDopplerTime, data.earthPoint, data.sensorPos);
         }
@@ -1699,6 +1742,7 @@ public class RangeDopplerGeocodingOp extends Operator {
         final Unit.UnitType bandUnit;
         final double noDataValue;
         final Band[] srcBands;
+        final boolean scaledI, scaledQ;
         final boolean isPolsar;
         private final Calibrator calibrator;
         boolean applyRadiometricNormalization = false;
@@ -1718,6 +1762,8 @@ public class RangeDopplerGeocodingOp extends Operator {
             this.tileDataBuffer = tile.getDataBuffer();
             this.bandName = name;
             this.srcBands = srcBands;
+            this.scaledI = srcBands[0].isScalingApplied();
+            this.scaledQ = srcBands.length > 1 && srcBands[1] != null && srcBands[1].isScalingApplied();
             this.isPolsar = isPolsar;
             this.noDataValue = srcBands[0].getNoDataValue();
             this.bandPolar = OperatorUtils.getBandPolarization(srcBands[0].getName(), absRoot);
@@ -1744,6 +1790,9 @@ public class RangeDopplerGeocodingOp extends Operator {
         private ProductData dataBufferI = null;
         private ProductData dataBufferQ = null;
         private int subSwathIndex = -1;
+        // reused across getSamples() calls (called once per output pixel per band)
+        private int[][] subSwathIndices = null;
+        private final int[] sampleSubSwathIndex = new int[1];
 
         ResamplingRaster(final TileData tileData) {
             this.tileData = tileData;
@@ -1778,7 +1827,7 @@ public class RangeDopplerGeocodingOp extends Operator {
 
         public boolean getSamples(final int[] x, final int[] y, final double[][] samples) {
 
-            final int[][] subSwathIndices = new int[y.length][x.length];
+            final int[][] subSwathIndices = getSubSwathIndicesBuffer(y.length, x.length);
             boolean allPixelsFromSameSubSwath = true;
             boolean allValid = true;
 
@@ -1787,28 +1836,37 @@ public class RangeDopplerGeocodingOp extends Operator {
 
                     final int index = sourceTileI.getDataBufferIndex(x[j], y[i]);
                     double v = dataBufferI.getElemDoubleAt(index);
-                    if (Double.isNaN(v) || v == tileData.noDataValue) {
+                    double vq = tileData.computeIntensity ? dataBufferQ.getElemDoubleAt(index) : 0;
+                    final boolean noData;
+                    if (tileData.computeIntensity && tileData.noDataValue == 0) {
+                        // one of i and q is 0 in a few percent of valid integer pixels: no data is both
+                        noData = Double.isNaN(v) || Double.isNaN(vq) || (v == 0 && vq == 0);
+                    } else {
+                        noData = Double.isNaN(v) || v == tileData.noDataValue || tileData.computeIntensity
+                                && (Double.isNaN(vq) || vq == tileData.noDataValue);
+                    }
+                    if (noData) {
                         samples[i][j] = tileData.noDataValue;
                         allValid = false;
                         continue;
                     }
 
+                    // the tile holds the stored numbers and the target band has no scaling (ICEYE Open Data GRD)
+                    if (tileData.scaledI) {
+                        v = tileData.srcBands[0].scale(v);
+                    }
                     samples[i][j] = v;
 
                     if (tileData.computeIntensity) {
-
-                        final double vq = dataBufferQ.getElemDoubleAt(index);
-                        if (Double.isNaN(vq) || vq == tileData.noDataValue) {
-                            samples[i][j] = tileData.noDataValue;
-                            allValid = false;
-                            continue;
+                        if (tileData.scaledQ) {
+                            vq = tileData.srcBands[1].scale(vq);
                         }
-
                         samples[i][j] = v * v + vq * vq;
                     }
 
-                    final int[] subSwathIndex = {-1};
                     if (tileData.applyRetroCalibration) {
+                        final int[] subSwathIndex = sampleSubSwathIndex;
+                        subSwathIndex[0] = -1;
                         samples[i][j] = tileData.calibrator.applyRetroCalibration(
                                 x[j], y[i], samples[i][j], tileData.bandPolar, tileData.bandUnit, subSwathIndex);
 
@@ -1857,6 +1915,20 @@ public class RangeDopplerGeocodingOp extends Operator {
 
         int getSubSwathIndex() {
             return this.subSwathIndex;
+        }
+
+        /** Zeroed [rows][cols] buffer, reallocated only when the resampling kernel size changes. */
+        private int[][] getSubSwathIndicesBuffer(final int rows, final int cols) {
+            int[][] buf = subSwathIndices;
+            if (buf == null || buf.length != rows || (rows > 0 && buf[0].length != cols)) {
+                buf = new int[rows][cols];
+                subSwathIndices = buf;
+            } else {
+                for (int[] row : buf) {
+                    Arrays.fill(row, 0);
+                }
+            }
+            return buf;
         }
     }
 

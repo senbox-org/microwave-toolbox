@@ -46,7 +46,7 @@ public class TestImageIOReader {
     @Before
     public void setUp() {
         // If the file does not exist: the test will be ignored
-        assumeTrue(filePath + "not found", new File(filePath).exists());
+        assumeTrue(filePath + "not found", TestData.checkAvailable(new File(filePath)));
     }
 
     public TestImageIOReader() {

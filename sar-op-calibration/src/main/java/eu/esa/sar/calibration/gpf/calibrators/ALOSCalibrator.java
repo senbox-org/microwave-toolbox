@@ -16,7 +16,6 @@
 package eu.esa.sar.calibration.gpf.calibrators;
 
 import com.bc.ceres.core.ProgressMonitor;
-import org.apache.commons.math3.util.FastMath;
 import eu.esa.sar.calibration.gpf.support.BaseCalibrator;
 import eu.esa.sar.calibration.gpf.support.Calibrator;
 import org.esa.snap.core.datamodel.*;
@@ -25,7 +24,6 @@ import org.esa.snap.core.gpf.OperatorException;
 import org.esa.snap.core.gpf.Tile;
 import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import org.esa.snap.engine_utilities.datamodel.Unit;
-import org.esa.snap.engine_utilities.eo.Constants;
 import org.esa.snap.engine_utilities.gpf.OperatorUtils;
 import org.esa.snap.engine_utilities.gpf.TileIndex;
 
@@ -44,7 +42,6 @@ public class ALOSCalibrator extends BaseCalibrator implements Calibrator {
     private double calibrationFactor = 0;
     private TiePointGrid incidenceAngle = null;
 
-    private static final String USE_INCIDENCE_ANGLE_FROM_DEM = "Use projected local incidence angle from DEM";
 
     /**
      * Default constructor. The graph processing framework
@@ -124,7 +121,7 @@ public class ALOSCalibrator extends BaseCalibrator implements Calibrator {
             calibrationFactor -= 32.0; // calibration factor offset is 32 dB
         }
 
-        calibrationFactor = FastMath.pow(10.0, calibrationFactor / 10.0); // dB to linear scale
+        calibrationFactor = Math.pow(10.0, calibrationFactor / 10.0); // dB to linear scale
         //System.out.println("Calibration factor is " + calibrationFactor);
     }
 
@@ -188,7 +185,7 @@ public class ALOSCalibrator extends BaseCalibrator implements Calibrator {
         final Unit.UnitType srcBandUnit = Unit.getUnitType(sourceBand1);
 
         // copy band if unit is phase
-        if (tgtBandUnit == Unit.UnitType.PHASE) {
+        if (tgtBandUnit == Unit.UnitType.PHASE || tgtBandUnit == Unit.UnitType.ABS_PHASE) {
             targetTile.setRawSamples(sourceRaster1.getRawSamples());
             return;
         }
@@ -201,6 +198,7 @@ public class ALOSCalibrator extends BaseCalibrator implements Calibrator {
         final int maxX = x0 + w;
 
         double sigma, dn, i, q, phaseTerm = 0.0;
+        final CalibratedQuantity quantity = getTargetQuantity(targetBand);
         int srcIdx, tgtIdx;
 
         for (int y = y0; y < maxY; ++y) {
@@ -230,7 +228,7 @@ public class ALOSCalibrator extends BaseCalibrator implements Calibrator {
                         phaseTerm = 0.0;
                     }
                 } else if (srcBandUnit == Unit.UnitType.INTENSITY_DB) {
-                    dn = FastMath.pow(10, dn / 10.0); // convert dB to linear scale
+                    dn = Math.pow(10, dn / 10.0); // convert dB to linear scale
                 } else {
                     throw new OperatorException("ALOS Calibration: unhandled unit");
                 }
@@ -244,6 +242,8 @@ public class ALOSCalibrator extends BaseCalibrator implements Calibrator {
                 if (isComplex && outputImageInComplex) {
                     sigma = Math.sqrt(sigma)*phaseTerm;
                 }
+
+                sigma = sigma0ToTargetQuantity(sigma, quantity, x, y);
 
                 if (outputImageScaleInDb) { // convert calibration result to dB
                     if (sigma < underFlowFloat) {
@@ -269,24 +269,17 @@ public class ALOSCalibrator extends BaseCalibrator implements Calibrator {
         } else if (bandUnit == Unit.UnitType.INTENSITY || bandUnit == Unit.UnitType.REAL || bandUnit == Unit.UnitType.IMAGINARY) {
             sigma = v;
         } else if (bandUnit == Unit.UnitType.INTENSITY_DB) {
-            sigma = FastMath.pow(10, v / 10.0); // convert dB to linear scale
+            sigma = Math.pow(10, v / 10.0); // convert dB to linear scale
         } else {
             throw new OperatorException("Unknown band unit");
         }
 
-        if (incidenceAngleSelection.contains(USE_INCIDENCE_ANGLE_FROM_DEM)) {
-            return sigma * calibrationFactor * FastMath.sin(localIncidenceAngle * Constants.DTOR);
-        } else { // USE_INCIDENCE_ANGLE_FROM_ELLIPSOID
-            return sigma * calibrationFactor;
-        }
+        return toProjectedLocalAngle(sigma * calibrationFactor, incidenceAngle, rangeIndex, azimuthIndex,
+                localIncidenceAngle);
     }
 
     public double applyRetroCalibration(int x, int y, double v, String bandPolar, final Unit.UnitType bandUnit, int[] subSwathIndex) {
-        if (incidenceAngleSelection.contains(USE_INCIDENCE_ANGLE_FROM_DEM)) {
-            return v / FastMath.sin(incidenceAngle.getPixelDouble(x, y) * Constants.DTOR);
-        } else { // USE_INCIDENCE_ANGLE_FROM_ELLIPSOID
-            return v;
-        }
+        return v; // applyCalibration does it all: divided here, an amplitude was squared afterwards
     }
 
     public void removeFactorsForCurrentTile(Band targetBand, Tile targetTile, String srcBandName) throws OperatorException {

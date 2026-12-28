@@ -1,0 +1,500 @@
+{
+    "id": "BIO_S1_DGM__1S_20250606T095637_20250606T095658_C_G___M___C___T____F308_01_DEFQS6",
+    "decodeQualification": "INTENDED",
+    "expectedContent": {
+        "sceneWidth": 2474,
+        "sceneHeight": 6322,
+        "startTime": "06-JUN-2025 09:56:37.364157",
+        "endTime": "06-JUN-2025 09:56:58.045351",
+        "geoCoding": {
+            "coordinates": [
+                {
+                    "x": 1788.0,
+                    "y": 4286.0,
+                    "lat": -3.177151045612581,
+                    "lon": -61.475431681071214
+                },
+                {
+                    "x": 1218.0,
+                    "y": 3016.0,
+                    "lat": -3.4035158918707884,
+                    "lon": -61.296588346154444
+                }
+            ],
+            "reverseAccuracy": 1.044262136933748
+        },
+        "tiePointGrids": [
+            {
+                "name": "denoisingHH",
+                "offsetX": "0.5",
+                "offsetY": "0.5",
+                "subSamplingX": "39.25396825396825",
+                "subSamplingY": "100.33333333333333",
+                "expectedPixels": [
+                    {
+                        "x": 2294,
+                        "y": 3271,
+                        "value": 0.28878218
+                    },
+                    {
+                        "x": 2239,
+                        "y": 762,
+                        "value": 0.27434194
+                    }
+                ]
+            },
+            {
+                "name": "denoisingHV",
+                "offsetX": "0.5",
+                "offsetY": "0.5",
+                "subSamplingX": "39.25396825396825",
+                "subSamplingY": "100.33333333333333",
+                "expectedPixels": [
+                    {
+                        "x": 979,
+                        "y": 3331,
+                        "value": 0.22576651
+                    },
+                    {
+                        "x": 2452,
+                        "y": 6054,
+                        "value": 0.36147282
+                    }
+                ]
+            },
+            {
+                "name": "denoisingVH",
+                "offsetX": "0.5",
+                "offsetY": "0.5",
+                "subSamplingX": "39.25396825396825",
+                "subSamplingY": "100.33333333333333",
+                "expectedPixels": [
+                    {
+                        "x": 662,
+                        "y": 856,
+                        "value": 0.11388511
+                    },
+                    {
+                        "x": 206,
+                        "y": 4660,
+                        "value": 0.21315464
+                    }
+                ]
+            },
+            {
+                "name": "denoisingVV",
+                "offsetX": "0.5",
+                "offsetY": "0.5",
+                "subSamplingX": "39.25396825396825",
+                "subSamplingY": "100.33333333333333",
+                "expectedPixels": [
+                    {
+                        "x": 2416,
+                        "y": 30,
+                        "value": 0.14508456
+                    },
+                    {
+                        "x": 193,
+                        "y": 3279,
+                        "value": 0.21983631
+                    }
+                ]
+            },
+            {
+                "name": "latitude",
+                "offsetX": "0.5",
+                "offsetY": "0.5",
+                "subSamplingX": "39.25396825396825",
+                "subSamplingY": "100.33333333333333",
+                "expectedPixels": [
+                    {
+                        "x": 1770,
+                        "y": 5189,
+                        "value": -2.9966798
+                    },
+                    {
+                        "x": 684,
+                        "y": 367,
+                        "value": -3.9059756
+                    }
+                ]
+            },
+            {
+                "name": "longitude",
+                "offsetX": "0.5",
+                "offsetY": "0.5",
+                "subSamplingX": "39.25396825396825",
+                "subSamplingY": "100.33333333333333",
+                "expectedPixels": [
+                    {
+                        "x": 527,
+                        "y": 4601,
+                        "value": -61.21109
+                    },
+                    {
+                        "x": 278,
+                        "y": 2328,
+                        "value": -61.06025
+                    }
+                ]
+            },
+            {
+                "name": "height",
+                "offsetX": "0.5",
+                "offsetY": "0.5",
+                "subSamplingX": "39.25396825396825",
+                "subSamplingY": "100.33333333333333",
+                "expectedPixels": [
+                    {
+                        "x": 555,
+                        "y": 3810,
+                        "value": 38.870556
+                    },
+                    {
+                        "x": 338,
+                        "y": 5482,
+                        "value": 67.3121
+                    }
+                ]
+            },
+            {
+                "name": "terrain_slope",
+                "offsetX": "0.5",
+                "offsetY": "0.5",
+                "subSamplingX": "39.25396825396825",
+                "subSamplingY": "100.33333333333333",
+                "expectedPixels": [
+                    {
+                        "x": 1562,
+                        "y": 4395,
+                        "value": -1.2451438
+                    },
+                    {
+                        "x": 1547,
+                        "y": 3169,
+                        "value": -0.4454981
+                    }
+                ]
+            },
+            {
+                "name": "incident_angle",
+                "offsetX": "0.5",
+                "offsetY": "0.5",
+                "subSamplingX": "39.25396825396825",
+                "subSamplingY": "100.33333333333333",
+                "expectedPixels": [
+                    {
+                        "x": 1900,
+                        "y": 2869,
+                        "value": 26.969587
+                    },
+                    {
+                        "x": 587,
+                        "y": 660,
+                        "value": 24.364683
+                    }
+                ]
+            },
+            {
+                "name": "elevation_angle",
+                "offsetX": "0.5",
+                "offsetY": "0.5",
+                "subSamplingX": "39.25396825396825",
+                "subSamplingY": "100.33333333333333",
+                "expectedPixels": [
+                    {
+                        "x": 181,
+                        "y": 1849,
+                        "value": 21.18577
+                    },
+                    {
+                        "x": 2347,
+                        "y": 5475,
+                        "value": 24.995838
+                    }
+                ]
+            },
+            {
+                "name": "sigmaNought",
+                "offsetX": "0.5",
+                "offsetY": "0.5",
+                "subSamplingX": "39.25396825396825",
+                "subSamplingY": "100.33333333333333",
+                "expectedPixels": [
+                    {
+                        "x": 1773,
+                        "y": 1900,
+                        "value": 0.43725285
+                    },
+                    {
+                        "x": 851,
+                        "y": 3741,
+                        "value": 0.40387422
+                    }
+                ]
+            },
+            {
+                "name": "gammaNought",
+                "offsetX": "0.5",
+                "offsetY": "0.5",
+                "subSamplingX": "39.25396825396825",
+                "subSamplingY": "100.33333333333333",
+                "expectedPixels": [
+                    {
+                        "x": 1703,
+                        "y": 681,
+                        "value": 0.5325814
+                    },
+                    {
+                        "x": 2399,
+                        "y": 5512,
+                        "value": 0.54289615
+                    }
+                ]
+            },
+            {
+                "name": "slant_range_time",
+                "offsetX": "0.0",
+                "offsetY": "0.0",
+                "subSamplingX": "824.6666666666666",
+                "subSamplingY": "2107.3333333333335",
+                "expectedPixels": [
+                    {
+                        "x": 2022,
+                        "y": 358,
+                        "value": 4985079.5
+                    },
+                    {
+                        "x": 1246,
+                        "y": 6254,
+                        "value": 4929077.5
+                    }
+                ]
+            }
+        ],
+        "bands": [
+            {
+                "name": "Amplitude_HH",
+                "bandWidth": 2474,
+                "bandHeight": 6322,
+                "geophysicalUnit": "amplitude",
+                "noDataValue": "-9999.0",
+                "noDataValueUsed": "true",
+                "spectralWavelength": "0.0",
+                "spectralBandwidth": "0.0",
+                "expectedPixels": [
+                    {
+                        "x": 771,
+                        "y": 225,
+                        "value": 1.4649795
+                    },
+                    {
+                        "x": 1287,
+                        "y": 2615,
+                        "value": 1.1521516
+                    }
+                ]
+            },
+            {
+                "name": "Intensity_HH",
+                "bandWidth": 2474,
+                "bandHeight": 6322,
+                "geophysicalUnit": "intensity",
+                "noDataValue": "-9999.0",
+                "noDataValueUsed": "true",
+                "spectralWavelength": "0.0",
+                "spectralBandwidth": "0.0",
+                "expectedPixels": [
+                    {
+                        "x": 1745,
+                        "y": 4385,
+                        "value": 3.8034692
+                    },
+                    {
+                        "x": 2290,
+                        "y": 1383,
+                        "value": 0.632455
+                    }
+                ]
+            },
+            {
+                "name": "Amplitude_HV",
+                "bandWidth": 2474,
+                "bandHeight": 6322,
+                "geophysicalUnit": "amplitude",
+                "noDataValue": "-9999.0",
+                "noDataValueUsed": "true",
+                "spectralWavelength": "0.0",
+                "spectralBandwidth": "0.0",
+                "expectedPixels": [
+                    {
+                        "x": 1042,
+                        "y": 2130,
+                        "value": 0.22520997
+                    },
+                    {
+                        "x": 102,
+                        "y": 1011,
+                        "value": 0.7561493
+                    }
+                ]
+            },
+            {
+                "name": "Intensity_HV",
+                "bandWidth": 2474,
+                "bandHeight": 6322,
+                "geophysicalUnit": "intensity",
+                "noDataValue": "-9999.0",
+                "noDataValueUsed": "true",
+                "spectralWavelength": "0.0",
+                "spectralBandwidth": "0.0",
+                "expectedPixels": [
+                    {
+                        "x": 1895,
+                        "y": 1687,
+                        "value": 0.5306673
+                    },
+                    {
+                        "x": 420,
+                        "y": 6021,
+                        "value": 0.8321845
+                    }
+                ]
+            },
+            {
+                "name": "Amplitude_VH",
+                "bandWidth": 2474,
+                "bandHeight": 6322,
+                "geophysicalUnit": "amplitude",
+                "noDataValue": "-9999.0",
+                "noDataValueUsed": "true",
+                "spectralWavelength": "0.0",
+                "spectralBandwidth": "0.0",
+                "expectedPixels": [
+                    {
+                        "x": 1861,
+                        "y": 2673,
+                        "value": 0.62837094
+                    },
+                    {
+                        "x": 2217,
+                        "y": 6085,
+                        "value": 0.5394379
+                    }
+                ]
+            },
+            {
+                "name": "Intensity_VH",
+                "bandWidth": 2474,
+                "bandHeight": 6322,
+                "geophysicalUnit": "intensity",
+                "noDataValue": "-9999.0",
+                "noDataValueUsed": "true",
+                "spectralWavelength": "0.0",
+                "spectralBandwidth": "0.0",
+                "expectedPixels": [
+                    {
+                        "x": 1946,
+                        "y": 4762,
+                        "value": 0.334274
+                    },
+                    {
+                        "x": 1003,
+                        "y": 4941,
+                        "value": 0.0030870668
+                    }
+                ]
+            },
+            {
+                "name": "Amplitude_VV",
+                "bandWidth": 2474,
+                "bandHeight": 6322,
+                "geophysicalUnit": "amplitude",
+                "noDataValue": "-9999.0",
+                "noDataValueUsed": "true",
+                "spectralWavelength": "0.0",
+                "spectralBandwidth": "0.0",
+                "expectedPixels": [
+                    {
+                        "x": 846,
+                        "y": 6152,
+                        "value": 1.1897516
+                    },
+                    {
+                        "x": 361,
+                        "y": 5674,
+                        "value": 1.2257161
+                    }
+                ]
+            },
+            {
+                "name": "Intensity_VV",
+                "bandWidth": 2474,
+                "bandHeight": 6322,
+                "geophysicalUnit": "intensity",
+                "noDataValue": "-9999.0",
+                "noDataValueUsed": "true",
+                "spectralWavelength": "0.0",
+                "spectralBandwidth": "0.0",
+                "expectedPixels": [
+                    {
+                        "x": 1355,
+                        "y": 1673,
+                        "value": 1.239583
+                    },
+                    {
+                        "x": 747,
+                        "y": 5706,
+                        "value": 2.532422
+                    }
+                ]
+            }
+        ],
+        "metadata": [
+            {
+                "path": "Abstracted_Metadata/PRODUCT",
+                "value": "BIO_S1_DGM__1S_20250606T095637_20250606T095658_C_G___M___C___T____F308_01_DEFQS6"
+            },
+            {
+                "path": "Abstracted_Metadata/PRODUCT_TYPE",
+                "value": "DGM"
+            },
+            {
+                "path": "Abstracted_Metadata/MISSION",
+                "value": "BIOMASS"
+            },
+            {
+                "path": "Abstracted_Metadata/ACQUISITION_MODE",
+                "value": "SM"
+            },
+            {
+                "path": "Abstracted_Metadata/PASS",
+                "value": "ASCENDING"
+            },
+            {
+                "path": "Abstracted_Metadata/first_line_time",
+                "value": "06-JUN-2025 09:56:37.364157"
+            },
+            {
+                "path": "Abstracted_Metadata/line_time_interval",
+                "value": "0.00327182309901117"
+            },
+            {
+                "path": "Abstracted_Metadata/range_spacing",
+                "value": "25.0"
+            },
+            {
+                "path": "Abstracted_Metadata/azimuth_spacing",
+                "value": "22.362910881741346"
+            },
+            {
+                "path": "Abstracted_Metadata/radar_frequency",
+                "value": "435.0"
+            },
+            {
+                "path": "Abstracted_Metadata/srgr_flag",
+                "value": "1"
+            }
+        ]
+    }
+}

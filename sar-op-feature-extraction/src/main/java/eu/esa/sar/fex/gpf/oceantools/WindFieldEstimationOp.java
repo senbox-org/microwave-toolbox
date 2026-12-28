@@ -21,7 +21,6 @@ import org.locationtech.jts.geom.Coordinate;
 import org.locationtech.jts.geom.GeometryFactory;
 import edu.emory.mathcs.jtransforms.fft.DoubleFFT_1D;
 import org.apache.commons.collections.list.SynchronizedList;
-import org.apache.commons.math3.util.FastMath;
 import org.esa.snap.core.datamodel.Band;
 import org.esa.snap.core.datamodel.GeoCoding;
 import org.esa.snap.core.datamodel.GeoPos;
@@ -433,13 +432,13 @@ public class WindFieldEstimationOp extends Operator {
 
         double sigma = sourceTile.getDataBuffer().getElemDoubleAt(sourceTile.getDataBufferIndex(x, y));
         if (bandUnit == Unit.UnitType.INTENSITY_DB) {
-            sigma = FastMath.pow(10.0, sigma / 10);
+            sigma = Math.pow(10.0, sigma / 10);
         }
 
         if (normalizeSigma) {
             final double alpha = 1.0; // in range [0.4, 1.0]
-            final double tanTheta = FastMath.tan(theta * Constants.DTOR);
-            sigma *= FastMath.pow((1 + 2.0 * tanTheta * tanTheta) / (1 + alpha * tanTheta * tanTheta), 2.0);
+            final double tanTheta = Math.tan(theta * Constants.DTOR);
+            sigma *= Math.pow((1 + 2.0 * tanTheta * tanTheta) / (1 + alpha * tanTheta * tanTheta), 2.0);
         }
         return sigma;
     }
@@ -892,7 +891,7 @@ public class WindFieldEstimationOp extends Operator {
     static double estimateWindSpeed(final double nrcs, final double[] direction, final double theta) {
 
         final double fi = Math.atan2(direction[1], direction[0]) * Constants.RTOD;
-        final double cosFI = FastMath.cos(fi * Constants.DTOR);
+        final double cosFI = Math.cos(fi * Constants.DTOR);
 
         // try wind speed from 0.1 m/s to 20 m/s with step size 0.1
         final double[] err = new double[200];
@@ -1044,14 +1043,14 @@ public class WindFieldEstimationOp extends Operator {
         private final static double c21 = 8.39;
         private final static double c8 = 0.0162;
         private final static double c22 = -3.44;
-        // CMOD5 gamma-term coefficients per Hersbach (2003) "CMOD5, An Improved
-        // Geophysical Model Function for ERS C-Band Scatterometry", ECMWF Tech Memo 395.
-        // The previous values (6.34, 2.57, -2.18) did not match the published CMOD5 table.
-        private final static double c9 = 6.7329;
+        // CMOD5 coefficients (Hersbach, Stoffelen and de Haan 2007, JGR 112, C03006, Table 1;
+        // ECMWF Tech Memo 395). c9..c11 must stay with this set: 6.7329 is the CMOD5.N value
+        // (ECMWF TM 554) and mixing the two sets biases retrieved wind by about +0.6 m/s.
+        private final static double c9 = 6.34;
         private final static double c23 = 1.36;
-        private final static double c10 = 2.7541;
+        private final static double c10 = 2.57;
         private final static double c24 = 5.35;
-        private final static double c11 = -2.2918;
+        private final static double c11 = -2.18;
         private final static double c25 = 1.99;
         private final static double c12 = 0.4;
         private final static double c26 = 0.29;
@@ -1067,7 +1066,7 @@ public class WindFieldEstimationOp extends Operator {
         private final static double y0 = c19;
         private final static double n = c20;
         private final static double a = y0 - (y0 - 1) / n;
-        private final static double b = 1 / (n * FastMath.pow(y0 - 1, n - 1));
+        private final static double b = 1 / (n * Math.pow(y0 - 1, n - 1));
 
         /**
          * Compute normalized radar cross section (NRCS) using CMOD5 model.
@@ -1087,24 +1086,24 @@ public class WindFieldEstimationOp extends Operator {
             final double gamma = c9 + c10 * x + c11 * xx;
             final double s0 = c12 + c13 * x;
             final double s = a2 * v;
-            double a3 = 1.0 / (1.0 + FastMath.exp(-Math.max(s, s0)));
+            double a3 = 1.0 / (1.0 + Math.exp(-Math.max(s, s0)));
             if (s < s0) {
-                a3 = a3 * FastMath.pow((s / s0), s0 * (1.0 - a3));
+                a3 = a3 * Math.pow((s / s0), s0 * (1.0 - a3));
             }
 
-            final double b0 = FastMath.pow(a3, gamma) * FastMath.pow(10.0, a0 + a1 * v);
-            double b1 = c15 * v * (0.5 + x - FastMath.tanh(4.0 * (x + c16 + c17 * v)));
-            b1 = (c14 * (1.0 + x) - b1) / (FastMath.exp(0.34 * (v - c18)) + 1);
+            final double b0 = Math.pow(a3, gamma) * Math.pow(10.0, a0 + a1 * v);
+            double b1 = c15 * v * (0.5 + x - Math.tanh(4.0 * (x + c16 + c17 * v)));
+            b1 = (c14 * (1.0 + x) - b1) / (Math.exp(0.34 * (v - c18)) + 1);
             final double v0 = c21 + c22 * x + c23 * xx;
             final double d1 = c24 + c25 * x + c26 * xx;
             final double d2 = c27 + c28 * x;
             double v2 = v / v0 + 1.0;
             if (v2 < y0) {
-                v2 = a + b * FastMath.pow(v2 - 1.0, n);
+                v2 = a + b * Math.pow(v2 - 1.0, n);
             }
-            final double b2 = (-d1 + d2 * v2) * FastMath.exp(-v2);
+            final double b2 = (-d1 + d2 * v2) * Math.exp(-v2);
 
-            return b0 * FastMath.pow(1.0 + b1 * cosFI + b2 * (2.0 * cosFI * cosFI - 1.0), ZPOW);
+            return b0 * Math.pow(1.0 + b1 * cosFI + b2 * (2.0 * cosFI * cosFI - 1.0), ZPOW);
         }
     }
 

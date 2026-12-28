@@ -368,7 +368,7 @@ public class Sentinel1OCNReader {
 
     public void readData(int sourceOffsetX, int sourceOffsetY, int sourceWidth, int sourceHeight,
                          int sourceStepX, int sourceStepY, Band destBand, int destOffsetX,
-                         int destOffsetY, int destWidth, int destHeight, ProductData destBuffer) {
+                         int destOffsetY, int destWidth, int destHeight, ProductData destBuffer) throws IOException {
 
         /*
         System.out.println("Sentinel1OCNReader.readData: sourceOffsetX = " + sourceOffsetX +
@@ -386,9 +386,9 @@ public class Sentinel1OCNReader {
 
         // Can source and destination have different height and width? TODO
         if (sourceWidth != destWidth || sourceHeight != destHeight) {
-
-            SystemUtils.LOG.severe("Sentinel1OCNReader.readData: ERROR sourceWidth = " + sourceWidth + " sourceHeight = " + sourceHeight);
-            return;
+            // raise: returning left the tile empty (review X3); sub-sampled reads are not implemented
+            throw new IOException("Sentinel1OCNReader: sub-sampled reads are not supported (source " + sourceWidth + "x" + sourceHeight
+                    + ", destination " + destWidth + "x" + destHeight + ")");
         }
 
         // It looks like this will be called once for the entire band at the beginning to fill up the display
@@ -433,7 +433,7 @@ public class Sentinel1OCNReader {
 
     public synchronized void readDataForRank2Variable(int sourceOffsetX, int sourceOffsetY, int sourceWidth, int sourceHeight,
                                          int sourceStepX, int sourceStepY, Variable var,
-                                         int destWidth, int destHeight, ProductData destBuffer) {
+                                         int destWidth, int destHeight, ProductData destBuffer) throws IOException {
 
         final int[] origin = {sourceOffsetY, sourceOffsetX};
         final int[] shape = {sourceHeight, sourceWidth};
@@ -449,13 +449,9 @@ public class Sentinel1OCNReader {
                 }
             }
 
-        } catch (IOException e) {
-
-            SystemUtils.LOG.severe("Sentinel1OCNReader.readDataForRank2Variable: IOException when reading variable " + var.getFullName());
-
-        } catch (InvalidRangeException e) {
-
-            SystemUtils.LOG.severe("Sentinel1OCNReader.readDataForRank2Variable: InvalidRangeException when reading variable " + var.getFullName());
+        } catch (IOException | InvalidRangeException e) {
+            // raise: a logged error left the tile empty (review X3)
+            throw new IOException("Sentinel1OCNReader: error reading variable " + var.getFullName() + ": " + e.getMessage(), e);
         }
     }
 
@@ -463,7 +459,7 @@ public class Sentinel1OCNReader {
                                                        int sourceOffsetX, int sourceOffsetY,
                                                        int sourceWidth, int sourceHeight,
                                                       int sourceStepX, int sourceStepY, Variable var,
-                                                      int destWidth, int destHeight, ProductData destBuffer) {
+                                                      int destWidth, int destHeight, ProductData destBuffer) throws IOException {
 
         final int swath = getSwathNumber(bandName);
 
@@ -489,19 +485,15 @@ public class Sentinel1OCNReader {
                 destBuffer.setElemFloatAt(i, srcArray.getFloat(i));
             }
 
-        } catch (IOException e) {
-
-            SystemUtils.LOG.severe("Sentinel1OCNReader.readDataForRank3Variable: IOException when reading variable " + var.getFullName());
-
-        } catch (InvalidRangeException e) {
-
-            SystemUtils.LOG.severe("Sentinel1OCNReader.readDataForRank3Variable: InvalidRangeException when reading variable " + var.getFullName());
+        } catch (IOException | InvalidRangeException e) {
+            // raise: a logged error left the tile empty (review X3)
+            throw new IOException("Sentinel1OCNReader: error reading variable " + var.getFullName() + ": " + e.getMessage(), e);
         }
     }
 
     private synchronized void readDataForRank4Variable(int sourceOffsetX, int sourceOffsetY, int sourceWidth, int sourceHeight,
                                           int sourceStepX, int sourceStepY, Variable var,
-                                          int destWidth, int destHeight, ProductData destBuffer) {
+                                          int destWidth, int destHeight, ProductData destBuffer) throws IOException {
 
         final int[] shape0 = var.getShape();
 
@@ -554,19 +546,15 @@ public class Sentinel1OCNReader {
                 }
             }
 
-        } catch (IOException e) {
-
-            SystemUtils.LOG.severe("Sentinel1OCNReader.readDataForRank4Variable: IOException when reading variable " + var.getFullName());
-
-        } catch (InvalidRangeException e) {
-
-            SystemUtils.LOG.severe("Sentinel1OCNReader.readDataForRank4Variable: InvalidRangeException when reading variable " + var.getFullName());
+        } catch (IOException | InvalidRangeException e) {
+            // raise: a logged error left the tile empty (review X3)
+            throw new IOException("Sentinel1OCNReader: error reading variable " + var.getFullName() + ": " + e.getMessage(), e);
         }
     }
 
     private synchronized void readDataForRank5Variable(int sourceOffsetX, int sourceOffsetY, int sourceWidth, int sourceHeight,
                                                        int sourceStepX, int sourceStepY, Variable var,
-                                                       int destWidth, int destHeight, ProductData destBuffer) {
+                                                       int destWidth, int destHeight, ProductData destBuffer) throws IOException {
 
         final int[] shape0 = var.getShape();
 
@@ -619,14 +607,9 @@ public class Sentinel1OCNReader {
                 }
             }
 
-        } catch (InvalidRangeException e) {
-
-            SystemUtils.LOG.severe("Sentinel1OCNReader.readDataForRank5Variable: InvalidRangeException when reading variable "
-                    + var.getFullName() + " " + e.getMessage());
-        } catch (Exception e) {
-
-            SystemUtils.LOG.severe("Sentinel1OCNReader.readDataForRank5Variable: IOException when reading variable "
-                    + var.getFullName()  + " " + e.getMessage());
+        } catch (IOException | InvalidRangeException e) {
+            // raise: a logged error left the tile empty (review X3)
+            throw new IOException("Sentinel1OCNReader: error reading variable " + var.getFullName() + ": " + e.getMessage(), e);
         }
     }
 

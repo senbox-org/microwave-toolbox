@@ -1,0 +1,16 @@
+{
+  "description": "Spacety BC1 NS SLC VV 20210326 (Spacety/SLC/BC1_NS_SLC_1SSV_20210326T012419_000395_00018B), 4 sub-swaths of different sizes. Each measurement GeoTIFF is uncompressed int16 with 2 samples per pixel: sample 0 = I, sample 1 = Q (S1-SAFE-style complex int16 layout of the Spacety product spec). No scaling, no flips. Checks review blockers on Spacety (q decoded as sample>>16; NS bands cropped to the last swath size).",
+  "tolerance": 0,
+  "relativeTolerance": 0,
+  "points": {"count": 16, "seed": 5, "avoidZero": "i_VV_NS1"},
+  "bands": {
+    "i_VV_NS1": {"source": "tiff", "file": "Spacety/SLC/BC1_NS_SLC_1SSV_20210326T012419_000395_00018B/bc1-ns1-slc-vv-20210326t012419-000395-00018b-01.tiff", "sample": 0},
+    "q_VV_NS1": {"source": "tiff", "file": "Spacety/SLC/BC1_NS_SLC_1SSV_20210326T012419_000395_00018B/bc1-ns1-slc-vv-20210326t012419-000395-00018b-01.tiff", "sample": 1},
+    "i_VV_NS2": {"source": "tiff", "file": "Spacety/SLC/BC1_NS_SLC_1SSV_20210326T012419_000395_00018B/bc1-ns2-slc-vv-20210326t012419-000395-00018b-02.tiff", "sample": 0},
+    "q_VV_NS2": {"source": "tiff", "file": "Spacety/SLC/BC1_NS_SLC_1SSV_20210326T012419_000395_00018B/bc1-ns2-slc-vv-20210326t012419-000395-00018b-02.tiff", "sample": 1},
+    "i_VV_NS3": {"source": "tiff", "file": "Spacety/SLC/BC1_NS_SLC_1SSV_20210326T012419_000395_00018B/bc1-ns3-slc-vv-20210326t012419-000395-00018b-03.tiff", "sample": 0},
+    "q_VV_NS3": {"source": "tiff", "file": "Spacety/SLC/BC1_NS_SLC_1SSV_20210326T012419_000395_00018B/bc1-ns3-slc-vv-20210326t012419-000395-00018b-03.tiff", "sample": 1},
+    "i_VV_NS4": {"source": "tiff", "file": "Spacety/SLC/BC1_NS_SLC_1SSV_20210326T012419_000395_00018B/bc1-ns4-slc-vv-20210326t012419-000395-00018b-04.tiff", "sample": 0},
+    "q_VV_NS4": {"source": "tiff", "file": "Spacety/SLC/BC1_NS_SLC_1SSV_20210326T012419_000395_00018B/bc1-ns4-slc-vv-20210326t012419-000395-00018b-04.tiff", "sample": 1}
+  }
+}

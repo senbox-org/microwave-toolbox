@@ -16,7 +16,6 @@
 package eu.esa.sar.calibration.gpf.calibrators;
 
 import com.bc.ceres.core.ProgressMonitor;
-import org.apache.commons.math3.util.FastMath;
 import eu.esa.sar.calibration.gpf.support.BaseCalibrator;
 import eu.esa.sar.calibration.gpf.support.Calibrator;
 import org.esa.snap.core.datamodel.*;
@@ -26,7 +25,6 @@ import org.esa.snap.core.gpf.Tile;
 import org.esa.snap.core.util.SystemUtils;
 import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import org.esa.snap.engine_utilities.datamodel.Unit;
-import org.esa.snap.engine_utilities.eo.Constants;
 import org.esa.snap.engine_utilities.gpf.OperatorUtils;
 import org.esa.snap.engine_utilities.gpf.TileIndex;
 
@@ -57,7 +55,6 @@ public class SaocomCalibrator extends BaseCalibrator implements Calibrator {
     private final Map<String, CalibrationLut> calibrationLuts = new HashMap<>();
     private boolean hasPerPixelLut = false;
 
-    private static final String USE_INCIDENCE_ANGLE_FROM_DEM = "Use projected local incidence angle from DEM";
 
     /**
      * Holds per-pixel calibration vectors for a single polarization channel.
@@ -91,6 +88,11 @@ public class SaocomCalibrator extends BaseCalibrator implements Calibrator {
     }
 
     public SaocomCalibrator() {
+    }
+
+    @Override
+    public boolean acceptsCalibratedInput() {
+        return true;
     }
 
     @Override
@@ -312,7 +314,7 @@ public class SaocomCalibrator extends BaseCalibrator implements Calibrator {
         final Unit.UnitType tgtBandUnit = Unit.getUnitType(targetBand);
         final Unit.UnitType srcBandUnit = Unit.getUnitType(sourceBand1);
 
-        if (tgtBandUnit == Unit.UnitType.PHASE) {
+        if (tgtBandUnit == Unit.UnitType.PHASE || tgtBandUnit == Unit.UnitType.ABS_PHASE) {
             targetTile.setRawSamples(sourceRaster1.getRawSamples());
             return;
         }
@@ -327,6 +329,7 @@ public class SaocomCalibrator extends BaseCalibrator implements Calibrator {
         final String bandPol = OperatorUtils.getPolarizationFromBandName(targetBand.getName());
 
         double sigma, dn, i, q, phaseTerm = 0.0;
+        final CalibratedQuantity quantity = getTargetQuantity(targetBand);
         int srcIdx, tgtIdx;
 
         for (int y = y0; y < maxY; ++y) {
@@ -357,7 +360,7 @@ public class SaocomCalibrator extends BaseCalibrator implements Calibrator {
                         phaseTerm = 0.0;
                     }
                 } else if (srcBandUnit == Unit.UnitType.INTENSITY_DB) {
-                    dn = FastMath.pow(10, dn / 10.0);
+                    dn = Math.pow(10, dn / 10.0);
                 } else {
                     throw new OperatorException("SAOCOM Calibration: unhandled unit");
                 }
@@ -373,6 +376,8 @@ public class SaocomCalibrator extends BaseCalibrator implements Calibrator {
                 if (isComplex && outputImageInComplex) {
                     sigma = Math.sqrt(sigma) * phaseTerm;
                 }
+
+                sigma = sigma0ToTargetQuantity(sigma, quantity, x, y);
 
                 if (outputImageScaleInDb) {
                     if (sigma < underFlowFloat) {
@@ -391,6 +396,16 @@ public class SaocomCalibrator extends BaseCalibrator implements Calibrator {
             final double v, final double rangeIndex, final double azimuthIndex, final double slantRange,
             final double satelliteHeight, final double sceneToEarthCentre, final double localIncidenceAngle,
             final String bandName, final String bandPolar, final Unit.UnitType bandUnit, int[] subSwathIndex) {
+        return applyCalibration(v, rangeIndex, azimuthIndex, slantRange, satelliteHeight, sceneToEarthCentre,
+                localIncidenceAngle, bandName, bandPolar, bandUnit, subSwathIndex, bandName);
+    }
+
+    @Override
+    public double applyCalibration(
+            final double v, final double rangeIndex, final double azimuthIndex, final double slantRange,
+            final double satelliteHeight, final double sceneToEarthCentre, final double localIncidenceAngle,
+            final String bandName, final String bandPolar, final Unit.UnitType bandUnit, int[] subSwathIndex,
+            final String sourceBandName) {
 
         double sigma = 0.0;
         if (bandUnit == Unit.UnitType.AMPLITUDE) {
@@ -398,37 +413,23 @@ public class SaocomCalibrator extends BaseCalibrator implements Calibrator {
         } else if (bandUnit == Unit.UnitType.INTENSITY || bandUnit == Unit.UnitType.REAL || bandUnit == Unit.UnitType.IMAGINARY) {
             sigma = v;
         } else if (bandUnit == Unit.UnitType.INTENSITY_DB) {
-            sigma = FastMath.pow(10, v / 10.0);
+            sigma = Math.pow(10, v / 10.0);
         } else {
             throw new OperatorException("Unknown band unit");
         }
 
         if (inputSigma0) {
-            if (incidenceAngleSelection.contains(USE_INCIDENCE_ANGLE_FROM_DEM)) {
-                final double ellipsoidAngle = incidenceAngle != null ?
-                        incidenceAngle.getPixelDouble(rangeIndex, azimuthIndex) : localIncidenceAngle;
-                return sigma * FastMath.sin(localIncidenceAngle * Constants.DTOR) /
-                        FastMath.sin(ellipsoidAngle * Constants.DTOR);
-            }
-            return sigma;
+            sigma = calibratedToSigma0(sigma, getQuantity(sourceBandName), rangeIndex, azimuthIndex);
         } else {
             final int imageWidth = sourceProduct.getSceneRasterWidth();
             final double calValue = getCalibrationValue((int) rangeIndex, bandPolar, imageWidth);
-            double calibrated = sigma / (calValue * calValue);
-
-            if (incidenceAngleSelection.contains(USE_INCIDENCE_ANGLE_FROM_DEM)) {
-                calibrated *= FastMath.sin(localIncidenceAngle * Constants.DTOR);
-            }
-            return calibrated;
+            sigma /= calValue * calValue;
         }
+        return toProjectedLocalAngle(sigma, incidenceAngle, rangeIndex, azimuthIndex, localIncidenceAngle);
     }
 
     public double applyRetroCalibration(int x, int y, double v, String bandPolar, final Unit.UnitType bandUnit, int[] subSwathIndex) {
-        if (incidenceAngleSelection.contains(USE_INCIDENCE_ANGLE_FROM_DEM)) {
-            return v / FastMath.sin(incidenceAngle.getPixelDouble(x, y) * Constants.DTOR);
-        } else {
-            return v;
-        }
+        return v; // applyCalibration does it all: divided here, an amplitude was squared afterwards
     }
 
     public void removeFactorsForCurrentTile(Band targetBand, Tile targetTile, String srcBandName) throws OperatorException {

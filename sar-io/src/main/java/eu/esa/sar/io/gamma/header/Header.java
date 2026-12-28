@@ -17,13 +17,11 @@ package eu.esa.sar.io.gamma.header;
 
 import org.esa.snap.core.datamodel.MetadataElement;
 import org.esa.snap.core.datamodel.ProductData;
-import org.esa.snap.core.util.StringUtils;
 import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.nio.ByteOrder;
-import java.text.DateFormat;
 import java.util.Map;
 
 public class Header {
@@ -31,7 +29,6 @@ public class Header {
     private static final String UNKNOWN_SENSOR_TYPE = "Unknown Sensor Type";
     private final HeaderParser headerParser;
 
-    private final DateFormat dateFormat = ProductData.UTC.createDateFormat("yyyy-MM-dd-SSSSSSSS");
 
     public Header(final BufferedReader reader) throws IOException {
         headerParser = HeaderParser.parse(reader);
@@ -126,37 +123,39 @@ public class Header {
     }
 
     public ProductData.UTC getStartTime() {
-        String timeStr = null;
-        final String dateStr = headerParser.getString(GammaConstants.HEADER_KEY_DATE, null);
-        if (dateStr != null) {
-            String[] dateValues = StringUtils.split(dateStr, new char[]{' '}, true);
-            if (dateValues.length > 2) {
-                String year = dateValues[0];
-                String month = dateValues[1];
-                String day = dateValues[2];
-                double startTime = headerParser.getDouble(GammaConstants.HEADER_KEY_START_TIME);
-
-                timeStr = year + '-' + month + '-' + day + '-' + startTime;
-            }
-        }
-        return AbstractMetadata.parseUTC(timeStr, dateFormat);
+        return getTime(GammaConstants.HEADER_KEY_START_TIME);
     }
 
     public ProductData.UTC getEndTime() {
-        String timeStr = null;
-        final String dateStr = headerParser.getString(GammaConstants.HEADER_KEY_DATE, null);
-        if (dateStr != null) {
-            String[] dateValues = StringUtils.split(dateStr, new char[]{' '}, true);
-            if (dateValues.length > 2) {
-                String year = dateValues[0];
-                String month = dateValues[1];
-                String day = dateValues[2];
-                double endTime = headerParser.getDouble(GammaConstants.HEADER_KEY_END_TIME);
+        return getTime(GammaConstants.HEADER_KEY_END_TIME);
+    }
 
-                timeStr = year + '-' + month + '-' + day + '-' + endTime;
-            }
+    /**
+     * "date: 2003  3  9" (fields separated by runs of blanks) plus the key's value in seconds of day. Review B13:
+     * the date was split on single blanks (empty fields broke it) and the seconds of day went through a
+     * millisecond date pattern, so every product started at 01-JAN-2000.
+     */
+    private ProductData.UTC getTime(final String secondsOfDayKey) {
+        final String dateStr = headerParser.getString(GammaConstants.HEADER_KEY_DATE, null);
+        if (dateStr == null) {
+            return AbstractMetadata.NO_METADATA_UTC;
         }
-        return AbstractMetadata.parseUTC(timeStr, dateFormat);
+        final String[] fields = dateStr.trim().split("\\s+");
+        if (fields.length < 3) {
+            return AbstractMetadata.NO_METADATA_UTC;
+        }
+        try {
+            final java.time.LocalDate date = java.time.LocalDate.of(Integer.parseInt(fields[0]),
+                    Integer.parseInt(fields[1]), Integer.parseInt(fields[2]));
+            final double secondsOfDay = headerParser.getDouble(secondsOfDayKey);
+            long micros = Math.round(secondsOfDay * 1e6);
+            final long days = java.time.temporal.ChronoUnit.DAYS.between(java.time.LocalDate.of(2000, 1, 1), date)
+                    + Math.floorDiv(micros, 86_400_000_000L);
+            micros = Math.floorMod(micros, 86_400_000_000L);
+            return new ProductData.UTC((int) days, (int) (micros / 1_000_000L), (int) (micros % 1_000_000L));
+        } catch (RuntimeException e) {
+            return AbstractMetadata.NO_METADATA_UTC;
+        }
     }
 
     public MetadataElement getAsMetadata() {

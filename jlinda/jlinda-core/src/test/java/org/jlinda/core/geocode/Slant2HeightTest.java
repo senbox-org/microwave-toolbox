@@ -1,7 +1,7 @@
 package org.jlinda.core.geocode;
 
 import org.esa.snap.core.util.SystemUtils;
-import org.jblas.DoubleMatrix;
+import org.ejml.data.DMatrixRMaj;
 import org.jlinda.core.Orbit;
 import org.jlinda.core.SLCImage;
 import org.jlinda.core.Window;
@@ -27,8 +27,8 @@ public class Slant2HeightTest {
 
     private static final double DELTA_02 = 1e-02; // tolerance level of 0.01m
 
-    private static DoubleMatrix unwrappedPhase;
-    private static DoubleMatrix heights;
+    private static DMatrixRMaj unwrappedPhase;
+    private static DMatrixRMaj heights;
 
     private static Window dataWindow;
     private static Window tileWindow;
@@ -98,11 +98,11 @@ public class Slant2HeightTest {
         return out;
     }
 
-    private static DoubleMatrix castToDouble(int rows, int cols, float[] in) {
-        DoubleMatrix out = new DoubleMatrix(rows, cols);
-        for (int i = 0; i < out.rows; i++) {
-            for (int j = 0; j < out.columns; j++) {
-                out.put(i, j, in[i * cols + j]);
+    private static DMatrixRMaj castToDouble(int rows, int cols, float[] in) {
+        DMatrixRMaj out = new DMatrixRMaj(rows, cols);
+        for (int i = 0; i < out.numRows; i++) {
+            for (int j = 0; j < out.numCols; j++) {
+                out.set(i, j, in[i * cols + j]);
             }
         }
         return out;
@@ -116,14 +116,14 @@ public class Slant2HeightTest {
         int degree1d = 2;
         int degree2d = 5;
 
-        DoubleMatrix inputTile = unwrappedPhase.dup();
+        DMatrixRMaj inputTile = unwrappedPhase.copy();
 
         final Slant2Height slant = new Slant2Height(nPoints, nHeights, degree1d, degree2d, master, masterOrbit, slave, slaveOrbit);
         slant.setDataWindow(dataWindow);
         slant.schwabisch();
         slant.applySchwabisch(tileWindow, inputTile);
 
-        Assert.assertArrayEquals(heights.toArray(), inputTile.toArray(), DELTA_02);
+        Assert.assertArrayEquals(heights.data, inputTile.data, DELTA_02);
 
     }
 

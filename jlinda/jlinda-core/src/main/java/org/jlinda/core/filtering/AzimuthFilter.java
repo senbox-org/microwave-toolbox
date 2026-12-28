@@ -1,17 +1,17 @@
 package org.jlinda.core.filtering;
 
 import org.esa.snap.core.util.SystemUtils;
-import org.jblas.ComplexDoubleMatrix;
-import org.jblas.DoubleMatrix;
+import org.ejml.data.DMatrixRMaj;
+import org.ejml.dense.row.CommonOps_DDRM;
 import org.jlinda.core.SLCImage;
 import org.jlinda.core.Window;
+import org.jlinda.core.utils.DMatrixUtils;
 import org.jlinda.core.utils.LinearAlgebraUtils;
 import org.jlinda.core.utils.SpectralUtils;
 import org.jlinda.core.utils.WeightWindows;
+import org.jlinda.core.utils.complex.DComplexMatrix;
 
 import java.util.logging.Logger;
-
-import static org.jblas.MatrixFunctions.pow;
 
 /**
  * User: pmar@ppolabs.com
@@ -43,13 +43,16 @@ public class AzimuthFilter extends SlcDataFilter {
 
     private Window absTile = new Window();
 
-    DoubleMatrix filterVector;
+    DMatrixRMaj filterVector;
+
+    // constant filter: one weight per row (azimuth frequency), the same for every column
+    private DMatrixRMaj rowFilter;
 
 
     public AzimuthFilter() {
     }
 
-    public DoubleMatrix getFilterVector() {
+    public DMatrixRMaj getFilterVector() {
         return filterVector;
     }
 
@@ -62,7 +65,7 @@ public class AzimuthFilter extends SlcDataFilter {
         this.variableFilter = variableFilter;
     }
 
-    public AzimuthFilter(SLCImage master, SLCImage slave, ComplexDoubleMatrix data, Window tileWindow) {
+    public AzimuthFilter(SLCImage master, SLCImage slave, DComplexMatrix data, Window tileWindow) {
 
         this.setMetadata(master);
         this.setMetadata1(slave);
@@ -81,7 +84,8 @@ public class AzimuthFilter extends SlcDataFilter {
         // declare filter matrix
         nRows = data.rows;
         nCols = data.columns;
-        filter = new DoubleMatrix((int) nRows, (int) nCols); // filter
+        filter = new DMatrixRMaj((int) nRows, (int) nCols); // filter
+        rowFilter = null;
 
         // define absolute coordinates
         setAbsTile(tile);
@@ -115,13 +119,20 @@ public class AzimuthFilter extends SlcDataFilter {
 
         SpectralUtils.fft_inplace(data, 1);
 
-//        if (metadata.doppler.isF_DC_const() && metadata1.doppler.isF_DC_const() && !variableFilter) {
-//            // FILTERED = diagxmat(FILTER,SLCIMAGE)
-            ComplexDoubleMatrix dataTemp = new ComplexDoubleMatrix(filter).mmul(data);
-            data = dataTemp.dup();
-//        } else {
-//            data.muli(new ComplexDoubleMatrix(filter));
-//        }
+        if (rowFilter != null) {
+            // FILTERED = diag(FILTER) * SLCIMAGE: scale each row (azimuth frequency) by its weight
+            final double[] d = data.data;
+            final int cols = data.columns;
+            for (int r = 0; r < data.rows; r++) {
+                final double w = rowFilter.data[r];
+                for (int k = 2 * r * cols, end = 2 * (r + 1) * cols; k < end; k++) {
+                    d[k] *= w;
+                }
+            }
+        } else {
+            // variable filter: one weight per element
+            data.muli(filter);
+        }
 
         SpectralUtils.invfft_inplace(data, 1);
 
@@ -147,13 +158,11 @@ public class AzimuthFilter extends SlcDataFilter {
         //logger.info("New Azimuth Bandwidth: " + ABW_new + " [Hz]");
         //logger.info("New central frequency: " + fDC_mean + " [Hz]");
 
-        DoubleMatrix freqAxis = defineFrequencyAxis(nRows, freq, deltaF);
-        DoubleMatrix filterVector;
+        DMatrixRMaj freqAxis = defineFrequencyAxis(nRows, freq, deltaF);
 
         final double offset = 0.5;
-        filterVector = columnFilterHamming(freqAxis, fDC_m, fDC_mean, ABW_new, offset);
-
-        filter = DoubleMatrix.diag(filterVector);
+        rowFilter = columnFilterHamming(freqAxis, fDC_m, fDC_mean, ABW_new, offset);
+        filter = null;
 
     }
 
@@ -172,14 +181,14 @@ public class AzimuthFilter extends SlcDataFilter {
 
 
         // TODO: possible bug, different tiling is NEST : here buffer over the full range line!
-        DoubleMatrix xAxis = defineAxis(absTile.pixlo, absTile.pixhi, rsr2x / 2.0, 0);
-//        DoubleMatrix xAxis = defineAxis(metadata.getCurrentWindow().pixlo, metadata.getCurrentWindow().pixhi, metadata.getRsr2x() / 2.0, 0);
-//        DoubleMatrix xAxis = defineAxis(metadata.getCurrentWindow().pixlo, metadata.getCurrentWindow().pixhi, metadata.getRsr2x() / 2.0);
-        DoubleMatrix fDC_Master = defineDopplerAxis(metadata, xAxis);
+        DMatrixRMaj xAxis = defineAxis(absTile.pixlo, absTile.pixhi, rsr2x / 2.0, 0);
+//        DMatrixRMaj xAxis = defineAxis(metadata.getCurrentWindow().pixlo, metadata.getCurrentWindow().pixhi, metadata.getRsr2x() / 2.0, 0);
+//        DMatrixRMaj xAxis = defineAxis(metadata.getCurrentWindow().pixlo, metadata.getCurrentWindow().pixhi, metadata.getRsr2x() / 2.0);
+        DMatrixRMaj fDC_Master = defineDopplerAxis(metadata, xAxis);
 
         // redefine xAxis with different scale factor
         xAxis = defineAxis(absTile.pixlo, absTile.pixhi, rsr2x / 2.0, metadata1.getCoarseOffsetP());
-        DoubleMatrix fDC_Slave = defineDopplerAxis(metadata1, xAxis);
+        DMatrixRMaj fDC_Slave = defineDopplerAxis(metadata1, xAxis);
 
         //logger.info("Dumping matrices fDC_m, fDC_s (__DEBUG defined)");
         //logger.info("fDC_m: " + fDC_Master.toString());
@@ -187,8 +196,8 @@ public class AzimuthFilter extends SlcDataFilter {
 
         // Axis for filter in frequencies
         // use fft properties to shift...
-        DoubleMatrix frequencyAxis = defineFrequencyAxis(nRows, freq, deltaF);
-        DoubleMatrix filterVector; // filter per column
+        DMatrixRMaj frequencyAxis = defineFrequencyAxis(nRows, freq, deltaF);
+        DMatrixRMaj filterVector; // filter per column
 
         /// design a filter
         double fDC_m;   // zero doppler freq. [Hz]
@@ -210,17 +219,17 @@ public class AzimuthFilter extends SlcDataFilter {
                 filterVector = columnFilterRect(frequencyAxis, fDC_mean, ABW_new, offset);
             }
 
-            this.filter.putColumn((int) i, filterVector);   // store filter Vector in filter Matrix
+            DMatrixUtils.putColumn(this.filter, (int) i, filterVector);   // store filter Vector in filter Matrix
 
         } // foreach column
 
     }
 
-    private DoubleMatrix columnFilterHamming(final DoubleMatrix frequencyAxis, final double fDC_m, final double fDC_mean, final double ABW_new, final double offset) {
+    private DMatrixRMaj columnFilterHamming(final DMatrixRMaj frequencyAxis, final double fDC_m, final double fDC_mean, final double ABW_new, final double offset) {
 
-//        DoubleMatrix filterVector;
+//        DMatrixRMaj filterVector;
 
-        DoubleMatrix inVerseHamming = WeightWindows.inverseHamming(frequencyAxis, ABW, PRF, hammingAlpha);
+        DMatrixRMaj inVerseHamming = WeightWindows.inverseHamming(frequencyAxis, ABW, PRF, hammingAlpha);
 
         // Shift this circular by myshift pixels
         long myShift = (long) (Math.rint((nRows * fDC_m / PRF) + offset)); // round
@@ -230,163 +239,55 @@ public class AzimuthFilter extends SlcDataFilter {
         myShift = (long) (Math.rint((nRows * fDC_mean / PRF) + offset));                   // round
         filterVector = WeightWindows.hamming(frequencyAxis, ABW_new, PRF, hammingAlpha); // fftshifted
         LinearAlgebraUtils.wshift_inplace(filterVector, (int) -myShift);                      // center at fDC_mean
-        filterVector.muli(inVerseHamming);
+        CommonOps_DDRM.elementMult(filterVector, inVerseHamming);
 
         SpectralUtils.ifftshift_inplace(filterVector);           // fftsh works on data!
         return filterVector;
 
     }
 
-    private DoubleMatrix columnFilterRect(DoubleMatrix frequencyAxis, double fDC_mean, double ABW_new, double offset) {
-//        DoubleMatrix filterVector;
+    private DMatrixRMaj columnFilterRect(DMatrixRMaj frequencyAxis, double fDC_mean, double ABW_new, double offset) {
+//        DMatrixRMaj filterVector;
         long myShift = (long) (Math.rint((nRows * fDC_mean / PRF) + offset));   // round
-        filterVector = WeightWindows.rect(frequencyAxis.divi(ABW_new));         // fftshifted
+        final DMatrixRMaj scaledAxis = new DMatrixRMaj(frequencyAxis.numRows, frequencyAxis.numCols);
+        CommonOps_DDRM.divide(frequencyAxis, ABW_new, scaledAxis);              // copy: the axis is shared by all columns
+        filterVector = WeightWindows.rect(scaledAxis);                          // fftshifted
         LinearAlgebraUtils.wshift_inplace(filterVector, (int) -myShift);        // center at fDC_mean
         SpectralUtils.ifftshift_inplace(filterVector);                          // fftsh works on data!
         return filterVector;
     }
 
 
-    private static DoubleMatrix defineAxis(final long min, final long max, final double scale, int offset) {
-        DoubleMatrix xAxis = new DoubleMatrix(1, (int) max);  // lying
+    private static DMatrixRMaj defineAxis(final long min, final long max, final double scale, int offset) {
+        DMatrixRMaj xAxis = new DMatrixRMaj(1, (int) max);  // lying
         for (long i = min; i <= max; ++i)
-            xAxis.put(0, (int) (i - min), (i - 1.0 + offset) / (scale));
+            xAxis.set(0, (int) (i - min), (i - 1.0 + offset) / (scale));
 //        xAxis.divi(scale / 2.0);
         return xAxis;
     }
 
-    private DoubleMatrix defineFrequencyAxis(final long size, final double freq, final double deltaF) {
-        DoubleMatrix frequencyAxis = new DoubleMatrix(1, (int) size);
+    private DMatrixRMaj defineFrequencyAxis(final long size, final double freq, final double deltaF) {
+        DMatrixRMaj frequencyAxis = new DMatrixRMaj(1, (int) size);
         for (int i = 0; i < size; ++i)
-            frequencyAxis.put(0, i, freq + (i * deltaF)); // [-fr:df:fr-df]
+            frequencyAxis.set(0, i, freq + (i * deltaF)); // [-fr:df:fr-df]
         return frequencyAxis;
     }
 
     // doppler progression of image over input axis
-    private static DoubleMatrix defineDopplerAxis(SLCImage master, DoubleMatrix xAxis) {
-        DoubleMatrix fDC_Master = xAxis.mul(master.doppler.getF_DC_a1());
-        fDC_Master.addi(master.doppler.getF_DC_a0());
-        fDC_Master.addi(pow(xAxis, 2).mmul(master.doppler.getF_DC_a2()));
+    private static DMatrixRMaj defineDopplerAxis(SLCImage master, DMatrixRMaj xAxis) {
+        final double a0 = master.doppler.getF_DC_a0();
+        final double a1 = master.doppler.getF_DC_a1();
+        final double a2 = master.doppler.getF_DC_a2();
+        final DMatrixRMaj fDC_Master = new DMatrixRMaj(xAxis.numRows, xAxis.numCols);
+        for (int i = 0; i < xAxis.getNumElements(); i++) {
+            final double x = xAxis.data[i];
+            fDC_Master.data[i] = x * a1 + a0 + Math.pow(x, 2) * a2;
+        }
         return fDC_Master;
     }
 
-    /**
-     * azimuth filter per block
-     * Input is matrix of SIZE (e.g. 1024) lines, and N range pixs.
-     * Input is SLC of master. slave_info gives fDC polynomial
-     * for slave + coarse offset. HAMMING is alpha for myhamming f.
-     * Filtered OUTPUT is same nRows as input block.
-     * Because of overlap (azimuth), only write to disk in calling
-     * routine part (in matrix coord.) [OVERLAP:SIZE-OVERLAP-1]
-     * = SIZE-(2*OVERLAP);  // number of output pixels
-     * <p/>
-     * Filtering is performed in the spectral domain
-     * (1DFFT over azimuth for all columns at once)
-     * Filter is different for each column due to shift in fd_c
-     * doppler centroid frequency.
-     */
-    public ComplexDoubleMatrix filterBlock(
-            final ComplexDoubleMatrix slcData,
-            final SLCImage master, // PRF, BW, fd0
-            final SLCImage slave,  // PRF, BW, fd0
-            final double hamming) throws Exception {
-
-        final long size = slcData.rows;     // fftlength
-        final long nCols = slcData.columns; // width
-
-        //if (nCols != master.getCurrentWindow().pixels())
-        //    logger.warning("this will crash, nRows input matrix not ok...");
-
-        final boolean doHamming = (hamming < 0.9999);
-        final double PRF = master.getPRF();               // pulse repetition freq. [Hz]
-        final double ABW = master.getAzimuthBandwidth();  // azimuth band width [Hz]
-
-        final float deltaF = (float) (PRF / size);
-        final float freq = (float) (-PRF / 2.0);
-
-        // Compute fDC_master, fDC_slave for all columns
-        // Create axis to evaluate fDC polynomial for master/slave
-        // fDC(column) = fdc_a0 + fDC_a1*(col/RSR) + fDC_a2*(col/RSR)^2
-        // fDC = y = Ax
-        // Capitals indicate matrices (FDC_M <-> fDC_m)
-        //logger.info("Filtering data by evaluated polynomial fDC for each column.");
-
-        DoubleMatrix xAxis = defineAxis(master.getCurrentWindow().pixlo, master.getCurrentWindow().pixhi, master.getRsr2x() / 2.0, metadata1.getCoarseOffsetP());
-        DoubleMatrix fDC_Master = defineDopplerAxis(master, xAxis);
-
-        // redefine xAxis with different scale factor
-        xAxis = defineAxis(master.getCurrentWindow().pixlo, master.getCurrentWindow().pixhi, slave.getRsr2x() / 2.0, metadata1.getCoarseOffsetP());
-        DoubleMatrix fDC_Slave = defineDopplerAxis(slave, xAxis);
-
-        //logger.info("Dumping matrices fDC_m, fDC_s (__DEBUG defined)");
-        //logger.info("fDC_m: " + fDC_Master.toString());
-        //logger.info("fDC_s: " + fDC_Slave.toString());
-
-        // Axis for filter in frequencies
-        // TODO check, rather shift, test matlab... or wshift,1D over dim1
-        // use fft properties to shift...
-        DoubleMatrix freqAxis = new DoubleMatrix(1, (int) size);
-        for (int i = 0; i < size; ++i)
-            freqAxis.put(0, i, freq + (i * deltaF)); // [-fr:df:fr-df]
-
-        DoubleMatrix filterVector; // filter per column
-        DoubleMatrix filterMatrix = new DoubleMatrix((int) size, (int) nCols); // filter
-
-        // design a filter
-        double fDC_m;   // zero doppler freq. [Hz]
-        double fDC_s;   // zero doppler freq. [Hz]
-        double fDC_mean;// mean doppler centroid freq.
-        double ABW_new; // new bandwidth > 1.0
-        for (long i = 0; i < nCols; ++i) {
-
-            fDC_m = fDC_Master.get(0, (int) i);
-            fDC_s = fDC_Slave.get(0, (int) i);
-            fDC_mean = 0.5 * (fDC_m + fDC_s);
-            ABW_new = Math.max(1.0, 2.0 * (0.5 * ABW - Math.abs(fDC_m - fDC_mean)));
-
-            if (doHamming) {
-                // TODO: not a briliant implementation for per col.. cause wshift AND fftshift.
-                // DE-weight spectrum at centered at fDC_m
-                // spectrum should be periodic -> use of wshift
-//                DoubleMatrix inVerseHamming = invertHamming(WeightWindows.hammingAlpha(freqAxis, ABW, PRF, hammingAlpha), nRows);
-                DoubleMatrix inVerseHamming = WeightWindows.inverseHamming(freqAxis, ABW, PRF, hamming);
-
-                // Shift this circular by myshift pixels
-                long myShift = (long) (Math.rint((size * fDC_m / PRF))); // round
-                LinearAlgebraUtils.wshift_inplace(inVerseHamming, (int) -myShift);    // center at fDC_m
-
-                // Newhamming is scaled and centered around new mean
-                myShift = (long) (Math.rint((size * fDC_mean / PRF)));                   // round
-                filterVector = WeightWindows.hamming(freqAxis, ABW_new, PRF, hamming); // fftshifted
-                LinearAlgebraUtils.wshift_inplace(filterVector, (int) -myShift);                      // center at fDC_mean
-                filterVector.mmuli(inVerseHamming);
-
-            } else {       // no weighting, but center at fDC_mean, nRows ABW_new
-
-                long myShift = (long) (Math.rint((size * fDC_mean / PRF)));          // round
-                filterVector = WeightWindows.rect(freqAxis.divi((float) ABW_new)); // fftshifted
-                LinearAlgebraUtils.wshift_inplace(filterVector, (int) -myShift);                  // center at fDC_mean
-
-            }
-
-            SpectralUtils.ifftshift_inplace(filterVector);           // fftsh works on data!
-            filterMatrix.putColumn((int) i, filterVector);   // store filter Vector in filter Matrix
-
-        } // foreach column
-
-
-        // Filter slcdata
-        ComplexDoubleMatrix slcDataFiltered = slcData.dup();
-        SpectralUtils.fft_inplace(slcDataFiltered, 1);                         // fft foreach column
-        slcDataFiltered.mmuli(new ComplexDoubleMatrix(filterMatrix));
-        SpectralUtils.invfft_inplace(slcDataFiltered, 1);                        // ifft foreach column
-        return slcDataFiltered;
-
-    }
-
-
 /*
-    private static DoubleMatrix invertHamming(DoubleMatrix hammingAlpha, long nRows) {
+    private static DMatrixRMaj invertHamming(DMatrixRMaj hammingAlpha, long nRows) {
         for (long ii = 0; ii < nRows; ++ii)
             hammingAlpha.put(0, (int) ii, (float) (1.0 / hammingAlpha.get(0, (int) ii)));
         return hammingAlpha;
@@ -395,15 +296,15 @@ public class AzimuthFilter extends SlcDataFilter {
 
 
 /*
-    private DoubleMatrix temp(double fDC_m, double fDC_mean, double ABW_new, DoubleMatrix freqAxis, final double offset) {
+    private DMatrixRMaj temp(double fDC_m, double fDC_mean, double ABW_new, DMatrixRMaj freqAxis, final double offset) {
 
-        DoubleMatrix filterVector;
+        DMatrixRMaj filterVector;
 
         if (doHamming) {
             // ______ NOT a good implementation for per col., cause wshift *AND* fftshift.
             // ______ DE-weight spectrum at centered at fDC_m ______
             // ______ spectrum should be periodic! (use wshift) ______
-            DoubleMatrix inverseHamming = WeightWindows.inverseHamming(freqAxis, ABW, PRF, hammingAlpha);
+            DMatrixRMaj inverseHamming = WeightWindows.inverseHamming(freqAxis, ABW, PRF, hammingAlpha);
 
             // ______ Shift this circular by myshift pixels ______
             int myshift = (int) (((nRows * fDC_m / PRF) + offset));  // round

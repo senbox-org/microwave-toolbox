@@ -17,7 +17,6 @@ package eu.esa.sar.insar.gpf.filtering;
 
 import com.bc.ceres.core.ProgressMonitor;
 import edu.emory.mathcs.jtransforms.fft.DoubleFFT_1D;
-import org.apache.commons.math3.util.FastMath;
 import org.esa.snap.core.datamodel.Band;
 import org.esa.snap.core.datamodel.MetadataElement;
 import org.esa.snap.core.datamodel.Product;
@@ -41,8 +40,10 @@ import org.esa.snap.engine_utilities.gpf.ReaderUtils;
 import org.esa.snap.engine_utilities.gpf.TileIndex;
 
 import java.awt.*;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 @OperatorMetadata(alias = "GoldsteinPhaseFiltering",
@@ -109,8 +110,9 @@ public class GoldsteinFilterOp extends Operator {
     private int halfFFTSizeY;
     private int windowSize;
     private int halfWindowSize;
-    private Band cohBand = null;
     private final Map<Band, Band> targetIQPair = new HashMap<>();
+    // target i band -> the source coherence band of the same pair
+    private final Map<Band, Band> cohBandOf = new HashMap<>();
 
     private static final String PRODUCT_SUFFIX = "_Flt";
 
@@ -151,13 +153,21 @@ public class GoldsteinFilterOp extends Operator {
             createTargetProduct();
 
             if (useCoherenceMask || useAdaptiveAlpha) {
+                final List<Band> cohBands = new ArrayList<>();
                 for (Band band : sourceProduct.getBands()) {
                     if(band.getUnit() != null && band.getUnit().equals(Unit.COHERENCE)) {
-                        cohBand = band;
-                        break;
+                        cohBands.add(band);
                     }
                 }
-                if (cohBand == null) {
+                for (Band iBand : targetIQPair.keySet()) {
+                    final Band coh = findCoherenceBand(iBand.getName(), cohBands);
+                    if (coh != null) {
+                        cohBandOf.put(iBand, coh);
+                    } else if (useCoherenceMask && !cohBands.isEmpty()) {
+                        throw new OperatorException("Cannot find the coherence band of " + iBand.getName());
+                    }
+                }
+                if (cohBands.isEmpty()) {
                     if (useCoherenceMask) {
                         throw new OperatorException("Cannot find coherence band");
                     }
@@ -252,6 +262,30 @@ public class GoldsteinFilterOp extends Operator {
     }
 
     /**
+     * The coherence band of the interferogram pair {@code iBandName}: Interferogram writes {@code i_<productTag><tag>}
+     * and {@code coh<tag>}, so pick the coherence band whose tag ends the i band name. A product with a single
+     * coherence band keeps using it whatever its name.
+     */
+    static Band findCoherenceBand(final String iBandName, final List<Band> cohBands) {
+        Band best = null;
+        int bestLength = 0;
+        for (Band band : cohBands) {
+            final String name = band.getName();
+            if (name.startsWith("coh")) {
+                final String tag = name.substring("coh".length());
+                if (tag.length() > bestLength && iBandName.endsWith(tag)) {
+                    best = band;
+                    bestLength = tag.length();
+                }
+            }
+        }
+        if (best == null && cohBands.size() == 1) {
+            return cohBands.get(0);
+        }
+        return best;
+    }
+
+    /**
      * Called by the framework in order to compute the stack of tiles for the given target bands.
      * <p>The default implementation throws a runtime exception with the message "not implemented".</p>
      *
@@ -282,20 +316,19 @@ public class GoldsteinFilterOp extends Operator {
             final int sw = sourceTileRectangle.width;
             final int sh = sourceTileRectangle.height;
 
-            // Coherence tile fetched once per target rectangle so that both the
-            // adaptive-alpha selection (per-FFT-block mean) and the optional
-            // post-filter low-coherence mask can read from it.
-            Tile cohBandRaster = null;
-            ProductData cohBandData = null;
-            TileIndex cohIndex = null;
-            if (cohBand != null) {
-                cohBandRaster = getSourceTile(cohBand, sourceTileRectangle);
-                cohBandData = cohBandRaster.getDataBuffer();
-                cohIndex = new TileIndex(cohBandRaster);
-            }
-
             for (Band iBand : targetIQPair.keySet()) {
                 final Band qBand = targetIQPair.get(iBand);
+
+                // This pair's own coherence, read by both the adaptive-alpha selection (per-FFT-block
+                // mean) and the optional post-filter low-coherence mask.
+                final Band cohBand = cohBandOf.get(iBand);
+                ProductData cohBandData = null;
+                TileIndex cohIndex = null;
+                if (cohBand != null) {
+                    final Tile cohBandRaster = getSourceTile(cohBand, sourceTileRectangle);
+                    cohBandData = cohBandRaster.getDataBuffer();
+                    cohIndex = new TileIndex(cohBandRaster);
+                }
 
                 final Tile iTargetTile = targetTileMap.get(iBand);
                 final Tile qTargetTile = targetTileMap.get(qBand);
@@ -330,8 +363,8 @@ public class GoldsteinFilterOp extends Operator {
 
                 final int stepSizeX = fftSizeX / 4;
                 final int stepSizeY = fftSizeY / 4;
-                final int syMax = FastMath.min(sy0 + sh - fftSizeY, sourceImageHeight - fftSizeY);
-                final int sxMax = FastMath.min(sx0 + sw - fftSizeX, sourceImageWidth - fftSizeX);
+                final int syMax = Math.min(sy0 + sh - fftSizeY, sourceImageHeight - fftSizeY);
+                final int sxMax = Math.min(sx0 + sw - fftSizeX, sourceImageWidth - fftSizeX);
                 // The block origins step by a quarter block and the last step rarely lands on syMax/sxMax,
                 // so a final clamped block is added. Without it the trailing (stepSize - 1) rows and
                 // columns at the scene edge are never filtered.
@@ -366,7 +399,9 @@ public class GoldsteinFilterOp extends Operator {
                         // low coherence  => alpha ~ 1 (aggressive filtering of noisy spectrum).
                         final double blockAlpha;
                         if (useAdaptiveAlpha && cohBandData != null) {
-                            blockAlpha = computeBlockAlpha(x, y, cohBandData, cohIndex);
+                            final double blockCohNoData = cohBand != null && cohBand.isNoDataValueUsed()
+                                    ? cohBand.getNoDataValue() : Double.NaN;
+                            blockAlpha = computeBlockAlpha(x, y, cohBandData, cohIndex, blockCohNoData);
                         } else {
                             blockAlpha = alpha;
                         }
@@ -531,7 +566,7 @@ public class GoldsteinFilterOp extends Operator {
                     final double inc = incidenceAngle.getPixelDouble(
                             sourceProduct.getSceneRasterWidth() / 2.0,
                             sourceProduct.getSceneRasterHeight() / 2.0);
-                    final double s = FastMath.sin(inc * org.esa.snap.engine_utilities.eo.Constants.DTOR);
+                    final double s = Math.sin(inc * org.esa.snap.engine_utilities.eo.Constants.DTOR);
                     if (s > 0.0) {
                         groundRangeSpacing = rgSpacing / s;
                     }
@@ -570,10 +605,10 @@ public class GoldsteinFilterOp extends Operator {
 
         final int marginX = fftSizeX * 3 / 4;
         final int marginY = fftSizeY * 3 / 4;
-        final int sx0 = FastMath.max(x0 - marginX, 0);
-        final int sy0 = FastMath.max(y0 - marginY, 0);
-        final int sxMax = FastMath.min(x0 + w - 1 + marginX, sourceImageWidth - 1);
-        final int syMax = FastMath.min(y0 + h - 1 + marginY, sourceImageHeight - 1);
+        final int sx0 = Math.max(x0 - marginX, 0);
+        final int sy0 = Math.max(y0 - marginY, 0);
+        final int sxMax = Math.min(x0 + w - 1 + marginX, sourceImageWidth - 1);
+        final int syMax = Math.min(y0 + h - 1 + marginY, sourceImageHeight - 1);
         final int sw = sxMax - sx0 + 1;
         final int sh = syMax - sy0 + 1;
 
@@ -676,11 +711,13 @@ public class GoldsteinFilterOp extends Operator {
     /**
      * Mean coherence over the FFT block, clamped via [alphaMin, alphaMax] into
      * the Baran (2003) adaptive exponent: alpha = clamp(1 - mean(gamma)).
-     * No-data and out-of-range coherence samples are skipped; if every sample
-     * is invalid, the block falls back to the user-specified fixed alpha.
+     * No-data (the band's no-data value, NaN, or exactly 0 - the coherence no-data
+     * written by the coherence estimators) and out-of-range samples are skipped; if
+     * every sample is invalid, the block falls back to the user-specified fixed alpha.
      */
     private double computeBlockAlpha(final int x, final int y,
-                                     final ProductData cohData, final TileIndex cohIndex) {
+                                     final ProductData cohData, final TileIndex cohIndex,
+                                     final double cohNoDataValue) {
         final int yEnd = Math.min(y + fftSizeY, sourceImageHeight);
         final int xEnd = Math.min(x + fftSizeX, sourceImageWidth);
         double sum = 0.0;
@@ -689,7 +726,7 @@ public class GoldsteinFilterOp extends Operator {
             cohIndex.calculateStride(yy);
             for (int xx = x; xx < xEnd; xx++) {
                 final float coh = cohData.getElemFloatAt(cohIndex.getIndex(xx));
-                if (coh >= 0.0f && coh <= 1.0f && !Float.isNaN(coh)) {
+                if (isValidBlockCoherence(coh, cohNoDataValue)) {
                     sum += coh;
                     n++;
                 }
@@ -702,6 +739,11 @@ public class GoldsteinFilterOp extends Operator {
         if (a < alphaMin) return alphaMin;
         if (a > alphaMax) return alphaMax;
         return a;
+    }
+
+    /** A coherence sample usable for the adaptive alpha: in (0, 1] and not the band's no-data value. */
+    static boolean isValidBlockCoherence(final double coh, final double cohNoDataValue) {
+        return !isNoData(coh, cohNoDataValue) && coh > 0.0 && coh <= 1.0;
     }
 
     private static void getFilteredPowerSpectrum(
@@ -729,7 +771,7 @@ public class GoldsteinFilterOp extends Operator {
                     }
                 }
                 if(k != 0) {
-                    fltSpec[r][c] = FastMath.pow(sum / k, alpha);
+                    fltSpec[r][c] = Math.pow(sum / k, alpha);
                 } else {
                     fltSpec[r][c] = 0;
                 }
@@ -799,10 +841,10 @@ public class GoldsteinFilterOp extends Operator {
                                      final float[] iBandFiltered, final float[] qBandFiltered,
                                      final boolean[] filtered) {
 
-        final int xSt = FastMath.max(x, x0);
-        final int ySt = FastMath.max(y, y0);
-        final int xEd = FastMath.min(x + fftSizeX, x0 + w);
-        final int yEd = FastMath.min(y + fftSizeY, y0 + h);
+        final int xSt = Math.max(x, x0);
+        final int ySt = Math.max(y, y0);
+        final int xEd = Math.min(x + fftSizeX, x0 + w);
+        final int yEd = Math.min(y + fftSizeY, y0 + h);
         for (int yy = ySt; yy < yEd; yy++) {
             final int yi = yy - y;
             final int yw = (yy - y0) * w;

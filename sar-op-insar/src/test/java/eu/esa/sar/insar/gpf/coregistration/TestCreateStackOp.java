@@ -15,6 +15,7 @@
  */
 package eu.esa.sar.insar.gpf.coregistration;
 
+import com.bc.ceres.annotation.STTM;
 import com.bc.ceres.core.ProgressMonitor;
 import eu.esa.sar.commons.test.ProcessorTest;
 import org.esa.snap.core.datamodel.Band;
@@ -115,7 +116,9 @@ public class TestCreateStackOp extends ProcessorTest {
 
         assertEquals("pixels[0]", 0.0f, pixels[0], 0.0001f);
         assertEquals("pixels[10]", 0.0f, pixels[10], 0.0001f);
-        assertEquals("pixels[100]", 94.68987f, pixels[100], 0.0001f);
+        // re-baselined (snap-engine engine-utilities-fixes P3e): Resolution measures the pixel spacing with
+        // GeoUtils.vincenty_inverse, which is now ellipsoidal instead of a sphere of radius a (was 94.68987)
+        assertEquals("pixels[100]", 94.64038f, pixels[100], 0.0001f);
     }
 
     @Test
@@ -610,6 +613,78 @@ public class TestCreateStackOp extends ProcessorTest {
                 StackUtils.getBandSuffix(qBand.getName()));
     }
 
+    /**
+     * A dual-pol secondary (RCM compact pol CH/CV, S1 SM VV/VH) carries one _secN tag per complex
+     * pair, so i/q_CH become _sec1 and i/q_CV _sec2 of the same acquisition. DemodulateOp looks up
+     * init_offsets + that tag, so each tag needs exactly one entry. These fixtures are geocoded, so
+     * this runs the GEOCODED offset path, which wrote one entry per band (i and q duplicates) and,
+     * matching by date, an init_offsets_ref_* entry for same-date acquisitions. The orbit path
+     * (last band's entry only) needs real orbits: see sar-test-stacks TestCreateStackOp
+     * #testOrbitOffsets_DualPol_OneEntryPerSecondaryTag (long test, ASAR Santorini).
+     */
+    @Test
+    public void testCreateStack_DualPolSecondary_OneInitOffsetPerSecondaryTag() throws Exception {
+        final int w = 50, h = 50;
+        final double pixelSize = 0.001;
+        final Product ref = createGeocodedDualPolProduct("ref", w, h, 10.000, 50.000, pixelSize);
+        final Product sec = createGeocodedDualPolProduct("sec", w, h,
+                10.000 + 3 * pixelSize, 50.000 - 7 * pixelSize, pixelSize);
+
+        final CreateStackOp op = (CreateStackOp) spi.createOperator();
+        op.setSourceProducts(ref, sec);
+        op.setTestParameters(CreateStackOp.MASTER_EXTENT, CreateStackOp.INITIAL_OFFSET_ORBIT);
+        final Product target = op.getTargetProduct();
+
+        final java.util.Set<String> tags = new java.util.TreeSet<>();
+        for (final String name : target.getBandNames()) {
+            if (name.contains(StackUtils.SEC)) {
+                tags.add("init_offsets" + StackUtils.getBandSuffix(name));
+            }
+        }
+        assertEquals("one secondary tag per polarisation pair: " + tags, 2, tags.size());
+
+        final MetadataElement oo = AbstractMetadata.getAbstractedMetadata(target).getElement("Orbit_Offsets");
+        assertNotNull(oo);
+        final java.util.Set<String> got = new java.util.TreeSet<>();
+        for (final MetadataElement e : oo.getElements()) {
+            assertTrue("duplicate entry " + e.getName(), got.add(e.getName()));
+            assertEquals(-3, e.getAttributeInt("init_offset_X"));
+            assertEquals(-7, e.getAttributeInt("init_offset_Y"));
+        }
+        assertEquals(tags, got);
+    }
+
+    /** The orbit path's writer, driven with the band names of the RCM CH/CV stack that exposed it. */
+    @Test
+    public void testAddInitOffsets_OneEntryPerSecondaryTag() {
+        final MetadataElement oo = new MetadataElement("Orbit_Offsets");
+        CreateStackOp.addInitOffsets(oo, java.util.Arrays.asList(
+                "i_RCH_sec1_04Feb2025", "q_RCH_sec1_04Feb2025",
+                "i_RCV_sec2_04Feb2025", "q_RCV_sec2_04Feb2025"), -33, -77);
+
+        assertEquals(2, oo.getNumElements());
+        for (final String name : new String[]{"init_offsets_sec1_04Feb2025", "init_offsets_sec2_04Feb2025"}) {
+            final MetadataElement e = oo.getElement(name);
+            assertNotNull(name + " missing", e);
+            assertEquals(-33, e.getAttributeInt("init_offset_X"));
+            assertEquals(-77, e.getAttributeInt("init_offset_Y"));
+        }
+    }
+
+    private static Product createGeocodedDualPolProduct(final String name, final int w, final int h,
+                                                        final double easting, final double northing,
+                                                        final double pixelSize) throws Exception {
+        final Product p = createGeocodedProduct(name, w, h, easting, northing, pixelSize);
+        for (final Band b : p.getBands().clone()) {
+            p.removeBand(b);
+        }
+        for (final String pol : new String[]{"CH", "CV"}) {
+            TestUtils.createBand(p, "i_" + pol, ProductData.TYPE_FLOAT32, Unit.REAL, w, h, true);
+            TestUtils.createBand(p, "q_" + pol, ProductData.TYPE_FLOAT32, Unit.IMAGINARY, w, h, true);
+        }
+        return p;
+    }
+
     private static Product createBareIQProduct(final String name, final int w, final int h) {
         final Product p = TestUtils.createProduct("SLC", w, h);
         for (final Band b : p.getBands().clone()) {
@@ -791,7 +866,6 @@ public class TestCreateStackOp extends ProcessorTest {
         final float[] values = new float[size];
         java.util.Arrays.fill(values, value);
         band.setData(ProductData.createInstance(values));
-        band.setSynthetic(true);
     }
 
     private static Band findBandStartingWith(final Product product, final String prefix) {
@@ -801,5 +875,95 @@ public class TestCreateStackOp extends ProcessorTest {
             }
         }
         return null;
+    }
+
+    private static final double CODE_OFFSET = 1000;    // 0 is the no-data value
+
+    /** 1 x 1 degree; VV holds the longitude (0..360) of each pixel, VH the latitude */
+    private static Product createTiePointProduct(final String name, final double west) {
+        final int size = 100, grid = 11;
+        final Product product = new Product(name, "t", size, size);
+        final float[] lats = new float[grid * grid];
+        final float[] lons = new float[grid * grid];
+        for (int i = 0; i < grid; i++) {
+            for (int j = 0; j < grid; j++) {
+                final double lon = west + j / 10.0;
+                lats[i * grid + j] = (float) (10 - i / 10.0);
+                lons[i * grid + j] = (float) (lon > 180 ? lon - 360 : lon);
+            }
+        }
+        final org.esa.snap.core.datamodel.TiePointGrid lat = new org.esa.snap.core.datamodel.TiePointGrid(
+                "latitude", grid, grid, 0.5, 0.5, 9.9, 9.9, lats);
+        final org.esa.snap.core.datamodel.TiePointGrid lon = new org.esa.snap.core.datamodel.TiePointGrid(
+                "longitude", grid, grid, 0.5, 0.5, 9.9, 9.9, lons, org.esa.snap.core.datamodel.TiePointGrid.DISCONT_AT_180);
+        product.addTiePointGrid(lat);
+        product.addTiePointGrid(lon);
+        product.setSceneGeoCoding(new org.esa.snap.core.datamodel.TiePointGeoCoding(lat, lon));
+        final double[] lonCode = new double[size * size];
+        final double[] latCode = new double[size * size];
+        for (int y = 0; y < size; y++) {
+            for (int x = 0; x < size; x++) {
+                final org.esa.snap.core.datamodel.GeoPos pos = product.getSceneGeoCoding().getGeoPos(
+                        new org.esa.snap.core.datamodel.PixelPos(x + 0.5, y + 0.5), null);
+                lonCode[y * size + x] = CODE_OFFSET + (pos.lon + 360) % 360;
+                latCode[y * size + x] = CODE_OFFSET + pos.lat;
+            }
+        }
+        addAmplitudeBand(product, "Amplitude_VV", lonCode);
+        addAmplitudeBand(product, "Amplitude_VH", latCode);
+        final MetadataElement root = AbstractMetadata.addAbstractedMetadataHeader(product.getMetadataRoot());
+        AbstractMetadata.setAttribute(root, AbstractMetadata.PRODUCT, name);
+        AbstractMetadata.setAttribute(root, AbstractMetadata.range_spacing, 1100);
+        AbstractMetadata.setAttribute(root, AbstractMetadata.azimuth_spacing, 1100);
+        return product;
+    }
+
+    private static void addAmplitudeBand(final Product product, final String name, final double[] data) {
+        final Band band = product.addBand(name, ProductData.TYPE_FLOAT64);
+        band.setUnit(Unit.AMPLITUDE);
+        band.setRasterData(ProductData.createInstance(data));
+    }
+
+    /** a stack of maximum extent holds every pixel of both products at its place */
+    private static void assertMaxExtentStackIsComplete(final double refWest, final double secWest) throws Exception {
+        final CreateStackOp op = (CreateStackOp) spi.createOperator();
+        op.setParameterDefaultValues();
+        op.setSourceProducts(createTiePointProduct("ref", refWest), createTiePointProduct("sec", secWest));
+        op.setParameter("resamplingType", ResamplingFactory.NEAREST_NEIGHBOUR_NAME);
+        op.setTestParameters(CreateStackOp.MAX_EXTENT, CreateStackOp.INITIAL_OFFSET_GEOLOCATION);
+        final Product target = op.getTargetProduct();
+        final int w = target.getSceneRasterWidth(), h = target.getSceneRasterHeight();
+        assertTrue("not around the globe: " + w, w < 400);
+        final double[] data = new double[w * h];
+        int bands = 0;
+        for (Band band : target.getBands()) {
+            band.readPixels(0, 0, w, h, data, ProgressMonitor.NULL);
+            int count = 0;
+            for (int y = 0; y < h; y++) {
+                for (int x = 0; x < w; x++) {
+                    if (data[y * w + x] == 0) {
+                        continue;
+                    }
+                    count++;
+                    final org.esa.snap.core.datamodel.GeoPos pos = target.getSceneGeoCoding().getGeoPos(
+                            new org.esa.snap.core.datamodel.PixelPos(x + 0.5, y + 0.5), null);
+                    final double expected = band.getName().contains("VV") ? (pos.lon + 360) % 360 : pos.lat;
+                    // half a source pixel of 0.01 degrees and a little
+                    assertEquals(band.getName() + ' ' + x + ',' + y, expected, data[y * w + x] - CODE_OFFSET, 0.0075);
+                }
+            }
+            assertTrue(refWest + "/" + secWest + ' ' + band.getName() + ": " + count, count > 9700);
+            bands++;
+        }
+        assertEquals(4, bands);
+    }
+
+    @Test
+    @STTM("SNAP-4407")
+    public void testCreateStackMaxExtentAcrossTheAntimeridian() throws Exception {
+        assertMaxExtentStackIsComplete(78.9, 79.4);     // the same elsewhere
+        for (double[] west : new double[][]{{178.9, -179.9}, {178.8, 179.4}, {179.3, 178.7}, {-179.9, 178.9}}) {
+            assertMaxExtentStackIsComplete(west[0], west[1]);
+        }
     }
 }

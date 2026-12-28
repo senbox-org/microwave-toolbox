@@ -1,6 +1,5 @@
 package org.csa.rstb.polarimetric.gpf.support;
 
-import org.apache.commons.math3.util.FastMath;
 import org.csa.rstb.polarimetric.gpf.decompositions.DecompositionBase;
 import eu.esa.sar.commons.polsar.PolBandUtils;
 import org.esa.snap.core.datamodel.Band;
@@ -951,10 +950,10 @@ public interface QuadPolProcessor extends PolarimetricProcessor, MatrixMath {
         final double[][] tempTr = new double[3][3];
         final double[][] tempTi = new double[3][3];
 
-        final int xSt = FastMath.max(x - halfWindowSizeX, 0);
-        final int xEd = FastMath.min(x + halfWindowSizeX, sourceImageWidth - 1);
-        final int ySt = FastMath.max(y - halfWindowSizeY, 0);
-        final int yEd = FastMath.min(y + halfWindowSizeY, sourceImageHeight - 1);
+        final int xSt = Math.max(x - halfWindowSizeX, 0);
+        final int xEd = Math.min(x + halfWindowSizeX, sourceImageWidth - 1);
+        final int ySt = Math.max(y - halfWindowSizeY, 0);
+        final int yEd = Math.min(y + halfWindowSizeY, sourceImageHeight - 1);
         final int num = (yEd - ySt + 1) * (xEd - xSt + 1);
 
         final double[][] trMat = new double[3][3];

@@ -138,7 +138,9 @@ public class Kompsat5Reader extends SARReader {
 
     @Override
     public void close() throws IOException {
-        k5Reader.close();
+        if (k5Reader != null) { // null until a product has been read
+            k5Reader.close();
+        }
         super.close();
     }
 

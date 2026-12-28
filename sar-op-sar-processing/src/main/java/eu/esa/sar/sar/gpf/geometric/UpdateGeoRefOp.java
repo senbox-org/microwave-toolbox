@@ -16,8 +16,8 @@
 package eu.esa.sar.sar.gpf.geometric;
 
 import com.bc.ceres.core.ProgressMonitor;
-import org.apache.commons.math3.util.FastMath;
 import eu.esa.sar.commons.OrbitStateVectors;
+import eu.esa.sar.commons.S1BistaticCorrection;
 import eu.esa.sar.commons.SARGeocoding;
 import eu.esa.sar.commons.SARUtils;
 import org.esa.snap.core.datamodel.*;
@@ -46,6 +46,7 @@ import org.esa.snap.engine_utilities.gpf.TileIndex;
 import org.jlinda.core.Orbit;
 import org.jlinda.core.Point;
 import org.jlinda.core.SLCImage;
+import org.jlinda.core.geom.DemReadException;
 
 import java.awt.*;
 import java.io.File;
@@ -60,6 +61,12 @@ import java.util.Map;
  * latitude and longitude coordinate, it computes its image position in SAR geometry using DEM, orbit
  * state vectors of the source image, and mathematical modeling of SAR imaging geometry. The latitude
  * longitude coordinate is finally assigned to the image point.
+ * <p>
+ * Bistatic azimuth term (same rule as Terrain-Correction, {@code S1BistaticCorrection.azimuthTimeOffsetDays}):
+ * the full R/c only when {@code bistatic_correction_applied == 0}; for Sentinel-1 with the flag set the
+ * residual rank*PRI - (tau + tau_mid)/2; for other missions with the flag set (TerraSAR-X, COSMO-SkyMed, RCM,
+ * RADARSAT-2, ...) nothing. Behaviour change (SNAP-4397): this operator used to add the full R/c for every
+ * product, double-correcting the missions whose processors already remove the bistatic delay.
  */
 
 @OperatorMetadata(alias = "Update-Geo-Reference",
@@ -111,6 +118,11 @@ public final class UpdateGeoRefOp extends Operator {
     private boolean srgrFlag = false;
     private volatile boolean isElevationModelAvailable = false;
     private boolean nearRangeOnLeft = true;
+    // Bistatic azimuth term, by the Terrain-Correction rule (S1BistaticCorrection.azimuthTimeOffsetDays):
+    // full R/c without an IPF bulk correction, the Sentinel-1 residual with it, nothing for other missions
+    // that report bistatic_correction_applied (formerly the full R/c was always added, double-correcting them).
+    private boolean bulkBistaticApplied = false;
+    private S1BistaticCorrection bistaticResidual = null;
 
     private double demNoDataValue = 0; // no data value for DEM
     private double rangeSpacing = 0.0;
@@ -171,6 +183,7 @@ public final class UpdateGeoRefOp extends Operator {
                 jOrbit = new Orbit(absRoot, 3);
             }
         } catch (Throwable e) {
+            DemReadException.rethrow(e);
             OperatorUtils.catchOperatorException(getId(), e);
         }
     }
@@ -206,6 +219,13 @@ public final class UpdateGeoRefOp extends Operator {
 
         final TiePointGrid incidenceAngle = OperatorUtils.getIncidenceAngle(sourceProduct);
         nearRangeOnLeft = SARGeocoding.isNearRangeOnLeft(incidenceAngle, sourceImageWidth);
+
+        final String mission = RangeDopplerGeocodingOp.getMissionType(absRoot);
+        bulkBistaticApplied = absRoot.getAttributeInt(AbstractMetadata.bistatic_correction_applied, 0) == 1;
+        if (bulkBistaticApplied) {
+            bistaticResidual = S1BistaticCorrection.createForGeocoding(absRoot,
+                    AbstractMetadata.getOriginalProductMetadata(sourceProduct), mission, "Update-Geo-Reference");
+        }
     }
 
     /**
@@ -241,8 +261,11 @@ public final class UpdateGeoRefOp extends Operator {
                 dem = DEMFactory.createElevationModel(demName, demResamplingMethod);
                 demNoDataValue = dem.getDescriptor().getNoDataValue();
             }
-        } catch (Throwable t) {
-            t.printStackTrace();
+        } catch (Exception e) {
+            DemReadException.rethrow(e);
+            // do not flag the DEM as available: the tiles would be computed without it
+            throw new DemReadException("Unable to load elevation model '" +
+                    (externalDEMFile != null ? externalDEMFile.getPath() : demName) + "': " + e.getMessage(), e);
         }
         isElevationModelAvailable = true;
     }
@@ -314,6 +337,11 @@ public final class UpdateGeoRefOp extends Operator {
         // add latitude and longitude bands
         Band latBand = new Band(LATITUDE_BAND_NAME, ProductData.TYPE_FLOAT64, sourceImageWidth, sourceImageHeight);
         Band lonBand = new Band(LONGITUDE_BAND_NAME, ProductData.TYPE_FLOAT64, sourceImageWidth, sourceImageHeight);
+        // pixels without elevation have no position
+        latBand.setNoDataValue(noDataValue);
+        latBand.setNoDataValueUsed(true);
+        lonBand.setNoDataValue(noDataValue);
+        lonBand.setNoDataValueUsed(true);
         targetProduct.addBand(latBand);
         targetProduct.addBand(lonBand);
 
@@ -345,9 +373,10 @@ public final class UpdateGeoRefOp extends Operator {
 
                 final double slantRange = SARGeocoding.computeSlantRange(zeroDopplerTime, orbit, earthPoint, sensorPos);
 
-                final double zeroDopplerTimeWithoutBias = zeroDopplerTime + slantRange / Constants.lightSpeedInMetersPerDay;
+                final double correctedTime = zeroDopplerTime
+                        + S1BistaticCorrection.azimuthTimeOffsetDays(bulkBistaticApplied, bistaticResidual, slantRange);
 
-                final int azimuthIndex = (int) ((zeroDopplerTimeWithoutBias - firstLineUTC) / lineTimeInterval + 0.5);
+                final int azimuthIndex = (int) ((correctedTime - firstLineUTC) / lineTimeInterval + 0.5);
 
                 double tileOverlapPercentage = (double) (azimuthIndex - y) / (double) tileSize;
 
@@ -402,6 +431,7 @@ public final class UpdateGeoRefOp extends Operator {
             //                   ", tileOverlapPercentageMin = " + tileOverlapPercentage[0] +
             //                   ", tileOverlapPercentageMax = " + tileOverlapPercentage[1]);
         } catch (Exception e) {
+            DemReadException.rethrow(e);
             throw new OperatorException(e);
         }
 
@@ -424,6 +454,7 @@ public final class UpdateGeoRefOp extends Operator {
         final GeoPos geoPos = new GeoPos();
 
         try {
+            boolean valid = true;
             if (reGridMethod) {
                 final double[] latLonMinMax = new double[4];
                 computeImageGeoBoundary(x0, xmax, ymin, ymax, latLonMinMax);
@@ -473,14 +504,11 @@ public final class UpdateGeoRefOp extends Operator {
                 final double[][] localDEM = new double[ymax - ymin + 2][w + 2];
                 final TileGeoreferencing tileGeoRef = new TileGeoreferencing(sourceProduct, x0, ymin, w, ymax - ymin);
 
-                final boolean valid = DEMFactory.getLocalDEM(dem, demNoDataValue, demResamplingMethod, tileGeoRef,
+                valid = DEMFactory.getLocalDEM(dem, demNoDataValue, demResamplingMethod, tileGeoRef,
                         x0, ymin, w, ymax - ymin, sourceProduct, true, localDEM);
 
-                if (!valid) {
-                    return;
-                }
-
-                for (int y = ymin; y < ymax; y++) {
+                // a tile without any elevation, such as open sea, is written as no-data below
+                for (int y = ymin; valid && y < ymax; y++) {
                     final int yy = y - ymin;
 
                     for (int x = x0; x < xmax; x++) {
@@ -535,13 +563,13 @@ public final class UpdateGeoRefOp extends Operator {
                     final int xx = x - x0;
                     final int index = trgIndex.getIndex(x);
 
-                    if (latArray[yy][xx] == noDataValue) {
+                    if (valid && latArray[yy][xx] == noDataValue) {
                         latData.setElemDoubleAt(index, fillHole(xx, yy, latArray));
                     } else {
                         latData.setElemDoubleAt(index, latArray[yy][xx]);
                     }
 
-                    if (lonArray[yy][xx] == noDataValue) {
+                    if (valid && lonArray[yy][xx] == noDataValue) {
                         lonData.setElemDoubleAt(index, fillHole(xx, yy, lonArray));
                     } else {
                         lonData.setElemDoubleAt(index, lonArray[yy][xx]);
@@ -550,6 +578,7 @@ public final class UpdateGeoRefOp extends Operator {
             }
 
         } catch (Throwable e) {
+            DemReadException.rethrow(e);
             OperatorUtils.catchOperatorException(getId(), e);
         }
     }
@@ -652,24 +681,24 @@ public final class UpdateGeoRefOp extends Operator {
 
         data.slantRange = SARGeocoding.computeSlantRange(zeroDopplerTime, orbit, data.earthPoint, data.sensorPos);
 
-        final double zeroDopplerTimeWithoutBias =
-                zeroDopplerTime + data.slantRange / Constants.lightSpeedInMetersPerDay;
+        final double correctedTime = zeroDopplerTime
+                + S1BistaticCorrection.azimuthTimeOffsetDays(bulkBistaticApplied, bistaticResidual, data.slantRange);
 
-        data.azimuthIndex = (zeroDopplerTimeWithoutBias - firstLineUTC) / lineTimeInterval;
+        data.azimuthIndex = (correctedTime - firstLineUTC) / lineTimeInterval;
 
         if (!(data.azimuthIndex > y0 - 1 && data.azimuthIndex <= y0 + h)) {
             return false;
         }
 
         data.slantRange = SARGeocoding.computeSlantRange(
-                zeroDopplerTimeWithoutBias, orbit, data.earthPoint, data.sensorPos);
+                correctedTime, orbit, data.earthPoint, data.sensorPos);
 
         if (!srgrFlag) {
             data.rangeIndex = (data.slantRange - nearEdgeSlantRange) / rangeSpacing;
         } else {
             data.rangeIndex = SARGeocoding.computeRangeIndex(
                     srgrFlag, sourceImageWidth, firstLineUTC, lastLineUTC, rangeSpacing,
-                    zeroDopplerTimeWithoutBias, data.slantRange, nearEdgeSlantRange, srgrConvParams);
+                    correctedTime, data.slantRange, nearEdgeSlantRange, srgrConvParams);
         }
 
         if (data.rangeIndex <= 0.0) {
@@ -757,7 +786,7 @@ public final class UpdateGeoRefOp extends Operator {
             minAbsLat = 0.0;
         }
         delLat = spacing / Constants.MeanEarthRadius * Constants.RTOD;
-        delLon = spacing / (Constants.MeanEarthRadius * FastMath.cos(minAbsLat)) * Constants.RTOD;
+        delLon = spacing / (Constants.MeanEarthRadius * Math.cos(minAbsLat)) * Constants.RTOD;
         delLat = Math.min(delLat, delLon); // (delLat + delLon)/2.0;
         delLon = delLat;
     }

@@ -49,7 +49,7 @@ public class TestSentinel1GDALOpenAll extends ReaderTest {
     @Before
     public void setUp() {
         // If the file does not exist: the test will be ignored
-        assumeTrue(inputS1_COGGRD_ZIP + " not found", inputS1_COGGRD_ZIP.exists());
+        assumeTrue(inputS1_COGGRD_ZIP + " not found", TestData.checkAvailable(inputS1_COGGRD_ZIP));
 
         productOptions.verifyBands = false;
     }

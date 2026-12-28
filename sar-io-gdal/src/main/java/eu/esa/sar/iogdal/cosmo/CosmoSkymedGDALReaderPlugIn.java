@@ -38,6 +38,7 @@ public class CosmoSkymedGDALReaderPlugIn implements SARProductReaderPlugIn {
 
     private final static String[] FORMAT_NAMES = {"CosmoSkymedGDAL"};
     private final static String[] FORMAT_FILE_EXTENSIONS = {".tif", ".attribs.xml"};
+    private final static String IMAGE_EXTENSION = ".img.tif";
     private final static String PLUGIN_DESCRIPTION = "Cosmo-Skymed GeoTIFF Products (GDAL)";
     private final static String[] COSMO_FILE_PREFIXES = {"csk", "csg"};
 
@@ -54,12 +55,34 @@ public class CosmoSkymedGDALReaderPlugIn implements SARProductReaderPlugIn {
             if (fileName.startsWith(prefix)) {
                 for (String ext : FORMAT_FILE_EXTENSIONS) {
                     if (fileName.endsWith(ext)) {
+                        // without it, e.g. a processed product exported to GeoTIFF, it is for the GeoTIFF reader
+                        if (ext.equals(".tif") && findMetadataFile(path.toFile()) == null) {
+                            return DecodeQualification.UNABLE;
+                        }
                         return DecodeQualification.INTENDED;
                     }
                 }
             }
         }
         return DecodeQualification.UNABLE;
+    }
+
+    /**
+     * @return the x.attribs.xml next to an image x.IMG.tif, in any letter case, or null
+     */
+    static File findMetadataFile(final File imageFile) {
+        final String name = imageFile.getName();
+        if (!name.toLowerCase(Locale.ROOT).endsWith(IMAGE_EXTENSION)) {
+            return null;
+        }
+        final String metadataName = name.substring(0, name.length() - IMAGE_EXTENSION.length()) + ".attribs.xml";
+        final File folder = imageFile.getAbsoluteFile().getParentFile();
+        final File metadataFile = new File(folder, metadataName);
+        if (metadataFile.isFile()) {
+            return metadataFile;
+        }
+        final File[] others = folder.listFiles((dir, other) -> other.equalsIgnoreCase(metadataName));
+        return others != null && others.length > 0 ? others[0] : null;
     }
 
     @Override

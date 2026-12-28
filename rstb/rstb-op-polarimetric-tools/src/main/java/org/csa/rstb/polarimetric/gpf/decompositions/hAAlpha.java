@@ -15,7 +15,6 @@
  */
 package org.csa.rstb.polarimetric.gpf.decompositions;
 
-import org.apache.commons.math3.util.FastMath;
 import org.csa.rstb.polarimetric.gpf.support.QuadPolProcessor;
 import eu.esa.sar.commons.polsar.PolBandUtils;
 import org.esa.snap.core.datamodel.Band;
@@ -260,14 +259,14 @@ public class hAAlpha extends DecompositionBase implements Decomposition, QuadPol
 
         final double EPS = Constants.EPS;
         for (int j = 0; j < 3; ++j) {
-            alpha[j] = FastMath.acos(norm(EigenVectRe[0][j], EigenVectIm[0][j])) * Constants.RTOD;
+            alpha[j] = Math.acos(norm(EigenVectRe[0][j], EigenVectIm[0][j])) * Constants.RTOD;
             beta[j] = Math.atan2(norm(EigenVectRe[2][j], EigenVectIm[2][j]),
                     EPS + norm(EigenVectRe[1][j], EigenVectIm[1][j])) * Constants.RTOD;
             phi[j] = Math.atan2(EigenVectIm[0][j], EPS + EigenVectRe[0][j]);
             delta[j] = Math.atan2(EigenVectIm[1][j], EPS + EigenVectRe[1][j]) - phi[j];
-            delta[j] = Math.atan2(FastMath.sin(delta[j]), FastMath.cos(delta[j]) + EPS) * Constants.RTOD;
+            delta[j] = Math.atan2(Math.sin(delta[j]), Math.cos(delta[j]) + EPS) * Constants.RTOD;
             gamma[j] = Math.atan2(EigenVectIm[2][j], EPS + EigenVectRe[2][j]) - phi[j];
-            gamma[j] = Math.atan2(FastMath.sin(gamma[j]), FastMath.cos(gamma[j]) + EPS) * Constants.RTOD;
+            gamma[j] = Math.atan2(Math.sin(gamma[j]), Math.cos(gamma[j]) + EPS) * Constants.RTOD;
             p[j] = lambda[j] / sum;
             if (p[j] < 0) {
                 p[j] = 0;

@@ -4,6 +4,8 @@ import eu.esa.sar.iogdal.AbstractProductReaderPlugInGDALTest;
 import org.esa.snap.core.dataio.ProductReader;
 import org.junit.Test;
 
+import java.io.File;
+
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
@@ -41,12 +43,12 @@ public class TestIceyeCOGReaderPlugIn extends AbstractProductReaderPlugInGDALTes
         return new String[] {"Iceye_xyz_extended.txt"};
     }
 
+    /** No real AML/CPX product is available; the synthetic fixtures carry the ICEYE TIFF tags the plug-in checks. */
     @Test
-    public void testValidDecodeQualification() {
-        isValidDecodeQualification(TestIceyeAMLCPXProductReader.inputAMLtif);
-        isValidDecodeQualification(TestIceyeAMLCPXProductReader.inputAMLjson);
-        isValidDecodeQualification(TestIceyeAMLCPXProductReader.inputCPXtif);
-        isValidDecodeQualification(TestIceyeAMLCPXProductReader.inputCPXjson);
+    public void testValidDecodeQualification() throws Exception {
+        for (String name : new String[]{"ICEYE_SYNTHETIC_LOOKLEFT_AML.tif", "ICEYE_SYNTHETIC_LOOKLEFT_CPX.tif"}) {
+            isValidDecodeQualification(new File(getClass().getResource("/eu/esa/sar/iogdal/iceye/amlcpx/" + name).toURI()));
+        }
     }
 
     /** The Open Data Initiative delivers ICEYE_*_GRD/_SLC as .tif plus a STAC .json. */

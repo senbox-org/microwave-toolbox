@@ -14,7 +14,6 @@
     <mapID target="RangeFilterOp" url="operators/RangeFilterOp.html"/>
     <mapID target="PhaseFilterOp" url="operators/PhaseFilterOp.html"/>
     <mapID target="DInSAROp" url="operators/DInSAROp.html"/>
-    <mapID target="Slant2HeightOp" url="operators/Slant2HeightOp.html"/>
     <mapID target="CrossResamplingOp" url="operators/CrossResamplingOp.html"/>
 
     <!--Unwrapping Operators-->

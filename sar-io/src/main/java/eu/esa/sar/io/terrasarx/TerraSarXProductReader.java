@@ -41,7 +41,6 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.ByteOrder;
 import java.nio.file.Path;
-import java.util.Arrays;
 
 /**
  * The product reader for TerraSarX products.
@@ -339,7 +338,7 @@ public class TerraSarXProductReader extends SARReader {
                     //}
 
                     // Copy source line into destination buffer
-                    final int currentLineIndex = (y - sourceOffsetY) * destWidth;
+                    final int currentLineIndex = ((y - sourceOffsetY) / sourceStepY) * destWidth;
                     if (oneOf2)
                         ArrayCopy.copyLine1Of2(srcLine, destLine, sourceStepX);
                     else
@@ -350,10 +349,8 @@ public class TerraSarXProductReader extends SARReader {
                     pm.worked(1);
                 }
             } catch (Exception e) {
-                SystemUtils.LOG.warning("Error reading SSC COSAR data at line " + y + ": " + e.getMessage());
-                final int currentLineIndex = (y - sourceOffsetY) * destWidth;
-                Arrays.fill(destLine, (short) 0);
-                System.arraycopy(destLine, 0, destBuffer.getElems(), currentLineIndex, destWidth);
+                // review X3: the failed line was zero-filled and the rest of the tile left unread
+                throw new IOException("Error reading SSC COSAR data at line " + y + ": " + e, e);
             } finally {
                 pm.done();
             }
@@ -373,7 +370,7 @@ public class TerraSarXProductReader extends SARReader {
                     //}
 
                     // Copy source line into destination buffer
-                    final int currentLineIndex = (y - sourceOffsetY) * destWidth;
+                    final int currentLineIndex = ((y - sourceOffsetY) / sourceStepY) * destWidth;
                     if (oneOf2)
                         ArrayCopy.copyLine1Of2(srcLine, destLine, sourceStepX);
                     else
@@ -386,12 +383,7 @@ public class TerraSarXProductReader extends SARReader {
                     pm.worked(1);
                 }
             } catch (Exception e) {
-                SystemUtils.LOG.warning("Error reading CoSSC COSAR data at line " + y + ": " + e.getMessage());
-                final int currentLineIndex = (y - sourceOffsetY) * destWidth;
-                Arrays.fill(destLine, (char) 0);
-                for (int i = 0; i < destWidth; i++) {
-                    destBuffer.setElemFloatAt(i+currentLineIndex, ArrayCopy.convert16BitsTo32BitFloat(destLine[i]));
-                }
+                throw new IOException("Error reading CoSSC COSAR data at line " + y + ": " + e, e);
             } finally {
                 pm.done();
             }

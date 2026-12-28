@@ -45,7 +45,7 @@ public class RisatCeosProductReaderPlugIn extends CEOSProductReaderPlugIn {
         final String name = path.getFileName().toString().toUpperCase();
         if (isVolumeFile(name)) {
             final RisatCeosProductReader reader = new RisatCeosProductReader(this);
-            return reader.checkProductQualification(path);
+            return checkAndClose(reader, () -> reader.checkProductQualification(path));
         }
         return DecodeQualification.UNABLE;
     }

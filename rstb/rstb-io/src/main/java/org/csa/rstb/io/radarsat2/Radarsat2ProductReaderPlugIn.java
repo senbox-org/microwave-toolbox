@@ -94,12 +94,25 @@ public class Radarsat2ProductReaderPlugIn implements ProductReaderPlugIn {
             }
         } else {
             final String fileName = folderPath.getFileName().toString().toLowerCase();
+            if (fileName.equals(Radarsat2Constants.PRODUCT_HEADER_NAME) && isRcmAnnotation(folder)) {
+                return null; // the RCM reader's (review X4)
+            }
             if (fileName.equals(Radarsat2Constants.PRODUCT_HEADER_NAME) ||
                     fileName.equalsIgnoreCase(Radarsat2Constants.RSM_SIM_PRODUCT_HEADER_NAME)){
                 return folder;
             }
         }
         return null;
+    }
+
+    /** An RCM product keeps a product.xml in metadata/ beside its manifest.safe; RS2 has product.xml at the top. */
+    private static boolean isRcmAnnotation(final File productXml) {
+        final File metadataDir = productXml.getParentFile();
+        if (metadataDir == null || !metadataDir.getName().equalsIgnoreCase("metadata")) {
+            return false;
+        }
+        final File productDir = metadataDir.getParentFile();
+        return productDir != null && new File(productDir, "manifest.safe").isFile();
     }
 
     /**

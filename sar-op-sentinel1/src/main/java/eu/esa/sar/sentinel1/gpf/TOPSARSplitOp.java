@@ -23,6 +23,7 @@ import org.locationtech.jts.geom.GeometryFactory;
 import org.locationtech.jts.geom.LinearRing;
 import org.locationtech.jts.io.ParseException;
 import org.locationtech.jts.io.WKTReader;
+import eu.esa.sar.commons.S1BistaticCorrection;
 import eu.esa.sar.commons.Sentinel1Utils;
 import org.esa.snap.core.dataio.ProductSubsetBuilder;
 import org.esa.snap.core.dataio.ProductSubsetDef;
@@ -63,7 +64,7 @@ public final class TOPSARSplitOp extends Operator {
     @TargetProduct
     private Product targetProduct;
 
-    @Parameter(description = "The list of source bands.", label = "Subswath")
+    @Parameter(description = "The sub-swath to extract (e.g. IW1, IW2, IW3); defaults to the first sub-swath of the acquisition mode", label = "Subswath")
     private String subswath = null;
 
      @Parameter(description = "Enable processing of single-swath products", defaultValue = "false", label = "Enable Single Swath Mode")
@@ -383,6 +384,10 @@ public final class TOPSARSplitOp extends Operator {
         AbstractMetadata.setAttribute(absTgt, AbstractMetadata.incidence_far, incidenceFar);
 
         absTgt.setAttributeString(AbstractMetadata.swath, subswath);
+        // A product from an older SNAP has no bistatic element; build it from the annotations of all
+        // sub-swaths before they are pruned, so the reference sub-swath's mid-swath time is kept.
+        S1BistaticCorrection.ensureElement(absTgt, AbstractMetadata.getOriginalProductMetadata(sourceProduct));
+        S1BistaticCorrection.retainSwath(absTgt, subswath);
 
         for (int i = 0; i < selectedPolarisations.length; i++) {
             if (i == 0) {

@@ -19,6 +19,7 @@ import java.io.File;
 import java.util.Arrays;
 
 import static org.junit.Assert.assertArrayEquals;
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assume.assumeTrue;
 
@@ -72,6 +73,44 @@ public class TestUpdateGeoRef extends ProcessorTest {
             //assertEquals(10.359693240977476, geoPos.getLon(), 0.00001);
         }
     }
+
+    /**
+     * The operator's output is its latitude/longitude bands (the image bands are copies of the source).
+     * They must agree with the source geocoding to within the terrain displacement and match the
+     * recorded values.
+     */
+    @Test
+    @STTM("SNAP-4397")
+    public void testLatLonBands() throws Exception {
+        assumeTrue(inputFile + " not found", inputFile.exists());
+        try (final Product sourceProduct = TestUtils.readSourceProduct(inputFile)) {
+            final UpdateGeoRefOp op = (UpdateGeoRefOp) spi.createOperator();
+            op.setSourceProduct(sourceProduct);
+            final Product targetProduct = op.getTargetProduct();
+
+            final Band latBand = targetProduct.getBand(UpdateGeoRefOp.LATITUDE_BAND_NAME);
+            final Band lonBand = targetProduct.getBand(UpdateGeoRefOp.LONGITUDE_BAND_NAME);
+            assertNotNull(latBand);
+            assertNotNull(lonBand);
+            final double[] lat = new double[4];
+            final double[] lon = new double[4];
+            final int x0 = latBand.getRasterWidth() / 2, y0 = latBand.getRasterHeight() / 2;
+            latBand.readPixels(x0, y0, 2, 2, lat, ProgressMonitor.NULL);
+            lonBand.readPixels(x0, y0, 2, 2, lon, ProgressMonitor.NULL);
+
+            final GeoCoding srcGeoCoding = sourceProduct.getSceneGeoCoding();
+            for (int i = 0; i < 4; i++) {
+                final GeoPos src = srcGeoCoding.getGeoPos(new PixelPos(x0 + i % 2 + 0.5, y0 + i / 2 + 0.5), null);
+                assertEquals("lat near the source geocoding", src.getLat(), lat[i], 0.1);
+                assertEquals("lon near the source geocoding", src.getLon(), lon[i], 0.1);
+            }
+            assertArrayEquals(Arrays.toString(lat), EXPECTED_LAT, lat, 1e-6);
+            assertArrayEquals(Arrays.toString(lon), EXPECTED_LON, lon, 1e-6);
+        }
+    }
+
+    private static final double[] EXPECTED_LAT = {46.514360821212655, 46.51442753374968, 46.51369502304544, 46.51382844829484};
+    private static final double[] EXPECTED_LON = {9.902785520298815, 9.902306795972716, 9.902594288055205, 9.901636833558367};
 
     @Test
     public void testProcessAllALOS() throws Exception {

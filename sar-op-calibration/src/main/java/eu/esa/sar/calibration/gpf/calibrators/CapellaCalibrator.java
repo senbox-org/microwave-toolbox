@@ -16,7 +16,6 @@
 package eu.esa.sar.calibration.gpf.calibrators;
 
 import com.bc.ceres.core.ProgressMonitor;
-import org.apache.commons.math3.util.FastMath;
 import eu.esa.sar.calibration.gpf.support.BaseCalibrator;
 import eu.esa.sar.calibration.gpf.support.Calibrator;
 import org.esa.snap.core.datamodel.*;
@@ -40,12 +39,11 @@ public class CapellaCalibrator extends BaseCalibrator implements Calibrator {
 
     private static final String[] SUPPORTED_MISSIONS = new String[] {"Capella"};
 
-    private boolean inputSigma0 = false;
-    private boolean inputBeta0 = false;
+    // radiometric quantity of the source pixels, from the product's "radiometry" annotation
+    private CalibratedQuantity inputQuantity = CalibratedQuantity.SIGMA0;
     private double centerIncidenceAngle = 0.0;
     private TiePointGrid incidenceAngle = null;
 
-    private static final String USE_INCIDENCE_ANGLE_FROM_DEM = "Use projected local incidence angle from DEM";
 
     /**
      * Default constructor. The graph processing framework
@@ -98,9 +96,9 @@ public class CapellaCalibrator extends BaseCalibrator implements Calibrator {
                 }
             }
 
-            inputSigma0 = true;
-
             getSampleType();
+
+            inputQuantity = getInputQuantity(sourceProduct, isComplex);
 
             getTiePointGridData(sourceProduct);
 
@@ -113,6 +111,47 @@ public class CapellaCalibrator extends BaseCalibrator implements Calibrator {
 
         } catch (Exception e) {
             throw new OperatorException(e);
+        }
+    }
+
+    /**
+     * Radiometric quantity of a Capella product's pixels. Capella annotates it per product as
+     * {@code collect.image.radiometry}: SLCs are {@code beta_nought}, GEO/GEC are {@code sigma_nought}.
+     * Without the annotation, the same split is assumed from the sample type.
+     */
+    static CalibratedQuantity getInputQuantity(final Product product, final boolean complex) {
+        final MetadataElement origRoot = AbstractMetadata.getOriginalProductMetadata(product);
+        MetadataElement elem = origRoot == null ? null : origRoot.getElement("ProductMetadata");
+        elem = elem == null ? null : elem.getElement("collect");
+        elem = elem == null ? null : elem.getElement("image");
+        final String radiometry = elem == null ? null : elem.getAttributeString("radiometry", null);
+        if (radiometry == null) {
+            return complex ? CalibratedQuantity.BETA0 : CalibratedQuantity.SIGMA0;
+        }
+        final String r = radiometry.toLowerCase();
+        if (r.contains("beta")) {
+            return CalibratedQuantity.BETA0;
+        }
+        if (r.contains("gamma")) {
+            return CalibratedQuantity.GAMMA0;
+        }
+        if (r.contains("sigma")) {
+            return CalibratedQuantity.SIGMA0;
+        }
+        throw new OperatorException("Capella Calibration: unsupported radiometry " + radiometry);
+    }
+
+    /**
+     * Converts a linear input sample of quantity {@code inputQuantity} to sigma0 at incidence angle theta.
+     */
+    private double toSigma0(final double value, final double incidenceAngleDeg) {
+        switch (inputQuantity) {
+            case BETA0:
+                return value * Math.sin(incidenceAngleDeg * Constants.DTOR);
+            case GAMMA0:
+                return value * Math.cos(incidenceAngleDeg * Constants.DTOR);
+            default:
+                return value;
         }
     }
 
@@ -183,6 +222,7 @@ public class CapellaCalibrator extends BaseCalibrator implements Calibrator {
         final int maxX = x0 + w;
 
         double sigma, dn, i, q, phaseTerm = 0.0;
+        final CalibratedQuantity quantity = getTargetQuantity(targetBand);
         int srcIdx, tgtIdx;
 
         for (int y = y0; y < maxY; ++y) {
@@ -212,20 +252,19 @@ public class CapellaCalibrator extends BaseCalibrator implements Calibrator {
                         phaseTerm = 0.0;
                     }
                 } else if (srcBandUnit == Unit.UnitType.INTENSITY_DB) {
-                    dn = FastMath.pow(10, dn / 10.0); // convert dB to linear scale
+                    dn = Math.pow(10, dn / 10.0); // convert dB to linear scale
                 } else {
                     throw new OperatorException("Capella Calibration: unhandled unit");
                 }
 
-                if (inputSigma0) {
-                    sigma = dn;
-                } else {
-                    sigma = dn * Math.sin(centerIncidenceAngle * Constants.DTOR);
-                }
+                // same per-pixel angle as sigma0ToTargetQuantity, so a Beta0 target of a beta0 SLC is the input
+                sigma = toSigma0(dn, incidenceAngle != null ? incidenceAngle.getPixelDouble(x, y) : centerIncidenceAngle);
 
                 if (isComplex && outputImageInComplex) {
                     sigma = Math.sqrt(sigma) * phaseTerm;
                 }
+
+                sigma = sigma0ToTargetQuantity(sigma, quantity, x, y);
 
                 if (outputImageScaleInDb) { // convert calibration result to dB
                     if (sigma < underFlowFloat) {
@@ -251,32 +290,19 @@ public class CapellaCalibrator extends BaseCalibrator implements Calibrator {
         } else if (bandUnit == Unit.UnitType.INTENSITY || bandUnit == Unit.UnitType.REAL || bandUnit == Unit.UnitType.IMAGINARY) {
             sigma = v;
         } else if (bandUnit == Unit.UnitType.INTENSITY_DB) {
-            sigma = FastMath.pow(10, v / 10.0); // convert dB to linear scale
+            sigma = Math.pow(10, v / 10.0); // convert dB to linear scale
         } else {
             throw new OperatorException("Unknown band unit");
         }
 
-        if (incidenceAngleSelection.contains(USE_INCIDENCE_ANGLE_FROM_DEM)) {
-            if (inputBeta0) {
-                return sigma * FastMath.sin(localIncidenceAngle * Constants.DTOR);
-            }
-            // Convert sigma0 from ellipsoid incidence angle to local (DEM) incidence angle
-            return sigma * FastMath.sin(localIncidenceAngle * Constants.DTOR) /
-                    FastMath.sin(centerIncidenceAngle * Constants.DTOR);
-        } else { // USE_INCIDENCE_ANGLE_FROM_ELLIPSOID
-            if (inputBeta0) {
-                return sigma * FastMath.sin(centerIncidenceAngle * Constants.DTOR);
-            }
-            return sigma;
-        }
+        // the angle computeTile takes
+        final double ellipsoidAngle = incidenceAngle != null ?
+                incidenceAngle.getPixelDouble(rangeIndex, azimuthIndex) : centerIncidenceAngle;
+        return toProjectedLocalAngle(toSigma0(sigma, ellipsoidAngle), ellipsoidAngle, localIncidenceAngle);
     }
 
     public double applyRetroCalibration(int x, int y, double v, String bandPolar, final Unit.UnitType bandUnit, int[] subSwathIndex) {
-        if (incidenceAngleSelection.contains(USE_INCIDENCE_ANGLE_FROM_DEM)) {
-            return v / FastMath.sin(incidenceAngle.getPixelDouble(x, y) * Constants.DTOR);
-        } else { // USE_INCIDENCE_ANGLE_FROM_ELLIPSOID
-            return v;
-        }
+        return v; // applyCalibration does it all: divided here, an amplitude was squared afterwards
     }
 
     public void removeFactorsForCurrentTile(Band targetBand, Tile targetTile, String srcBandName) throws OperatorException {

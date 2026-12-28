@@ -15,6 +15,7 @@
  */
 package eu.esa.sar.io.cosmo;
 
+import com.bc.ceres.annotation.STTM;
 import eu.esa.sar.commons.test.ProductValidator;
 import eu.esa.sar.commons.test.ReaderTest;
 import eu.esa.sar.commons.test.SARTests;
@@ -22,13 +23,17 @@ import eu.esa.sar.commons.test.TestData;
 import org.esa.snap.core.datamodel.Band;
 import org.esa.snap.core.datamodel.Product;
 import org.esa.snap.core.datamodel.Stx;
+import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import org.esa.snap.engine_utilities.gpf.TestProcessor;
 import org.junit.Before;
 import org.junit.Ignore;
 import org.junit.Test;
+import org.junit.After;
 
 import java.io.File;
+import java.io.IOException;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assume.assumeTrue;
@@ -60,14 +65,14 @@ public class TestCosmoSkymedReader extends ReaderTest {
     @Before
     public void setUp() {
         // If the file does not exist: the test will be ignored
-        assumeTrue(inputSCS_H5 + " not found", inputSCS_H5.exists());
-        assumeTrue(inputDGM_H5 + " not found", inputDGM_H5.exists());
+        assumeTrue(inputSCS_H5 + " not found", TestData.checkAvailable(inputSCS_H5));
+        assumeTrue(inputDGM_H5 + " not found", TestData.checkAvailable(inputDGM_H5));
 
-        assumeTrue(inputSM_SCS_H5 + " not found", inputSM_SCS_H5.exists());
-        assumeTrue(inputSM_DGM_H5 + " not found", inputSM_DGM_H5.exists());
+        assumeTrue(inputSM_SCS_H5 + " not found", TestData.checkAvailable(inputSM_SCS_H5));
+        assumeTrue(inputSM_DGM_H5 + " not found", TestData.checkAvailable(inputSM_DGM_H5));
 
-        assumeTrue(inputSC_SCS_H5 + " not found", inputSC_SCS_H5.exists());
-        assumeTrue(inputSC_DGM_H5 + " not found", inputSC_DGM_H5.exists());
+        assumeTrue(inputSC_SCS_H5 + " not found", TestData.checkAvailable(inputSC_SCS_H5));
+        assumeTrue(inputSC_DGM_H5 + " not found", TestData.checkAvailable(inputSC_DGM_H5));
     }
 
     public TestCosmoSkymedReader() {
@@ -151,8 +156,7 @@ public class TestCosmoSkymedReader extends ReaderTest {
     // NG
     @Test
     public void testOpeningNG_DGM_H5() throws Exception {
-        if(!inputNG_DGM_H5.exists())
-            return;
+        assumeTrue(TestData.checkAvailable(inputNG_DGM_H5));
         Product prod = testReader(inputNG_DGM_H5.toPath());
 
         final ProductValidator validator = new ProductValidator(prod);
@@ -165,8 +169,7 @@ public class TestCosmoSkymedReader extends ReaderTest {
 
     @Test
     public void testOpeningNG_SCS_H5() throws Exception {
-        if(!inputNG_SCS_H5.exists())
-            return;
+        assumeTrue(TestData.checkAvailable(inputNG_SCS_H5));
         Product prod = testReader(inputNG_SCS_H5.toPath());
 
         final ProductValidator validator = new ProductValidator(prod);
@@ -175,6 +178,17 @@ public class TestCosmoSkymedReader extends ReaderTest {
         validator.validateBands(new String[] {"i_HH","q_HH","Intensity_HH"});
         validator.validateBandData();
         validateBandStats(prod, "i_HH", "q_HH");
+    }
+
+    /** SCS (slant range) and DGM (ground range on the ellipsoid), CSK and CSG, are not DEM terrain corrected. */
+    @Test
+    @STTM("SNAP-4380")
+    public void testSCSAndDGMAreNotFlaggedTerrainCorrected() throws Exception {
+        for (File file : new File[]{inputSCS_H5, inputDGM_H5, inputSM_SCS_H5, inputSM_DGM_H5}) {
+            final Product prod = testReader(file.toPath());
+            assertEquals(file.getName(), 0,
+                    AbstractMetadata.getAbstractedMetadata(prod).getAttributeInt(AbstractMetadata.is_terrain_corrected));
+        }
     }
 
     /**
@@ -207,5 +221,11 @@ public class TestCosmoSkymedReader extends ReaderTest {
     public void testOpenAll() throws Exception {
         TestProcessor testProcessor = SARTests.createTestProcessor();
         testProcessor.recurseReadFolder(this, rootPathsCosmoSkymed, readerPlugIn, reader, null, exceptionExemptions);
+    }
+
+    /** Disposes every product read with testReader, also when a test fails. */
+    @After
+    public void tearDown() throws IOException {
+        close();
     }
 }

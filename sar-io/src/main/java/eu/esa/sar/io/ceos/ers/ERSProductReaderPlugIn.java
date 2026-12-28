@@ -45,13 +45,13 @@ public class ERSProductReaderPlugIn extends CEOSProductReaderPlugIn {
         final String name = path.getFileName().toString().toUpperCase();
         if (name.startsWith("VDF")) {
             final ERSProductReader reader = new ERSProductReader(this);
-            return reader.checkProductQualification(path);
+            return checkAndClose(reader, () -> reader.checkProductQualification(path));
         }
         if(name.endsWith(".ZIP")) {
             if(name.startsWith("ER01") || name.startsWith("ER02") || name.startsWith("E1_") || name.startsWith("E2_")
                     || name.startsWith("SAR_")) {
                 final ERSProductReader reader = new ERSProductReader(this);
-                return reader.checkProductQualification(path);
+                return checkAndClose(reader, () -> reader.checkProductQualification(path));
             }
         }
         return DecodeQualification.UNABLE;

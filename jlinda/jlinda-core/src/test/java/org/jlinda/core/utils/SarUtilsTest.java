@@ -1,18 +1,21 @@
 package org.jlinda.core.utils;
 
-import org.jblas.ComplexDoubleMatrix;
-import org.jblas.DoubleMatrix;
-import org.jblas.FloatMatrix;
+import org.ejml.data.DMatrixRMaj;
+import org.ejml.dense.row.CommonOps_DDRM;
+import org.ejml.dense.row.RandomMatrices_DDRM;
+import org.jlinda.core.utils.complex.DComplexMatrix;
 import org.junit.Assert;
 import org.junit.Before;
 import org.junit.Ignore;
 import org.junit.Test;
 
 import java.nio.ByteOrder;
+import java.util.Random;
 
-import static org.jblas.MatrixFunctions.cos;
-import static org.jblas.MatrixFunctions.sin;
 import static org.jlinda.core.io.DataReader.*;
+import static org.jlinda.core.utils.ElementMath.cos;
+import static org.jlinda.core.utils.ElementMath.sin;
+import static org.jlinda.core.utils.MatrixAssert.assertMatrixEquals;
 
 @Ignore
 public class SarUtilsTest {
@@ -20,7 +23,7 @@ public class SarUtilsTest {
     static int nRows = 128;
     static int nCols = 256;
 
-    static ComplexDoubleMatrix cplxData;
+    static DComplexMatrix cplxData;
 
     private static final double DELTA_08 = 1e-08;
     private static final double DELTA_04 = 1e-04;
@@ -49,15 +52,15 @@ public class SarUtilsTest {
             int facRg = mlookFactorRg[i];
 
             // multilook
-            ComplexDoubleMatrix cplxData_mlook_ACTUAL = SarUtils.multilook(cplxData, facAz, facRg);
+            DComplexMatrix cplxData_mlook_ACTUAL = SarUtils.multilook(cplxData, facAz, facRg);
 
             // read data
             String fileName = testDataLocation + "testdata_mlook_" + facAz + "_" + facRg + ".cr8";
-            ComplexDoubleMatrix cplxData_mlook_EXPECTED = readCplxDoubleData(fileName,
+            DComplexMatrix cplxData_mlook_EXPECTED = readCplxDoubleData(fileName,
                     cplxData_mlook_ACTUAL.rows, cplxData_mlook_ACTUAL.columns, ByteOrder.LITTLE_ENDIAN);
 
             // assertEqual
-            Assert.assertArrayEquals(cplxData_mlook_EXPECTED.toDoubleArray(), cplxData_mlook_ACTUAL.toDoubleArray(), DELTA_08);
+            Assert.assertArrayEquals(cplxData_mlook_EXPECTED.data, cplxData_mlook_ACTUAL.data, DELTA_08);
 
         }
     }
@@ -74,15 +77,15 @@ public class SarUtilsTest {
             int facRg = ovsmpFactorRg[i];
 
             // oversample
-            ComplexDoubleMatrix cplxData_ovsmp_ACTUAL = SarUtils.oversample(cplxData, facAz, facRg);
+            DComplexMatrix cplxData_ovsmp_ACTUAL = SarUtils.oversample(cplxData, facAz, facRg);
 
             // read data
             String fileName = testDataLocation + "testdata_ovsmp_" + facAz + "_" + facRg + ".cr8";
-            ComplexDoubleMatrix cplxData_ovsmp_EXPECTED = readCplxDoubleData(fileName,
+            DComplexMatrix cplxData_ovsmp_EXPECTED = readCplxDoubleData(fileName,
                     cplxData_ovsmp_ACTUAL.rows, cplxData_ovsmp_ACTUAL.columns, ByteOrder.LITTLE_ENDIAN);
 
             // assertEqual
-            Assert.assertArrayEquals(cplxData_ovsmp_EXPECTED.toDoubleArray(), cplxData_ovsmp_ACTUAL.toDoubleArray(), DELTA_08);
+            Assert.assertArrayEquals(cplxData_ovsmp_EXPECTED.data, cplxData_ovsmp_ACTUAL.data, DELTA_08);
 
         }
 
@@ -97,8 +100,8 @@ public class SarUtilsTest {
 
         final int nRows = 128;
         final int nCols = 512;
-        final ComplexDoubleMatrix masterCplx = readCplxFloatData(fileTestDataName_1, nRows, nCols);
-        final ComplexDoubleMatrix slaveCplx = readCplxFloatData(fileTestDataName_2, nRows, nCols);
+        final DComplexMatrix masterCplx = readCplxFloatData(fileTestDataName_1, nRows, nCols);
+        final DComplexMatrix slaveCplx = readCplxFloatData(fileTestDataName_2, nRows, nCols);
 
         // loop through tests
         final int[] cohWinAz = new int[]{2, 10, 10, 20};
@@ -111,19 +114,23 @@ public class SarUtilsTest {
 
 //            long time0 = System.currentTimeMillis();
             // estimate coherence
-            DoubleMatrix coh_ACTUAL = SarUtils.coherence2(masterCplx, slaveCplx, winAz, winRg);
+            DMatrixRMaj coh_ACTUAL = SarUtils.coherence2(masterCplx, slaveCplx, winAz, winRg);
 //            long time1 = System.currentTimeMillis();
 //            System.out.printf("Coherence estimated in %10.3f sec\n", (0.001 * (time1 - time0)));
 
-            int cohRows = coh_ACTUAL.rows;
-            int cohCols = coh_ACTUAL.columns;
+            int cohRows = coh_ACTUAL.numRows;
+            int cohCols = coh_ACTUAL.numCols;
 
             // read EXPECTED data
             String fileName = testDataLocationCoh + "coherence_output_" + winAz + "_" + winRg + ".r4.swap";
-            FloatMatrix coh_EXPECTED = readFloatData(fileName, cohRows, cohCols);
+            float[][] coh_EXPECTED = readFloatData(fileName, cohRows, cohCols);
 
             // assertEqual
-            Assert.assertArrayEquals(coh_EXPECTED.toArray(), coh_ACTUAL.toFloat().toArray(), (float) DELTA_04);
+            for (int r = 0; r < cohRows; r++) {
+                for (int c = 0; c < cohCols; c++) {
+                    Assert.assertEquals(coh_EXPECTED[r][c], (float) coh_ACTUAL.get(r, c), (float) DELTA_04);
+                }
+            }
         }
     }
 
@@ -142,13 +149,13 @@ public class SarUtilsTest {
             // get test data
             String fileTestDataName = testDataLocation + "testdata_ifg_ovsmp_" + ovsAz + "_" + ovsRg + ".cr8";
 
-            ComplexDoubleMatrix ifgCplx_EXPECTED = readCplxDoubleData(fileTestDataName, ovsAz * nRows, ovsRg * nCols, ByteOrder.LITTLE_ENDIAN);
+            DComplexMatrix ifgCplx_EXPECTED = readCplxDoubleData(fileTestDataName, ovsAz * nRows, ovsRg * nCols, ByteOrder.LITTLE_ENDIAN);
 
             // compute IFG
-            ComplexDoubleMatrix ifgCplx_ACTUAL = SarUtils.computeIfg(cplxData, cplxData, ovsAz, ovsRg);
+            DComplexMatrix ifgCplx_ACTUAL = SarUtils.computeIfg(cplxData, cplxData, ovsAz, ovsRg);
 
             // assertEqual
-            Assert.assertEquals(ifgCplx_EXPECTED, ifgCplx_ACTUAL);
+            assertMatrixEquals(ifgCplx_EXPECTED, ifgCplx_ACTUAL);
 
         }
     }
@@ -159,42 +166,45 @@ public class SarUtilsTest {
         // get test data
         String fileTestDataName = testDataLocation + "testdata_ifg_ovsmp_" + 1 + "_" + 1 + ".cr8";
 
-        ComplexDoubleMatrix ifgCplx_EXPECTED = readCplxDoubleData(fileTestDataName, nRows, nCols, ByteOrder.LITTLE_ENDIAN);
+        DComplexMatrix ifgCplx_EXPECTED = readCplxDoubleData(fileTestDataName, nRows, nCols, ByteOrder.LITTLE_ENDIAN);
 
         // compute IFG
-        ComplexDoubleMatrix ifgCplx_ACTUAL = SarUtils.computeIfg(cplxData, cplxData);
+        DComplexMatrix ifgCplx_ACTUAL = SarUtils.computeIfg(cplxData, cplxData);
 
         // assertEqual
-        Assert.assertEquals(ifgCplx_EXPECTED, ifgCplx_ACTUAL);
+        assertMatrixEquals(ifgCplx_EXPECTED, ifgCplx_ACTUAL);
 
     }
 
     // TODO: make it more robust -- sanity checks
     @Test
     public void testIntensity() throws Exception {
-        DoubleMatrix intensity_ACTUAL = SarUtils.intensity(cplxData);
-        Assert.assertEquals(DoubleMatrix.ones(cplxData.rows, cplxData.columns), intensity_ACTUAL);
+        DMatrixRMaj intensity_ACTUAL = SarUtils.intensity(cplxData);
+        assertMatrixEquals(DMatrixUtils.ones(cplxData.rows, cplxData.columns), intensity_ACTUAL);
     }
 
     // TODO: make it more robust -- sanity checks
     @Test
     public void testMagnitude() throws Exception {
-        DoubleMatrix magnitude_ACTUAL = SarUtils.magnitude(cplxData);
-        Assert.assertEquals(DoubleMatrix.ones(cplxData.rows, cplxData.columns), magnitude_ACTUAL);
+        DMatrixRMaj magnitude_ACTUAL = SarUtils.magnitude(cplxData);
+        assertMatrixEquals(DMatrixUtils.ones(cplxData.rows, cplxData.columns), magnitude_ACTUAL);
     }
 
-    private static ComplexDoubleMatrix simulateIFG(final int nRows, final int nCols, final int numFringes, boolean noiseFlag, final double noiseLevel) {
+    private static DComplexMatrix simulateIFG(final int nRows, final int nCols, final int numFringes, boolean noiseFlag, final double noiseLevel) {
 
-        DoubleMatrix phaseMatrix = MathUtils.ramp(nRows, nCols).mul(2 * Math.PI).mul(numFringes);
-        DoubleMatrix magMatrix = DoubleMatrix.ones(nRows, nCols);
+        DMatrixRMaj phaseMatrix = MathUtils.ramp(nRows, nCols);
+        CommonOps_DDRM.scale(2 * Math.PI, phaseMatrix);
+        CommonOps_DDRM.scale(numFringes, phaseMatrix);
+        DMatrixRMaj magMatrix = DMatrixUtils.ones(nRows, nCols);
 
         if (noiseFlag) {
-            phaseMatrix.addi(DoubleMatrix.randn(nRows, nCols).mmuli(noiseLevel * Math.PI));
-            magMatrix.addi(DoubleMatrix.randn(nRows, nCols).mmuli(noiseLevel*2));
+            final Random random = new Random();
+            CommonOps_DDRM.addEquals(phaseMatrix, noiseLevel * Math.PI, RandomMatrices_DDRM.rectangleGaussian(nRows, nCols, 0, 1, random));
+            CommonOps_DDRM.addEquals(magMatrix, noiseLevel * 2, RandomMatrices_DDRM.rectangleGaussian(nRows, nCols, 0, 1, random));
         }
 
-        ComplexDoubleMatrix temp1 = new ComplexDoubleMatrix(magMatrix);
-        ComplexDoubleMatrix temp2 = new ComplexDoubleMatrix(cos(phaseMatrix), sin(phaseMatrix));
+        DComplexMatrix temp1 = new DComplexMatrix(magMatrix);
+        DComplexMatrix temp2 = new DComplexMatrix(cos(phaseMatrix), sin(phaseMatrix));
         return temp1.mul(temp2);
     }
 

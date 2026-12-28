@@ -106,7 +106,10 @@ public class GammaProductWriter extends AbstractProductWriter {
         Guardian.assertNotNull("sourceBand", sourceBand);
         Guardian.assertNotNull("sourceBuffer", sourceBuffer);
         final int sourceBandWidth = sourceBand.getRasterWidth();
-        final int elemSize = headerWriter.getHighestElemSize();
+        // bytes per written complex component: the header's image_format is FCOMPLEX (float) when any band has
+        // 4 or more bytes per sample, SCOMPLEX (short) otherwise. The seek used the raw largest element size, so a
+        // float64 band in the product spread the float32 rows 8 bytes apart (review §5.6 GAMMA writer)
+        final int elemSize = headerWriter.getHighestElemSize() >= 4 ? 4 : 2;
 
         final ImageOutputStream outputStream = getOrCreateImageOutputStream(sourceBand);
         pm.beginTask("Writing band '" + sourceBand.getName() + "'...", sourceHeight);
@@ -150,12 +153,18 @@ public class GammaProductWriter extends AbstractProductWriter {
 
                 //System.out.println(rect.toString());
             } else {
-                //todo
-                long outputPos = (long) sourceOffsetY * (long) sourceBandWidth + sourceOffsetX;
-                final long max = sourceHeight * sourceWidth;
-                for (int sourcePos = 0; sourcePos < max; sourcePos += sourceWidth) {
-                    sourceBuffer.writeTo(sourcePos, sourceWidth, outputStream, outputPos);
-                    outputPos += sourceBandWidth;
+                // float32, the type of a detected GAMMA image (header image_format FLOAT, REAL*4 for a DEM): the band's
+                // own type was written, which GAMMA and our reader then took for floats
+                final float[] line = new float[sourceWidth];
+                int srcCnt = 0;
+                for (long y = sourceOffsetY; y < (long) sourceOffsetY + sourceHeight; ++y) {
+                    for (int x = 0; x < sourceWidth; ++x) {
+                        line[x] = (float) (sourceBand.isScalingApplied()
+                                ? sourceBand.scale(sourceBuffer.getElemDoubleAt(srcCnt)) : sourceBuffer.getElemDoubleAt(srcCnt));
+                        srcCnt++;
+                    }
+                    outputStream.seek(4L * (y * sourceBandWidth + sourceOffsetX));
+                    outputStream.writeFloats(line, 0, sourceWidth);
                 }
             }
             pm.worked(1);
@@ -303,14 +312,15 @@ public class GammaProductWriter extends AbstractProductWriter {
         return file;
     }
 
-    private static long getImageFileSize(final RasterDataNode band) {
-        long numInterleaved = 1;
+    private long getImageFileSize(final RasterDataNode band) {
         if (isComplex(band)) {
-            numInterleaved = 2;
+            // complex pairs are written as the header's FCOMPLEX / SCOMPLEX, whatever the band's own type
+            final long component = headerWriter.getHighestElemSize() >= 4 ? 4 : 2;
+            return component * 2 * band.getRasterWidth() * (long) band.getRasterHeight();
         }
-        return (long) ProductData.getElemSize(band.getDataType()) *
+        return 4L * // float32
                 (long) band.getRasterWidth() *
-                (long) band.getRasterHeight() * numInterleaved;
+                (long) band.getRasterHeight();
     }
 
     private static void createPhysicalFile(final File file, final long fileSize) throws IOException {

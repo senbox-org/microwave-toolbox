@@ -23,7 +23,6 @@ import eu.esa.sar.io.netcdf.NcVariableMap;
 import eu.esa.sar.io.netcdf.NetCDFReader;
 import eu.esa.sar.io.netcdf.NetCDFUtils;
 import eu.esa.sar.io.netcdf.NetcdfConstants;
-import org.apache.commons.math3.util.FastMath;
 import org.esa.snap.core.dataio.IllegalFileFormatException;
 import org.esa.snap.core.dataio.ProductReaderPlugIn;
 import org.esa.snap.core.datamodel.Band;
@@ -42,6 +41,7 @@ import org.esa.snap.engine_utilities.gpf.ReaderUtils;
 import eu.esa.sar.io.netcdf.NetCDFCacheSupport;
 import ucar.ma2.Array;
 import ucar.ma2.InvalidRangeException;
+import ucar.nc2.Attribute;
 import ucar.nc2.NetcdfFile;
 import ucar.nc2.Variable;
 
@@ -120,6 +120,7 @@ public class CosmoSkymedNetCDFReader implements CosmoSkymedReader.CosmoReader {
         product.setFileLocation(inputPath.toFile());
 
         addMetadataToProduct();
+        addRescalingFactorOfImages(AbstractMetadata.getAbstractedMetadata(product), rasterVariables);
         addBandsToProduct(rasterVariables);
         addTiePointGridsToProduct(tiePointGridVariables);
         addGeoCodingToProduct(rasterDim);
@@ -263,9 +264,12 @@ public class CosmoSkymedNetCDFReader implements CosmoSkymedReader.CosmoReader {
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.azimuth_looks,
                 globalElem.getAttributeDouble("Azimuth_Processing_Number_of_Looks", 1));
 
-        if (productType.contains("GEC")) {
-            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.map_projection,
-                    globalElem.getAttributeString("Projection_ID", defStr));
+        final String mapProjectionName = getMapProjectionName(productType, globalElem.getAttributeString("Projection_ID", ""));
+        if (mapProjectionName != null) {
+            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.map_projection, mapProjectionName);
+        }
+        if (isTerrainCorrectedProductType(productType)) {
+            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.is_terrain_corrected, 1);
         }
 
         final String rngSpreadComp = globalElem.getAttributeString(
@@ -602,7 +606,7 @@ public class CosmoSkymedNetCDFReader implements CosmoSkymedReader.CosmoReader {
             if (i == 0) {
                 srgrCoeff += referenceRange;
             } else {
-                srgrCoeff /= FastMath.pow(rangeSpacing, i);
+                srgrCoeff /= Math.pow(rangeSpacing, i);
             }
 
             final MetadataElement coefElem = new MetadataElement(AbstractMetadata.coefficient + '.' + (i + 1));
@@ -615,6 +619,33 @@ public class CosmoSkymedNetCDFReader implements CosmoSkymedReader.CosmoReader {
         }
     }
 
+    /**
+     * True for the Level 1D GTC (Geocoded Terrain Corrected) product, which COSMO-SkyMed and
+     * COSMO-SkyMed Second Generation orthorectify with a DEM. GEC (Level 1C) is projected onto
+     * the ellipsoid only; SCS and DGM stay in radar geometry.
+     */
+    static boolean isTerrainCorrectedProductType(final String productType) {
+        return productType != null && productType.toUpperCase().contains("GTC");
+    }
+
+    /**
+     * The map projection of a GEC (Level 1C, ellipsoid corrected) or GTC (Level 1D, terrain corrected)
+     * product, which are on a map grid but get a tie-point geo-coding from this reader; {@code null}
+     * for a product in radar geometry (SCS, DGM/GRD), whatever its projection annotation says.
+     * Never empty for a map-grid product.
+     */
+    static String getMapProjectionName(final String productType, final String projectionId) {
+        if (productType == null) {
+            return null;
+        }
+        final String type = productType.trim().toUpperCase();
+        if (!(type.contains("GEC") || type.contains("GTC"))) {
+            return null;
+        }
+        final String id = projectionId == null ? "" : projectionId.trim();
+        return id.isEmpty() || id.equals(AbstractMetadata.NO_METADATA_STRING) ? productType.trim() + " map grid" : id;
+    }
+
     private String getSampleType(final String productType) {
         if (productType.toUpperCase().contains("SCS")) {
             isComplex = true;
@@ -622,6 +653,32 @@ public class CosmoSkymedNetCDFReader implements CosmoSkymedReader.CosmoReader {
         }
         isComplex = false;
         return "DETECTED";
+    }
+
+    /**
+     * First-generation products annotate the rescaling factor at the root of the file, second-generation (CSG) ones on
+     * each image. Only used when the root has none; images that disagree leave it unset, so that calibration refuses
+     * rather than scales one of them wrongly.
+     */
+    static void addRescalingFactorOfImages(final MetadataElement absRoot, final Variable[] images) {
+        if (absRoot.getAttributeDouble(AbstractMetadata.rescaling_factor) != AbstractMetadata.NO_METADATA) {
+            return;
+        }
+        Double factor = null;
+        for (Variable image : images) {
+            Attribute attribute = image.findAttribute("Rescaling Factor");
+            if (attribute == null) {
+                attribute = image.findAttribute("Rescaling_Factor");
+            }
+            final Number value = attribute == null ? null : attribute.getNumericValue();
+            if (value == null || (factor != null && factor != value.doubleValue())) {
+                return;
+            }
+            factor = value.doubleValue();
+        }
+        if (factor != null) {
+            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.rescaling_factor, factor);
+        }
     }
 
     private void addBandsToProduct(final Variable[] variables) {
@@ -803,6 +860,13 @@ public class CosmoSkymedNetCDFReader implements CosmoSkymedReader.CosmoReader {
         addGeocodingFromMetadata(product, bandElem);
     }
 
+    /** The image's angle, or the product's: early CSG ScanSAR DGM products annotate 0 at the image. */
+    static double getIncidenceAngle(final Product product, final MetadataElement bandElem, final String name) {
+        final double angle = bandElem.getAttributeDouble(name, 0);
+        final MetadataElement globalElem = AbstractMetadata.getOriginalProductMetadata(product).getElement("Global_Attributes");
+        return angle != 0 || globalElem == null ? angle : globalElem.getAttributeDouble(name, 0);
+    }
+
     private static void addIncidenceAnglesSlantRangeTime(final Product product, final MetadataElement bandElem) {
         if (bandElem == null) return;
 
@@ -811,8 +875,8 @@ public class CosmoSkymedNetCDFReader implements CosmoSkymedReader.CosmoReader {
         final float subSamplingX = product.getSceneRasterWidth() / (float) (gridWidth - 1);
         final float subSamplingY = product.getSceneRasterHeight() / (float) (gridHeight - 1);
 
-        final double nearRangeAngle = bandElem.getAttributeDouble("Near_Incidence_Angle", 0);
-        final double farRangeAngle = bandElem.getAttributeDouble("Far_Incidence_Angle", 0);
+        final double nearRangeAngle = getIncidenceAngle(product, bandElem, "Near_Incidence_Angle");
+        final double farRangeAngle = getIncidenceAngle(product, bandElem, "Far_Incidence_Angle");
 
         final double firstRangeTime = bandElem.getAttributeDouble("Zero_Doppler_Range_First_Time", 0) * Constants.oneBillion;
         final double lastRangeTime = bandElem.getAttributeDouble("Zero_Doppler_Range_Last_Time", 0) * Constants.oneBillion;

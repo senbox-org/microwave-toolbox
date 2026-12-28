@@ -43,7 +43,7 @@ public class TestTanDEMXProductReader extends ReaderTest {
     public void setUp() {
         // If the file does not exist: the test will be ignored
         for (File file : rootPathsTanDEMX) {
-            assumeTrue(file + " not found", file.exists());
+            assumeTrue(file + " not found", TestData.checkAvailable(file));
         }
     }
 

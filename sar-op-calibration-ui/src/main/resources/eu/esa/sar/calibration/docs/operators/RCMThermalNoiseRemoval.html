@@ -1,0 +1,109 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN">
+<html><head><title>Help - RCM Thermal Noise Removal</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<table class="header">
+<tbody>
+<tr class="header">
+<td class="header">&nbsp; RCM Thermal Noise Removal</td>
+<td class="header" align="right"><a href="nbdocs://org.esa.snap.snap.help/org/esa/snap/snap/help/docs/general/overview/SnapOverview.html"><img src="../images/snap_header.jpg" border="0"></a></td>
+</tr>
+</tbody>
+</table>
+<h3>RCM Thermal Noise Removal Operator</h3>
+<p>Removes (or re-introduces) the thermal noise of RADARSAT Constellation Mission (RCM) products,
+using the noise levels delivered with each product in <i>metadata/calibration/noiseLevels_POL.xml</i>.
+Each polarisation uses its own noise file; a polarisation without noise levels is reported as an error.
+Open it from <b>Radar &gt; Radiometric &gt; RCM Thermal Noise Removal</b>, or use the GPT operator
+<code>RCM-Thermal-Noise-Removal</code>.</p>
+
+<p><b>Warning:</b> if the input is a complex (SLC or GRC) product, the output is a <b>detected intensity</b> product and the phase is lost. Do not run this operator before InSAR, GSLC Geocoding or coregistration of complex data.</p>
+
+<h4>Noise model</h4>
+<ul>
+    <li>The <b>Beta Nought</b> noise vectors are used as the reference, as specified by the RCM product
+        schema. Sigma Nought and Gamma noise are derived from it using the incidence angle
+        (&sigma;<sup>0</sup> = &beta;<sup>0</sup>&middot;sin&theta;, &gamma;<sup>0</sup> = &beta;<sup>0</sup>&middot;tan&theta;).</li>
+    <li>For <b>ScanSAR GRD</b> products the per-beam noise vectors are used, selected for each pixel through the
+        product's GRD burst map, and multiplied by the per-beam <i>azimuth noise level scaling</i>, which describes
+        how the noise varies along each burst (scalloping).</li>
+    <li>Values between LUT samples are linearly interpolated.</li>
+</ul>
+
+<h4>Input and output</h4>
+<ul>
+    <li><b>Uncalibrated (DN, amplitude, intensity) input</b>: the noise is converted to |DN|<sup>2</sup> with the
+        Beta Nought calibration gains (<i>lutBeta_POL.xml</i>) and the result is written as <i>Intensity_POL</i>.
+        Calibrate afterwards with the Calibration operator.</li>
+    <li><b>Complex (SLC, GRC) input</b>: the noise is removed from the detected power |i + jq|<sup>2</sup>, using
+        the complex calibration convention |DN|<sup>2</sup>/A<sup>2</sup>; the output is an intensity band and the
+        product sample type becomes <i>DETECTED</i>. ScanSAR SLC products are not supported.</li>
+    <li><b>Calibrated input</b> (Beta0, Sigma0, Gamma0): the noise is subtracted in the same units and the band
+        name is kept. A calibrated product whose bands are not named Sigma0, Gamma0 or Beta0 is refused, since its
+        calibration type cannot be determined. Calibrated complex input is refused.</li>
+    <li><b>MLC products</b> (C11, C12, C22 covariance bands) are not supported and are refused.</li>
+    <li>The operator must be applied to the delivered raster: multilooked, resampled or subsampled products are
+        refused. Subsets without subsampling are supported.</li>
+</ul>
+<p>The product annotation <i>noiseSubtractionPerformed</i> is checked and updated: noise cannot be removed twice,
+and can only be re-introduced into a product from which it was removed.</p>
+
+<h4>Parameters</h4>
+<ul>
+    <li><b>Polarisations</b> &ndash; Polarisations to process (default: all).</li>
+    <li><b>Remove Thermal Noise</b> &ndash; Subtract the thermal noise.</li>
+    <li><b>Output Noise</b> &ndash; Also output the noise in dB (NEP, NEBZ, NESZ or NEGZ band; NEP is in
+        |DN|<sup>2</sup>). Its no-data value is NaN.</li>
+    <li><b>Re-Introduce Thermal Noise</b> &ndash; Add back thermal noise that was previously removed.</li>
+    <li><b>Clip Negative Values</b> &ndash; Replace negative values after noise subtraction by a small positive
+        floor value. Disable it when the output will be multilooked, speckle filtered, composited or turned into a
+        covariance matrix, since clipping before averaging biases the result upwards (see the Thermal Noise
+        Removal help and ESA MPC-0392, section 6.2).</li>
+    <li><b>Clip Floor Value</b> &ndash; The value given to clipped pixels (default 1.0E-5), in the units of the
+        output. For uncalibrated (DN) input the output is |DN|<sup>2</sup>, so the floor is in DN<sup>2</sup>: the
+        default 1.0E-5 becomes about 1.0E-5/A (around 1.0E-13 for typical RCM GRD gains) after calibration, i.e.
+        effectively zero. For calibrated input the floor is in &sigma;<sup>0</sup>, &gamma;<sup>0</sup> or
+        &beta;<sup>0</sup> (linear). A floor of 0 follows ESA MPC-0392 Eq-2; when the input no-data value is also 0,
+        the output no-data value is set to NaN so that clipped pixels are not taken for no-data (Calibration keeps
+        the NaN no-data value).</li>
+</ul>
+
+<h3>References</h3>
+<ol>
+    <li>ESA Sentinel-1 Mission Performance Centre. <i>Thermal Denoising of Products Generated by the S-1 IPF</i>. Document MPC-0392 (DI-MPC-TN).</li>
+    <li>MDA Systems Ltd., Government of Canada (2021). <i>RADARSAT Constellation Mission: Image Product Format Definition</i>. Document RCM-SP-53-0419, Issue 2/8/P, 4 June 2021. https://download-telecharger.services.geo.ca/pub/csa_asc/Space-technology_Technologie-spatiale/radarsat_constellation_mission_plan/RCM-SP-53-0419_Image_Product_Format_Definition_2-8_Public.pdf</li>
+</ol>
+<!-- params:begin op="RCM-Thermal-Noise-Removal" -->
+<h3>Processing parameters (reference)</h3>
+<p>GPT operator: <code>RCM-Thermal-Noise-Removal</code>. Generated from the operator source; parameter names are those used in GPT and graph XML.</p>
+<table border="1" cellpadding="3" cellspacing="0">
+<tr><th>Parameter</th><th>Type</th><th>Default</th><th>Allowed values</th><th>Unit</th><th>Description</th></tr>
+<tr><td><code>selectedPolarisations</code></td><td>String[]</td><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td><td>The list of polarisations</td></tr>
+<tr><td><code>removeThermalNoise</code></td><td>Boolean</td><td>true</td><td>&nbsp;</td><td>&nbsp;</td><td>Remove thermal noise</td></tr>
+<tr><td><code>outputNoise</code></td><td>Boolean</td><td>false</td><td>&nbsp;</td><td>&nbsp;</td><td>Output noise</td></tr>
+<tr><td><code>reIntroduceThermalNoise</code></td><td>Boolean</td><td>false</td><td>&nbsp;</td><td>&nbsp;</td><td>Re-introduce thermal noise</td></tr>
+<tr><td><code>clipNegativeValues</code></td><td>Boolean</td><td>true</td><td>&nbsp;</td><td>&nbsp;</td><td>Clip negative values after noise removal (disable when data will be spatially or temporally averaged downstream)</td></tr>
+<tr><td><code>clipFloorValue</code></td><td>Double</td><td>1.0E-5</td><td>&nbsp;</td><td>&nbsp;</td><td>Value assigned to pixels clipped after noise removal (0 = ESA MPC-0392 Eq-2)</td></tr>
+</table>
+<!-- params:end -->
+<!-- footer:begin -->
+<h3>Background</h3>
+<ul>
+    <li><a href="nbdocs://eu.esa.microwavetbx.microwavetbx.rcp/eu/esa/microwave/dat/docs/concepts/radiometry.html">Radiometric Quantities and Calibration</a></li>
+</ul>
+<h3>Prerequisites</h3>
+<ul>
+    <li>A RADARSAT Constellation Mission (RCM) product (the operator refuses any other mission); RCM MLC and map-projected products are not supported</li>
+    <li>Must run before multilooking or resampling; thermal noise must not already be removed (unless re-introducing)</li>
+    <li>Complex input becomes detected intensity: do not run it before InSAR, GSLC Geocoding or coregistration</li>
+</ul>
+<h3>Next step</h3>
+<ul>
+    <li><a href="CalibrationOp.html">Calibration</a> (for uncalibrated input)</li>
+    <li><a href="nbdocs://eu.esa.microwavetbx.sar.op.sar.processing.ui/eu/esa/sar/sar/docs/operators/MultilookOp.html">Multilooking</a></li>
+    <li><a href="nbdocs://eu.esa.microwavetbx.sar.op.sar.processing.ui/eu/esa/sar/sar/docs/operators/SpeckleFilterOp.html">Speckle Filter</a></li>
+</ul>
+<!-- footer:end -->
+<hr>
+</body></html>

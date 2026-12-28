@@ -429,9 +429,14 @@ public class TerraSarXProductDirectory extends XMLProductDirectory {
         if (productVariantInfo.getAttributeString("projection", " ").equalsIgnoreCase("SLANTRANGE"))
             srgr = 0;
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.srgr_flag, srgr);
-        final String mapProjection = productVariantInfo.getAttributeString("mapProjection", " ").trim();
-        if (!mapProjection.isEmpty()) {
+        final String mapProjection = getMapProjectionName(productVariantInfo.getAttributeString("productVariant", ""),
+                productVariantInfo.getAttributeString("projection", ""),
+                productVariantInfo.getAttributeString("mapProjection", ""));
+        if (mapProjection != null) {
             AbstractMetadata.setAttribute(absRoot, AbstractMetadata.map_projection, mapProjection);
+        }
+        if (isTerrainCorrected(productVariantInfo.getAttributeString("productVariant", ""), productType)) {
+            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.is_terrain_corrected, 1);
         }
 
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.abs_calibration_flag, 0);
@@ -665,13 +670,20 @@ public class TerraSarXProductDirectory extends XMLProductDirectory {
                 final Dimension bandDimensions = getBandDimensions(newRoot, name);
                 final InputStream inStream = getInputStream(imgPath);
                 if(inStream.available() > 0) {
-                    final ImageInputStream imgStream = ImageIOFile.createImageInputStream(inStream, bandDimensions);
+                    final ImageInputStream imgStream = checkImageExtent(ImageIOFile.createImageInputStream(inStream, bandDimensions), imgPath);
                     if (imgStream == null)
                         throw new IOException("Unable to open " + imgPath);
 
-                    if (bandProduct == null && !isCompressed() && (productType.contains("EEC")) || productType.contains("GEC")) {
-                        final ProductReader geoTiffReader = geoTiffPlugIn.createReaderInstance();
-                        bandProduct = geoTiffReader.readProductNodes(new File(getBaseDir(), imgPath), null);
+                    // one GeoTIFF product for the map geometry, for folder EEC and GEC only (review: operator
+                    // precedence opened one per image for any GEC, leaking all but the last, and broke zipped GEC)
+                    if (bandProduct == null && !isCompressed() && (productType.contains("EEC") || productType.contains("GEC"))) {
+                        try {
+                            final ProductReader geoTiffReader = geoTiffPlugIn.createReaderInstance();
+                            bandProduct = geoTiffReader.readProductNodes(new File(getBaseDir(), imgPath), null);
+                        } catch (IOException | RuntimeException e) {
+                            closeOnFailure(imgStream, e); // not yet owned by an ImageIOFile
+                            throw e;
+                        }
                     }
 
                     final ImageIOFile img = new ImageIOFile(name, imgStream, GeoTiffUtils.getTiffIIOReader(imgStream),
@@ -679,6 +691,7 @@ public class TerraSarXProductDirectory extends XMLProductDirectory {
                     bandImageFileMap.put(img.getName(), img);
                 } else {
                     inStream.close();
+                    throw new IOException("Product is corrupt or incomplete: " + imgPath + " is empty"); // was skipped: the band went missing
                 }
             }
         }
@@ -1053,7 +1066,7 @@ public class TerraSarXProductDirectory extends XMLProductDirectory {
     }
 
     @Override
-    protected void addBands(final Product product) {
+    protected void addBands(final Product product) throws IOException {
         final MetadataElement absRoot = AbstractMetadata.getAbstractedMetadata(product);
 
         final int width, height;
@@ -1149,12 +1162,12 @@ public class TerraSarXProductDirectory extends XMLProductDirectory {
 
                 ReaderUtils.createVirtualIntensityBand(product, realBand, imaginaryBand, "");
 
-                try {
-                    cosarBandMap.put(realBand.getName(), ImageUtils.getImageInputStream(file));
-                    cosarBandMap.put(imaginaryBand.getName(), ImageUtils.getImageInputStream(file));
-                } catch (Exception e) {
-                    //
+                // raise: a swallowed failure left the band without a stream, an NPE on its first read (review)
+                if (file.length() == 0) {
+                    throw new IOException("Product is corrupt or incomplete: " + file.getName() + " is empty");
                 }
+                cosarBandMap.put(realBand.getName(), ImageUtils.getImageInputStream(file));
+                cosarBandMap.put(imaginaryBand.getName(), ImageUtils.getImageInputStream(file));
             }
 
             if (mission.contains("TDM")) {
@@ -1361,11 +1374,29 @@ public class TerraSarXProductDirectory extends XMLProductDirectory {
 
     @Override
     public void close() throws IOException {
-        super.close();
-        final Set<String> keys = cosarBandMap.keySet();                           // The set of keys in the map.
-        for (String key : keys) {
-            final ImageInputStream img = cosarBandMap.get(key);
-            img.close();
+        if (bandProduct != null) {
+            bandProduct.dispose(); // still set when the open failed before createProduct disposed it (review X6)
+            bandProduct = null;
+        }
+        try {
+            super.close();
+        } finally {
+            IOException failure = null;
+            for (ImageInputStream img : cosarBandMap.values()) {
+                try {
+                    img.close();
+                } catch (IOException e) {
+                    if (failure == null) {
+                        failure = e;
+                    } else {
+                        failure.addSuppressed(e);
+                    }
+                }
+            }
+            cosarBandMap.clear();
+            if (failure != null) {
+                throw failure;
+            }
         }
     }
 
@@ -1393,6 +1424,40 @@ public class TerraSarXProductDirectory extends XMLProductDirectory {
     @Override
     protected String getProductType() {
         return productType;
+    }
+
+    /**
+     * True for the Enhanced Ellipsoid Corrected (EEC) variant, the only TerraSAR-X / TanDEM-X / PAZ
+     * Level 1b product that is orthorectified with a DEM. GEC is projected onto the ellipsoid only;
+     * SSC and MGD stay in radar geometry.
+     *
+     * @param productVariant productInfo/productVariantInfo/productVariant (SSC, MGD, GEC or EEC)
+     * @param productType    productInfo/productVariantInfo/productType, e.g. "EEC_SE_", used when the variant is absent
+     */
+    static boolean isTerrainCorrected(final String productVariant, final String productType) {
+        if (productVariant != null && !productVariant.trim().isEmpty()) {
+            return productVariant.trim().equalsIgnoreCase("EEC");
+        }
+        return productType != null && productType.trim().toUpperCase().startsWith("EEC");
+    }
+
+    /**
+     * The map projection of a GEC or EEC product (productVariantInfo/projection "MAP"): the
+     * productVariantInfo/mapProjection value (UTM or UPS), or a generic name when it is missing, so the
+     * product is never taken for radar geometry; {@code null} for SSC and MGD.
+     */
+    static String getMapProjectionName(final String productVariant, final String projection,
+                                       final String mapProjection) {
+        final String named = mapProjection == null ? "" : mapProjection.trim();
+        if (!named.isEmpty()) {
+            return named;
+        }
+        final String variant = productVariant == null ? "" : productVariant.trim().toUpperCase();
+        final String proj = projection == null ? "" : projection.trim().toUpperCase();
+        if (proj.equals("MAP") || variant.equals("GEC") || variant.equals("EEC")) {
+            return (variant.isEmpty() ? proj : variant) + " map grid";
+        }
+        return null;
     }
 
     private static class CornerCoord {

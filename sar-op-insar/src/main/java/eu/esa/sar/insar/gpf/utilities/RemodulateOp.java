@@ -16,7 +16,6 @@
 package eu.esa.sar.insar.gpf.utilities;
 
 import com.bc.ceres.core.ProgressMonitor;
-import org.apache.commons.math3.util.FastMath;
 import org.esa.snap.core.datamodel.Band;
 import org.esa.snap.core.datamodel.Product;
 import org.esa.snap.core.datamodel.ProductData;
@@ -103,36 +102,18 @@ public class RemodulateOp extends Operator {
 
         ProductUtils.copyProductNodes(sourceProduct, targetProduct);
 
-        // Define source bands
-        Band sourceBandI = null;
-        Band sourceBandQ = null;
-
-        // Reference
-        final String[] referenceBandNames = StackUtils.getReferenceBandNames(sourceProduct);
-        for (String bandName : referenceBandNames) {
-            if (bandName.contains("i_")) {
-                sourceBandI = sourceProduct.getBand(bandName);
-            } else {
-                sourceBandQ = sourceProduct.getBand(bandName);
-            }
-        }
-        // Check if reference bands are null (this could happen if dropped by the BandSelect operator)
-        if (sourceBandI != null && sourceBandQ != null) {
-            createTargetBands(sourceBandI, sourceBandQ);
+        // Reference - pairs dropped by a BandSelect simply do not appear
+        for (Band[] pair : ComplexBandPairs.of(sourceProduct, StackUtils.getReferenceBandNames(sourceProduct))) {
+            createTargetBands(pair[0], pair[1]);
         }
 
-        // Secondaries
+        // Secondaries - a dual-pol secondary carries one pair per polarisation, each under its own tag
         final String[] secondaryProductNames = StackUtils.getSecondaryProductNames(sourceProduct);
         for (String secondaryProductName : secondaryProductNames) {
             final String[] secBandNames = StackUtils.getSecondaryBandNames(sourceProduct, secondaryProductName);
-            for (String bandName : secBandNames) {
-                if (bandName.contains("i_")) {
-                    sourceBandI = sourceProduct.getBand(bandName);
-                } else {
-                    sourceBandQ = sourceProduct.getBand(bandName);
-                }
+            for (Band[] pair : ComplexBandPairs.of(sourceProduct, secBandNames)) {
+                createTargetBands(pair[0], pair[1]);
             }
-            createTargetBands(sourceBandI, sourceBandQ);
         }
     }
 
@@ -233,8 +214,8 @@ public class RemodulateOp extends Operator {
                 final double demodPhase = sourceDemodPhaseBuffer.getElemDoubleAt(sourceIdx);
 
                 // Get cos and sin of demodulation
-                final double cosPhase = FastMath.cos(demodPhase);
-                final double sinPhase = FastMath.sin(demodPhase);
+                final double cosPhase = Math.cos(demodPhase);
+                final double sinPhase = Math.sin(demodPhase);
 
                 // Calculate remodulated real and imaginary parts
                 final double remodI = valueI * cosPhase + valueQ * sinPhase;

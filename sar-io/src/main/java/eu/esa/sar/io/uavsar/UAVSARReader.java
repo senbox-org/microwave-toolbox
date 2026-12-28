@@ -49,7 +49,7 @@ public class UAVSARReader extends SARReader {
     private final static String mission = "UAVSAR";
     private String productTypeStr;
 
-    private enum ProductTypes {SLC, MLC, GRD, DAT}
+    enum ProductTypes {SLC, MLC, GRD, DAT}
 
     private ProductTypes productType;
 
@@ -107,7 +107,16 @@ public class UAVSARReader extends SARReader {
                 productTypeStr,
                 rasterWidth, rasterHeight);
 
-        addBands(inputFile.getParentFile(), product);
+        try {
+            addBands(inputFile.getParentFile(), product);
+        } catch (IOException | RuntimeException e) {
+            try {
+                closeImageStreams(); // a failed open must not keep the image files open (review X6)
+            } catch (IOException closeError) {
+                e.addSuppressed(closeError);
+            }
+            throw e;
+        }
         addMetaData(product, annElem);
 
         final MetadataElement absRoot = AbstractMetadata.getAbstractedMetadata(product);
@@ -242,10 +251,7 @@ public class UAVSARReader extends SARReader {
 
         final MetadataElement annElem = new MetadataElement("Annotation");
 
-        try {
-            final FileInputStream fstream = new FileInputStream(annFile);
-            final DataInputStream in = new DataInputStream(fstream);
-            final BufferedReader br = new BufferedReader(new InputStreamReader(in));
+        try (BufferedReader br = new BufferedReader(new InputStreamReader(new FileInputStream(annFile)))) {
             String strLine;
             //Read File Line By Line
             while ((strLine = br.readLine()) != null) {
@@ -289,7 +295,6 @@ public class UAVSARReader extends SARReader {
                 if (!value.isEmpty())
                     attrib.getData().setElems(value);
             }
-            in.close();
             return annElem;
         } catch (Exception e) {//Catch exception if any
             throw new IOException("Unable to read annotation: " + e.getMessage());
@@ -298,7 +303,43 @@ public class UAVSARReader extends SARReader {
 
     @Override
     public void close() throws IOException {
-        super.close();
+        try {
+            closeImageStreams(); // close() used to leave every band's image file open (review X6)
+        } finally {
+            super.close();
+        }
+    }
+
+    private void closeImageStreams() throws IOException {
+        IOException failure = null;
+        // an SLC's i and q bands share one stream: close each once
+        final java.util.Set<ImageInputStream> streams =
+                java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        streams.addAll(imgInStreamMap.values());
+        imgInStreamMap.clear();
+        for (ImageInputStream stream : streams) {
+            try {
+                stream.close();
+            } catch (IOException e) {
+                if (failure == null) {
+                    failure = e;
+                } else {
+                    failure.addSuppressed(e);
+                }
+            }
+        }
+        if (failure != null) {
+            throw failure;
+        }
+    }
+
+    /**
+     * GRD products are on a geographic lat/lon grid (equiangular posting) but get a tie-point
+     * geo-coding from the corner coordinates, so they are marked map-projected by name;
+     * {@code null} for SLC, MLC and DAT products in radar geometry.
+     */
+    static String getMapProjectionName(final String productType) {
+        return "GRD".equalsIgnoreCase(productType) ? "Geographic Lat/Lon (WGS84)" : null;
     }
 
     private void addMetaData(final Product product, final MetadataElement annElem) throws IOException {
@@ -310,10 +351,14 @@ public class UAVSARReader extends SARReader {
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.num_samples_per_line, product.getSceneRasterWidth());
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.num_output_lines, product.getSceneRasterHeight());
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.MISSION, mission);
+        final String mapProjectionName = getMapProjectionName(productType == null ? null : productType.name());
+        if (mapProjectionName != null) {
+            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.map_projection, mapProjectionName);
+        }
 
         setAttrib(absRoot, annElem, AbstractMetadata.SPH_DESCRIPTOR, "SiteDescription");
         setAttrib(absRoot, annElem, AbstractMetadata.ACQUISITION_MODE, "AcquisitionMode");
-        setAttribUTC(absRoot, annElem, AbstractMetadata.first_line_time, "DateofAcquisition", "dd-MMM-yyyyhh:mm:ss");
+        setAttribUTC(absRoot, annElem, AbstractMetadata.first_line_time, "DateofAcquisition", ACQUISITION_DATE_PATTERN);
         setAttribUTC(absRoot, annElem, AbstractMetadata.PROC_TIME, "DateofProcessing", "dd-MMM-yyyy");
         setAttrib(absRoot, annElem, AbstractMetadata.ProcessingSystemIdentifier, "ProcessorVersionNumber");
 
@@ -373,7 +418,7 @@ public class UAVSARReader extends SARReader {
         return val;
     }
 
-    private static void setAttribUTC(MetadataElement dstElem, MetadataElement srcElem,
+    static void setAttribUTC(MetadataElement dstElem, MetadataElement srcElem,
                                      final String dstTag, final String srcTag, final String format) {
         String val = srcElem.getAttributeString(srcTag, "");
         if (val.contains("UTC")) {
@@ -428,6 +473,33 @@ public class UAVSARReader extends SARReader {
                     _startPosImageRecords + _imageHeaderLength, imgInStream,
                     destBand, destWidth, destBuffer, bandType == BandType.OneOfTwo);
         }
+        final double factor = c3BasisFactor(productType, destBand.getName());
+        if (factor != 1.0) {
+            for (int i = 0, n = destBuffer.getNumElems(); i < n; i++) {
+                destBuffer.setElemFloatAt(i, (float) (destBuffer.getElemFloatAt(i) * factor));
+            }
+        }
+    }
+
+    /** 24-hour clock: "hh" read 12:31 as 00:31 (review 3f). readAnnotation joins the tokens without spaces. */
+    static final String ACQUISITION_DATE_PATTERN = "dd-MMM-yyyyHH:mm:ss";
+
+    /**
+     * UAVSAR MLC files, and the GRD files made from them, hold lexicographic products (HHHH, HHHV, HVHV, ...); SNAP's C3 is in the basis
+     * k = [HH, sqrt(2)·HV, VV] (see PolarimetricParametersOp): C12 and C23 carry sqrt(2), C22 carries 2.
+     * They were loaded unscaled (review 3f).
+     */
+    static double c3BasisFactor(final ProductTypes productType, final String bandName) {
+        if (productType != ProductTypes.MLC && productType != ProductTypes.GRD) {
+            return 1.0;
+        }
+        if (bandName.equals("C22")) {
+            return 2.0;
+        }
+        if (bandName.startsWith("C12_") || bandName.startsWith("C23_")) {
+            return Math.sqrt(2.0);
+        }
+        return 1.0;
     }
 
     private static synchronized void readBandRasterData(final int sourceMinX, final int sourceMinY,
@@ -445,7 +517,7 @@ public class UAVSARReader extends SARReader {
         int destPos = 0;
 
         for (int sourceY = sourceMinY; sourceY <= sourceMaxY; sourceY += sourceStepY) {
-            final long sourcePosY = sourceY * sourceRasterWidth;
+            final long sourcePosY = (long) sourceY * sourceRasterWidth; // long: large scenes pass 2^31 samples
             if (sourceStepX == 1) {
                 imageInputStream.seek(bandOffset + elemSize * (sourcePosY + sourceMinX));
                 destBuffer.readFrom(destPos, destWidth, imageInputStream);
@@ -478,7 +550,7 @@ public class UAVSARReader extends SARReader {
         final int tmpWidth = destWidth * 2;
 
         for (int sourceY = sourceMinY; sourceY <= sourceMaxY; sourceY += sourceStepY) {
-            final long sourcePosY = sourceY * sourceRasterWidth;
+            final long sourcePosY = (long) sourceY * sourceRasterWidth; // long: large scenes pass 2^31 samples
             if (sourceStepX == 1) {
                 imageInputStream.seek(bandOffset + elemSize * (sourcePosY + sourceMinX));
                 tmpBuffer.readFrom(destPos, tmpWidth, imageInputStream);
@@ -487,14 +559,15 @@ public class UAVSARReader extends SARReader {
                 for (int sourceX = sourceMinX; sourceX <= sourceMaxX; sourceX += sourceStepX) {
                     imageInputStream.seek(bandOffset + elemSize * (sourcePosY + sourceX));
                     tmpBuffer.readFrom(destPos, 2, imageInputStream);
-                    destPos++;
+                    destPos += 2; // one (real, imaginary) pair per output pixel (review X2)
                 }
             }
-            if (oneOfTwo)
-                copyOneOfTwo(tmpBuffer, destBuffer);
-            else
-                copyTwoOfTwo(tmpBuffer, destBuffer);
         }
+        // de-interleave once for the whole block (was once per line, over the whole buffer)
+        if (oneOfTwo)
+            copyOneOfTwo(tmpBuffer, destBuffer);
+        else
+            copyTwoOfTwo(tmpBuffer, destBuffer);
     }
 
     private static void copyOneOfTwo(final ProductData tmpBuffer, final ProductData destBuffer) {

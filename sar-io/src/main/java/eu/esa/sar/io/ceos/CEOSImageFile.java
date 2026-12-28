@@ -40,6 +40,32 @@ public abstract class CEOSImageFile {
     protected long startPosImageRecords = 0;
     protected int imageHeaderLength = 0;
 
+    /**
+     * Offset of the pixel data within an image record. The CEOS "prefix bytes" field counts the 12-byte
+     * record header in some products (ALOS, StriX: prefix + data = record length) and not in others
+     * (RADARSAT-1, RISAT-1: 12 + 180 + data = record length; review N4), so the offset is taken from the
+     * record layout when the two disagree by exactly the record header. Call after {@code _imageRecordLength}
+     * is set.
+     */
+    protected int imageDataOffset() {
+        final int prefix = imageFDR.getAttributeInt("Number of bytes of prefix data per record");
+        try {
+            final int data = imageFDR.getAttributeInt("Number of bytes of SAR data per record");
+            int suffix = 0;
+            final Integer s = imageFDR.getAttributeInt("Number of bytes of suffix data per record");
+            if (s != null) {
+                suffix = s;
+            }
+            final long offset = _imageRecordLength - data - suffix;
+            if (data > 0 && offset == prefix + 12) {
+                return (int) offset;
+            }
+        } catch (RuntimeException e) {
+            // attribute missing in this format's descriptor: keep the prefix field
+        }
+        return prefix;
+    }
+
     public BinaryRecord getImageFileDescriptor() {
         return imageFDR;
     }
@@ -146,7 +172,7 @@ public abstract class CEOSImageFile {
     public void readBandRasterDataShort(final int sourceOffsetX, final int sourceOffsetY,
                                         final int sourceWidth, final int sourceHeight,
                                         final int sourceStepX, final int sourceStepY,
-                                        final int destWidth, final ProductData destBuffer, ProgressMonitor pm) {
+                                        final int destWidth, final ProductData destBuffer, ProgressMonitor pm) throws IOException {
 
         readBandRasterDataShort(sourceOffsetX, sourceOffsetY, sourceWidth, sourceHeight, sourceStepX, sourceStepY,
                 destWidth, destBuffer,false, pm);
@@ -156,7 +182,7 @@ public abstract class CEOSImageFile {
                                         final int sourceWidth, final int sourceHeight,
                                         final int sourceStepX, final int sourceStepY,
                                         final int destWidth, final ProductData destBuffer,
-                                        final boolean flipToSARGeometry, ProgressMonitor pm) {
+                                        final boolean flipToSARGeometry, ProgressMonitor pm) throws IOException {
 
         final int sourceMaxY = sourceOffsetY + sourceHeight - 1;
         final int x = sourceOffsetX * ProductData.getElemSize(destBuffer.getType());
@@ -180,9 +206,10 @@ public abstract class CEOSImageFile {
                 }
 
                 // Copy source line into destination buffer
-                int currentLineIndex = (y - sourceOffsetY) * destWidth;
+                int currentLineIndex = ((y - sourceOffsetY) / sourceStepY) * destWidth;
                 if (flipToSARGeometry) {
-                    currentLineIndex = (sourceMaxY - y) * destWidth;
+                    // last destination row first; rows are sourceStepY apart (review X2)
+                    currentLineIndex = ((sourceHeight - 1) / sourceStepY - (y - sourceOffsetY) / sourceStepY) * destWidth;
                 }
 
                 if (sourceStepX == 1) {
@@ -196,8 +223,10 @@ public abstract class CEOSImageFile {
 
                 pm.worked(1);
             }
-        } catch (Throwable e) {
-            //e.printStackTrace();
+        } catch (RuntimeException e) {
+            // e.g. ArrayStoreException when a 32-bit product reaches this 16-bit path; read errors propagate as
+            // IOExceptions (review B22: both were swallowed, leaving an all-zero tile)
+            throw new IOException("CEOS read failed: " + e, e);
         } finally {
             pm.done();
         }
@@ -231,7 +260,7 @@ public abstract class CEOSImageFile {
                 }
 
                 // Copy source line into destination buffer
-                final int currentLineIndex = (y - sourceOffsetY) * destWidth;
+                final int currentLineIndex = ((y - sourceOffsetY) / sourceStepY) * destWidth;
                 if (sourceStepX == 1) {
 
                     System.arraycopy(srcLine, 0, destBuffer.getElems(), currentLineIndex, destWidth);
@@ -275,7 +304,7 @@ public abstract class CEOSImageFile {
                 }
 
                 // Copy source line into destination buffer
-                final int currentLineIndex = (y - sourceOffsetY) * destWidth;
+                final int currentLineIndex = ((y - sourceOffsetY) / sourceStepY) * destWidth;
                 if (sourceStepX == 1) {
 
                     System.arraycopy(srcLine, 0, destBuffer.getElems(), currentLineIndex, destWidth);
@@ -318,7 +347,7 @@ public abstract class CEOSImageFile {
                 }
 
                 // Copy source line into destination buffer
-                final int currentLineIndex = (y - sourceOffsetY) * destWidth;
+                final int currentLineIndex = ((y - sourceOffsetY) / sourceStepY) * destWidth;
                 if (sourceStepX == 1) {
 
                     System.arraycopy(srcLine, 0, destBuffer.getElems(), currentLineIndex, destWidth);
@@ -340,7 +369,7 @@ public abstract class CEOSImageFile {
                                       final int sourceWidth, final int sourceHeight,
                                       final int sourceStepX, final int sourceStepY,
                                       final int destWidth, final ProductData destBuffer, boolean oneOf2,
-                                      final int elemSize)  {
+                                      final int elemSize) throws IOException  {
         final int sourceMaxY = sourceOffsetY + sourceHeight - 1;
         final int x = sourceOffsetX * elemSize;
         final long xpos = startPosImageRecords + imageHeaderLength + x;
@@ -380,15 +409,15 @@ public abstract class CEOSImageFile {
                 }
 
                 // Copy source line into destination buffer
-                final int currentLineIndex = (y - sourceOffsetY) * destWidth;
+                final int currentLineIndex = ((y - sourceOffsetY) / sourceStepY) * destWidth;
                 if (oneOf2)
                     copyLine1Of2(srcLine, destBuffer, currentLineIndex, sourceStepX);
                 else
                     copyLine2Of2(srcLine, destBuffer, currentLineIndex, sourceStepX);
 
             }
-        } catch (Throwable e) {
-            System.out.println(e.getMessage());
+        } catch (RuntimeException e) {
+            throw new IOException("CEOS SLC read failed: " + e, e);
         }
     }
 
@@ -413,7 +442,7 @@ public abstract class CEOSImageFile {
                 //}
 
                 // Copy source line into destination buffer
-                final int currentLineIndex = (y - sourceOffsetY) * destWidth;
+                final int currentLineIndex = ((y - sourceOffsetY) / sourceStepY) * destWidth;
                 if (oneOf2)
                     copyLine1Of2(srcLine, destLine, sourceStepX);
                 else
@@ -451,7 +480,7 @@ public abstract class CEOSImageFile {
                 }
 
                 // Copy source line into destination buffer
-                final int currentLineIndex = (y - sourceOffsetY) * destWidth;
+                final int currentLineIndex = ((y - sourceOffsetY) / sourceStepY) * destWidth;
                 if (oneOf2)
                     copyLine1Of2(srcLine, destLine, sourceStepX);
                 else

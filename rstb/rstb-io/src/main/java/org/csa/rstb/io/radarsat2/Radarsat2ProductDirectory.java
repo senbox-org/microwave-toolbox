@@ -15,7 +15,6 @@
  */
 package org.csa.rstb.io.radarsat2;
 
-import org.apache.commons.math3.util.FastMath;
 import eu.esa.sar.commons.io.ImageIOFile;
 import eu.esa.sar.commons.io.SARReader;
 import eu.esa.sar.commons.io.XMLProductDirectory;
@@ -43,7 +42,6 @@ import javax.imageio.stream.ImageInputStream;
 import java.awt.*;
 import java.io.File;
 import java.io.IOException;
-import java.io.InputStream;
 import java.text.DateFormat;
 import java.util.*;
 import java.util.List;
@@ -66,6 +64,19 @@ public class Radarsat2ProductDirectory extends XMLProductDirectory {
 
     private static final GeoTiffProductReaderPlugIn geoTiffPlugIn = new GeoTiffProductReaderPlugIn();
     private Product bandProduct = null;
+
+    /** Disposes the GeoTIFF band product too: a failed open before addBands kept its TIFF open (review). */
+    @Override
+    public void close() throws IOException {
+        try {
+            super.close();
+        } finally {
+            if (bandProduct != null) {
+                bandProduct.dispose();
+                bandProduct = null;
+            }
+        }
+    }
     private final transient Map<String, String> polarizationMap = new HashMap<>(4);
 
     public Radarsat2ProductDirectory(final File headerFile) {
@@ -89,12 +100,8 @@ public class Radarsat2ProductDirectory extends XMLProductDirectory {
             }
             if (valid) {
                 final Dimension bandDimensions = getBandDimensions(newRoot, name);
-                final InputStream inStream = getInputStream(imgPath);
-                if(inStream.available() > 0) {
-                    final ImageInputStream imgStream = ImageIOFile.createImageInputStream(inStream, bandDimensions);
-                    if (imgStream == null)
-                        throw new IOException("Unable to open " + imgPath);
-
+                final ImageInputStream imgStream = openImageStream(imgPath, bandDimensions);
+                try {
                     if (bandProduct == null && !isCompressed()) {
                         final ProductReader geoTiffReader = geoTiffPlugIn.createReaderInstance();
                         bandProduct = geoTiffReader.readProductNodes(getBaseDir().toPath().resolve(imgPath).toFile(), null);
@@ -108,6 +115,9 @@ public class Radarsat2ProductDirectory extends XMLProductDirectory {
                         img = new ImageIOFile(name, imgStream, GeoTiffUtils.getTiffIIOReader(imgStream), productInputFile);
                     }
                     bandImageFileMap.put(img.getName(), img);
+                } catch (IOException | RuntimeException e) {
+                    closeOnFailure(imgStream, e); // was left open when the GeoTIFF read or reader setup failed
+                    throw e;
                 }
             }
         }
@@ -361,7 +371,14 @@ public class Radarsat2ProductDirectory extends XMLProductDirectory {
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.bistatic_correction_applied, 1);
 
         final MetadataElement geographicInformation = imageAttributes.getElement("geographicInformation");
+        final String mapProjectionName = getMapProjectionName(productType, geographicInformation);
+        if (mapProjectionName != null) {
+            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.map_projection, mapProjectionName);
+        }
         if (geographicInformation != null) {
+            if (isTerrainCorrected(productType, geographicInformation.getElement("mapProjection"))) {
+                AbstractMetadata.setAttribute(absRoot, AbstractMetadata.is_terrain_corrected, 1);
+            }
             final MetadataElement referenceEllipsoidParameters = geographicInformation.getElement("referenceEllipsoidParameters");
             if (referenceEllipsoidParameters != null) {
                 final MetadataElement geodeticTerrainHeight = referenceEllipsoidParameters.getElement("geodeticTerrainHeight");
@@ -770,8 +787,8 @@ public class Radarsat2ProductDirectory extends XMLProductDirectory {
 
         final double alpha1 = nearRangeIncidenceAngle * Constants.DTOR;
         final double lambda = sceneCenterLatitude * Constants.DTOR;
-        final double cos2 = FastMath.cos(lambda) * FastMath.cos(lambda);
-        final double sin2 = FastMath.sin(lambda) * FastMath.sin(lambda);
+        final double cos2 = Math.cos(lambda) * Math.cos(lambda);
+        final double sin2 = Math.sin(lambda) * Math.sin(lambda);
         final double e2 = (b * b) / (a * a);
         final double rt = a * Math.sqrt((cos2 + e2 * e2 * sin2) / (cos2 + e2 * sin2));
         final double rt2 = rt * rt;
@@ -780,22 +797,22 @@ public class Radarsat2ProductDirectory extends XMLProductDirectory {
         if (srgrFlag) { // detected
             groundRangeSpacing = rangeSpacing;
         } else {
-            groundRangeSpacing = rangeSpacing / FastMath.sin(alpha1);
+            groundRangeSpacing = rangeSpacing / Math.sin(alpha1);
         }
 
         double deltaPsi = groundRangeSpacing / rt; // in radian
         final double r1 = slantRangeToFirstPixel;
-        final double rtPlusH = Math.sqrt(rt2 + r1 * r1 + 2.0 * rt * r1 * FastMath.cos(alpha1));
+        final double rtPlusH = Math.sqrt(rt2 + r1 * r1 + 2.0 * rt * r1 * Math.cos(alpha1));
         final double rtPlusH2 = rtPlusH * rtPlusH;
-        final double theta1 = FastMath.acos((r1 + rt * FastMath.cos(alpha1)) / rtPlusH);
+        final double theta1 = Math.acos((r1 + rt * Math.cos(alpha1)) / rtPlusH);
         final double psi1 = alpha1 - theta1;
         double psi = psi1;
         float[] incidenceAngles = new float[gridWidth];
         final int n = gridWidth * subSamplingX;
         int k = 0;
         for (int i = 0; i < n; i++) {
-            final double ri = Math.sqrt(rt2 + rtPlusH2 - 2.0 * rt * rtPlusH * FastMath.cos(psi));
-            final double alpha = FastMath.acos((rtPlusH2 - ri * ri - rt2) / (2.0 * ri * rt));
+            final double ri = Math.sqrt(rt2 + rtPlusH2 - 2.0 * rt * rtPlusH * Math.cos(psi));
+            final double alpha = Math.acos((rtPlusH2 - ri * ri - rt2) / (2.0 * ri * rt));
             if (i % subSamplingX == 0) {
                 int index = k++;
 
@@ -807,7 +824,7 @@ public class Radarsat2ProductDirectory extends XMLProductDirectory {
             }
 
             if (!srgrFlag) { // complex
-                groundRangeSpacing = rangeSpacing / FastMath.sin(alpha);
+                groundRangeSpacing = rangeSpacing / Math.sin(alpha);
                 deltaPsi = groundRangeSpacing / rt;
             }
             psi = psi + deltaPsi;
@@ -936,5 +953,52 @@ public class Radarsat2ProductDirectory extends XMLProductDirectory {
     @Override
     protected String getProductType() {
         return productType;
+    }
+
+    /**
+     * True when a geocoded RADARSAT-2 product (SSG or SPG) was orthorectified with a DEM. The product
+     * type alone does not say so: geographicInformation/mapProjection/elevationCorrection is "Base"
+     * when a single base elevation was used and "Coarse DEM" or "Fine DEM" when a DEM was used.
+     * SLC, SGF and SGX products are in radar geometry.
+     */
+    static boolean isTerrainCorrected(final String productType, final MetadataElement mapProjection) {
+        final String type = productType == null ? "" : productType.trim().toUpperCase();
+        if (!("SSG".equals(type) || "SPG".equals(type)) || mapProjection == null) {
+            return false;
+        }
+        final String elevationCorrection = mapProjection.getAttributeString("elevationCorrection", "");
+        return elevationCorrection.toUpperCase().contains("DEM");
+    }
+
+    /**
+     * The map projection of a geocoded RADARSAT-2 SSG and SPG product, or {@code null} for a product in radar
+     * geometry. Geocoded products are on a map grid whatever geographicInformation/mapProjection/
+     * elevationCorrection says ("Base", "Coarse DEM" or "Fine DEM"), but the reader gives them a
+     * tie-point geo-coding, so {@code map_projection} is what marks them as map-projected. The name is
+     * built from mapProjectionDescriptor (with the UTM zone and hemisphere) and the ellipsoid; it is
+     * never empty for a geocoded product.
+     */
+    static String getMapProjectionName(final String productType, final MetadataElement geographicInformation) {
+        final String type = productType == null ? "" : productType.trim().toUpperCase();
+        if (!("SSG".equals(type) || "SPG".equals(type))) {
+            return null;
+        }
+        final MetadataElement mapProjection = geographicInformation == null ? null :
+                geographicInformation.getElement("mapProjection");
+        String name = mapProjection == null ? "" : mapProjection.getAttributeString("mapProjectionDescriptor", "").trim();
+        if (name.isEmpty()) {
+            name = type + " map grid";
+        } else if (mapProjection.containsElement("utmProjectionParameters")) {
+            final MetadataElement utm = mapProjection.getElement("utmProjectionParameters");
+            final String zone = utm.getAttributeString("utmZone", "").trim();
+            final String hemisphere = utm.getAttributeString("hemisphere", "").trim();
+            if (!zone.isEmpty()) {
+                name += " Zone " + zone + (hemisphere.isEmpty() ? "" : " " + hemisphere);
+            }
+        }
+        final MetadataElement ellipsoid = geographicInformation == null ? null :
+                geographicInformation.getElement("referenceEllipsoidParameters");
+        final String ellipsoidName = ellipsoid == null ? "" : ellipsoid.getAttributeString("ellipsoidName", "").trim();
+        return ellipsoidName.isEmpty() ? name : name + " / " + ellipsoidName;
     }
 }

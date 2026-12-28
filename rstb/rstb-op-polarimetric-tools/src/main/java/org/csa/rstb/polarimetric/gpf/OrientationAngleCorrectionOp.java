@@ -16,7 +16,6 @@
 package org.csa.rstb.polarimetric.gpf;
 
 import com.bc.ceres.core.ProgressMonitor;
-import org.apache.commons.math3.util.FastMath;
 import org.csa.rstb.polarimetric.gpf.support.QuadPolProcessor;
 import eu.esa.sar.commons.polsar.PolBandUtils;
 import org.esa.snap.core.datamodel.Band;
@@ -268,8 +267,8 @@ public final class OrientationAngleCorrectionOp extends Operator implements Quad
                         }
 
                         theta = estimateOrientationAngle(T3r[1][2], T3r[1][1], T3r[2][2]);
-                        c = FastMath.cos(2 * theta);
-                        s = FastMath.sin(2 * theta);
+                        c = Math.cos(2 * theta);
+                        s = Math.sin(2 * theta);
                         c2 = c * c;
                         s2 = s * s;
                         cs = c * s;

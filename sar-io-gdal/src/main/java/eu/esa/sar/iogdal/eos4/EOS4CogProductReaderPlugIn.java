@@ -21,7 +21,6 @@ import org.esa.snap.core.dataio.DecodeQualification;
 import org.esa.snap.core.dataio.ProductReader;
 import org.esa.snap.core.util.io.SnapFileFilter;
 import org.esa.snap.engine_utilities.gpf.ReaderUtils;
-import org.esa.snap.engine_utilities.util.ZipUtils;
 
 import java.io.File;
 import java.nio.file.Path;
@@ -40,7 +39,7 @@ public class EOS4CogProductReaderPlugIn implements SARProductReaderPlugIn {
 
     static final String BAND_HEADER_NAME = "BAND_META.txt";
     private static final String[] FORMAT_NAMES = {"EOS-04"};
-    private static final String[] FORMAT_FILE_EXTENSIONS = {".txt", ".zip"};
+    private static final String[] FORMAT_FILE_EXTENSIONS = {".txt"};
     private static final String PLUGIN_DESCRIPTION = "EOS-04 / RISAT COG Products";
     private static final Class[] VALID_INPUT_TYPES = new Class[]{Path.class, File.class, String.class};
 
@@ -66,11 +65,9 @@ public class EOS4CogProductReaderPlugIn implements SARProductReaderPlugIn {
             }
         }
 
-        // Check ZIP files
+        // the reader needs the unzipped folder: it never opened a zip, and one lying in a product folder is not the product
         if (file.isFile() && file.getName().toLowerCase().endsWith(".zip")) {
-            if (ZipUtils.findInZip(file, "", BAND_HEADER_NAME, "") != null) {
-                return DecodeQualification.INTENDED;
-            }
+            return DecodeQualification.UNABLE;
         }
 
         file = findMetadataFile(path.getParent());
@@ -88,7 +85,10 @@ public class EOS4CogProductReaderPlugIn implements SARProductReaderPlugIn {
      * EOS-04 products have SatID containing "EOS" (not "RISAT").
      */
     private boolean isEOS04Product(File bandMetaFile) {
-        final String satId = readSatId(bandMetaFile);
+        return isEOS04SatId(readSatId(bandMetaFile));
+    }
+
+    private static boolean isEOS04SatId(final String satId) {
         if (satId == null) {
             // Cannot determine — don't claim (let RISAT-1 reader handle as legacy)
             return false;
@@ -102,14 +102,18 @@ public class EOS4CogProductReaderPlugIn implements SARProductReaderPlugIn {
      */
     private String readSatId(File bandMetaFile) {
         try (java.io.BufferedReader reader = new java.io.BufferedReader(new java.io.FileReader(bandMetaFile))) {
-            String line;
-            while ((line = reader.readLine()) != null) {
-                if (line.startsWith("SatID=")) {
-                    return line.substring(6).trim();
-                }
-            }
+            return readSatId(reader);
         } catch (Exception e) {
-            // Cannot read file
+            return null;
+        }
+    }
+
+    private static String readSatId(final java.io.BufferedReader reader) throws java.io.IOException {
+        String line;
+        while ((line = reader.readLine()) != null) {
+            if (line.startsWith("SatID=")) {
+                return line.substring(6).trim();
+            }
         }
         return null;
     }

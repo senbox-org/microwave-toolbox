@@ -15,7 +15,6 @@
  */
 package org.csa.rstb.polarimetric.gpf;
 
-import org.apache.commons.math3.util.FastMath;
 import com.bc.ceres.core.ProgressMonitor;
 import org.csa.rstb.polarimetric.gpf.support.CompactPolProcessor;
 import org.csa.rstb.polarimetric.gpf.support.StokesParameters;
@@ -271,7 +270,7 @@ public final class CPRVIOp extends Operator implements CompactPolProcessor {
                         final double den2 = Math.sqrt(Math.abs(num5));
 
                         final double den = den1*den2;
-                        final double tempaa = 2*FastMath.acos(num/den)*180/Math.PI;
+                        final double tempaa = 2*Math.acos(num/den)*180/Math.PI;
                         final double GD_t1_depol = tempaa/180;
 
                         //-----------
@@ -285,7 +284,7 @@ public final class CPRVIOp extends Operator implements CompactPolProcessor {
                         final double fp22 = (min_sc_oc/max_sc_oc);
 
                         // CpRVI final calculation
-                        final double cpRVI = (1 - lambda) * FastMath.pow(fp22, 2*lambda);
+                        final double cpRVI = (1 - lambda) * Math.pow(fp22, 2*lambda);
 
 
 

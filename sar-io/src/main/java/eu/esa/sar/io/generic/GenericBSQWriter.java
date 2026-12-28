@@ -38,9 +38,10 @@ public class GenericBSQWriter extends AbstractProductWriter {
 
     private ImageOutputStream _outputStream = null;
 
-    private String bandName = null;
-    private int bandCounter = 0;
-    private int numOfWriteBands = 0; // number of bands that are written (no virtual bands)
+    // byte offset of each written (non-virtual) band in the file: bands follow each other, in product order
+    // (band sequential). Review B20: the band index was guessed from changes of band name between calls, which
+    // GPF's interleaved tile writes (A, B, A, B, ...) drove past the band count, and the layout was BIL.
+    private final java.util.Map<Band, Long> bandOffsets = new java.util.HashMap<>();
 
     /**
      * Construct a new instance of a product writer for the given product writer plug-in.
@@ -77,11 +78,11 @@ public class GenericBSQWriter extends AbstractProductWriter {
         final MetadataElement absRoot = AbstractMetadata.getAbstractedMetadata(getSourceProduct());
         AbstractMetadataIO.saveExternalMetadata(getSourceProduct(), absRoot, file);
 
-        // Get number of Real (not Virtual) bands
-        final int numOfBands = getSourceProduct().getNumBands();
-        for (int i = 0; i < numOfBands; i++) {
-            if (!(getSourceProduct().getBandAt(i) instanceof VirtualBand)) {
-                numOfWriteBands++;
+        long offset = 0;
+        for (Band band : getSourceProduct().getBands()) {
+            if (!(band instanceof VirtualBand)) {
+                bandOffsets.put(band, offset);
+                offset += (long) band.getRasterWidth() * band.getRasterHeight() * ProductData.getElemSize(band.getDataType());
             }
         }
     }
@@ -107,24 +108,21 @@ public class GenericBSQWriter extends AbstractProductWriter {
 
         checkSourceRegionInsideBandRegion(sourceWidth, sourceBandWidth, sourceHeight, sourceBandHeight, sourceOffsetX, sourceOffsetY);
 
-        // Define order number of Band that is being saved
-        if (bandName == null) {
-            bandName = sourceBand.getName();
-        } else if (!bandName.equals(sourceBand.getName())) {
-            bandName = sourceBand.getName();
-            bandCounter++;
+        final Long bandOffset = bandOffsets.get(sourceBand);
+        if (bandOffset == null) {
+            throw new IOException("band " + sourceBand.getName() + " is not written by this writer");
         }
-
-        // Write all source NOT VIRTUAL bands in BSQ : Band Sequential Format
-        long outputPos = sourceOffsetY * (numOfWriteBands * sourceBandWidth) + sourceOffsetX + (bandCounter * sourceBandWidth);
+        final long elemSize = sourceBuffer.getElemSize();
         pm.beginTask("Writing band '" + sourceBand.getName() + "'...", sourceHeight);
         try {
-            final long max = sourceHeight * sourceWidth;
-            for (int sourcePos = 0; sourcePos < max; sourcePos += sourceWidth) {
-                sourceBuffer.writeTo(sourcePos, sourceWidth, _outputStream, outputPos);
-                outputPos += (numOfWriteBands * sourceBandWidth);
+            synchronized (this) { // one stream for all bands; GPF writes tiles from several threads
+                for (int row = 0; row < sourceHeight; row++) {
+                    final long pixel = (long) (sourceOffsetY + row) * sourceBandWidth + sourceOffsetX;
+                    _outputStream.seek(bandOffset + pixel * elemSize);
+                    sourceBuffer.writeTo(row * sourceWidth, sourceWidth, _outputStream);
+                    pm.worked(1);
+                }
             }
-            pm.worked(1);
         } finally {
             pm.done();
         }
@@ -161,7 +159,7 @@ public class GenericBSQWriter extends AbstractProductWriter {
      *
      * @throws java.io.IOException on failure
      */
-    public void flush() throws IOException {
+    public synchronized void flush() throws IOException {
         if (_outputStream != null) {
             _outputStream.flush();
         }
@@ -172,7 +170,7 @@ public class GenericBSQWriter extends AbstractProductWriter {
      *
      * @throws java.io.IOException on failure
      */
-    public void close() throws IOException {
+    public synchronized void close() throws IOException {
         if (_outputStream != null) {
             _outputStream.flush();
             _outputStream.close();

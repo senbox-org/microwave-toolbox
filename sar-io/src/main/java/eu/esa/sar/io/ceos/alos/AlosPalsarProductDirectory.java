@@ -19,7 +19,6 @@ import Jama.Matrix;
 import com.bc.ceres.core.ProgressMonitor;
 import com.bc.ceres.core.VirtualDir;
 import eu.esa.sar.io.ceos.CEOSImageFile;
-import org.apache.commons.math3.util.FastMath;
 import eu.esa.sar.commons.io.SARReader;
 import eu.esa.sar.io.binary.BinaryRecord;
 import eu.esa.sar.io.binary.IllegalBinaryFormatException;
@@ -73,7 +72,7 @@ public class AlosPalsarProductDirectory extends CEOSProductDirectory {
     private final DateFormat dateFormat2 = ProductData.UTC.createDateFormat("yyyyMMdd HH:mm:ss");
     private final DateFormat dateFormat3 = ProductData.UTC.createDateFormat("yyyyDDDSSSSSSSS");
 
-    private float[] rangeDist;
+    private volatile float[] rangeDist; // published only when complete (tile threads read it)
     private boolean isProductIPF = false;
 
     public AlosPalsarProductDirectory(final VirtualDir dir) {
@@ -91,11 +90,8 @@ public class AlosPalsarProductDirectory extends CEOSProductDirectory {
 
         updateProductType();
 
-        leaderFile = new AlosPalsarLeaderFile(getCEOSFile(constants.getLeaderFilePrefix())[0].imgInputStream);
-        final CeosFile[] trlFile = getCEOSFile(constants.getTrailerFilePrefix());
-        if (trlFile.length > 0) {
-            trailerFile = new AlosPalsarTrailerFile(trlFile[0].imgInputStream);
-        }
+        leaderFile = readCEOSFile(constants.getLeaderFilePrefix(), AlosPalsarLeaderFile::new);
+        trailerFile = readOptionalCEOSFile(constants.getTrailerFilePrefix(), AlosPalsarTrailerFile::new); // none: no trailer
 
         final CeosFile[] ceosFiles = getCEOSFile(constants.getImageFilePrefix());
         final List<AlosPalsarImageFile> imgArray = new ArrayList<>(ceosFiles.length);
@@ -112,7 +108,9 @@ public class AlosPalsarProductDirectory extends CEOSProductDirectory {
                 imgFile.isProductIPF = isProductIPF;
                 final boolean IPF = imgFile.isIPF();
             } catch (Exception e) {
-                e.printStackTrace();
+                // raise: a CEOS image file that cannot be read must not silently drop its bands (review X3)
+                throw closeOnFailure(ceosFiles, new IOException("Unable to read CEOS image file " + imageFile.fileName
+                        + ": " + e.getMessage(), e));
             }
         }
         imageFiles = imgArray.toArray(new AlosPalsarImageFile[0]);
@@ -303,10 +301,10 @@ public class AlosPalsarProductDirectory extends CEOSProductDirectory {
         }
 
         final TiePointGrid latGrid = new TiePointGrid(OperatorUtils.TPG_LATITUDE, gridWidth, gridHeight,
-                0.0f, 0.0f, (int) subSamplingX, (int) subSamplingY, targetLatTiePoints);
+                0.0f, 0.0f, subSamplingX, subSamplingY, targetLatTiePoints); // exact spacing the tie points were evaluated at
 
         final TiePointGrid lonGrid = new TiePointGrid(OperatorUtils.TPG_LONGITUDE, gridWidth, gridHeight,
-                0.0f, 0.0f, (int) subSamplingX, (int) subSamplingY, targetLonTiePoints, TiePointGrid.DISCONT_AT_180);
+                0.0f, 0.0f, subSamplingX, subSamplingY, targetLonTiePoints, TiePointGrid.DISCONT_AT_180);
 
         final TiePointGeoCoding tpGeoCoding = new TiePointGeoCoding(latGrid, lonGrid);
 
@@ -609,7 +607,7 @@ public class AlosPalsarProductDirectory extends CEOSProductDirectory {
         final double rangeSpacing = absRoot.getAttributeDouble(AbstractMetadata.range_spacing);
         final double farRangeKm = nearRangeKm + rangeSpacing * product.getSceneRasterWidth() / 1000.0;
 
-        // Horner's method for polynomial evaluation — eliminates 4 FastMath.pow calls per
+        // Horner's method for polynomial evaluation — eliminates 4 Math.pow calls per
         // call site. a0 + r·(a1 + r·(a2 + r·(a3 + r·(a4 + r·a5)))).
         final double incidenceNear = (a0 + nearRangeKm * (a1 + nearRangeKm * (a2 + nearRangeKm
                 * (a3 + nearRangeKm * (a4 + nearRangeKm * a5))))) * Constants.RTOD;
@@ -623,15 +621,19 @@ public class AlosPalsarProductDirectory extends CEOSProductDirectory {
 
     public void readTiePointGridRasterData(final TiePointGrid tpg, Rectangle destRect, ProductData destBuffer, ProgressMonitor pm) {
 
-        final int gridWidth = destRect.width;
-        final int gridHeight = destRect.height;
+        // rangeDist always holds the FULL tie-point grid; a request may be a sub-region of it
+        // (e.g. a subset reads only its window of the source grid) and is cut out below.
+        final int fullGridWidth = tpg.getGridWidth();
+        final int fullGridHeight = tpg.getGridHeight();
         final int subSamplingX = (int) tpg.getSubSamplingX();
-        final float[] rangeTime = new float[gridWidth * gridHeight];
 
         final BinaryRecord sceneRec = leaderFile.getSceneRecord();
 
-        if (rangeDist == null) {
-            rangeDist = new float[gridWidth * gridHeight];
+        // fill a local array and publish it when complete (review: the field was published empty and filled in
+        // place, so a concurrent tile read saw zeros: incidence = a0, slant time = 0)
+        float[] rangeDist = this.rangeDist;
+        if (rangeDist == null || rangeDist.length != fullGridWidth * fullGridHeight) {
+            rangeDist = new float[fullGridWidth * fullGridHeight];
 
             // slant range time (2-way)
             if (leaderFile.getProductLevel() == AlosPalsarConstants.LEVEL1_1 && sceneRec != null) {
@@ -641,8 +643,8 @@ public class AlosPalsarProductDirectory extends CEOSProductDirectory {
                 final double rangePixelSpacing = subSamplingX * Constants.halfLightSpeed / samplingRate;
                 final double slantRangeToFirstPixel = imageFiles[0].getSlantRangeToFirstPixel(0);
                 int k = 0;
-                for (int j = destRect.y; j < gridHeight; j++) {
-                    for (int i = destRect.x; i < gridWidth; i++) {
+                for (int j = 0; j < fullGridHeight; j++) {
+                    for (int i = 0; i < fullGridWidth; i++) {
                         rangeDist[k++] = (float) (slantRangeToFirstPixel + i * rangePixelSpacing);
                     }
                 }
@@ -652,26 +654,32 @@ public class AlosPalsarProductDirectory extends CEOSProductDirectory {
                 final double slantRangeToFirstPixel = imageFiles[0].getSlantRangeToFirstPixel(0); // meters
                 final double slantRangeToMidPixel = imageFiles[0].getSlantRangeToMidPixel(0);
                 final double slantRangeToLastPixel = imageFiles[0].getSlantRangeToLastPixel(0);
-
+                final double[] polyCoef = computePolynomialCoefficients(slantRangeToFirstPixel,
+                                                                        slantRangeToMidPixel,
+                                                                        slantRangeToLastPixel,
+                                                                        sceneWidth);
                 int k = 0;
-                for (int j = destRect.y; j < gridHeight; j++) {
-                    final double[] polyCoef = computePolynomialCoefficients(slantRangeToFirstPixel,
-                                                                            slantRangeToMidPixel,
-                                                                            slantRangeToLastPixel,
-                                                                            sceneWidth);
-
-                    for (int i = destRect.x; i < gridWidth; i++) {
+                for (int j = 0; j < fullGridHeight; j++) {
+                    for (int i = 0; i < fullGridWidth; i++) {
                         final int x = i * subSamplingX;
                         rangeDist[k++] = (float) (polyCoef[0] + polyCoef[1] * x + polyCoef[2] * x * x);
                     }
                 }
             }
+            this.rangeDist = rangeDist;
         }
+
+        final int width = destRect.width;
+        final int height = destRect.height;
 
         if (tpg.getName().equals(OperatorUtils.TPG_SLANT_RANGE_TIME)) {
             // get slant range time in nanoseconds from range distance in meters
-            for (int k = 0; k < rangeDist.length; k++) {
-                rangeTime[k] = (float) (rangeDist[k] / Constants.halfLightSpeed * Constants.oneBillion); // in ns
+            final float[] rangeTime = new float[width * height];
+            int k = 0;
+            for (int j = destRect.y; j < destRect.y + height; j++) {
+                for (int i = destRect.x; i < destRect.x + width; i++) {
+                    rangeTime[k++] = (float) (rangeDist[j * fullGridWidth + i] / Constants.halfLightSpeed * Constants.oneBillion); // in ns
+                }
             }
 
             destBuffer.setElems(rangeTime);
@@ -685,17 +693,14 @@ public class AlosPalsarProductDirectory extends CEOSProductDirectory {
                 final double a4 = sceneRec.getAttributeDouble("Incidence angle fourth term");
                 final double a5 = sceneRec.getAttributeDouble("Incidence angle fifth term");
 
-                final float[] angles = new float[gridWidth * gridHeight];
+                final float[] angles = new float[width * height];
                 int k = 0;
-                for (int j = destRect.y; j < gridHeight; j++) {
-                    for (int i = destRect.x; i < gridWidth; i++) {
+                for (int j = destRect.y; j < destRect.y + height; j++) {
+                    for (int i = destRect.x; i < destRect.x + width; i++) {
                         // Horner's method, computing rkm = rangeDist/1000 once per pixel
-                        // instead of five times. Eliminates 4 FastMath.pow per pixel inside
-                        // this per-tile-pixel grid sweep.
-                        final double rkm = rangeDist[k] / 1000.0;
-                        angles[k] = (float) ((a0 + rkm * (a1 + rkm * (a2 + rkm
+                        final double rkm = rangeDist[j * fullGridWidth + i] / 1000.0;
+                        angles[k++] = (float) ((a0 + rkm * (a1 + rkm * (a2 + rkm
                                 * (a3 + rkm * (a4 + rkm * a5))))) * Constants.RTOD);
-                        k++;
                     }
                 }
 
@@ -713,7 +718,7 @@ public class AlosPalsarProductDirectory extends CEOSProductDirectory {
         final BinaryRecord sceneRec = leaderFile.getSceneRecord();
 
         if (tpg.getData() == null) {
-            rangeDist = new float[gridWidth * gridHeight];
+            final float[] rangeDist = new float[gridWidth * gridHeight];
             polyCoef[0] = sceneRec.getAttributeDouble("Image range to slant constant term");
             polyCoef[1] = sceneRec.getAttributeDouble("Image range to slant linear term");
             polyCoef[2] = sceneRec.getAttributeDouble("Image range to slant quadratic term");
@@ -735,6 +740,7 @@ public class AlosPalsarProductDirectory extends CEOSProductDirectory {
                 rangeTime[k] = (float) (rangeDist[k] / Constants.halfLightSpeed * Constants.oneBillion); // in ns
             }
             tpg.setDataElems(rangeTime);
+            this.rangeDist = rangeDist;
         }
     }
 
@@ -862,7 +868,7 @@ public class AlosPalsarProductDirectory extends CEOSProductDirectory {
 
     @Override
     public void close() throws IOException {
-        for (int i = 0; i < imageFiles.length; i++) {
+        for (int i = 0; imageFiles != null && i < imageFiles.length; i++) { // null: open failed before the images
             imageFiles[i].close();
             imageFiles[i] = null;
         }

@@ -1,0 +1,8 @@
+{
+  "description": "NISAR L2 GSLC fill handling (_FillValue NaN+NaNj). (8906,34372) and (8800,34372): NaN inside an allocated chunk next to valid data (first valid x 8907); (0,34372): NaN in a never-written chunk; (8907,34372): first valid pixel.",
+  "tolerance": 0, "relativeTolerance": 0,
+  "points": {"explicit": [[8906, 34372], [8800, 34372], [0, 34372], [8907, 34372]]},
+  "bands": {
+    "i_HH": {"source": "hdf5", "file": "NISAR/NISAR_L2_PR_GSLC_036_034_A_019_4005_DHDH_A_20261119T130824_20261119T130859_P05036_N_F_J_001.h5", "dataset": "/science/LSAR/GSLC/grids/frequencyA/HH", "component": "real"}
+  }
+}

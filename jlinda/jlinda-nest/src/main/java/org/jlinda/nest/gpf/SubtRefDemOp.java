@@ -22,19 +22,19 @@ import org.esa.snap.engine_utilities.gpf.InputProductValidator;
 import org.esa.snap.engine_utilities.gpf.OperatorUtils;
 import org.esa.snap.engine_utilities.gpf.ReaderUtils;
 import org.esa.snap.engine_utilities.gpf.StackUtils;
-import org.jblas.ComplexDoubleMatrix;
-import org.jblas.DoubleMatrix;
-import org.jblas.MatrixFunctions;
+import org.ejml.data.DMatrixRMaj;
 import org.jlinda.core.Constants;
 import org.jlinda.core.Orbit;
 import org.jlinda.core.SLCImage;
 import org.jlinda.core.Window;
+import org.jlinda.core.geom.DemReadException;
 import org.jlinda.core.geom.DemTile;
 import org.jlinda.core.geom.TopoPhase;
 import org.jlinda.core.utils.BandUtilsDoris;
 import org.jlinda.core.utils.CplxContainer;
 import org.jlinda.core.utils.ProductContainer;
 import org.jlinda.core.utils.TileUtilsDoris;
+import org.jlinda.core.utils.complex.DComplexMatrix;
 
 import java.awt.*;
 import java.io.File;
@@ -59,7 +59,7 @@ public final class SubtRefDemOp extends Operator {
     private Product targetProduct;
 
     @Parameter(interval = "(1, 10]",
-            description = "Degree of orbit interpolation polynomial",
+            description = "Has no effect. The orbit is interpolated between state vectors with a local 8-point Lagrange polynomial; the parameter is kept so that existing graphs still load.",
             defaultValue = "3",
             label = "Orbit Interpolation Degree")
     private int orbitDegree = 3;
@@ -581,9 +581,6 @@ public final class SubtRefDemOp extends Operator {
 
             DemTile demTile = TopoPhase.getDEMTile(
                     tileWindow, targetMap, dem, demNoDataValue, demSamplingLat, demSamplingLon, tileExtensionPercent);
-            if(demTile == null) {
-                return;
-            }
 
             Band topoPhaseBand, targetBand_I, targetBand_Q, elevBand, latBand, lonBand;
 
@@ -595,13 +592,20 @@ public final class SubtRefDemOp extends Operator {
 
                 Tile tileReal = getSourceTile(product.sourceSec.realBand, targetRectangle);
                 Tile tileImag = getSourceTile(product.sourceSec.imagBand, targetRectangle);
-                ComplexDoubleMatrix complexIfg = TileUtilsDoris.pullComplexDoubleMatrix(tileReal, tileImag);
+                DComplexMatrix complexIfg = TileUtilsDoris.pullComplexDoubleMatrix(tileReal, tileImag);
 
-                final ComplexDoubleMatrix cplxTopoPhase = new ComplexDoubleMatrix(
-                        MatrixFunctions.cos(new DoubleMatrix(topoPhase.demPhase)),
-                        MatrixFunctions.sin(new DoubleMatrix(topoPhase.demPhase)));
+                // conj(exp(i * demPhase)) = cos(demPhase) - i sin(demPhase)
+                final double[][] demPhase = topoPhase.demPhase;
+                final DComplexMatrix cplxTopoPhaseConj = new DComplexMatrix(demPhase.length, demPhase[0].length);
+                int k = 0;
+                for (double[] demRow : demPhase) {
+                    for (double phi : demRow) {
+                        cplxTopoPhaseConj.data[k++] = Math.cos(phi);
+                        cplxTopoPhaseConj.data[k++] = -Math.sin(phi);
+                    }
+                }
 
-                complexIfg.muli(cplxTopoPhase.conji());
+                complexIfg.muli(cplxTopoPhaseConj);
 
                 targetBand_I = targetProduct.getBand(product.getBandName(Unit.REAL));
                 Tile tileOutReal = targetTileMap.get(targetBand_I);
@@ -637,6 +641,7 @@ public final class SubtRefDemOp extends Operator {
             }
 
         } catch (Exception e) {
+            DemReadException.rethrow(e);
             throw new OperatorException(e);
         }
     }

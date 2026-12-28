@@ -15,7 +15,6 @@
  */
 package eu.esa.sar.commons;
 
-import org.apache.commons.math3.util.FastMath;
 import org.esa.snap.core.datamodel.*;
 import org.esa.snap.core.dataop.dem.ElevationModel;
 import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
@@ -78,7 +77,7 @@ public final class SARGeocoding {
             return firstLineUTC + lowerBound * lineTimeInterval;
         } else if (Math.abs(upperBoundFreq) < 1.0) {
             return firstLineUTC + upperBound * lineTimeInterval;
-        } else if (lowerBoundFreq * upperBoundFreq > 0.0) {
+        } else if (!(lowerBoundFreq * upperBoundFreq <= 0.0)) {    // or NaN, which the search would never leave
             return NonValidZeroDopplerTime;
         }
 
@@ -377,7 +376,7 @@ public final class SARGeocoding {
                 idx = i;
             }
 
-            final double[] srgrCoefficients = new double[srgrConvParams[idx].coefficients.length];
+            final double[] srgrCoefficients = srgrScratch(srgrConvParams[idx].coefficients.length);
             if (idx == srgrConvParams.length - 1) {
                 idx--;
             }
@@ -400,6 +399,20 @@ public final class SARGeocoding {
 
             return (slantRange - nearEdgeSlantRange) / rangeSpacing;
         }
+    }
+
+    // computeRangeIndex runs once per output pixel; a new coefficient array per call was the largest
+    // allocation site of GRD terrain correction. The polynomial degree is the array length, so the
+    // scratch array always has exactly the requested length.
+    private static final ThreadLocal<double[]> SRGR_SCRATCH = new ThreadLocal<>();
+
+    static double[] srgrScratch(final int length) {
+        double[] s = SRGR_SCRATCH.get();
+        if (s == null || s.length != length) {
+            s = new double[length];
+            SRGR_SCRATCH.set(s);
+        }
+        return s;
     }
 
     public static double computeSRGRRatio(
@@ -507,7 +520,7 @@ public final class SARGeocoding {
                 idx = i;
             }
 
-            final double[] srgrCoefficients = new double[srgrConvParams[idx].coefficients.length];
+            final double[] srgrCoefficients = srgrScratch(srgrConvParams[idx].coefficients.length);
             if (idx == srgrConvParams.length - 1) {
                 idx--;
             }
@@ -532,8 +545,15 @@ public final class SARGeocoding {
         }
     }
 
+    private static final double GROUND_RANGE_TOLERANCE = 1e-4; // metres
+    private static final int MAX_GROUND_RANGE_ITERATIONS = 50;
+
     /**
      * Compute ground range for given slant range.
+     * <p>
+     * Solves P(x) = slantRange for x in [origin, origin + width * spacing], P the SRGR polynomial, with Newton
+     * iterations safeguarded by a bracket: a step that leaves the bracket, or a non-positive derivative, is
+     * replaced by bisection. Returns -1 when slantRange lies outside [P(lower), P(upper)].
      *
      * @param sourceImageWidth    The source image width.
      * @param groundRangeSpacing  The ground range spacing.
@@ -542,40 +562,56 @@ public final class SARGeocoding {
      *                            Here it is assumed that the polynomial is given by
      *                            c0 + c1*x + c2*x^2 + ... + cn*x^n, where {c0, c1, ..., cn} are the SRGR coefficients.
      * @param ground_range_origin The ground range origin.
-     * @return The ground range in meters.
+     * @return The ground range in meters, or -1 if not found.
      */
     public static double computeGroundRange(final int sourceImageWidth, final double groundRangeSpacing,
                                             final double slantRange, final double[] srgrCoeff,
                                             final double ground_range_origin) {
 
-        // binary search is used in finding the ground range for given slant range
-        double lowerGroundRange = ground_range_origin;
-        final double lowerSlantRange = Maths.computePolynomialValue(lowerGroundRange, srgrCoeff);
+        final double lower = ground_range_origin;
+        final double upper = ground_range_origin + sourceImageWidth * groundRangeSpacing;
+        final double lowerSlantRange = Maths.computePolynomialValue(lower, srgrCoeff);
         if (slantRange < lowerSlantRange) {
             return -1.0;
         }
-
-        double upperGroundRange = ground_range_origin + sourceImageWidth * groundRangeSpacing;
-        final double upperSlantRange = Maths.computePolynomialValue(upperGroundRange, srgrCoeff);
-        if (slantRange > upperSlantRange) {
+        final double upperSlantRange = Maths.computePolynomialValue(upper, srgrCoeff);
+        if (slantRange > upperSlantRange || Double.isNaN(slantRange) || !(upper > lower)) {
             return -1.0;
         }
 
-        // start binary search
-        while (upperGroundRange - lowerGroundRange > 0.1) {
+        // initial guess: linear interpolation between the bracket ends
+        double lo = lower, hi = upper;
+        final double srSpan = upperSlantRange - lowerSlantRange;
+        double x = srSpan > 0.0 ? lower + (upper - lower) * ((slantRange - lowerSlantRange) / srSpan) : 0.5 * (lo + hi);
 
-            final double midGroundRange = (lowerGroundRange + upperGroundRange) / 2.0;
-            final double midSlantRange = Maths.computePolynomialValue(midGroundRange, srgrCoeff);
-            if (Math.abs(midSlantRange - slantRange) < 0.1) {
-                return midGroundRange;
-            } else if (midSlantRange < slantRange) {
-                lowerGroundRange = midGroundRange;
-            } else if (midSlantRange > slantRange) {
-                upperGroundRange = midGroundRange;
+        final int n = srgrCoeff.length - 1;
+        for (int iter = 0; iter < MAX_GROUND_RANGE_ITERATIONS; iter++) {
+            double p = srgrCoeff[n], dp = 0.0; // Horner value and derivative
+            for (int i = n - 1; i >= 0; i--) {
+                dp = dp * x + p;
+                p = p * x + srgrCoeff[i];
             }
-        }
+            final double f = p - slantRange;
+            if (f == 0.0) {
+                return x;
+            } else if (f < 0.0) {
+                lo = x;
+            } else if (f > 0.0) {
+                hi = x;
+            } else {
+                return -1.0; // NaN polynomial value
+            }
 
-        return -1.0;
+            double next = x - f / dp;
+            if (!(dp > 0.0) || !(next > lo && next < hi)) {
+                next = 0.5 * (lo + hi); // bisection step
+            }
+            if (Math.abs(next - x) < GROUND_RANGE_TOLERANCE || hi - lo < GROUND_RANGE_TOLERANCE) {
+                return next;
+            }
+            x = next;
+        }
+        return 0.5 * (lo + hi);
     }
 
     /**
@@ -665,7 +701,7 @@ public final class SARGeocoding {
 
         if (saveLocalIncidenceAngle) { // local incidence angle
             final double nsInnerProduct = Maths.innerProduct(n, s);
-            localIncidenceAngles[0] = FastMath.acos(nsInnerProduct) * Constants.RTOD;
+            localIncidenceAngles[0] = Math.acos(nsInnerProduct) * Constants.RTOD;
         }
 
         if (saveProjectedLocalIncidenceAngle || saveSigmaNought) { // projected local incidence angle
@@ -674,7 +710,7 @@ public final class SARGeocoding {
             final double mnInnerProduct = Maths.innerProduct(m, n);
             final PosVector n1 = new PosVector(n.x - m.x * mnInnerProduct, n.y - m.y * mnInnerProduct, n.z - m.z * mnInnerProduct);
             Maths.normalizeVector(n1);
-            localIncidenceAngles[1] = FastMath.acos(Maths.innerProduct(n1, s)) * Constants.RTOD;
+            localIncidenceAngles[1] = Math.acos(Maths.innerProduct(n1, s)) * Constants.RTOD;
         }
     }
 
@@ -804,7 +840,7 @@ public final class SARGeocoding {
 
         if (saveLocalIncidenceAngle) { // local incidence angle
             final double nsInnerProduct = Maths.innerProduct(n, s);
-            localIncidenceAngles[0] = FastMath.acos(nsInnerProduct) * Constants.RTOD;
+            localIncidenceAngles[0] = Math.acos(nsInnerProduct) * Constants.RTOD;
         }
 
         if (saveProjectedLocalIncidenceAngle || saveSigmaNought) { // projected local incidence angle
@@ -813,7 +849,7 @@ public final class SARGeocoding {
             final double mnInnerProduct = Maths.innerProduct(m, n);
             final PosVector n1 = new PosVector(n.x - m.x * mnInnerProduct, n.y - m.y * mnInnerProduct, n.z - m.z * mnInnerProduct);
             Maths.normalizeVector(n1);
-            localIncidenceAngles[1] = FastMath.acos(Maths.innerProduct(n1, s)) * Constants.RTOD;
+            localIncidenceAngles[1] = Math.acos(Maths.innerProduct(n1, s)) * Constants.RTOD;
         }
     }
 
@@ -843,7 +879,7 @@ public final class SARGeocoding {
         if (srgrFlag) {
             return rangeSpacing;
         } else {
-            return rangeSpacing / FastMath.sin(getIncidenceAngleAtCentreRangePixel(srcProduct));
+            return rangeSpacing / Math.sin(getIncidenceAngleAtCentreRangePixel(srcProduct));
         }
     }
 
@@ -862,7 +898,7 @@ public final class SARGeocoding {
         if (srgrFlag) {
             return Math.min(rangeSpacing, azimuthSpacing);
         } else {
-            return Math.min(rangeSpacing / FastMath.sin(getIncidenceAngleAtCentreRangePixel(srcProduct)), azimuthSpacing);
+            return Math.min(rangeSpacing / Math.sin(getIncidenceAngleAtCentreRangePixel(srcProduct)), azimuthSpacing);
         }
     }
 

@@ -1,6 +1,5 @@
 package org.jlinda.core.coregistration.estimation;
 
-import org.apache.commons.math3.util.FastMath;
 import org.jlinda.core.utils.PolyUtils;
 import java.util.List;
 
@@ -8,7 +7,7 @@ public class SystemOfEquations {
 
     /**
      * Construct design matrix for fitting of 2d polynomial to input data - Java array implementation.
-     * Approximately 10% slower then Jblas implementation
+     * Approximately 10% slower than the matrix (jblas, now EJML) implementation
      *
      * @param line   vector of coordinates of points in azimuth direction
      * @param pixel  vactor of coordinates of points in range direction
@@ -29,7 +28,7 @@ public class SystemOfEquations {
             int index = 0;
             for (int p = 0; p <= degree; p++) {
                 for (int q = 0; q <= p; q++) {
-                    A[i][index] = FastMath.pow(linei, p - q) * FastMath.pow(pixeli, q);
+                    A[i][index] = Math.pow(linei, p - q) * Math.pow(pixeli, q);
                     index++;
                 }
             }

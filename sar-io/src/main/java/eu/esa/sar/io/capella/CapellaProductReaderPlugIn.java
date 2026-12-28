@@ -55,13 +55,8 @@ public class CapellaProductReaderPlugIn implements SARProductReaderPlugIn {
         final Path path = ReaderUtils.getPathFromInput(input);
         if (path != null) {
             try {
-                String realName = path.toRealPath().getFileName().toString();
                 if (ZipUtils.isZip(path)) {
-                    for(String prefix : PRODUCT_PREFIX) {
-                        if (realName.startsWith(prefix)) {
-                            return DecodeQualification.INTENDED;
-                        }
-                    }
+                    return DecodeQualification.UNABLE; // the reader needs the unzipped folder: it never opened a zip
                 }
                 if (findMetadataFile(path) != null) {
                     return DecodeQualification.INTENDED;

@@ -1,0 +1,9 @@
+{
+  "description": "NISAR L1 RSLC 20261122 (left-looking, descending), frequencyA HH complex64 (NISAR RSLC Product Specification). Rows = zeroDopplerTime, columns = slantRange, both increasing: no flips regardless of look/pass direction. i = real, q = imag.",
+  "tolerance": 0, "relativeTolerance": 0,
+  "points": {"count": 24, "seed": 9, "avoidZero": "i_HH"},
+  "bands": {
+    "i_HH": {"source": "hdf5", "file": "NISAR/NISAR_L1_PR_RSLC_036_083_D_080_2005_SHSH_A_20261122T231741_20261122T231746_P05036_N_P_J_001.h5", "dataset": "/science/LSAR/RSLC/swaths/frequencyA/HH", "component": "real"},
+    "q_HH": {"source": "hdf5", "file": "NISAR/NISAR_L1_PR_RSLC_036_083_D_080_2005_SHSH_A_20261122T231741_20261122T231746_P05036_N_P_J_001.h5", "dataset": "/science/LSAR/RSLC/swaths/frequencyA/HH", "component": "imag"}
+  }
+}

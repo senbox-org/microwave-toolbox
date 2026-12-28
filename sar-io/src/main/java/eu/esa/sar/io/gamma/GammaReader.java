@@ -126,24 +126,30 @@ public class GammaReader extends SARReader {
         final String imageFormat = header.getDataType();
         if ("SCOMPLEX".equals(imageFormat)) {
             return ProductData.TYPE_INT16;
-        } else if ("FCOMPLEX".endsWith(imageFormat)) {
-            return ProductData.TYPE_FLOAT32;
         }
-        return ProductData.TYPE_FLOAT32;
+        return ProductData.TYPE_FLOAT32; // FCOMPLEX, FLOAT
     }
 
-    private File[] findImageFiles(final File parFile) {
+    private File[] findImageFiles(final File parFile) throws IOException {
         final File[] files = parFile.getParentFile().listFiles();
         final String baseName = FileUtils.getFilenameWithoutExtension(parFile);
         final List<File> fileList = new ArrayList<>();
         if (files != null) {
             for (File file : files) {
-                if (file.getName().startsWith(baseName) && !file.getName().equals(parFile.getName())) {
+                if (file.getName().equals(baseName) || (file.getName().startsWith(baseName) && isImageData(file))) {
                     fileList.add(file);
                 }
             }
         }
         return fileList.toArray(new File[0]);
+    }
+
+    /** Another file with the image's name in front is a band only at the image's size: not a quicklook (x.rslc.bmp). */
+    private boolean isImageData(final File file) throws IOException {
+        final long sampleSize = (long) ProductData.getElemSize(getDataType()) * (isComplex ? 2 : 1);
+        return file.isFile() && !file.getName().toLowerCase().endsWith(".par")
+                && file.length() == header.getHeaderOffset()
+                + sampleSize * header.getNumSamples() * header.getNumLines();
     }
 
     private File getImageFile(final File parFile) {
@@ -220,24 +226,21 @@ public class GammaReader extends SARReader {
                         inStream.seek(sourceY * lineSizeInBytes + xPos);
                         lineData.readFrom(0, xLength, inStream);
                     }
-                    for (int x = 0; x < sourceWidth; x++) {
+                    for (int x = 0; x < sourceWidth; x += sourceStepX) {
                         destBuffer.setElemDoubleAt(dstCnt++, lineData.getElemDoubleAt(x * numInterleaved + bandIndex));
                     }
                     pm.worked(1);
                 }
-            } catch (Exception e) {
-                e.printStackTrace();
             } finally {
                 pm.done();
             }
 
         } else {
             final int sourceMaxY = sourceOffsetY + sourceHeight - 1;
-            Product product = destBand.getProduct();
             final int elemSize = destBuffer.getElemSize();
 
+            // each band has a file (stream) of its own: no offset by the band's position in the product
             final int headerOffset = header.getHeaderOffset();
-            final int bandIndex = product.getBandIndex(destBand.getName());
 
             final long lineSizeInBytes = header.getNumSamples() * elemSize;
             ProductData lineData = ProductData.createInstance(destBuffer.getType(), sourceWidth);
@@ -254,13 +257,11 @@ public class GammaReader extends SARReader {
                         inStream.seek(lineStartPos + elemSize * sourceOffsetX);
                         lineData.readFrom(0, sourceWidth, inStream);
                     }
-                    for (int x = 0; x < sourceWidth; x++) {
-                        destBuffer.setElemDoubleAt(destPos++, lineData.getElemDoubleAt(x + bandIndex));
+                    for (int x = 0; x < sourceWidth; x += sourceStepX) {
+                        destBuffer.setElemDoubleAt(destPos++, lineData.getElemDoubleAt(x));
                     }
                     pm.worked(1);
                 }
-            } catch (Exception e) {
-
             } finally {
                 pm.done();
             }

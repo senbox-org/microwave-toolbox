@@ -1,10 +1,9 @@
 package org.jlinda.core.filtering;
 
-import org.jblas.ComplexDoubleMatrix;
-import org.jblas.DoubleMatrix;
-import org.jblas.FloatMatrix;
+import org.ejml.data.DMatrixRMaj;
 import org.jlinda.core.SLCImage;
 import org.jlinda.core.Window;
+import org.jlinda.core.utils.complex.DComplexMatrix;
 import org.junit.Assert;
 import org.junit.BeforeClass;
 import org.junit.Ignore;
@@ -13,6 +12,7 @@ import org.junit.Test;
 import java.io.File;
 
 import static org.jlinda.core.io.DataReader.readCplxFloatData;
+import static org.jlinda.core.utils.MatrixAssert.assertMatrixEquals;
 import static org.jlinda.core.io.DataReader.readFloatData;
 
 @Ignore
@@ -22,24 +22,24 @@ public class AzimuthFilterTest {
     // assume all flatbinaries are swapped
     private static final String testDirectory = "/d2/etna_test/azimuthFilterTest/";
 
-    private static FloatMatrix filterVector_HAMMING_EXPECTED;
-    private static FloatMatrix filterMatrix_HAMMING_EXPECTED;
-    private static FloatMatrix filterVector_RECT_EXPECTED;
-    private static FloatMatrix filterFull;
+    private static float[][] filterVector_HAMMING_EXPECTED;
+    private static float[][] filterMatrix_HAMMING_EXPECTED;
+    private static float[][] filterVector_RECT_EXPECTED;
+    private static float[][] filterFull;
 
     private static File masterResFile = new File(testDirectory + "master.res");
     private static SLCImage masterMetadata = new SLCImage();
-    private static ComplexDoubleMatrix masterCplxData;
-    private static ComplexDoubleMatrix filteredData_HAMM_EXPECTED;
-    private static ComplexDoubleMatrix filteredData_HAMM_VARIABLE_EXPECTED;
-    private static ComplexDoubleMatrix filteredData_RECT_EXPECTED;
+    private static DComplexMatrix masterCplxData;
+    private static DComplexMatrix filteredData_HAMM_EXPECTED;
+    private static DComplexMatrix filteredData_HAMM_VARIABLE_EXPECTED;
+    private static DComplexMatrix filteredData_RECT_EXPECTED;
 
 
     private static File slaveResFile =  new File(testDirectory + "slave.res");
     private static SLCImage slaveMetadata = new SLCImage();
 
-    private static ComplexDoubleMatrix slaveCplxData;
-    private static ComplexDoubleMatrix slaveCplxDataFiltered_EXPECTED;
+    private static DComplexMatrix slaveCplxData;
+    private static DComplexMatrix slaveCplxDataFiltered_EXPECTED;
 
     private static final double DELTA_04 = 1e-04;
 
@@ -85,7 +85,7 @@ public class AzimuthFilterTest {
     @Test
     public void testFilter_RECTANGULAR() throws Exception {
 
-        ComplexDoubleMatrix masterCplxDataTemp = masterCplxData.dup();
+        DComplexMatrix masterCplxDataTemp = masterCplxData.dup();
 
         final AzimuthFilter testAziFilter = new AzimuthFilter();
         testAziFilter.setMetadata(masterMetadata);
@@ -97,10 +97,10 @@ public class AzimuthFilterTest {
 
         testAziFilter.defineFilter();
 
-        DoubleMatrix filterVector_RECT_ACTUAL = testAziFilter.getFilterVector();
+        DMatrixRMaj filterVector_RECT_ACTUAL = testAziFilter.getFilterVector();
 
-        final float[] actual = filterVector_RECT_ACTUAL.toFloat().toArray();
-        final float[] expected = filterVector_RECT_EXPECTED.toArray();
+        final float[] actual = toFloat(filterVector_RECT_ACTUAL);
+        final float[] expected = flatten(filterVector_RECT_EXPECTED);
 
         Assert.assertArrayEquals(expected, actual, (float) DELTA_04);
 
@@ -109,7 +109,7 @@ public class AzimuthFilterTest {
     @Test
     public void testDataFilter_RECTANGULAR() throws Exception {
 
-        ComplexDoubleMatrix masterCplxDataTemp = masterCplxData.dup();
+        DComplexMatrix masterCplxDataTemp = masterCplxData.dup();
 
         final AzimuthFilter testAziFilter = new AzimuthFilter();
         testAziFilter.setMetadata(masterMetadata);
@@ -123,10 +123,10 @@ public class AzimuthFilterTest {
         testAziFilter.applyFilter();
 
         // get filtered data
-        ComplexDoubleMatrix filteredData_RECT_ACTUAL = testAziFilter.getData();
+        DComplexMatrix filteredData_RECT_ACTUAL = testAziFilter.getData();
 
         // assert
-        Assert.assertEquals(filteredData_RECT_EXPECTED, filteredData_RECT_ACTUAL);
+        assertMatrixEquals(filteredData_RECT_EXPECTED, filteredData_RECT_ACTUAL);
 //        Assert.assertEquals(testAziFilter.data, filteredData_RECT_ACTUAL);
 
     }
@@ -134,7 +134,7 @@ public class AzimuthFilterTest {
     @Test
     public void testFilter_HAMMING() throws Exception {
 
-        ComplexDoubleMatrix masterCplxDataTemp = masterCplxData.dup();
+        DComplexMatrix masterCplxDataTemp = masterCplxData.dup();
 
         AzimuthFilter testAziFilter = new AzimuthFilter();
         testAziFilter.setMetadata(masterMetadata);
@@ -146,10 +146,10 @@ public class AzimuthFilterTest {
 
         testAziFilter.defineFilter();
 
-        DoubleMatrix filterVector_HAMMING_ACTUAL = testAziFilter.getFilterVector();
+        DMatrixRMaj filterVector_HAMMING_ACTUAL = testAziFilter.getFilterVector();
 
-        final float[] actual = filterVector_HAMMING_ACTUAL.toFloat().toArray();
-        final float[] expected = filterVector_HAMMING_EXPECTED.toArray();
+        final float[] actual = toFloat(filterVector_HAMMING_ACTUAL);
+        final float[] expected = flatten(filterVector_HAMMING_EXPECTED);
 
         Assert.assertArrayEquals(expected, actual, (float) DELTA_04);
 
@@ -158,7 +158,7 @@ public class AzimuthFilterTest {
     @Test
     public void testDataFilter_HAMMING() throws Exception {
 
-        ComplexDoubleMatrix masterCplxDataTemp = masterCplxData.dup();
+        DComplexMatrix masterCplxDataTemp = masterCplxData.dup();
 
         AzimuthFilter testAziFilter = new AzimuthFilter();
         testAziFilter.setMetadata(masterMetadata);
@@ -172,18 +172,18 @@ public class AzimuthFilterTest {
         testAziFilter.applyFilter();
 
         // get filtered data
-        ComplexDoubleMatrix filteredData_HAMM_ACTUAL = testAziFilter.getData();
+        DComplexMatrix filteredData_HAMM_ACTUAL = testAziFilter.getData();
 
         // assert
-        Assert.assertEquals(filteredData_HAMM_EXPECTED, filteredData_HAMM_ACTUAL);
-        Assert.assertEquals(testAziFilter.data, filteredData_HAMM_ACTUAL);
+        assertMatrixEquals(filteredData_HAMM_EXPECTED, filteredData_HAMM_ACTUAL);
+        assertMatrixEquals(testAziFilter.data, filteredData_HAMM_ACTUAL);
 
     }
 
     @Test
     public void testFilter_HAMMING_VARIABLE() throws Exception {
 
-        ComplexDoubleMatrix masterCplxDataTemp = masterCplxData.dup();
+        DComplexMatrix masterCplxDataTemp = masterCplxData.dup();
 
         AzimuthFilter testAziFilter = new AzimuthFilter();
         testAziFilter.setMetadata(masterMetadata);
@@ -198,10 +198,10 @@ public class AzimuthFilterTest {
         testAziFilter.defineFilter();
 
         // get filtered data
-        DoubleMatrix filterMatrix_HAMMING_ACTUAL = testAziFilter.getFilter();
+        DMatrixRMaj filterMatrix_HAMMING_ACTUAL = testAziFilter.getFilter();
 
-        final float[] actual = filterMatrix_HAMMING_ACTUAL.toFloat().toArray();
-        final float[] expected = filterMatrix_HAMMING_EXPECTED.toArray();
+        final float[] actual = toFloat(filterMatrix_HAMMING_ACTUAL);
+        final float[] expected = flatten(filterMatrix_HAMMING_EXPECTED);
 
         Assert.assertArrayEquals(expected, actual, (float) DELTA_04);
 
@@ -224,12 +224,27 @@ public class AzimuthFilterTest {
         testAziFilter.applyFilter();
 
         // get filtered data
-        ComplexDoubleMatrix filterData_HAMMING_ACTUAL = testAziFilter.getData();
+        DComplexMatrix filterData_HAMMING_ACTUAL = testAziFilter.getData();
 
-        Assert.assertEquals(filteredData_HAMM_VARIABLE_EXPECTED, filterData_HAMMING_ACTUAL);
+        assertMatrixEquals(filteredData_HAMM_VARIABLE_EXPECTED, filterData_HAMMING_ACTUAL);
 
     }
 
 
+    private static float[] toFloat(DMatrixRMaj m) {
+        final float[] out = new float[m.getNumElements()];
+        for (int i = 0; i < out.length; i++) {
+            out[i] = (float) m.data[i];
+        }
+        return out;
+    }
 
+    private static float[] flatten(float[][] a) {
+        final int cols = a.length == 0 ? 0 : a[0].length;
+        final float[] out = new float[a.length * cols];
+        for (int r = 0; r < a.length; r++) {
+            System.arraycopy(a[r], 0, out, r * cols, cols);
+        }
+        return out;
+    }
 }

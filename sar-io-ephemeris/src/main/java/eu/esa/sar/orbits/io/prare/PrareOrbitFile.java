@@ -85,7 +85,8 @@ public class PrareOrbitFile extends BaseOrbitFile {
             getRemoteFiles(new File(orbitPath), remoteHTTPFolder, year);
             orbitFile = FindPrareOrbitFile(prareReader, localPath, startMJD);
 
-            if (orbitFile == null) {
+            // the FTP fallback needs OrbitFiles.prareFTP_ERS*_remotePath, which snap.auxdata.properties does not set
+            if (orbitFile == null && !remoteBaseFolder.isEmpty()) {
                 final String remotePath = remoteBaseFolder + '/' + folder;
                 getRemotePrareFiles(remotePath, localPath, getPrefix(year, month));
                 // find again in newly downloaded folder

@@ -1,19 +1,18 @@
 package org.jlinda.core.utils;
 
-import org.apache.commons.math3.util.FastMath;
-import org.jblas.DoubleMatrix;
+import org.ejml.data.DMatrixRMaj;
 
 public class WeightWindows {
 
     private static int n;
 
-    public static DoubleMatrix rect(final DoubleMatrix x) throws IllegalArgumentException {
-        if (!x.isVector()) {
+    public static DMatrixRMaj rect(final DMatrixRMaj x) throws IllegalArgumentException {
+        if (!DMatrixUtils.isVector(x)) {
             System.err.println("myrect: only lying vectors.");
             throw new IllegalArgumentException();
         }
 
-        return new DoubleMatrix(rect(x.toArray()));
+        return DMatrixUtils.column(rect(DMatrixUtils.toArray(x)));
     }
 
     public static double[] rect(final double[] x) {
@@ -35,7 +34,7 @@ public class WeightWindows {
     public static double[] hamming(final int n) {
         double[] window = new double[n];
         for (int i = 0; i < n; i++) {
-            window[i] = 0.54 - 0.46 * FastMath.cos(2 * Math.PI * ((double) i / (double) (n - 1)));
+            window[i] = 0.54 - 0.46 * Math.cos(2 * Math.PI * ((double) i / (double) (n - 1)));
         }
         return window;
     }
@@ -68,18 +67,18 @@ public class WeightWindows {
         double[] hamWin = new double[fr.length];
         for (int i = 0; i < fr.length; ++i) {
             if (Math.abs(fr[i]/br) < 0.5) {   // rect window
-                hamWin[i] = (alpha + (1 - alpha) * FastMath.cos((2 * Math.PI / fs) * fr[i]));
+                hamWin[i] = (alpha + (1 - alpha) * Math.cos((2 * Math.PI / fs) * fr[i]));
             }
         }
         return hamWin;
     }
 
-    public static DoubleMatrix hamming(final DoubleMatrix fr, final double br, final double fs, final double alpha) throws IllegalArgumentException {
-        if (!fr.isVector()) {
+    public static DMatrixRMaj hamming(final DMatrixRMaj fr, final double br, final double fs, final double alpha) throws IllegalArgumentException {
+        if (!DMatrixUtils.isVector(fr)) {
             System.err.println("myhamming: only lying vectors.");
             throw new IllegalArgumentException();
         }
-        return new DoubleMatrix(hamming(fr.toArray(), br, fs, alpha));
+        return DMatrixUtils.column(hamming(DMatrixUtils.toArray(fr), br, fs, alpha));
     }
 
     public static double[] inverseHamming(final double[] hamming) {
@@ -101,13 +100,13 @@ public class WeightWindows {
     }
 
 
-    public static DoubleMatrix inverseHamming(final DoubleMatrix fr, final double br, final double fs, final double alpha) throws IllegalArgumentException {
-        if (!fr.isVector()) {
+    public static DMatrixRMaj inverseHamming(final DMatrixRMaj fr, final double br, final double fs, final double alpha) throws IllegalArgumentException {
+        if (!DMatrixUtils.isVector(fr)) {
             System.err.println("myhamming: only lying vectors.");
             throw new IllegalArgumentException();
         }
-//        return new DoubleMatrix(inverseHamming(fr.toArray(), br, fs, alpha));
-        return new DoubleMatrix(inverseHamming(fr.data, br, fs, alpha));
+//        return DMatrixUtils.column(inverseHamming(DMatrixUtils.toArray(fr), br, fs, alpha));
+        return DMatrixUtils.column(inverseHamming(DMatrixUtils.toArray(fr), br, fs, alpha));
     }
 
 

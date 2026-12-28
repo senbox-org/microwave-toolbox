@@ -1,0 +1,39 @@
+{
+  "description": "RISAT-1 FRS-1 ground range, scene_RH/dat_01.001. Image file descriptor record 16252 B, then 6816 records of 12558 B = 12-byte record header + 180-byte prefix + 6183 pixels x UNSIGNED INTEGER*2 big-endian; 16252 + 6816 x 12558 = file size exactly. Bytes 180-191 of every record hold prefix fields (constant pattern), image data starts at byte 192.",
+  "source": "tools/golden-pixels/extract_pixels.py risat1_frs1_grd.json (numpy 2.2.6, tifffile 2026.5.15); band sizes (h, w) 6816x6183",
+  "tolerance": 0,
+  "relativeTolerance": 0,
+  "bands": {
+    "Amplitude_RCH": [
+      [4490, 623, 597.0],
+      [2833, 4903, 559.0],
+      [4962, 2364, 712.0],
+      [710, 4180, 707.0],
+      [2816, 3218, 635.0],
+      [3403, 152, 287.0],
+      [264, 849, 845.0],
+      [3643, 5342, 960.0],
+      [1841, 6578, 761.0],
+      [2863, 700, 420.0],
+      [4078, 2697, 526.0],
+      [4978, 4442, 625.0],
+      [3437, 5983, 663.0],
+      [1633, 3663, 738.0],
+      [1396, 1797, 398.0],
+      [3554, 6423, 988.0],
+      [3342, 5523, 769.0],
+      [5601, 4608, 1007.0],
+      [4288, 1608, 828.0],
+      [4453, 5520, 681.0],
+      [3460, 2444, 1070.0],
+      [2279, 4193, 837.0],
+      [6147, 1801, 813.0],
+      [3364, 6439, 673.0],
+      [0, 0, 642.0],
+      [6182, 0, 1299.0],
+      [0, 6815, 477.0],
+      [6182, 6815, 1310.0],
+      [6182, 3408, 851.0]
+    ]
+  }
+}

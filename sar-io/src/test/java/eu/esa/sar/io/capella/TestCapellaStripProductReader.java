@@ -22,14 +22,19 @@ import eu.esa.sar.commons.test.ProductValidator;
 import eu.esa.sar.commons.test.ReaderTest;
 import eu.esa.sar.commons.test.TestData;
 import org.esa.snap.core.datamodel.Band;
+import org.esa.snap.core.datamodel.MetadataElement;
 import org.esa.snap.core.datamodel.Product;
+import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import org.junit.Before;
 import org.junit.Test;
+import org.junit.After;
 
 import java.awt.*;
 import java.awt.image.Raster;
 import java.io.File;
+import java.io.IOException;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assume.assumeTrue;
 
 /**
@@ -56,10 +61,10 @@ public class TestCapellaStripProductReader extends ReaderTest {
     @Before
     public void setUp() {
         // If any of the file does not exist: the test will be ignored
-        assumeTrue(inputSMGEOMeta + " not found", inputSMGEOMeta.exists());
-        assumeTrue(inputSMGEOFolder + " not found", inputSMGEOFolder.exists());
-        assumeTrue(inputSMSLCMeta + " not found", inputSMSLCMeta.exists());
-        assumeTrue(inputSMSLCFolder + " not found", inputSMSLCFolder.exists());
+        assumeTrue(inputSMGEOMeta + " not found", TestData.checkAvailable(inputSMGEOMeta));
+        assumeTrue(inputSMGEOFolder + " not found", TestData.checkAvailable(inputSMGEOFolder));
+        assumeTrue(inputSMSLCMeta + " not found", TestData.checkAvailable(inputSMSLCMeta));
+        assumeTrue(inputSMSLCFolder + " not found", TestData.checkAvailable(inputSMSLCFolder));
 
         options.validateSRGR = false;
         options.validateDopplerCentroids = false;
@@ -135,12 +140,14 @@ public class TestCapellaStripProductReader extends ReaderTest {
     @STTM("SNAP-3628")
     public void testReadingSLCTif() throws Exception {
 
+        // I = real part of the CInt16 sample * scale_factor, decoded independently with tifffile.
+        // Until review blocker B1 (I/Q swapped) is fixed the reader returns the imaginary part.
         final float[] expected = new float[] {
-                -0.1321992f, -0.0081046745f, 0.07546648f, 0.14987005f, 0.027369885f,
-                -0.033880197f,  0.029495701f, -0.14641559f, -0.112933986f, 0.03481024f,
-                0.11080817f,  0.028831383f, -0.1646179f, -0.06962048f, 0.17431693f,
-                -0.0039859056f, -0.11532553f, -0.039593328f, 0.20633703f, 0.23503555f,
-                -0.06789326f, -0.13804519f, 0.020992436f, 0.26041248f, 0.15305877f
+                -0.0279013366f, 0.203281179f, 0.196372271f, 0.111073896f, 0.122633018f,
+                -0.152527317f, 0.222147793f, 0.293894082f, 0.330697268f, 0.277286142f,
+                -0.0510195866f, 0.175246969f, 0.198763818f, 0.143094003f, 0.0818439201f,
+                0.0580613539f, 0.0786551982f, 0.0910115018f, -0.0794523805f, -0.238091409f,
+                0.0156778935f, -0.130604833f, -0.0655017123f, -0.0738721117f, -0.161030576f
         };
 
         Product prod = testReader(inputSMSLCTif.toPath());
@@ -150,9 +157,50 @@ public class TestCapellaStripProductReader extends ReaderTest {
         int i = 0;
         for (int y = 0; y < 5; ++y) {
             for (int x = 0; x < 5; ++x) {
-                final float v = raster.getSampleFloat(x, y, 0);
-                assumeTrue(Math.abs(v - expected[i++]) <= 1e-8);
+                assertEquals("i_HH(" + x + "," + y + ")", expected[i++], raster.getSampleFloat(x, y, 0), 1e-7);
             }
         }
+    }
+
+    @Test
+    @STTM("SNAP-4380")
+    public void testGEOIsFlaggedTerrainCorrected() throws Exception {
+        // GEO is Capella's Geocoded Terrain Corrected product
+        final Product prod = testReader(inputSMGEOMeta.toPath());
+        assertEquals(1, AbstractMetadata.getAbstractedMetadata(prod).getAttributeInt(AbstractMetadata.is_terrain_corrected));
+    }
+
+    @Test
+    @STTM("SNAP-4380")
+    public void testGEOProductTypeAndDescriptionComeFromTheMetadata() throws Exception {
+        final Product prod = testReader(inputSMGEOMeta.toPath());
+        final MetadataElement absRoot = AbstractMetadata.getAbstractedMetadata(prod);
+        assertEquals("GEO", absRoot.getAttributeString(AbstractMetadata.PRODUCT_TYPE));
+        assertEquals("GEO", absRoot.getAttributeString(AbstractMetadata.SPH_DESCRIPTOR));
+        assertEquals("GEO", prod.getProductType());
+    }
+
+    @Test
+    @STTM("SNAP-4380")
+    public void testSLCProductTypeAndDescriptionAreUnchanged() throws Exception {
+        final Product prod = testReader(inputSMSLCMeta.toPath());
+        final MetadataElement absRoot = AbstractMetadata.getAbstractedMetadata(prod);
+        assertEquals("SLC", absRoot.getAttributeString(AbstractMetadata.PRODUCT_TYPE));
+        assertEquals("Single Look Complex", absRoot.getAttributeString(AbstractMetadata.SPH_DESCRIPTOR));
+        assertEquals("COMPLEX", absRoot.getAttributeString(AbstractMetadata.SAMPLE_TYPE));
+        assertEquals("SLC", prod.getProductType());
+    }
+
+    @Test
+    @STTM("SNAP-4380")
+    public void testSLCIsNotFlaggedTerrainCorrected() throws Exception {
+        final Product prod = testReader(inputSMSLCMeta.toPath());
+        assertEquals(0, AbstractMetadata.getAbstractedMetadata(prod).getAttributeInt(AbstractMetadata.is_terrain_corrected));
+    }
+
+    /** Disposes every product read with testReader, also when a test fails. */
+    @After
+    public void tearDown() throws IOException {
+        close();
     }
 }

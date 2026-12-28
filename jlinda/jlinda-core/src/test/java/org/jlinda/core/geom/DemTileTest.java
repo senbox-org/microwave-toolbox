@@ -77,7 +77,7 @@ public class
         final int nCols = 532;
 
         bufferFileName = testDataDir + "dem_full_input.r4.swap";
-        float[][] demBuffer = readFloatData(bufferFileName, nRows, nCols).toArray2();
+        float[][] demBuffer = readFloatData(bufferFileName, nRows, nCols);
 
         double[][] demBufferDouble = new double[nRows][nCols];
         // convert to double

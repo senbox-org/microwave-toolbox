@@ -45,7 +45,7 @@ public class BasicCeosProductReaderPlugIn extends CEOSProductReaderPlugIn {
         final String name = path.getFileName().toString().toUpperCase();
         if (isVolumeFile(name)) {
             final BasicCeosProductReader reader = new BasicCeosProductReader(this);
-            return reader.checkProductQualification(path);
+            return checkAndClose(reader, () -> reader.checkProductQualification(path));
         }
         return DecodeQualification.UNABLE;
     }

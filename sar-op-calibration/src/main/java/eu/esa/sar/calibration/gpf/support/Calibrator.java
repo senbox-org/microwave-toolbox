@@ -73,9 +73,30 @@ public interface Calibrator {
             final double satelliteHeight, final double sceneToEarthCentre, final double localIncidenceAngle,
             final String bandName, final String bandPolar, final Unit.UnitType bandUnit, int[] subSwathIndex);
 
+    /**
+     * As above, told also which source band the value comes from: {@code bandName} is the target band. A calibrated
+     * source band can hold beta0 or gamma0, which only its name says.
+     */
+    default double applyCalibration(
+            final double v, final double rangeIndex, final double azimuthIndex, final double slantRange,
+            final double satelliteHeight, final double sceneToEarthCentre, final double localIncidenceAngle,
+            final String bandName, final String bandPolar, final Unit.UnitType bandUnit, int[] subSwathIndex,
+            final String sourceBandName) {
+        return applyCalibration(v, rangeIndex, azimuthIndex, slantRange, satelliteHeight, sceneToEarthCentre,
+                localIncidenceAngle, bandName, bandPolar, bandUnit, subSwathIndex);
+    }
+
     void removeFactorsForCurrentTile(final Band targetBand, final Tile targetTile, final String srcBandName);
 
     Product createTargetProduct(final Product sourceProduct, final String[] sourceBandNames);
 
     String[] getSupportedMissions();
+
+    /**
+     * True when {@code applyCalibration} takes the bands of a calibrated product (abs_calibration_flag) for the sigma0,
+     * beta0 or gamma0 they are. Terrain correction refuses radiometric normalisation of such a product otherwise.
+     */
+    default boolean acceptsCalibratedInput() {
+        return false;
+    }
 }

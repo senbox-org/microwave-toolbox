@@ -16,9 +16,10 @@
 package org.csa.rstb.calibration;
 
 import com.bc.ceres.core.ProgressMonitor;
-import org.apache.commons.math3.util.FastMath;
 import eu.esa.sar.calibration.gpf.support.BaseCalibrator;
 import eu.esa.sar.calibration.gpf.support.Calibrator;
+import eu.esa.sar.calibration.gpf.support.OriginalRaster;
+import eu.esa.sar.calibration.gpf.support.RCMNoiseModel;
 import org.esa.snap.core.datamodel.*;
 import org.esa.snap.core.gpf.Operator;
 import org.esa.snap.core.gpf.OperatorException;
@@ -43,13 +44,13 @@ import java.util.StringTokenizer;
 public class RCMCalibrator extends BaseCalibrator implements Calibrator {
 
     private static final String[] SUPPORTED_MISSIONS = new String[] {"RCM"};
-    private static final String USE_INCIDENCE_ANGLE_FROM_DEM = "Use projected local incidence angle from DEM";
 
     private TiePointGrid incidenceAngle = null;
     private final Map<String, CalibrationLUT> gainsMap = new HashMap<>();
     private int subsetOffsetX = 0;
     private int subsetOffsetY = 0;
     private String productType = null;
+    private String mlcTransmit = "c";
 
     private boolean inputSigma0 = false;
     private boolean isSLC = false;
@@ -59,6 +60,11 @@ public class RCMCalibrator extends BaseCalibrator implements Calibrator {
      * requires that an operator has a default constructor.
      */
     public RCMCalibrator() {
+    }
+
+    @Override
+    public boolean acceptsCalibratedInput() {
+        return true;
     }
 
     @Override
@@ -103,9 +109,15 @@ public class RCMCalibrator extends BaseCalibrator implements Calibrator {
                     throw new OperatorException("Absolute radiometric calibration has already been applied to the product");
                 }
                 inputSigma0 = true;
+            } else {
+                OriginalRaster.checkRCM(absRoot, origMetadataRoot, "Calibration");
+                OriginalRaster.checkNotSubsampled(
+                        sourceProduct.getMetadataRoot().getElement(Product.HISTORY_ROOT_NAME), "Calibration");
             }
 
-            isSLC = sourceProduct.getProductType().toLowerCase().contains("slc");
+            // complex products (SLC, GRC, GCC): |DN|^2 / A^2; detected: (DN^2 + B) / A (RCM-SP-53-0419 7.5.1).
+            // Decided by product type so an SLC/GRC detected by RCM thermal noise removal keeps its convention.
+            isSLC = RCMNoiseModel.isComplexProductType(sourceProduct.getProductType());
 
             getSubsetOffset();
 
@@ -114,7 +126,7 @@ public class RCMCalibrator extends BaseCalibrator implements Calibrator {
             incidenceAngle = OperatorUtils.getIncidenceAngle(sourceProduct);
 
             if (mustUpdateMetadata) {
-                updateTargetProductMetadata();
+                updateTargetProductMetadata(!mustPerformRetroCalibration); // terrain correction asks for it
             }
 
         } catch (Exception e) {
@@ -202,9 +214,18 @@ public class RCMCalibrator extends BaseCalibrator implements Calibrator {
     /**
      * Update the metadata in the target product.
      */
-    private void updateTargetProductMetadata() {
+    private void updateTargetProductMetadata(final boolean calibrating) {
         final MetadataElement abs = AbstractMetadata.getAbstractedMetadata(targetProduct);
         abs.getAttribute(AbstractMetadata.abs_calibration_flag).getData().setElemBoolean(true);
+        if (calibrating && isMLC()) {
+            // C12_real and C12_imag are averaged and resampled each on its own, not squared as an i/q pair; intensity
+            // output has no such bands. (products read before the reader set it, too)
+            AbstractMetadata.setAttribute(abs, AbstractMetadata.polsarData, outputImageInComplex ? 1 : 0);
+        }
+    }
+
+    private boolean isMLC() {
+        return absRoot.getAttributeString(AbstractMetadata.PRODUCT_TYPE, "").contains("MLC");
     }
 
     @Override
@@ -212,6 +233,7 @@ public class RCMCalibrator extends BaseCalibrator implements Calibrator {
 
         final MetadataElement absRoot = AbstractMetadata.getAbstractedMetadata(sourceProduct);
         productType = absRoot.getAttributeString(AbstractMetadata.PRODUCT_TYPE);
+        mlcTransmit = getMLCTransmitPolarization(AbstractMetadata.getOriginalProductMetadata(sourceProduct));
 
         if (outputImageInComplex) {
             if (productType != null && productType.equals("MLC")) {
@@ -426,13 +448,35 @@ public class RCMCalibrator extends BaseCalibrator implements Calibrator {
     }
 
     private String getBandPolarizationMLC(final String srcBandName) {
+        // C2 is of [xH, xV], except [VV, VH]: SNAP puts VV first (PolBandUtils)
+        final boolean vertical = mlcTransmit.equals("v");
         if (srcBandName.contains("C11")) {
-            return "ch";
+            return vertical ? "vv" : mlcTransmit + 'h';
         } else if (srcBandName.contains("C22")) {
-            return "cv";
-        } else {
+            return vertical ? "vh" : mlcTransmit + 'v';
+        } else if (srcBandName.contains("C12")) {
             return "xc";
+        } else {
+            return getPolarization(srcBandName); // Sigma0_CH of a calibrated product
         }
+    }
+
+    /** An MLC product is compact-pol (CH, CV) or dual linear (HH, HV or VH, VV): its calibration tables tell. */
+    static String getMLCTransmitPolarization(final MetadataElement origMetadataRoot) {
+        final MetadataElement calibration = origMetadataRoot == null ? null : origMetadataRoot.getElement("calibration");
+        if (calibration != null) {
+            for (String name : calibration.getElementNames()) {
+                final String lower = name.toLowerCase();
+                if (lower.contains("lutsigma")) {
+                    if (lower.contains("_hh") || lower.contains("_hv")) {
+                        return "h";
+                    } else if (lower.contains("_vh") || lower.contains("_vv")) {
+                        return "v";
+                    }
+                }
+            }
+        }
+        return "c";
     }
 
 
@@ -468,24 +512,20 @@ public class RCMCalibrator extends BaseCalibrator implements Calibrator {
         ProductData srcData1 = null;
         ProductData srcData2 = null;
         Band sourceBand1 = null;
+        Band sourceBand2 = null;
 
         final String[] srcBandNames = targetBandNameToSourceBandName.get(targetBand.getName());
-        if (srcBandNames.length == 1) {
-            sourceBand1 = sourceProduct.getBand(srcBandNames[0]);
-            sourceRaster1 = calibrationOp.getSourceTile(sourceBand1, targetTileRectangle);
-            srcData1 = sourceRaster1.getDataBuffer();
-        } else {
-            sourceBand1 = sourceProduct.getBand(srcBandNames[0]);
-            final Band sourceBand2 = sourceProduct.getBand(srcBandNames[1]);
-            sourceRaster1 = calibrationOp.getSourceTile(sourceBand1, targetTileRectangle);
-            final Tile sourceRaster2 = calibrationOp.getSourceTile(sourceBand2, targetTileRectangle);
-            srcData1 = sourceRaster1.getDataBuffer();
-            srcData2 = sourceRaster2.getDataBuffer();
+        sourceBand1 = sourceProduct.getBand(srcBandNames[0]);
+        sourceRaster1 = calibrationOp.getSourceTile(sourceBand1, targetTileRectangle);
+        srcData1 = sourceRaster1.getDataBuffer();
+        if (srcBandNames.length > 1) {
+            sourceBand2 = sourceProduct.getBand(srcBandNames[1]);
+            srcData2 = calibrationOp.getSourceTile(sourceBand2, targetTileRectangle).getDataBuffer();
         }
 
-        final String pol = getBandPolarizationMLC(srcBandNames[0]);
-        final CalibrationLUT sigmaLUT = gainsMap.get(pol);
-        final double[] gains = sigmaLUT.getGains(x0 + subsetOffsetX, w);
+        final double[] gains = inputSigma0 ? null
+                : gainsMap.get(getBandPolarizationMLC(srcBandNames[0])).getGains(x0 + subsetOffsetX, w);
+        final CalibratedQuantity sourceQuantity = inputSigma0 ? getTargetQuantity(sourceBand1) : CalibratedQuantity.SIGMA0;
 
         final Unit.UnitType tgtBandUnit = Unit.getUnitType(targetBand);
         final Unit.UnitType srcBandUnit = Unit.getUnitType(sourceBand1);
@@ -505,11 +545,11 @@ public class RCMCalibrator extends BaseCalibrator implements Calibrator {
 
                 if (srcBandUnit == Unit.UnitType.INTENSITY) {
                     dn = srcData1.getElemDoubleAt(srcIdx);
-                    sigma = dn * dn / gains[x - x0];
-                    trgData.setElemDoubleAt(tgtIdx, sigma);
+                    sigma = inputSigma0 ? calibratedToSigma0(dn, sourceQuantity, x, y) : dn * dn / gains[x - x0];
                 } else if (srcBandUnit == Unit.UnitType.REAL) {
-                    i = srcData1.getElemDoubleAt(srcIdx);
-                    q = srcData2.getElemDoubleAt(srcIdx);
+                    // the buffers hold the stored numbers: the reader negates C12_imag of VV/VH by the band scaling
+                    i = sourceBand1.scale(srcData1.getElemDoubleAt(srcIdx));
+                    q = sourceBand2.scale(srcData2.getElemDoubleAt(srcIdx));
                     dn2 = i * i + q * q;
                     if (dn2 > 0.0) {
                         if (tgtBandUnit == Unit.UnitType.REAL) {
@@ -521,15 +561,18 @@ public class RCMCalibrator extends BaseCalibrator implements Calibrator {
                         phaseTerm = 0.0;
                     }
 
-                    sigma = dn2 / gains[x - x0];
+                    sigma = inputSigma0 ? Math.sqrt(dn2) : dn2 / gains[x - x0];
                     if (outputImageInComplex) {
                         sigma *= phaseTerm;
                     }
-                    trgData.setElemDoubleAt(tgtIdx, sigma);
-
                 } else {
                     throw new OperatorException("RCM Calibration: unhandled unit");
                 }
+
+                if (outputImageScaleInDb) { // convert calibration result to dB
+                    sigma = sigma < underFlowFloat ? -underFlowFloat : 10.0 * Math.log10(sigma);
+                }
+                trgData.setElemDoubleAt(tgtIdx, sigma);
             }
         }
     }
@@ -576,6 +619,7 @@ public class RCMCalibrator extends BaseCalibrator implements Calibrator {
         final TileIndex tgtIndex = new TileIndex(targetTile);
 
         double sigma = 0.0, dn, i, q, phaseTerm = 0.0;
+        final CalibratedQuantity sourceQuantity = inputSigma0 ? getTargetQuantity(sourceBand1) : CalibratedQuantity.SIGMA0;
         int srcIdx, tgtIdx;
 
         for (int y = y0; y < maxY; ++y) {
@@ -605,13 +649,13 @@ public class RCMCalibrator extends BaseCalibrator implements Calibrator {
                         phaseTerm = 0.0;
                     }
                 } else if (srcBandUnit == Unit.UnitType.INTENSITY_DB) {
-                    dn = FastMath.pow(10, dn / 10.0); // convert dB to linear scale
+                    dn = Math.pow(10, dn / 10.0); // convert dB to linear scale
                 } else {
                     throw new OperatorException("RCM Calibration: unhandled unit");
                 }
 
                 if (inputSigma0) {
-                    sigma = dn;
+                    sigma = calibratedToSigma0(dn, sourceQuantity, x, y);
                 } else {
                     if (isSLC) {
                         if (gains != null) {
@@ -645,11 +689,16 @@ public class RCMCalibrator extends BaseCalibrator implements Calibrator {
             final double v, final double rangeIndex, final double azimuthIndex, final double slantRange,
             final double satelliteHeight, final double sceneToEarthCentre, final double localIncidenceAngle,
             final String bandName, final String bandPolar, final Unit.UnitType bandUnit, int[] subSwathIndex) {
+        return applyCalibration(v, rangeIndex, azimuthIndex, slantRange, satelliteHeight, sceneToEarthCentre,
+                localIncidenceAngle, bandName, bandPolar, bandUnit, subSwathIndex, bandName);
+    }
 
-        final String pol = getPolarization(bandName);
-        final CalibrationLUT sigmaLUT = gainsMap.get(pol);
-        final int offset = sigmaLUT.offset;
-        final double[] gains = sigmaLUT.getGains((int)Math.round(rangeIndex), 1);
+    @Override
+    public double applyCalibration(
+            final double v, final double rangeIndex, final double azimuthIndex, final double slantRange,
+            final double satelliteHeight, final double sceneToEarthCentre, final double localIncidenceAngle,
+            final String bandName, final String bandPolar, final Unit.UnitType bandUnit, int[] subSwathIndex,
+            final String sourceBandName) {
 
         double sigma = 0.0;
         if (bandUnit == Unit.UnitType.AMPLITUDE) {
@@ -657,35 +706,34 @@ public class RCMCalibrator extends BaseCalibrator implements Calibrator {
         } else if (bandUnit == Unit.UnitType.INTENSITY || bandUnit == Unit.UnitType.REAL || bandUnit == Unit.UnitType.IMAGINARY) {
             sigma = v;
         } else if (bandUnit == Unit.UnitType.INTENSITY_DB) {
-            sigma = FastMath.pow(10, v / 10.0); // convert dB to linear scale
+            sigma = Math.pow(10, v / 10.0); // convert dB to linear scale
         } else {
             throw new OperatorException("Unknown band unit");
         }
 
-        if (isSLC) {
-            if (gains != null) {
-                sigma /= (gains[0] * gains[0]);
-            }
+        if (inputSigma0) { // a calibrated product was calibrated once more
+            sigma = calibratedToSigma0(sigma, getQuantity(sourceBandName), rangeIndex, azimuthIndex);
+        } else if (isMLC()) {
+            throw new OperatorException("RCM MLC: calibrate the product with the Calibration operator before terrain"
+                    + " correction with radiometric normalisation");
         } else {
-            sigma += offset;
-            if (gains != null) {
-                sigma /= gains[0];
-            }
+            final CalibrationLUT sigmaLUT = gainsMap.get(getPolarization(bandName));
+            final double gain = sigmaLUT.getGains((int) Math.round(rangeIndex) + subsetOffsetX, 1)[0];
+            sigma = isSLC ? sigma / (gain * gain) : (sigma + sigmaLUT.offset) / gain;
         }
 
-        if (incidenceAngleSelection.contains(USE_INCIDENCE_ANGLE_FROM_DEM)) {
-            return sigma * FastMath.sin(localIncidenceAngle * Constants.DTOR);
-        } else { // USE_INCIDENCE_ANGLE_FROM_ELLIPSOID
-            return sigma;
+        // sigma0 on the ellipsoid so far. Terrain correction derives its other bands from sigma0 on the projected
+        // local incidence angle, whatever angle is selected (CalibrationFactory)
+        final double ellipsoidAngle = incidenceAngle == null ? 0 : incidenceAngle.getPixelDouble(rangeIndex, azimuthIndex);
+        if (!(ellipsoidAngle > 0)) {
+            throw new OperatorException("RCM: an incidence angle tie-point grid is needed to normalise by the local"
+                    + " incidence angle, and the product has none");
         }
+        return sigma * Math.sin(localIncidenceAngle * Constants.DTOR) / Math.sin(ellipsoidAngle * Constants.DTOR);
     }
 
     public double applyRetroCalibration(int x, int y, double v, String bandPolar, final Unit.UnitType bandUnit, int[] subSwathIndex) {
-        if (incidenceAngleSelection.contains(USE_INCIDENCE_ANGLE_FROM_DEM)) {
-            return v / FastMath.sin(incidenceAngle.getPixelDouble(x, y) * Constants.DTOR);
-        } else { // USE_INCIDENCE_ANGLE_FROM_ELLIPSOID
-            return v;
-        }
+        return v; // applyCalibration does it all: divided here, an amplitude was squared afterwards
     }
 
     public void removeFactorsForCurrentTile(final Band targetBand, final Tile targetTile,

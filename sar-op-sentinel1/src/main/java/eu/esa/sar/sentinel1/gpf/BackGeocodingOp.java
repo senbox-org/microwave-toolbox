@@ -17,7 +17,6 @@ package eu.esa.sar.sentinel1.gpf;
 
 import com.bc.ceres.core.ProgressMonitor;
 import eu.esa.sar.sentinel1.gpf.etadcorrectors.ETADUtils;
-import org.apache.commons.math3.util.FastMath;
 import eu.esa.sar.insar.gpf.coregistration.CreateStackOp;
 import eu.esa.sar.insar.gpf.coregistration.DEMAssistedCoregistrationOp;
 import eu.esa.sar.commons.SARGeocoding;
@@ -39,7 +38,7 @@ import org.esa.snap.core.util.ProductUtils;
 import org.esa.snap.core.util.StringUtils;
 import org.esa.snap.core.util.SystemUtils;
 import org.esa.snap.dem.dataio.DEMFactory;
-import org.esa.snap.dem.dataio.EarthGravitationalModel96;
+import org.esa.snap.dem.dataio.GeoidModel;
 import org.esa.snap.dem.dataio.FileElevationModel;
 import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import org.esa.snap.engine_utilities.datamodel.PosVector;
@@ -48,7 +47,10 @@ import org.esa.snap.engine_utilities.datamodel.Unit;
 import org.esa.snap.engine_utilities.eo.Constants;
 import org.esa.snap.engine_utilities.eo.GeoUtils;
 import org.esa.snap.engine_utilities.gpf.*;
+import org.jlinda.core.delaunay.GridTriangleInterpolator;
 import org.jlinda.core.delaunay.TriangleInterpolator;
+import org.jlinda.core.geom.DemReadException;
+import org.jlinda.core.geom.DemReader;
 
 import java.awt.*;
 import java.io.File;
@@ -137,6 +139,24 @@ public final class BackGeocodingOp extends Operator {
     private static final String PRODUCT_SUFFIX = "_Stack";
 
     private boolean outputDEM = false;
+
+    /**
+     * System property selecting how the DEM-grid positions are interpolated onto the radar grid:
+     * "grid" (default) triangulates the DEM grid cells directly, "delaunay" builds a Delaunay triangulation of
+     * the projected DEM points (the original method).
+     */
+    static final String INTERPOLATION_PROPERTY = "sar.backgeocoding.interpolation";
+
+    private final boolean useDelaunay =
+            "delaunay".equalsIgnoreCase(System.getProperty(INTERPOLATION_PROPERTY, "grid").trim());
+
+    /** Test hook: receives the inputs of every DEM-to-radar-grid interpolation. */
+    interface TileGridListener {
+        void onTileGrid(double[][] referenceAz, double[][] referenceRg, TriangleInterpolator.ZData[] dataList,
+                        org.jlinda.core.Window tileWindow, double rgAzRatio);
+    }
+
+    static volatile TileGridListener tileGridListener = null;
 
     /**
      * Default constructor. The graph processing framework
@@ -248,6 +268,7 @@ public final class BackGeocodingOp extends Operator {
             }
 
         } catch (Throwable e) {
+            DemReadException.rethrow(e);
             OperatorUtils.catchOperatorException(getId(), e);
         }
     }
@@ -284,8 +305,14 @@ public final class BackGeocodingOp extends Operator {
 
         TPGManager.instance().removeAllTPGs(); // need this line, otherwise cached data from previous run is used
 
-        final ElevationModel dem = DEMFactory.createElevationModel("Copernicus 90m Global DEM",
-                ResamplingFactory.BILINEAR_INTERPOLATION_NAME);
+        final String demName = "Copernicus 90m Global DEM";
+        final ElevationModel dem;
+        try {
+            dem = DEMFactory.createElevationModel(demName, ResamplingFactory.BILINEAR_INTERPOLATION_NAME);
+        } catch (Exception e) {
+            DemReadException.rethrow(e);
+            throw new DemReadException("Unable to load elevation model '" + demName + "': " + e.getMessage(), e);
+        }
         final double demNoDataValue = dem.getDescriptor().getNoDataValue();
         final double demSamplingLat = (double)dem.getDescriptor().getTileWidthInDegrees() /
                 (double)dem.getDescriptor().getTileWidth();
@@ -615,8 +642,7 @@ public final class BackGeocodingOp extends Operator {
                 new TriangleInterpolator.ZData(lon, lonArray)
         };
 
-        TriangleInterpolator.gridDataLinear(referenceAz, referenceRg, dataList,
-                tileWindow, rgAzRatio, 1, 1, invalidIndex, 0);
+        interpolateToTile(referenceAz, referenceRg, dataList, tileWindow, rgAzRatio);
 
         final PixelPos[][] secondaryBurstPointPos = new PixelPos[refBurst.azimuthExtent][refBurst.rangeExtent];
         for(int yy = 0; yy < refBurst.azimuthExtent; ++yy) {
@@ -675,7 +701,8 @@ public final class BackGeocodingOp extends Operator {
 
         final PositionData posData = new PositionData();
         final PixelPos pix = new PixelPos();
-        final EarthGravitationalModel96 egm = EarthGravitationalModel96.instance();
+        final GeoidModel egm = DEMFactory.getGeoidModel(dem);   // EGM2008 for the Copernicus DEM
+        final double[][] egmWorkspace = new double[4][4];   // reused for every sea pixel
 
         boolean noValidSecondaryPixPos = true;
         for (int l = 0; l < numLines; ++l) {
@@ -686,9 +713,9 @@ public final class BackGeocodingOp extends Operator {
                 lat[l][p] = gp.lat;
                 lon[l][p] = gp.lon;
 
-                Double alt = dem.getElevation(gp);
+                Double alt = DemReader.getElevation(dem, gp);
                 if (alt.equals(demNoDataValue) && !maskOutAreaWithoutElevation) { // get corrected elevation for 0
-                    alt = (double)egm.getEGM(gp.lat, gp.lon);
+                    alt = (double)egm.getEGM(gp.lat, gp.lon, egmWorkspace);
                 }
 
                 if (!alt.equals(demNoDataValue)) {
@@ -1123,6 +1150,7 @@ public final class BackGeocodingOp extends Operator {
             }
 
         } catch (Throwable e) {
+            DemReadException.rethrow(e);
             OperatorUtils.catchOperatorException(getId(), e);
         } finally {
             pm.done();
@@ -1159,9 +1187,11 @@ public final class BackGeocodingOp extends Operator {
                         (double)dem.getDescriptor().getTileWidth();
                 demSamplingLon = demSamplingLat;
             }
-        } catch (Throwable t) {
+        } catch (Exception e) {
+            DemReadException.rethrow(e);
             // Do NOT flag the DEM as available — downstream callers dereference `dem` and would NPE silently.
-            throw new OperatorException("Unable to load elevation model '" + demName + "': " + t.getMessage(), t);
+            throw new DemReadException("Unable to load elevation model '" +
+                    (externalDEMFile != null ? externalDEMFile.getPath() : demName) + "': " + e.getMessage(), e);
         }
         isElevationModelAvailable = true;
     }
@@ -1180,7 +1210,7 @@ public final class BackGeocodingOp extends Operator {
                     final double lat = mSubSwath[subSwathIndex - 1].latitude[i][j];
                     final double lon = mSubSwath[subSwathIndex - 1].longitude[i][j];
                     demGeoPos.setLocation(lat, lon);
-                    final double alt = dem.getElevation(demGeoPos);
+                    final double alt = DemReader.getElevation(dem, demGeoPos);
                     if (Double.isNaN(alt) || alt == demNoDataValue) {
                         continue;
                     }
@@ -1238,6 +1268,7 @@ public final class BackGeocodingOp extends Operator {
             burstOffsetComputed = true;
 
         } catch (Throwable t) {
+            DemReadException.rethrow(t);
             // Previously swallowed via printStackTrace(); that left burstOffsetComputed=false and the next
             // invocation re-ran the same broken computation. Surface as an OperatorException instead.
             throw new OperatorException("computeBurstOffset failed: " + t.getMessage(), t);
@@ -1289,7 +1320,8 @@ public final class BackGeocodingOp extends Operator {
                                        final double[] extendedAmount)
             throws Exception {
 
-        final EarthGravitationalModel96 egm = EarthGravitationalModel96.instance();
+        final GeoidModel egm = DEMFactory.getGeoidModel(dem);   // EGM2008 for the Copernicus DEM
+        final double[][] egmWorkspace = new double[4][4];   // reused for every sea pixel
 
         final GeoPos geoPos = new GeoPos();
         final PositionData posData = new PositionData();
@@ -1307,9 +1339,9 @@ public final class BackGeocodingOp extends Operator {
                 final double lat = mSU.getLatitude(azTime, rgTime, subSwathIndex);
                 final double lon = mSU.getLongitude(azTime, rgTime, subSwathIndex);
                 geoPos.setLocation(lat, lon);
-                Double alt = dem.getElevation(geoPos);
+                Double alt = DemReader.getElevation(dem, geoPos);
                 if (alt.equals(demNoDataValue)) {
-                    alt = (double)egm.getEGM(lat, lon);
+                    alt = (double)egm.getEGM(lat, lon, egmWorkspace);
                 }
 
                 GeoUtils.geo2xyzWGS84(geoPos.getLat(), geoPos.getLon(), alt, posData.earthPoint);
@@ -1516,7 +1548,8 @@ public final class BackGeocodingOp extends Operator {
             final PositionData posData = new PositionData();
             final PixelPos pix = new PixelPos();
 
-            final EarthGravitationalModel96 egm = EarthGravitationalModel96.instance();
+            final GeoidModel egm = DEMFactory.getGeoidModel(dem);   // EGM2008 for the Copernicus DEM
+            final double[][] egmWorkspace = new double[4][4];   // reused for every sea pixel
 
             boolean noValidSecondaryPixPos = true;
             for (int l = 0; l < numLines; l++) {
@@ -1527,9 +1560,9 @@ public final class BackGeocodingOp extends Operator {
                     lat[l][p] = gp.lat;
                     lon[l][p] = gp.lon;
 
-                    Double alt = dem.getElevation(gp);
+                    Double alt = DemReader.getElevation(dem, gp);
                     if (alt.equals(demNoDataValue) && !maskOutAreaWithoutElevation) { // get corrected elevation for 0
-                        alt = (double)egm.getEGM(gp.lat, gp.lon);
+                        alt = (double)egm.getEGM(gp.lat, gp.lon, egmWorkspace);
                     }
 
                     if (!alt.equals(demNoDataValue)) {
@@ -1581,8 +1614,7 @@ public final class BackGeocodingOp extends Operator {
                     new TriangleInterpolator.ZData(lon, lonArray)
             };
 
-            TriangleInterpolator.gridDataLinear(referenceAz, referenceRg, dataList,
-                    tileWindow, rgAzRatio, 1, 1, invalidIndex, 0);
+            interpolateToTile(referenceAz, referenceRg, dataList, tileWindow, rgAzRatio);
 
             boolean allElementsAreNull = true;
             // Reuse one GeoPos for the entire w*h DEM sweep instead of allocating per pixel.
@@ -1594,7 +1626,7 @@ public final class BackGeocodingOp extends Operator {
                     } else {
                         if (maskOutAreaWithoutElevation || elevation != null) {
                             demGeoPos.setLocation(latArray[yy][xx], lonArray[yy][xx]);
-                            final double alt = dem.getElevation(demGeoPos);
+                            final double alt = DemReader.getElevation(dem, demGeoPos);
                             if(elevation != null) {
                                 elevation[yy][xx] = alt;
                             }
@@ -1615,10 +1647,32 @@ public final class BackGeocodingOp extends Operator {
             return !allElementsAreNull;
 
         } catch (Throwable e) {
+            DemReadException.rethrow(e);
             OperatorUtils.catchOperatorException("computeSecondaryPixPos", e);
         }
 
         return false;
+    }
+
+    /**
+     * Linearly interpolate the quantities in dataList, known at the DEM grid points whose reference image
+     * positions are referenceAz/referenceRg, onto the pixels of tileWindow.
+     */
+    private void interpolateToTile(final double[][] referenceAz, final double[][] referenceRg,
+                                   final TriangleInterpolator.ZData[] dataList,
+                                   final org.jlinda.core.Window tileWindow, final double rgAzRatio) throws Exception {
+
+        final TileGridListener listener = tileGridListener;
+        if (listener != null) {
+            listener.onTileGrid(referenceAz, referenceRg, dataList, tileWindow, rgAzRatio);
+        }
+        if (useDelaunay) {
+            TriangleInterpolator.gridDataLinear(referenceAz, referenceRg, dataList,
+                    tileWindow, rgAzRatio, 1, 1, invalidIndex, 0);
+        } else {
+            GridTriangleInterpolator.gridDataLinear(referenceAz, referenceRg, dataList,
+                    tileWindow, rgAzRatio, 1, 1, invalidIndex, 0);
+        }
     }
 
     /**
@@ -1823,8 +1877,8 @@ public final class BackGeocodingOp extends Operator {
                     final int xx = x - x0;
                     final double valueI = dataI.getElemDoubleAt(idx);
                     final double valueQ = dataQ.getElemDoubleAt(idx);
-                    final double cosPhase = FastMath.cos(derampDemodPhase[yy][xx]);
-                    final double sinPhase = FastMath.sin(derampDemodPhase[yy][xx]);
+                    final double cosPhase = Math.cos(derampDemodPhase[yy][xx]);
+                    final double sinPhase = Math.sin(derampDemodPhase[yy][xx]);
                     derampDemodI[yy][xx] = valueI*cosPhase - valueQ*sinPhase;
                     derampDemodQ[yy][xx] = valueI*sinPhase + valueQ*cosPhase;
                 }
@@ -1953,8 +2007,8 @@ public final class BackGeocodingOp extends Operator {
                             sourceRectangle.width, sourceRectangle.height, resamplingIndex);
 
                     final double samplePhase = selectedResampling.resample(resamplingRasterPhase, resamplingIndex);
-                    final double cosPhase = FastMath.cos(samplePhase);
-                    final double sinPhase = FastMath.sin(samplePhase);
+                    final double cosPhase = Math.cos(samplePhase);
+                    final double sinPhase = Math.sin(samplePhase);
                     double sampleI = selectedResampling.resample(resamplingRasterI, resamplingIndex);
                     double sampleQ = selectedResampling.resample(resamplingRasterQ, resamplingIndex);
 

@@ -13,7 +13,6 @@ import java.util.Map;
 public class CrossResamplingOpUI extends BaseOperatorUI {
 
     private final JComboBox targetGeometry = new JComboBox(new String[]{"ERS", "Envisat ASAR"});
-    private final JComboBox warpPolynomialOrder = new JComboBox(new String[] { "1","2","3" } );
     private final JComboBox interpolationMethod = new JComboBox(new String[] {
            LUT.CC4P, LUT.CC6P, LUT.TS6P, LUT.TS8P, LUT.TS16P} );
 
@@ -31,7 +30,6 @@ public class CrossResamplingOpUI extends BaseOperatorUI {
     public void initParameters() {
 
         targetGeometry.setSelectedItem(paramMap.get("targetGeometry"));
-        warpPolynomialOrder.setSelectedItem(paramMap.get("warpPolynomialOrder"));
         interpolationMethod.setSelectedItem(paramMap.get("interpolationMethod"));
     }
 
@@ -43,7 +41,6 @@ public class CrossResamplingOpUI extends BaseOperatorUI {
     @Override
     public void updateParameters() {
         paramMap.put("targetGeometry", targetGeometry.getSelectedItem());
-        paramMap.put("warpPolynomialOrder", Integer.parseInt((String) warpPolynomialOrder.getSelectedItem()));
         paramMap.put("interpolationMethod", interpolationMethod.getSelectedItem());
     }
 
@@ -55,8 +52,6 @@ public class CrossResamplingOpUI extends BaseOperatorUI {
 
         gbc.gridy++;
         DialogUtils.addComponent(contentPane, gbc, "Target geometry:", targetGeometry);
-        gbc.gridy++;
-        DialogUtils.addComponent(contentPane, gbc, "Warp Polynomial Order:", warpPolynomialOrder);
         gbc.gridy++;
         DialogUtils.addComponent(contentPane, gbc, "Interpolation Method:", interpolationMethod);
         gbc.gridy++;

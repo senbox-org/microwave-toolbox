@@ -16,7 +16,6 @@
 package eu.esa.sar.insar.gpf.utilities;
 
 import com.bc.ceres.core.ProgressMonitor;
-import org.apache.commons.math3.util.FastMath;
 import org.esa.snap.core.datamodel.Band;
 import org.esa.snap.core.datamodel.MetadataElement;
 import org.esa.snap.core.datamodel.Product;
@@ -139,33 +138,18 @@ public class DemodulateOp extends Operator {
 
         ProductUtils.copyProductNodes(sourceProduct, targetProduct);
 
-        // Define source bands
-        Band sourceBandI = null;
-        Band sourceBandQ = null;
-
-        // Reference
-        final String[] referenceBandNames = StackUtils.getReferenceBandNames(sourceProduct);
-        for (String bandName : referenceBandNames) {
-            if (bandName.contains("i_")) {
-                sourceBandI = sourceProduct.getBand(bandName);
-            } else {
-                sourceBandQ = sourceProduct.getBand(bandName);
-            }
+        // Reference - every i/q pair, one per polarisation
+        for (Band[] pair : ComplexBandPairs.of(sourceProduct, StackUtils.getReferenceBandNames(sourceProduct))) {
+            createTargetBands(pair[0], pair[1], excludeReference);
         }
-        createTargetBands(sourceBandI, sourceBandQ, excludeReference);
 
-        // Secondaries
+        // Secondaries - a dual-pol secondary carries one pair per polarisation, each under its own tag
         final String[] secondaryProductNames = StackUtils.getSecondaryProductNames(sourceProduct);
         for (String secondaryProductName : secondaryProductNames) {
             final String[] secBandNames = StackUtils.getSecondaryBandNames(sourceProduct, secondaryProductName);
-            for (String bandName : secBandNames) {
-                if (bandName.contains("i_")) {
-                    sourceBandI = sourceProduct.getBand(bandName);
-                } else {
-                    sourceBandQ = sourceProduct.getBand(bandName);
-                }
+            for (Band[] pair : ComplexBandPairs.of(sourceProduct, secBandNames)) {
+                createTargetBands(pair[0], pair[1], false);
             }
-            createTargetBands(sourceBandI, sourceBandQ, false);
         }
     }
 
@@ -205,16 +189,12 @@ public class DemodulateOp extends Operator {
 
     private void getProductMetadata() {
 
+        // The maps are keyed by source i band, so every pair createTargetBands demodulates needs an entry.
         // Reference
         if (!excludeReference) {
-            String[] referenceBandNames = StackUtils.getReferenceBandNames(sourceProduct);
-            for (String bandName : referenceBandNames) {
-                if (bandName.contains("i_")) {
-                    final Band sourceBandI = sourceProduct.getBand(bandName);
-                    final MetadataElement abs = AbstractMetadata.getAbstractedMetadata(sourceProduct);
-                    getBandMetadata(sourceBandI, abs);
-                    break;
-                }
+            final MetadataElement abs = AbstractMetadata.getAbstractedMetadata(sourceProduct);
+            for (Band[] pair : ComplexBandPairs.of(sourceProduct, StackUtils.getReferenceBandNames(sourceProduct))) {
+                getBandMetadata(pair[0], abs);
             }
         }
 
@@ -222,14 +202,10 @@ public class DemodulateOp extends Operator {
         final String[] secondaryProductNames = StackUtils.getSecondaryProductNames(sourceProduct);
         for (String secondaryProductName : secondaryProductNames) { // for each secondary
             final String[] secBandNames = StackUtils.getSecondaryBandNames(sourceProduct, secondaryProductName);
-            for (String bandName : secBandNames) {
-                if (bandName.contains("i_")) {
-                    final Band sourceBandI = sourceProduct.getBand(bandName);
-                    final MetadataElement abs = AbstractMetadata.getSecondaryMetadata(sourceProduct.getMetadataRoot())
-                            .getElement(secondaryProductName);
-                    getBandMetadata(sourceBandI, abs);
-                    break;
-                }
+            final MetadataElement abs = AbstractMetadata.getSecondaryMetadata(sourceProduct.getMetadataRoot())
+                    .getElement(secondaryProductName);
+            for (Band[] pair : ComplexBandPairs.of(sourceProduct, secBandNames)) {
+                getBandMetadata(pair[0], abs);
             }
         }
     }
@@ -413,7 +389,7 @@ public class DemodulateOp extends Operator {
             for (int x = x0; x < xMax; x++) {
                 final int pixel = Math.min(Math.max(0, x + offset[0]), dopplerCentroidArray.length - 1);
                 phase[y - y0][x - x0] = -Constants.TWO_PI * dopplerCentroidArray[pixel] * ta;
-                phase[y - y0][x - x0] += -Constants.PI * dopplerRateArray[pixel] * FastMath.pow(ta, 2);
+                phase[y - y0][x - x0] += -Constants.PI * dopplerRateArray[pixel] * Math.pow(ta, 2);
             }
         }
 
@@ -531,8 +507,8 @@ public class DemodulateOp extends Operator {
                 final double valueQ = sourceBufferQ.getElemDoubleAt(sourceIdx);
 
                 // Compute cos and sin of demodulation phase
-                final double cosPhase = FastMath.cos(demodPhase[yy][xx]);
-                final double sinPhase = FastMath.sin(demodPhase[yy][xx]);
+                final double cosPhase = Math.cos(demodPhase[yy][xx]);
+                final double sinPhase = Math.sin(demodPhase[yy][xx]);
 
                 // Calculate demodulated real and imaginary parts
                 final double demodI = valueI * cosPhase - valueQ * sinPhase;

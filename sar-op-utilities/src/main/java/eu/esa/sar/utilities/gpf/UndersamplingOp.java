@@ -16,7 +16,6 @@
 package eu.esa.sar.utilities.gpf;
 
 import com.bc.ceres.core.ProgressMonitor;
-import org.apache.commons.math3.util.FastMath;
 import org.esa.snap.core.dataio.ProductReader;
 import org.esa.snap.core.dataio.ProductSubsetBuilder;
 import org.esa.snap.core.dataio.ProductSubsetDef;
@@ -663,7 +662,7 @@ public class UndersamplingOp extends Operator {
                 if (bandUnitType == Unit.UnitType.INTENSITY_DB || bandUnitType == Unit.UnitType.AMPLITUDE_DB) {
 
                     final double dn = srcData1.getElemDoubleAt(index);
-                    filteredValue += FastMath.pow(10, dn / 10.0) * weight; // dB to linear
+                    filteredValue += Math.pow(10, dn / 10.0) * weight; // dB to linear
 
                 } else if (sourceRaster2 == null) {
 

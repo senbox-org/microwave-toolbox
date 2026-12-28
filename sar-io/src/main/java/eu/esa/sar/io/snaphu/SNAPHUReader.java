@@ -82,7 +82,8 @@ public class SNAPHUReader extends EnviProductReader {
         tgtBandI.setUnit("real");
         product.addBand(tgtBandI);
 
-        final Band tgtBandQ = new Band("q_band", ProductData.TYPE_FLOAT32, width, height);
+        // same type as i: a complex float64 file has float64 imaginary parts too
+        final Band tgtBandQ = new Band("q_band", bandType, width, height);
         tgtBandQ.setUnit("imaginary");
         product.addBand(tgtBandQ);
 
@@ -107,11 +108,11 @@ public class SNAPHUReader extends EnviProductReader {
         if (isComplex) {
 
             final int sourceMaxY = sourceOffsetY + sourceHeight - 1;
-            Product product = destBand.getProduct();
             final int elemSize = destBuffer.getElemSize();
 
             final int headerOffset = header.getHeaderOffset();
-            final int bandIndex = product.getBandIndex(destBand.getName());
+            // pixels are interleaved (real, imaginary)
+            final int bandIndex = "imaginary".equals(destBand.getUnit()) ? 1 : 0;
 
             // band interleaved by pixel
             int numBands = 2;
@@ -130,7 +131,7 @@ public class SNAPHUReader extends EnviProductReader {
                         inStream.seek(lineStartPos + elemSize * sourceOffsetX * numBands);
                         lineData.readFrom(0, sourceWidth * numBands, inStream);
                     }
-                    for (int x = 0; x < sourceWidth; x++) {
+                    for (int x = 0; x < sourceWidth; x += sourceStepX) {
                         destBuffer.setElemDoubleAt(destPos++, lineData.getElemDoubleAt(x * numBands + bandIndex));
                     }
                     pm.worked(1);

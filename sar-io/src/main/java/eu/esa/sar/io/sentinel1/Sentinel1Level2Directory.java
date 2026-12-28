@@ -172,7 +172,7 @@ public class Sentinel1Level2Directory extends XMLProductDirectory implements Sen
         return product;
     }
 
-    private void addWindVectors(final Product product) {
+    private void addWindVectors(final Product product) throws IOException {
         WindVectors windVectors = new WindVectors(OCNReader);
         windVectors.addWindDataToVectorNodes(product);
         //windVectors.addOSWDataToVectorNode(product);

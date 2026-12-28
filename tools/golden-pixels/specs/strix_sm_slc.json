@@ -1,0 +1,9 @@
+{
+  "description": "StriX-A Stripmap SLC CEOS 20211111, IMG-VV. Image file descriptor (720 B): 101351 records of 79872 B = 1056-byte prefix + 9852 pixels x COMPLEX*8 (I, Q float32 big-endian), no border, no suffix; 720 + 101351 x 79872 = file size exactly. No flips.",
+  "tolerance": 0, "relativeTolerance": 0,
+  "points": {"count": 24, "seed": 19, "avoidZero": "i_VV"},
+  "bands": {
+    "i_VV": {"source": "raw", "file": "Synspective/SLC/StrixA/STRIX-A_SM_SLC_CEOS_202111_044_2021-11-11T133724Z/IMG-VV-STRIXA111111222222-211111-SMLSLCD", "dtype": ">f4", "headerBytes": 720, "recordBytes": 79872, "prefixBytes": 1056, "samplesPerPixel": 2, "sample": 0, "width": 9852, "height": 101351},
+    "q_VV": {"source": "raw", "file": "Synspective/SLC/StrixA/STRIX-A_SM_SLC_CEOS_202111_044_2021-11-11T133724Z/IMG-VV-STRIXA111111222222-211111-SMLSLCD", "dtype": ">f4", "headerBytes": 720, "recordBytes": 79872, "prefixBytes": 1056, "samplesPerPixel": 2, "sample": 1, "width": 9852, "height": 101351}
+  }
+}

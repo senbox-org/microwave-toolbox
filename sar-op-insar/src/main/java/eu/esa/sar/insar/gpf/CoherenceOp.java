@@ -16,7 +16,6 @@
 package eu.esa.sar.insar.gpf;
 
 import com.bc.ceres.core.ProgressMonitor;
-import org.apache.commons.math3.util.FastMath;
 import eu.esa.sar.commons.Sentinel1Utils;
 import org.esa.snap.core.datamodel.*;
 import org.esa.snap.core.dataop.dem.ElevationModel;
@@ -41,17 +40,16 @@ import org.esa.snap.engine_utilities.gpf.InputProductValidator;
 import org.esa.snap.engine_utilities.gpf.OperatorUtils;
 import org.esa.snap.engine_utilities.gpf.StackUtils;
 import org.esa.snap.engine_utilities.gpf.TileIndex;
-import org.jblas.ComplexDouble;
-import org.jblas.ComplexDoubleMatrix;
-import org.jblas.DoubleMatrix;
-import org.jblas.MatrixFunctions;
+import org.ejml.data.DMatrixRMaj;
 import org.jlinda.core.GeoPoint;
 import org.jlinda.core.Orbit;
 import org.jlinda.core.Point;
 import org.jlinda.core.SLCImage;
+import org.jlinda.core.geom.DemReadException;
 import org.jlinda.core.geom.DemTile;
 import org.jlinda.core.geom.TopoPhase;
 import org.jlinda.core.utils.*;
+import org.jlinda.core.utils.complex.DComplexMatrix;
 
 import javax.media.jai.BorderExtender;
 import java.awt.*;
@@ -102,7 +100,7 @@ public class CoherenceOp extends Operator {
     private int srpNumberPoints = 501;
 
     @Parameter(valueSet = {"1", "2", "3", "4", "5"},
-            description = "Degree of orbit (polynomial) interpolator",
+            description = "Has no effect. The orbit is interpolated between state vectors with a local 8-point Lagrange polynomial; the parameter is kept so that existing graphs still load.",
             defaultValue = "3",
             label = "Orbit interpolation degree")
     private int orbitDegree = 3;
@@ -158,6 +156,7 @@ public class CoherenceOp extends Operator {
     // target
     private Map<String, ProductContainer> targetMap = new HashMap<>();
     private Map<Band, Band> detectedSecondaryMap = new HashMap<>();
+    private final Map<Band, Band> detectedReferenceMap = new HashMap<>();
 
     private boolean isComplex;
     private boolean isTOPSARBurstProduct = false;
@@ -170,7 +169,7 @@ public class CoherenceOp extends Operator {
     private MetadataElement refRoot = null;
     private MetadataElement secRoot = null;
     private org.jlinda.core.Point[] refSceneCentreXYZ = null;
-    private HashMap<String, DoubleMatrix> flatEarthPolyMap = new HashMap<>();
+    private HashMap<String, DMatrixRMaj> flatEarthPolyMap = new HashMap<>();
     private int sourceImageWidth;
     private int sourceImageHeight;
 
@@ -240,6 +239,7 @@ public class CoherenceOp extends Operator {
             }
 
         } catch (Throwable e) {
+            DemReadException.rethrow(e);
             OperatorUtils.catchOperatorException(getId(), e);
         }
     }
@@ -253,6 +253,7 @@ public class CoherenceOp extends Operator {
             }
             pm.worked(1);
         } catch (Throwable e) {
+            DemReadException.rethrow(e);
             OperatorUtils.catchOperatorException(getId(), e);
         } finally {
             pm.done();
@@ -471,41 +472,90 @@ public class CoherenceOp extends Operator {
                 }
             }
         } else {
-            final int numSrcBands = sourceProduct.getNumBands();
-            String[] bandNames = sourceProduct.getBandNames();
-            if (numSrcBands < 2) {
+            if (sourceProduct.getNumBands() < 2) {
                 throw new OperatorException("To create a coherence image, more than 2 bands are needed.");
             }
-            //referenceBand = sourceProduct.getBand(findBandName(bandNames, "ref"));
-            //addTargetBand(referenceBand.getName(), referenceBand.getDataType(), referenceBand.getUnit());
-
-            // add secondary and coherence bands
-            for (int i = 1; i <= numSrcBands; i++) {
-
-                final String secondaryBandName = findBandName(bandNames, "sec" + i);
-                if (secondaryBandName == null) {
-                    break;
-                }
-                final Band secondaryBand = sourceProduct.getBand(secondaryBandName);
-                //addTargetBand(secondaryBandName, secondaryBand.getDataType(), secondaryBand.getUnit());
-
-                final Band coherenceBand = targetProduct.addBand("Coherence_sec" + i, ProductData.TYPE_FLOAT32);
+            // add a coherence band per secondary band, against the reference band of the same quantity
+            for (DetectedPair pair : pairDetectedBands(sourceProduct)) {
+                final Band coherenceBand = targetProduct.addBand(pair.coherenceBandName, ProductData.TYPE_FLOAT32);
                 coherenceBand.setUnit("coherence");
-                detectedSecondaryMap.put(coherenceBand, secondaryBand);
+                detectedSecondaryMap.put(coherenceBand, pair.secondary);
+                detectedReferenceMap.put(coherenceBand, pair.reference);
             }
         }
     }
 
-    private static String findBandName(String[] bandNames, String namePattern) {
+    static final class DetectedPair {
+        final String coherenceBandName;
+        final Band reference;
+        final Band secondary;
 
-        String bandName = null;
-        for (String name : bandNames) {
-            if (name.contains(namePattern)) {
-                bandName = name;
-                break;
+        DetectedPair(final String coherenceBandName, final Band reference, final Band secondary) {
+            this.coherenceBandName = coherenceBandName;
+            this.reference = reference;
+            this.secondary = secondary;
+        }
+    }
+
+    /**
+     * Pairs every secondary band of a detected stack with the reference band of the same quantity and
+     * polarisation (equal name once the _ref/_secN date suffix is removed). CreateStack tags each
+     * detected band separately, so a dual-pol secondary is Amplitude_VV_sec1_D + Amplitude_VH_sec2_D.
+     * The old loop took the first band containing "sec" + i and correlated every one of them against
+     * the first "ref" band - VH secondary against VV reference - and stopped at the first missing i.
+     * <p>
+     * A secondary with no same-named reference band is paired with the only reference band when there
+     * is exactly one (single-band stacks whose names differ keep working), and rejected otherwise.
+     * Output names stay Coherence_secN; when stacks tag per product (BackGeocoding: Amplitude_VV_sec1,
+     * Amplitude_VH_sec1) the band name is added so the coherence bands do not collide.
+     */
+    static List<DetectedPair> pairDetectedBands(final Product product) {
+        final List<Band> refBands = new ArrayList<>();
+        final List<Band> secBands = new ArrayList<>();
+        for (Band band : product.getBands()) {
+            final String suffix = StackUtils.getBandSuffix(band.getName());
+            if (suffix.startsWith(StackUtils.REF) || suffix.startsWith(StackUtils.MST)) {
+                refBands.add(band);
+            } else if (suffix.startsWith(StackUtils.SEC) || suffix.startsWith(StackUtils.SLV)) {
+                secBands.add(band);
             }
         }
-        return bandName;
+
+        final Map<String, Integer> tagUse = new HashMap<>();
+        for (Band sec : secBands) {
+            tagUse.merge(secondaryTagNumber(sec.getName()), 1, Integer::sum);
+        }
+
+        final List<DetectedPair> pairs = new ArrayList<>();
+        for (Band sec : secBands) {
+            final String base = StackUtils.getBandNameWithoutDate(sec.getName());
+            Band ref = null;
+            for (Band candidate : refBands) {
+                if (StackUtils.getBandNameWithoutDate(candidate.getName()).equals(base)) {
+                    ref = candidate;
+                    break;
+                }
+            }
+            if (ref == null) {
+                if (refBands.size() != 1) {
+                    throw new OperatorException("No reference band matches secondary band " + sec.getName() +
+                            "; expected a reference band named " + base + StackUtils.REF + "_<date>");
+                }
+                ref = refBands.get(0);
+            }
+            final String n = secondaryTagNumber(sec.getName());
+            final String name = tagUse.get(n) > 1 ? "Coherence_" + base + "_sec" + n : "Coherence_sec" + n;
+            pairs.add(new DetectedPair(name, ref, sec));
+        }
+        return pairs;
+    }
+
+    /** The N of a band's _secN / legacy _slvN tag. */
+    private static String secondaryTagNumber(final String bandName) {
+        final String suffix = StackUtils.getBandSuffix(bandName); // _sec2_10May2008
+        final int end = suffix.indexOf('_', 1);
+        final String tag = end > 0 ? suffix.substring(1, end) : suffix.substring(1);
+        return tag.replaceAll("\\D", "");
     }
 
     private void getRefApproxSceneCentreXYZ() {
@@ -659,9 +709,7 @@ public class CoherenceOp extends Operator {
                     }
 
                 } else { // coherence bands
-                    String[] bandNames = sourceProduct.getBandNames();
-                    Band referenceBand = sourceProduct.getBand(findBandName(bandNames, "ref"));
-
+                    final Band referenceBand = detectedReferenceMap.get(targetBand);
                     final Band secondaryBand = detectedSecondaryMap.get(targetBand);
                     final float[] dataArray = new float[w * h];
                     final RealCoherenceData realData = new RealCoherenceData();
@@ -678,6 +726,7 @@ public class CoherenceOp extends Operator {
                 }
             }
         } catch (Throwable e) {
+            DemReadException.rethrow(e);
             OperatorUtils.catchOperatorException(getId(), e);
         }
     }
@@ -775,19 +824,18 @@ public class CoherenceOp extends Operator {
 
                 final Tile refTileReal = getSourceTile(product.sourceRef.realBand, extRect, border);
                 final Tile refTileImag = getSourceTile(product.sourceRef.imagBand, extRect, border);
-                final ComplexDoubleMatrix dataReference = TileUtilsDoris.pullComplexDoubleMatrix(refTileReal, refTileImag);
+                final DComplexMatrix dataReference = TileUtilsDoris.pullComplexDoubleMatrix(refTileReal, refTileImag);
 
                 final Tile secTileReal = getSourceTile(product.sourceSec.realBand, extRect, border);
                 final Tile secTileImag = getSourceTile(product.sourceSec.imagBand, extRect, border);
-                final ComplexDoubleMatrix dataSecondary = TileUtilsDoris.pullComplexDoubleMatrix(secTileReal, secTileImag);
+                final DComplexMatrix dataSecondary = TileUtilsDoris.pullComplexDoubleMatrix(secTileReal, secTileImag);
 
                 if (subtractFlatEarthPhase) {
-                    final DoubleMatrix flatEarthPhase = computeFlatEarthPhase(
+                    final DMatrixRMaj flatEarthPhase = computeFlatEarthPhase(
                             cohx0, cohx0 + cohw - 1, cohw, cohy0, cohy0 + cohh - 1, cohh,
                             0, sourceImageWidth - 1, 0, sourceImageHeight - 1, product.sourceSec.name);
 
-                    final ComplexDoubleMatrix complexReferencePhase = new ComplexDoubleMatrix(
-                            MatrixFunctions.cos(flatEarthPhase), MatrixFunctions.sin(flatEarthPhase));
+                    final DComplexMatrix complexReferencePhase = DComplexMatrix.expi(flatEarthPhase);
 
                     dataSecondary.muli(complexReferencePhase);
 
@@ -800,9 +848,7 @@ public class CoherenceOp extends Operator {
                     final TopoPhase topoPhase = TopoPhase.computeTopoPhase(
                             product, tileWindow, demTile, false);
 
-                    final ComplexDoubleMatrix ComplexTopoPhase = new ComplexDoubleMatrix(
-                            MatrixFunctions.cos(new DoubleMatrix(topoPhase.demPhase)),
-                            MatrixFunctions.sin(new DoubleMatrix(topoPhase.demPhase)));
+                    final DComplexMatrix ComplexTopoPhase = DComplexMatrix.expi(topoPhase.demPhase);
 
                     dataSecondary.muli(ComplexTopoPhase);
 
@@ -811,13 +857,9 @@ public class CoherenceOp extends Operator {
                     }
                 }
 
-                for (int i = 0; i < dataReference.length; i++) {
-                    double tmp = norm(dataReference.get(i));
-                    dataReference.put(i, dataReference.get(i).mul(dataSecondary.get(i).conj()));
-                    dataSecondary.put(i, new ComplexDouble(norm(dataSecondary.get(i)), tmp));
-                }
+                prepareCoherenceInputs(dataReference, dataSecondary);
 
-                DoubleMatrix cohMatrix;
+                DMatrixRMaj cohMatrix;
                 if (removeLocalPhaseRamp) {
                     cohMatrix = SarUtils.coherence_LPR(dataReference, dataSecondary, cohWinAz, cohWinRg);
                 } else {
@@ -828,31 +870,32 @@ public class CoherenceOp extends Operator {
             }
 
         } catch (Throwable e) {
+            DemReadException.rethrow(e);
             OperatorUtils.catchOperatorException(getId(), e);
         } finally {
             pm.done();
         }
     }
 
-    private DoubleMatrix computeFlatEarthPhase(final int xMin, final int xMax, final int xSize,
+    private DMatrixRMaj computeFlatEarthPhase(final int xMin, final int xMax, final int xSize,
                                                final int yMin, final int yMax, final int ySize,
                                                final int minPixel, final int maxPixel,
                                                final int minLine, final int maxLine,
                                                final String polynomialName) {
 
-        DoubleMatrix rangeAxisNormalized = DoubleMatrix.linspace(xMin, xMax, xSize);
+        DMatrixRMaj rangeAxisNormalized = DMatrixUtils.linspace(xMin, xMax, xSize);
         rangeAxisNormalized = InterferogramOp.normalizeDoubleMatrix(rangeAxisNormalized, minPixel, maxPixel);
 
-        DoubleMatrix azimuthAxisNormalized = DoubleMatrix.linspace(yMin, yMax, ySize);
+        DMatrixRMaj azimuthAxisNormalized = DMatrixUtils.linspace(yMin, yMax, ySize);
         azimuthAxisNormalized = InterferogramOp.normalizeDoubleMatrix(azimuthAxisNormalized, minLine, maxLine);
 
-        final DoubleMatrix polyCoeffs = flatEarthPolyMap.get(polynomialName);
+        final DMatrixRMaj polyCoeffs = flatEarthPolyMap.get(polynomialName);
         if (polyCoeffs == null) {
             throw new OperatorException("Flat earth polynomial not found for: " + polynomialName);
         }
 
         return PolyUtils.polyval(azimuthAxisNormalized, rangeAxisNormalized,
-                polyCoeffs, PolyUtils.degreeFromCoefficients(polyCoeffs.length));
+                polyCoeffs, PolyUtils.degreeFromCoefficients(polyCoeffs.getNumElements()));
     }
 
     private void saveTopoPhase(final int x0, final int xN, final int y0, final int yN, final double[][] topoPhase,
@@ -874,7 +917,7 @@ public class CoherenceOp extends Operator {
         }
     }
 
-    private void saveFlatEarthPhase(final int x0, final int xN, final int y0, final int yN, final DoubleMatrix refPhase,
+    private void saveFlatEarthPhase(final int x0, final int xN, final int y0, final int yN, final DMatrixRMaj refPhase,
                                     final ProductContainer product, final Map<Band, Tile> targetTileMap) {
 
         final Band flatEarthPhaseBand = targetProduct.getBand(product.getBandName(FLAT_EARTH_PHASE));
@@ -893,7 +936,7 @@ public class CoherenceOp extends Operator {
         }
     }
 
-    private void saveCoherence(final DoubleMatrix cohMatrix, final ProductContainer product,
+    private void saveCoherence(final DMatrixRMaj cohMatrix, final ProductContainer product,
                                final Map<Band, Tile> targetTileMap, final Rectangle targetRectangle) {
 
         final int x0 = targetRectangle.x;
@@ -965,6 +1008,7 @@ public class CoherenceOp extends Operator {
             }
 
         } catch (Throwable e) {
+            DemReadException.rethrow(e);
             OperatorUtils.catchOperatorException(getId(), e);
         } finally {
             pm.done();
@@ -1001,10 +1045,6 @@ public class CoherenceOp extends Operator {
                 demTile = TopoPhase.getDEMTile(tileWindow, refMeta, refOrbit, dem,
                         demNoDataValue, demSamplingLat, demSamplingLon, tileExtensionPercent);
 
-                if (demTile == null) {
-                    throw new OperatorException("The selected DEM has no overlap with the image or is invalid.");
-                }
-
                 if (demTile.getData().length < 3 || demTile.getData()[0].length < 3) {
                     throw new OperatorException("The resolution of the selected DEM is too low, " +
                             "please select DEM with higher resolution.");
@@ -1025,20 +1065,19 @@ public class CoherenceOp extends Operator {
 
                 final Tile refTileReal = getSourceTile(product.sourceRef.realBand, extRect, border);
                 final Tile refTileImag = getSourceTile(product.sourceRef.imagBand, extRect, border);
-                final ComplexDoubleMatrix dataReference = TileUtilsDoris.pullComplexDoubleMatrix(refTileReal, refTileImag);
+                final DComplexMatrix dataReference = TileUtilsDoris.pullComplexDoubleMatrix(refTileReal, refTileImag);
 
                 final Tile secTileReal = getSourceTile(product.sourceSec.realBand, extRect, border);
                 final Tile secTileImag = getSourceTile(product.sourceSec.imagBand, extRect, border);
-                final ComplexDoubleMatrix dataSecondary = TileUtilsDoris.pullComplexDoubleMatrix(secTileReal, secTileImag);
+                final DComplexMatrix dataSecondary = TileUtilsDoris.pullComplexDoubleMatrix(secTileReal, secTileImag);
 
                 final String polynomialName = product.sourceSec.name + '_' + (subSwathIndex - 1) + '_' + burstIndex;
                 if (subtractFlatEarthPhase) {
-                    final DoubleMatrix flatEarthPhase = computeFlatEarthPhase(
+                    final DMatrixRMaj flatEarthPhase = computeFlatEarthPhase(
                             cohx0, cohx0 + cohw - 1, cohw, cohy0 - firstLineIdx, cohy0 + cohh - 1 - firstLineIdx, cohh,
                             minPixel, maxPixel, minLine, maxLine, polynomialName);
 
-                    final ComplexDoubleMatrix complexReferencePhase = new ComplexDoubleMatrix(
-                            MatrixFunctions.cos(flatEarthPhase), MatrixFunctions.sin(flatEarthPhase));
+                    final DComplexMatrix complexReferencePhase = DComplexMatrix.expi(flatEarthPhase);
 
                     dataSecondary.muli(complexReferencePhase);
 
@@ -1051,9 +1090,7 @@ public class CoherenceOp extends Operator {
                     TopoPhase topoPhase = TopoPhase.computeTopoPhase(
                             refMeta, refOrbit, secMeta, secOrbit, tileWindow, demTile, false);
 
-                    final ComplexDoubleMatrix ComplexTopoPhase = new ComplexDoubleMatrix(
-                            MatrixFunctions.cos(new DoubleMatrix(topoPhase.demPhase)),
-                            MatrixFunctions.sin(new DoubleMatrix(topoPhase.demPhase)));
+                    final DComplexMatrix ComplexTopoPhase = DComplexMatrix.expi(topoPhase.demPhase);
 
                     dataSecondary.muli(ComplexTopoPhase);
 
@@ -1062,13 +1099,9 @@ public class CoherenceOp extends Operator {
                     }
                 }
 
-                for (int i = 0; i < dataReference.length; i++) {
-                    double tmp = norm(dataReference.get(i));
-                    dataReference.put(i, dataReference.get(i).mul(dataSecondary.get(i).conj()));
-                    dataSecondary.put(i, new ComplexDouble(norm(dataSecondary.get(i)), tmp));
-                }
+                prepareCoherenceInputs(dataReference, dataSecondary);
 
-                DoubleMatrix cohMatrix;
+                DMatrixRMaj cohMatrix;
                 if (removeLocalPhaseRamp) {
                     cohMatrix = SarUtils.coherence_LPR(dataReference, dataSecondary, cohWinAz, cohWinRg);
                 } else {
@@ -1079,6 +1112,7 @@ public class CoherenceOp extends Operator {
             }
 
         } catch (Throwable e) {
+            DemReadException.rethrow(e);
             OperatorUtils.catchOperatorException(getId(), e);
         }
     }
@@ -1134,8 +1168,23 @@ public class CoherenceOp extends Operator {
         return new GeoPoint(lat / (2*cols), lon / (2*cols));
     }
 
-    private static double norm(final ComplexDouble number) {
-        return number.real() * number.real() + number.imag() * number.imag();
+    /**
+     * Turns (reference, secondary) into the inputs of {@link SarUtils#coherence3}: reference becomes
+     * reference * conj(secondary), secondary becomes (|secondary|^2, |reference|^2).
+     */
+    private static void prepareCoherenceInputs(final DComplexMatrix reference, final DComplexMatrix secondary) {
+        final double[] r = reference.data;
+        final double[] s = secondary.data;
+        for (int k = 0; k < r.length; k += 2) {
+            final double ar = r[k], ai = r[k + 1];
+            final double br = s[k], bi = s[k + 1];
+            final double nbi = -bi;
+            final double referenceNorm = ar * ar + ai * ai;
+            r[k] = ar * br - ai * nbi;
+            r[k + 1] = ar * nbi + ai * br;
+            s[k] = br * br + bi * bi;
+            s[k + 1] = referenceNorm;
+        }
     }
 
     private static double norm(final double real, final double imag) {
@@ -1168,7 +1217,7 @@ public class CoherenceOp extends Operator {
                 final int x = sourceImageWidth / 2;
                 final int y = sourceImageHeight / 2;
                 final double incidenceAngleAtCentreRangePixel = incidenceAngle.getPixelDouble(x, y);
-                groundRangeSpacing /= FastMath.sin(incidenceAngleAtCentreRangePixel * Constants.DTOR);
+                groundRangeSpacing /= Math.sin(incidenceAngleAtCentreRangePixel * Constants.DTOR);
             }
         }
 

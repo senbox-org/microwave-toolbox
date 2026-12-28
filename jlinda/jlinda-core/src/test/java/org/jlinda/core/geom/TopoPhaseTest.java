@@ -4,6 +4,7 @@ import org.esa.snap.core.util.SystemUtils;
 import org.jlinda.core.Orbit;
 import org.jlinda.core.SLCImage;
 import org.jlinda.core.Window;
+import org.jlinda.core.utils.DMatrixUtils;
 import org.junit.Assert;
 import org.junit.BeforeClass;
 import org.junit.Ignore;
@@ -65,7 +66,7 @@ public class TopoPhaseTest {
         // load test data
         String bufferFileName;
         bufferFileName = testDataDir + "dem_full_input.r4.swap";
-        float[][] demBuffer = readFloatData(bufferFileName, nRows, nCols).toArray2();
+        float[][] demBuffer = readFloatData(bufferFileName, nRows, nCols);
 
         double[][] demBufferDouble = new double[nRows][nCols];
         // cast to double
@@ -120,16 +121,16 @@ public class TopoPhaseTest {
         String bufferFileName;
 
         bufferFileName = testDataDir + "dem_line_buffer.r8.swap";
-        DEMline_buffer = readDoubleData(bufferFileName, nRows, nCols).toArray2();
+        DEMline_buffer = DMatrixUtils.toArray2(readDoubleData(bufferFileName, nRows, nCols));
 
         bufferFileName = testDataDir + "dem_pixel_buffer.r8.swap";
-        DEMpixel_buffer = readDoubleData(bufferFileName, nRows, nCols).toArray2();
+        DEMpixel_buffer = DMatrixUtils.toArray2(readDoubleData(bufferFileName, nRows, nCols));
 
         bufferFileName = testDataDir + "dem_buffer.r8.swap";
-        input_buffer = readDoubleData(bufferFileName, nRows, nCols).toArray2();
+        input_buffer = DMatrixUtils.toArray2(readDoubleData(bufferFileName, nRows, nCols));
 
         bufferFileName = testDataDir + "output_buffer.r8.swap";
-        grd_EXPECTED = readDoubleData(bufferFileName, 128, 512).toArray2();
+        grd_EXPECTED = DMatrixUtils.toArray2(readDoubleData(bufferFileName, 128, 512));
 
         /* computation */
         long t0 = System.currentTimeMillis();
@@ -172,7 +173,7 @@ public class TopoPhaseTest {
         String bufferFileName;
 
         bufferFileName = testDataDir + "output_buffer.r8.swap";
-        grd_EXPECTED = readDoubleData(bufferFileName, 128, 512).toArray2();
+        grd_EXPECTED = DMatrixUtils.toArray2(readDoubleData(bufferFileName, 128, 512));
 
         /* computation */
         long t0 = System.currentTimeMillis();

@@ -31,6 +31,7 @@ import org.esa.snap.core.gpf.annotations.SourceProduct;
 import org.esa.snap.core.gpf.annotations.TargetProduct;
 import org.esa.snap.core.util.ProductUtils;
 import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
+import org.esa.snap.engine_utilities.datamodel.Unit;
 import org.esa.snap.engine_utilities.gpf.FilterWindow;
 import org.esa.snap.engine_utilities.gpf.InputProductValidator;
 import org.esa.snap.engine_utilities.gpf.OperatorUtils;
@@ -79,7 +80,7 @@ public class SpeckleFilterOp extends Operator {
 //            label = "Edge detection threshold")
 //    private double edgeThreshold = 5000.0;
 
-    @Parameter(defaultValue = "false", label = "Estimate Eqivalent Number of Looks")
+    @Parameter(defaultValue = "false", label = "Estimate Equivalent Number of Looks")
     private boolean estimateENL = true;
 
     @Parameter(description = "The number of looks", interval = "(0, *)", defaultValue = "1.0",
@@ -100,7 +101,8 @@ public class SpeckleFilterOp extends Operator {
     private String targetWindowSizeStr = FilterWindow.SIZE_3x3; // window size for point target determination in Lee sigma
 
     @Parameter(valueSet = {SIGMA_50_PERCENT, SIGMA_60_PERCENT, SIGMA_70_PERCENT, SIGMA_80_PERCENT, SIGMA_90_PERCENT},
-            defaultValue = SIGMA_90_PERCENT, label = "Point target window Size")
+            defaultValue = SIGMA_90_PERCENT, label = "Sigma",
+            description = "Sigma value (probability range) used by the Lee Sigma filter")
     private String sigmaStr = SIGMA_90_PERCENT; // sigma value in Lee sigma
 
     @Parameter(description = "The Adaptive Neighbourhood size", interval = "(1, 200]", defaultValue = "50",
@@ -229,9 +231,21 @@ public class SpeckleFilterOp extends Operator {
         } else {
             OperatorUtils.addSelectedBands(
                     sourceProduct, sourceBandNames, targetProduct, targetBandNameToSourceBandName, true, true);
+            checkNoMatrixElements();
         }
 
         updateTargetProductMetadata();
+    }
+
+    /** The real and imaginary part of a covariance matrix element are no i/q pair and have no intensity to filter. */
+    private void checkNoMatrixElements() {
+        for (String[] names : targetBandNameToSourceBandName.values()) {
+            final Unit.UnitType unit = Unit.getUnitType(sourceProduct.getBand(names[0]));
+            if (names.length == 1 && (unit == Unit.UnitType.REAL || unit == Unit.UnitType.IMAGINARY)) {
+                throw new OperatorException("Speckle Filter: " + names[0] + " is part of a polarimetric matrix. Use the"
+                        + " Polarimetric Speckle Filter, or select the intensity bands only");
+            }
+        }
     }
 
     /**

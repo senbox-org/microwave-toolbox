@@ -22,7 +22,6 @@ import eu.esa.sar.io.netcdf.NcVariableMap;
 import eu.esa.sar.io.netcdf.NetCDFReader;
 import eu.esa.sar.io.netcdf.NetCDFUtils;
 import eu.esa.sar.io.netcdf.NetcdfConstants;
-import org.apache.commons.math3.util.FastMath;
 import eu.esa.sar.commons.io.SARReader;
 import eu.esa.sar.io.binary.ArrayCopy;
 import org.esa.snap.core.dataio.IllegalFileFormatException;
@@ -88,6 +87,7 @@ public class K5HDF implements K5Format {
             throw new IllegalFileFormatException(inputFile.getName() +
                     " Could not be interpreted by the reader.");
         }
+        this.netcdfFile = netcdfFile; // owned from here: close() releases it when the checks below fail (was leaked)
 
         final Map<NcRasterDim, List<Variable>> variableListMap = NetCDFUtils.getVariableListMap(netcdfFile.getRootGroup());
         if (variableListMap.isEmpty()) {
@@ -98,7 +98,6 @@ public class K5HDF implements K5Format {
         removeQuickLooks(variableListMap);
 
         final Variable[] rasterVariables = getRasterVariables(variableListMap);
-        this.netcdfFile = netcdfFile;
         variableMap = new NcVariableMap(rasterVariables);
         yFlipped = false;
 
@@ -143,8 +142,10 @@ public class K5HDF implements K5Format {
     public void close() throws IOException {
         cacheSupport.dispose();
         if (netcdfFile != null) {
-            variableMap.clear();
-            variableMap = null;
+            if (variableMap != null) {
+                variableMap.clear();
+                variableMap = null;
+            }
             netcdfFile.close();
             netcdfFile = null;
         }
@@ -205,7 +206,7 @@ public class K5HDF implements K5Format {
         }
     }
 
-    private void addMetadataToProduct() {
+    private void addMetadataToProduct() throws IOException {
         try {
             final MetadataElement origMetadataRoot = AbstractMetadata.addOriginalProductMetadata(product.getMetadataRoot());
             NetCDFUtils.addAttributes(origMetadataRoot, NetcdfConstants.GLOBAL_ATTRIBUTES_NAME,
@@ -224,16 +225,49 @@ public class K5HDF implements K5Format {
                 }
             }
 
-            addAbstractedMetadataHeader(product, product.getMetadataRoot());
-            addSlantRangeToFirstPixel();
-            addFirstLastLineTimes(product);
-            addSRGRCoefficients(product);
         } catch (Exception e) {
-            SystemUtils.LOG.severe("Error reading metadata for " + product.getName() + ": " + e.getMessage());
+            SystemUtils.LOG.severe("Error reading original metadata for " + product.getName() + ": " + e.getMessage());
+        }
+        // outside the catch-all above: times, corners, slant range and polarisation come from the Aux.xml; without it
+        // the open failed later with a wrapped NPE (IO review)
+        if (AbstractMetadata.getOriginalProductMetadata(product).getElement("Auxiliary") == null) {
+            throw new IOException("KOMPSAT-5: no readable *_Aux.xml next to " + product.getFileLocation());
+        }
+        // one missing attribute used to drop every later step (times, SRGR, slant range, flags) under a single
+        // catch-all (review 3b). The header (with the orbit), slant range and line times are needed for any SAR
+        // processing and raise; SRGR coefficients exist for detected products only and are optional.
+        // radar frequency, PRF, range sampling rate and rescaling factor feed geometry and calibration: required (a
+        // missing one became NO_METADATA = 99999 with a warning, which the calibrator accepts)
+        required("abstracted metadata header", () -> addAbstractedMetadataHeader(product, product.getMetadataRoot()));
+        required("slant range to first pixel", this::addSlantRangeToFirstPixel);
+        required("first/last line times", () -> addFirstLastLineTimes(product));
+        guard("SRGR coefficients", () -> addSRGRCoefficients(product));
+    }
+
+    private void required(final String what, final MetadataStep step) throws IOException {
+        try {
+            step.run();
+        } catch (IOException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IOException("KOMPSAT-5 " + product.getName() + ": " + what + " not read: " + e, e);
         }
     }
 
-    private void addAbstractedMetadataHeader(Product product, MetadataElement root) {
+    private interface MetadataStep {
+        void run() throws Exception;
+    }
+
+    /** Runs one metadata step; a failure is logged with what was being read and the reader carries on. */
+    private void guard(final String what, final MetadataStep step) {
+        try {
+            step.run();
+        } catch (Exception e) {
+            SystemUtils.LOG.warning("KOMPSAT-5 " + product.getName() + ": " + what + " not read: " + e.getMessage());
+        }
+    }
+
+    private void addAbstractedMetadataHeader(Product product, MetadataElement root) throws IOException {
 
         final MetadataElement absRoot = AbstractMetadata.addAbstractedMetadataHeader(root);
 
@@ -241,123 +275,136 @@ public class K5HDF implements K5Format {
         final MetadataElement globalElem = origRoot.getElement(NetcdfConstants.GLOBAL_ATTRIBUTES_NAME);
 
         final MetadataElement aux = origRoot.getElement("Auxiliary");
-        final MetadataElement auxRoot = aux.getElement("Root");
+        final MetadataElement auxRoot = aux != null && aux.getElement("Root") != null
+                ? aux.getElement("Root") : new MetadataElement("Root"); // missing auxiliary XML: defaults
 
-        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.PRODUCT, globalElem.getAttributeString("Product_Filename"));
-        final String productType = globalElem.getAttributeString("Product_Type");
-        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.PRODUCT_TYPE, productType);
-        final String mode = globalElem.getAttributeString("Acquisition_Mode");
-        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.SPH_DESCRIPTOR, mode);
-        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.ACQUISITION_MODE, mode);
+        guard(AbstractMetadata.PRODUCT, () -> AbstractMetadata.setAttribute(absRoot, AbstractMetadata.PRODUCT, globalElem.getAttributeString("Product_Filename")));
+        // product type and sample format decide the band layout (complex or not) and the data type: no defaults
+        final String productType = requiredString(globalElem, "Product_Type");
+        guard(AbstractMetadata.PRODUCT_TYPE, () -> AbstractMetadata.setAttribute(absRoot, AbstractMetadata.PRODUCT_TYPE, productType));
+        final String mode = globalElem.getAttributeString("Acquisition_Mode", "");
+        guard(AbstractMetadata.SPH_DESCRIPTOR, () -> AbstractMetadata.setAttribute(absRoot, AbstractMetadata.SPH_DESCRIPTOR, mode));
+        guard(AbstractMetadata.ACQUISITION_MODE, () -> AbstractMetadata.setAttribute(absRoot, AbstractMetadata.ACQUISITION_MODE, mode));
 
-        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.MISSION, "Kompsat5");
-        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.PROC_TIME,
-                ReaderUtils.getTime(globalElem, "Product_Generation_UTC", standardDateFormat));
+        guard(AbstractMetadata.MISSION, () -> AbstractMetadata.setAttribute(absRoot, AbstractMetadata.MISSION, "Kompsat5"));
+        guard(AbstractMetadata.PROC_TIME, () -> AbstractMetadata.setAttribute(absRoot, AbstractMetadata.PROC_TIME,
+                ReaderUtils.getTime(globalElem, "Product_Generation_UTC", standardDateFormat)));
 
-        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.ProcessingSystemIdentifier,
-                globalElem.getAttributeString("Processing_Centre"));
+        guard(AbstractMetadata.ProcessingSystemIdentifier, () -> AbstractMetadata.setAttribute(absRoot, AbstractMetadata.ProcessingSystemIdentifier,
+                globalElem.getAttributeString("Processing_Centre")));
 
-        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.antenna_pointing,
-                globalElem.getAttributeString("Look_Side").toLowerCase());
+        guard(AbstractMetadata.antenna_pointing, () -> AbstractMetadata.setAttribute(absRoot, AbstractMetadata.antenna_pointing,
+                globalElem.getAttributeString("Look_Side").toLowerCase()));
 
-        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.ABS_ORBIT, globalElem.getAttributeInt("Orbit_Number"));
-        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.PASS, globalElem.getAttributeString("Orbit_Direction"));
-        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.SAMPLE_TYPE, getSampleType(productType));
+        guard(AbstractMetadata.ABS_ORBIT, () -> AbstractMetadata.setAttribute(absRoot, AbstractMetadata.ABS_ORBIT, globalElem.getAttributeInt("Orbit_Number")));
+        guard(AbstractMetadata.PASS, () -> AbstractMetadata.setAttribute(absRoot, AbstractMetadata.PASS, globalElem.getAttributeString("Orbit_Direction")));
+        guard(AbstractMetadata.SAMPLE_TYPE, () -> AbstractMetadata.setAttribute(absRoot, AbstractMetadata.SAMPLE_TYPE, getSampleType(productType)));
 
-        useFloatBands = globalElem.getAttributeString("Sample_Format").equals("FLOAT");
+        useFloatBands = "FLOAT".equals(requiredString(globalElem, "Sample_Format"));
 
-        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.num_output_lines,
-                product.getSceneRasterHeight());
-        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.num_samples_per_line,
-                product.getSceneRasterWidth());
-        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.TOT_SIZE, ReaderUtils.getTotalSize(product));
+        guard(AbstractMetadata.num_output_lines, () -> AbstractMetadata.setAttribute(absRoot, AbstractMetadata.num_output_lines,
+                product.getSceneRasterHeight()));
+        guard(AbstractMetadata.num_samples_per_line, () -> AbstractMetadata.setAttribute(absRoot, AbstractMetadata.num_samples_per_line,
+                product.getSceneRasterWidth()));
+        guard(AbstractMetadata.TOT_SIZE, () -> AbstractMetadata.setAttribute(absRoot, AbstractMetadata.TOT_SIZE, ReaderUtils.getTotalSize(product)));
 
-        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.radar_frequency,
-                globalElem.getAttributeDouble("Radar_Frequency") / Constants.oneMillion);
+        required(AbstractMetadata.radar_frequency, () -> AbstractMetadata.setAttribute(absRoot, AbstractMetadata.radar_frequency,
+                globalElem.getAttributeDouble("Radar_Frequency") / Constants.oneMillion));
 
-        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.algorithm,
-                globalElem.getAttributeString("Focusing_Algorithm_ID"));
-        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.geo_ref_system,
-                globalElem.getAttributeString("Ellipsoid_Designator"));
+        guard(AbstractMetadata.algorithm, () -> AbstractMetadata.setAttribute(absRoot, AbstractMetadata.algorithm,
+                globalElem.getAttributeString("Focusing_Algorithm_ID")));
+        guard(AbstractMetadata.geo_ref_system, () -> AbstractMetadata.setAttribute(absRoot, AbstractMetadata.geo_ref_system,
+                globalElem.getAttributeString("Ellipsoid_Designator")));
 
-        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.range_looks,
-                auxRoot.getAttributeDouble("RangeProcessingNumberofLooks", 1));
-        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.azimuth_looks,
-                auxRoot.getAttributeDouble("AzimuthProcessingNumberofLooks", 1));
+        guard(AbstractMetadata.range_looks, () -> AbstractMetadata.setAttribute(absRoot, AbstractMetadata.range_looks,
+                auxRoot.getAttributeDouble("RangeProcessingNumberofLooks", 1)));
+        guard(AbstractMetadata.azimuth_looks, () -> AbstractMetadata.setAttribute(absRoot, AbstractMetadata.azimuth_looks,
+                auxRoot.getAttributeDouble("AzimuthProcessingNumberofLooks", 1)));
 
-        if (productType.contains("GEC")) {
-            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.map_projection,
-                    globalElem.getAttributeString("Projection_ID"));
+        final String mapProjectionName = K5Format.getMapProjectionName(productType, globalElem.getAttributeString("Projection_ID", ""));
+        if (mapProjectionName != null) {
+            guard(AbstractMetadata.map_projection, () -> AbstractMetadata.setAttribute(absRoot, AbstractMetadata.map_projection, mapProjectionName));
+        }
+        if (K5Format.isTerrainCorrectedProductType(productType)) {
+            guard(AbstractMetadata.is_terrain_corrected, () -> AbstractMetadata.setAttribute(absRoot, AbstractMetadata.is_terrain_corrected, 1));
         }
 
         final String rngSpreadComp = globalElem.getAttributeString(
-                "Range_Spreading_Loss_Compensation_Geometry");
-        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.range_spread_comp_flag, rngSpreadComp.equals("NONE") ? 0 : 1);
+                "Range_Spreading_Loss_Compensation_Geometry", "NONE");
+        guard(AbstractMetadata.range_spread_comp_flag, () -> AbstractMetadata.setAttribute(absRoot, AbstractMetadata.range_spread_comp_flag, rngSpreadComp.equals("NONE") ? 0 : 1));
 
         final String incAngComp = globalElem.getAttributeString(
-                "Incidence_Angle_Compensation_Geometry");
-        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.inc_angle_comp_flag, incAngComp.equals("NONE") ? 0 : 1);
+                "Incidence_Angle_Compensation_Geometry", "NONE");
+        guard(AbstractMetadata.inc_angle_comp_flag, () -> AbstractMetadata.setAttribute(absRoot, AbstractMetadata.inc_angle_comp_flag, incAngComp.equals("NONE") ? 0 : 1));
 
         final String antElevComp = globalElem.getAttributeString(
-                "Range_Antenna_Pattern_Compensation_Geometry");
-        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.ant_elev_corr_flag, antElevComp.equals("NONE") ? 0 : 1);
+                "Range_Antenna_Pattern_Compensation_Geometry", "NONE");
+        guard(AbstractMetadata.ant_elev_corr_flag, () -> AbstractMetadata.setAttribute(absRoot, AbstractMetadata.ant_elev_corr_flag, antElevComp.equals("NONE") ? 0 : 1));
 
-        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.ref_inc_angle,
-                globalElem.getAttributeDouble("Reference_Incidence_Angle"));
-        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.ref_slant_range,
-                globalElem.getAttributeDouble("Reference_Slant_Range"));
-        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.ref_slant_range_exp,
-                globalElem.getAttributeDouble("Reference_Slant_Range_Exponent"));
-        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.rescaling_factor,
-                globalElem.getAttributeDouble("Rescaling_Factor"));
+        guard(AbstractMetadata.ref_inc_angle, () -> AbstractMetadata.setAttribute(absRoot, AbstractMetadata.ref_inc_angle,
+                globalElem.getAttributeDouble("Reference_Incidence_Angle")));
+        guard(AbstractMetadata.ref_slant_range, () -> AbstractMetadata.setAttribute(absRoot, AbstractMetadata.ref_slant_range,
+                globalElem.getAttributeDouble("Reference_Slant_Range")));
+        guard(AbstractMetadata.ref_slant_range_exp, () -> AbstractMetadata.setAttribute(absRoot, AbstractMetadata.ref_slant_range_exp,
+                globalElem.getAttributeDouble("Reference_Slant_Range_Exponent")));
+        required(AbstractMetadata.rescaling_factor, () -> AbstractMetadata.setAttribute(absRoot, AbstractMetadata.rescaling_factor,
+                globalElem.getAttributeDouble("Rescaling_Factor")));
 
-        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.srgr_flag, isComplex ? 0 : 1);
+        guard(AbstractMetadata.srgr_flag, () -> AbstractMetadata.setAttribute(absRoot, AbstractMetadata.srgr_flag, isComplex ? 0 : 1));
 
         final MetadataElement s01Elem = globalElem.getElement("S01");
         if (s01Elem != null) {
-            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.pulse_repetition_frequency,
-                    s01Elem.getAttributeDouble("PRF"));
-            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.range_sampling_rate,
-                    s01Elem.getAttributeDouble("Sampling_Rate") / Constants.oneMillion);
-            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.mds1_tx_rx_polar,
-                    s01Elem.getAttributeString("Polarisation"));
+            required(AbstractMetadata.pulse_repetition_frequency, () -> AbstractMetadata.setAttribute(absRoot, AbstractMetadata.pulse_repetition_frequency,
+                    s01Elem.getAttributeDouble("PRF")));
+            required(AbstractMetadata.range_sampling_rate, () -> AbstractMetadata.setAttribute(absRoot, AbstractMetadata.range_sampling_rate,
+                    s01Elem.getAttributeDouble("Sampling_Rate") / Constants.oneMillion));
+            guard(AbstractMetadata.mds1_tx_rx_polar, () -> AbstractMetadata.setAttribute(absRoot, AbstractMetadata.mds1_tx_rx_polar,
+                    s01Elem.getAttributeString("Polarisation")));
 
             // add Range and Azimuth bandwidth
-            final double rangeBW = s01Elem.getAttributeDouble("Range_Focusing_Bandwidth"); // Hz
-            final double azimuthBW = s01Elem.getAttributeDouble("Azimuth_Focusing_Bandwidth"); // Hz
+            final double rangeBW = s01Elem.getAttributeDouble("Range_Focusing_Bandwidth", AbstractMetadata.NO_METADATA); // Hz
+            final double azimuthBW = s01Elem.getAttributeDouble("Azimuth_Focusing_Bandwidth", AbstractMetadata.NO_METADATA); // Hz
 
-            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.range_bandwidth, rangeBW / Constants.oneMillion);
-            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.azimuth_bandwidth, azimuthBW);
+            guard(AbstractMetadata.range_bandwidth, () -> AbstractMetadata.setAttribute(absRoot, AbstractMetadata.range_bandwidth, rangeBW == AbstractMetadata.NO_METADATA ? AbstractMetadata.NO_METADATA : rangeBW / Constants.oneMillion));
+            guard(AbstractMetadata.azimuth_bandwidth, () -> AbstractMetadata.setAttribute(absRoot, AbstractMetadata.azimuth_bandwidth, azimuthBW));
 
             // Calibration constant read from Global_Metadata during calibration initialization
         } else {
             final String prefix = "S01_";
-            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.pulse_repetition_frequency,
-                    globalElem.getAttributeDouble(prefix + "PRF"));
-            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.range_sampling_rate,
-                    globalElem.getAttributeDouble(prefix + "Sampling_Rate") / Constants.oneMillion);
-            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.mds1_tx_rx_polar,
-                    globalElem.getAttributeString(prefix + "Polarisation"));
+            required(AbstractMetadata.pulse_repetition_frequency, () -> AbstractMetadata.setAttribute(absRoot, AbstractMetadata.pulse_repetition_frequency,
+                    globalElem.getAttributeDouble(prefix + "PRF")));
+            required(AbstractMetadata.range_sampling_rate, () -> AbstractMetadata.setAttribute(absRoot, AbstractMetadata.range_sampling_rate,
+                    globalElem.getAttributeDouble(prefix + "Sampling_Rate") / Constants.oneMillion));
+            guard(AbstractMetadata.mds1_tx_rx_polar, () -> AbstractMetadata.setAttribute(absRoot, AbstractMetadata.mds1_tx_rx_polar,
+                    globalElem.getAttributeString(prefix + "Polarisation")));
 
             // add Range and Azimuth bandwidth
-            final double rangeBW = globalElem.getAttributeDouble(prefix + "Range_Focusing_Bandwidth"); // Hz
-            final double azimuthBW = globalElem.getAttributeDouble(prefix + "Azimuth_Focusing_Bandwidth"); // Hz
+            final double rangeBW = globalElem.getAttributeDouble(prefix + "Range_Focusing_Bandwidth", AbstractMetadata.NO_METADATA); // Hz
+            final double azimuthBW = globalElem.getAttributeDouble(prefix + "Azimuth_Focusing_Bandwidth", AbstractMetadata.NO_METADATA); // Hz
 
-            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.range_bandwidth, rangeBW / Constants.oneMillion);
-            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.azimuth_bandwidth, azimuthBW);
+            guard(AbstractMetadata.range_bandwidth, () -> AbstractMetadata.setAttribute(absRoot, AbstractMetadata.range_bandwidth, rangeBW == AbstractMetadata.NO_METADATA ? AbstractMetadata.NO_METADATA : rangeBW / Constants.oneMillion));
+            guard(AbstractMetadata.azimuth_bandwidth, () -> AbstractMetadata.setAttribute(absRoot, AbstractMetadata.azimuth_bandwidth, azimuthBW));
         }
 
         final MetadataElement s02Elem = globalElem.getElement("S02");
         if (s02Elem != null) {
-            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.mds2_tx_rx_polar,
-                    s02Elem.getAttributeString("Polarisation"));
+            guard(AbstractMetadata.mds2_tx_rx_polar, () -> AbstractMetadata.setAttribute(absRoot, AbstractMetadata.mds2_tx_rx_polar,
+                    s02Elem.getAttributeString("Polarisation")));
         } else if (globalElem.containsAttribute("S02_Polarisation")) {
-            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.mds2_tx_rx_polar,
-                    globalElem.getAttributeString("S02_Polarisation"));
+            guard(AbstractMetadata.mds2_tx_rx_polar, () -> AbstractMetadata.setAttribute(absRoot, AbstractMetadata.mds2_tx_rx_polar,
+                    globalElem.getAttributeString("S02_Polarisation")));
         }
 
         addOrbitStateVectors(absRoot, globalElem);
-        addDopplerCentroidCoefficients(absRoot, globalElem);
+        guard("Doppler centroid coefficients", () -> addDopplerCentroidCoefficients(absRoot, globalElem));
+    }
+
+    private static String requiredString(final MetadataElement elem, final String name) throws IOException {
+        final String value = elem == null ? null : elem.getAttributeString(name, null);
+        if (value == null || value.trim().isEmpty()) {
+            throw new IOException("KOMPSAT-5: required attribute " + name + " is missing");
+        }
+        return value.trim();
     }
 
     private void addSlantRangeToFirstPixel() {
@@ -514,7 +561,7 @@ public class K5HDF implements K5Format {
             if (i == 0) {
                 srgrCoeff += referenceRange;
             } else {
-                srgrCoeff /= FastMath.pow(rangeSpacing, i);
+                srgrCoeff /= Math.pow(rangeSpacing, i);
             }
 
             final MetadataElement coefElem = new MetadataElement(AbstractMetadata.coefficient + '.' + (i + 1));
@@ -680,7 +727,7 @@ public class K5HDF implements K5Format {
     }
 
     // change parameter
-    private void addGeocodingToProduct(final Product product) {
+    private void addGeocodingToProduct(final Product product) throws IOException {
 //        for (Variable variable : variables) {
 //            final int rank = variable.getRank();
 //            final int gridWidth = variable.getDimension(rank - 1).getLength();
@@ -803,8 +850,8 @@ public class K5HDF implements K5Format {
 
 //          ReaderUtils.addGeoCoding(product, latCorners, lonCorners);
         } catch (Exception e) {
-            System.out.println(e.getMessage());
-            // continue
+            // was printed to stdout and the product opened without geocoding (review 3b)
+            throw new IOException("KOMPSAT-5 " + product.getName() + ": geocoding not created: " + e, e);
         }
     }
 
@@ -842,25 +889,7 @@ public class K5HDF implements K5Format {
     }
 
     private MetadataElement getBandElement() {
-        final MetadataElement originalProductMetadata = AbstractMetadata.getOriginalProductMetadata(product);
-        final MetadataElement auxElem = originalProductMetadata.getElement("Auxiliary");
-        final MetadataElement rootElem = auxElem.getElement("Root");
-        final MetadataElement subSwathElem = rootElem.getElement("SubSwaths").getElement("SubSwath");
-        final MetadataElement sbiElem = subSwathElem.getElement("SBI");
-        final MetadataElement mbiElem = rootElem.getElement("MBI");
-
-        if (sbiElem == null && mbiElem == null) {
-            //
-        }
-
-        MetadataElement bandElem;
-        if (rootElem.getAttributeString("AcquisitionMode").equals("WIDE SWATH")
-                && (rootElem.getAttributeString("ProductType").contains("GEC") || rootElem.getAttributeString("ProductType").contains("GTC"))) {
-            bandElem = rootElem.getElement("MBI");
-        } else {
-            bandElem = subSwathElem.getElement("SBI");
-        }
-        return bandElem;
+        return K5Format.getBandElement(product);
     }
 
     private static void addGeocodingFromMetadata(final Product product, final MetadataElement bandElem) {
@@ -900,8 +929,7 @@ public class K5HDF implements K5Format {
 
             ReaderUtils.addGeoCoding(product, latCorners, lonCorners);
         } catch (Exception e) {
-            System.out.println(e.getMessage());
-            // continue
+            SystemUtils.LOG.warning("KOMPSAT-5: corner coordinates not read: " + e.getMessage());
         }
     }
 

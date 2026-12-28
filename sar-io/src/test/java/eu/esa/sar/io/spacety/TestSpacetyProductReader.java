@@ -15,6 +15,9 @@
  */
 package eu.esa.sar.io.spacety;
 
+
+import com.bc.ceres.annotation.STTM;
+import eu.esa.sar.commons.test.TestData;
 import eu.esa.sar.commons.test.ProductValidator;
 import eu.esa.sar.commons.test.ReaderTest;
 import eu.esa.sar.commons.test.SARTests;
@@ -61,16 +64,16 @@ public class TestSpacetyProductReader extends ReaderTest {
     @Before
     public void setUp() {
         // If the file does not exist: the test will be ignored
-        assumeTrue(slc_sp1 + " not found", slc_sp1.exists());
-        assumeTrue(slc_sp1_zip + " not found", slc_sp1_zip.exists());
-        assumeTrue(slc_sm1 + " not found", slc_sm1.exists());
-        assumeTrue(slc_sm2 + " not found", slc_sm2.exists());
+        assumeTrue(slc_sp1 + " not found", TestData.checkAvailable(slc_sp1));
+        assumeTrue(slc_sp1_zip + " not found", TestData.checkAvailable(slc_sp1_zip));
+        assumeTrue(slc_sm1 + " not found", TestData.checkAvailable(slc_sm1));
+        assumeTrue(slc_sm2 + " not found", TestData.checkAvailable(slc_sm2));
 
-        assumeTrue(l2_sm_zip + " not found", l2_sm_zip.exists());
-        assumeTrue(l2_sp_zip + " not found", l2_sp_zip.exists());
+        assumeTrue(l2_sm_zip + " not found", TestData.checkAvailable(l2_sm_zip));
+        assumeTrue(l2_sp_zip + " not found", TestData.checkAvailable(l2_sp_zip));
 
-        assumeTrue(slc_ns1 + " not found", slc_ns1.exists());
-        assumeTrue(slc_ns1_zip + " not found", slc_ns1_zip.exists());
+        assumeTrue(slc_ns1 + " not found", TestData.checkAvailable(slc_ns1));
+        assumeTrue(slc_ns1_zip + " not found", TestData.checkAvailable(slc_ns1_zip));
     }
 
     public TestSpacetyProductReader() {
@@ -204,6 +207,21 @@ public class TestSpacetyProductReader extends ReaderTest {
             validator.validateMetadata();
             validator.validateBands(new String[]{"Amplitude_VV", "Intensity_VV"});
             validator.validateBandData();
+        }
+    }
+
+    /** Sub-sampled SLC and L2 reads return the same pixels as the full-resolution read (review X2). */
+    @Test
+    @STTM("SNAP-4412")
+    public void testSteppedReads() throws Exception {
+        for (File input : new File[]{slc_sm1, slc_sp1_zip, l2_sm_zip}) {
+            final Product prod = testReader(input.toPath());
+            try {
+                eu.esa.sar.commons.test.ReaderConformance.assertSteppedReadMatchesFull(prod,
+                        new java.awt.Rectangle(300, 501, 64, 48), 3);
+            } finally {
+                prod.dispose();
+            }
         }
     }
 }

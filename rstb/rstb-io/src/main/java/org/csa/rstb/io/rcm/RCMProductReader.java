@@ -18,6 +18,7 @@ package org.csa.rstb.io.rcm;
 import com.bc.ceres.core.ProgressMonitor;
 import eu.esa.sar.commons.io.ImageIOFile;
 import eu.esa.sar.commons.io.SARReader;
+import org.esa.snap.engine_utilities.util.ZipUtils;
 import org.esa.snap.core.dataio.ProductReaderPlugIn;
 import org.esa.snap.core.datamodel.*;
 import org.esa.snap.core.datamodel.quicklooks.Quicklook;
@@ -78,8 +79,12 @@ public class RCMProductReader extends SARReader {
         try {
             Path path = getPathFromInput(getInput());
             File fileFromInput = path.toFile();
-            if (fileFromInput.isDirectory()) {
-                fileFromInput = RCMProductReaderPlugIn.findMetadataFile(path);
+            if (!ZipUtils.isZip(path)) {
+                // a product folder, its manifest.safe or metadata/product.xml: open from the manifest
+                final File manifest = RCMProductReaderPlugIn.findMetadataFile(path);
+                if (manifest != null) {
+                    fileFromInput = manifest;
+                }
             }
             dataDir = createDirectory(fileFromInput);
             dataDir.readProductDirectory();

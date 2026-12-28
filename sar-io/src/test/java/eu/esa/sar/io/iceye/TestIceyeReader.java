@@ -15,6 +15,9 @@
  */
 package eu.esa.sar.io.iceye;
 
+
+import com.bc.ceres.annotation.STTM;
+import static org.junit.Assume.assumeTrue;
 import eu.esa.sar.commons.test.ProductValidator;
 import eu.esa.sar.commons.test.ReaderTest;
 import eu.esa.sar.commons.test.TestData;
@@ -39,7 +42,8 @@ public class TestIceyeReader extends ReaderTest {
 
     @Test
     public void testReadSL_meta_SLC() throws Exception {
-        if(SL_SLC_MetadataFile.exists()) {
+        assumeTrue(TestData.checkAvailable(SL_SLC_MetadataFile));
+        {
             Product prod = testReader(SL_SLC_MetadataFile.toPath());
 
             final ProductValidator validator = new ProductValidator(prod);
@@ -52,7 +56,8 @@ public class TestIceyeReader extends ReaderTest {
 
     @Test
     public void testReadSL_SLC() throws Exception {
-        if(SL_SLC_ImageFile.exists()) {
+        assumeTrue(TestData.checkAvailable(SL_SLC_ImageFile));
+        {
             Product prod = testReader(SL_SLC_ImageFile.toPath());
 
             final ProductValidator validator = new ProductValidator(prod);
@@ -60,6 +65,20 @@ public class TestIceyeReader extends ReaderTest {
             validator.validateMetadata();
             validator.validateBands(new String[]{"i_VV", "q_VV", "Intensity_VV"});
             validator.validateBandData();
+        }
+    }
+
+    /** Sub-sampled SLC reads return the full-resolution pixels at the sampled positions (review X2). */
+    @Test
+    @STTM("SNAP-4412")
+    public void testSteppedReadSL_SLC() throws Exception {
+        assumeTrue(TestData.checkAvailable(SL_SLC_ImageFile));
+        final Product prod = testReader(SL_SLC_ImageFile.toPath());
+        try {
+            eu.esa.sar.commons.test.ReaderConformance.assertSteppedReadMatchesFull(prod,
+                    new java.awt.Rectangle(300, 501, 64, 48), 3, "i_VV", "q_VV");
+        } finally {
+            prod.dispose();
         }
     }
 }

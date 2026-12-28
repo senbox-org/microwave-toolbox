@@ -16,7 +16,6 @@
 package eu.esa.sar.insar.gpf.coregistration;
 
 import edu.emory.mathcs.jtransforms.fft.DoubleFFT_1D;
-import org.apache.commons.math3.util.FastMath;
 import org.esa.snap.engine_utilities.eo.Constants;
 
 /**
@@ -561,8 +560,8 @@ public class FineRegistration {
                 phaseK = phase * (k - signalLength);
             }
             k2 = k * 2;
-            phaseArray[k2] = FastMath.cos(phaseK);
-            phaseArray[k2 + 1] = FastMath.sin(phaseK);
+            phaseArray[k2] = Math.cos(phaseK);
+            phaseArray[k2 + 1] = Math.sin(phaseK);
         }
     }
 

@@ -905,7 +905,7 @@ public class BiomassProductDirectory extends XMLProductDirectory {
         if (rangeCoordinateConversion != null) {
             count = rangeCoordinateConversion.getAttributeInt("count", 0);
         }
-        if (count < 2) {
+        if (count < 1) { // one annotated polynomial is authoritative (was < 2: replaced by a spherical-Earth fit)
             calculateAndAddSRGRCoefficients(absRoot);
             return;
         }
@@ -932,10 +932,9 @@ public class BiomassProductDirectory extends XMLProductDirectory {
             final String coeffStr = elem.getElement("groundToSlantCoefficients").
                     getAttributeString("groundToSlantCoefficients", "");
             if (!coeffStr.isEmpty()) {
-                final StringTokenizer st = new StringTokenizer(coeffStr);
+                final double[] coeffs = srgrCoefficientsInMetres(coeffStr);
                 int cnt = 1;
-                while (st.hasMoreTokens()) {
-                    final double coefValue = Double.parseDouble(st.nextToken());
+                for (double coefValue : coeffs) {
 
                     final MetadataElement coefElem = new MetadataElement(AbstractMetadata.coefficient + '.' + cnt);
                     srgrListElem.addElement(coefElem);
@@ -946,6 +945,31 @@ public class BiomassProductDirectory extends XMLProductDirectory {
                 }
             }
         }
+    }
+
+    /**
+     * BIOMASS groundToSlantCoefficients give the two-way slant range TIME (s) as a polynomial of ground range (m):
+     * c0 equals firstSampleSlantRangeTime. SNAP's srgr_coef give slant range in metres, so the coefficients are
+     * scaled by c/2 (review B30: they were copied as they are, a ~5 mm slant range). Values already in metres
+     * (c0 of hundreds of km) are kept.
+     */
+    static double[] srgrCoefficientsInMetres(final String coeffStr) {
+        final double[] c = parseCoefficients(coeffStr);
+        if (c.length > 0 && Math.abs(c[0]) < 1.0) {
+            for (int i = 0; i < c.length; i++) {
+                c[i] *= Constants.halfLightSpeed;
+            }
+        }
+        return c;
+    }
+
+    static double[] parseCoefficients(final String coeffStr) {
+        final StringTokenizer st = new StringTokenizer(coeffStr);
+        final double[] c = new double[st.countTokens()];
+        for (int i = 0; i < c.length; i++) {
+            c[i] = Double.parseDouble(st.nextToken());
+        }
+        return c;
     }
 
     private void calculateAndAddSRGRCoefficients(final MetadataElement absRoot) {
@@ -1041,7 +1065,10 @@ public class BiomassProductDirectory extends XMLProductDirectory {
             srgrListElem.setAttributeUTC(AbstractMetadata.srgr_coef_time, time);
             AbstractMetadata.addAbstractedAttribute(srgrListElem, AbstractMetadata.ground_range_origin,
                     ProductData.TYPE_FLOAT64, "m", "Ground Range Origin");
-            AbstractMetadata.setAttribute(srgrListElem, AbstractMetadata.ground_range_origin, grOrigin);
+            // the polynomial is in ground range from the first pixel (P(0) = near slant range); SNAP evaluates
+            // P(ground_range_origin + col * spacing), so the origin is 0 (review B30: it held the nadir-to-near
+            // arc, which shifted every lookup by ~300 km of ground range)
+            AbstractMetadata.setAttribute(srgrListElem, AbstractMetadata.ground_range_origin, 0.0);
 
             for (int k = 0; k < coeffs.length; k++) {
                 final MetadataElement coefElem = new MetadataElement(AbstractMetadata.coefficient + '.' + (k + 1));
@@ -1130,10 +1157,11 @@ public class BiomassProductDirectory extends XMLProductDirectory {
 
             final String coeffStr = elem.getElement("geometryDcPolynomial").getAttributeString("geometryDcPolynomial", "");
             if (!coeffStr.isEmpty()) {
-                final StringTokenizer st = new StringTokenizer(coeffStr);
+                // Hz (per powers of slant range time): taken as they are. The SRGR time-to-metres scaling was applied
+                // here too, multiplying every Doppler coefficient by c/2 whenever |c0| < 1 Hz (review round 2)
+                final double[] coeffs = parseCoefficients(coeffStr);
                 int cnt = 1;
-                while (st.hasMoreTokens()) {
-                    final double coefValue = Double.parseDouble(st.nextToken());
+                for (double coefValue : coeffs) {
 
                     final MetadataElement coefElem = new MetadataElement(AbstractMetadata.coefficient + '.' + cnt);
                     dopplerListElem.addElement(coefElem);
@@ -1158,20 +1186,19 @@ public class BiomassProductDirectory extends XMLProductDirectory {
     }
 
     @Override
-    protected void addTiePointGrids(final Product product) {
+    protected void addTiePointGrids(final Product product) throws IOException {
 
         if(netCDFLUTFile != null) {
             try (final NetcdfFile netcdfFile = NetcdfFile.open(netCDFLUTFile.getAbsolutePath())) {
                 final List<Variable> rasters = readNetCDFLUT(netcdfFile);
+                final LutRegistration registration = LutRegistration.create(netcdfFile, product, isSLC(),
+                        firstSampleSlantRangeTime, lastSampleSlantRangeTime);
                 for(Variable variable : rasters) {
                     try {
                         String name = variable.getShortName();
                         final int rank = variable.getRank();
                         int gridWidth = variable.getDimension(rank - 1).getLength();
                         int gridHeight = variable.getDimension(rank - 2).getLength();
-
-                        final double subSamplingX = (double) product.getSceneRasterWidth() / (gridWidth - 1);
-                        final double subSamplingY = (double) product.getSceneRasterHeight() / (gridHeight - 1);
 
                         Array dataArray;
                         if (rank > 2) {
@@ -1187,13 +1214,39 @@ public class BiomassProductDirectory extends XMLProductDirectory {
                         }
                         // Convert array data to a 1D float array, regardless of original type.
                         float[] floatData = (float[]) dataArray.get1DJavaArray(DataType.FLOAT);
+                        final boolean isLatLon = name.equals(OperatorUtils.TPG_LATITUDE)
+                                || name.equals(OperatorUtils.TPG_LONGITUDE);
+                        if (!isLatLon) {
+                            floatData = fillNoDataNodes(floatData, gridWidth, gridHeight, NoDataValue);
+                        }
+
+                        // Review B8: the LUT nodes sit on the LUT's own (azimuth time, slant range time) axes,
+                        // which extend seconds beyond the image; resample onto an image-aligned grid.
+                        final int lutWidth = gridWidth, lutHeight = gridHeight;
+                        final float[] lutData = floatData;
+                        double offset = 0.5;
+                        double subSamplingX = (double) product.getSceneRasterWidth() / (gridWidth - 1);
+                        double subSamplingY = (double) product.getSceneRasterHeight() / (gridHeight - 1);
+                        final float[] registered = registration == null ? null : registration.resample(
+                                variable, lutData, lutWidth, lutHeight,
+                                name.equals(OperatorUtils.TPG_LONGITUDE));
+                        if (registered != null) {
+                            gridWidth = registration.gridWidth;
+                            gridHeight = registration.gridHeight;
+                            subSamplingX = registration.subSamplingX;
+                            subSamplingY = registration.subSamplingY;
+                            floatData = registered;
+                        } else {
+                            SystemUtils.LOG.warning("BIOMASS: LUT " + name + " has no usable time/range axes; "
+                                    + "its nodes are spread evenly over the image");
+                        }
 
                         if(name.equals(OperatorUtils.TPG_LATITUDE)) {
 
                             TiePointGrid latGrid = product.getTiePointGrid(OperatorUtils.TPG_LATITUDE);
                             if (latGrid == null) {
                                 latGrid = new TiePointGrid(OperatorUtils.TPG_LATITUDE,
-                                        gridWidth, gridHeight, 0.5f, 0.5f, subSamplingX, subSamplingY, floatData);
+                                        gridWidth, gridHeight, offset, offset, subSamplingX, subSamplingY, floatData);
                                 latGrid.setUnit(Unit.DEGREES);
                                 product.addTiePointGrid(latGrid);
                             }
@@ -1202,7 +1255,7 @@ public class BiomassProductDirectory extends XMLProductDirectory {
                             TiePointGrid lonGrid = product.getTiePointGrid(OperatorUtils.TPG_LONGITUDE);
                             if (lonGrid == null) {
                                 lonGrid = new TiePointGrid(OperatorUtils.TPG_LONGITUDE,
-                                        gridWidth, gridHeight, 0.5f, 0.5f, subSamplingX, subSamplingY, floatData, TiePointGrid.DISCONT_AT_180);
+                                        gridWidth, gridHeight, offset, offset, subSamplingX, subSamplingY, floatData, TiePointGrid.DISCONT_AT_180);
                                 lonGrid.setUnit(Unit.DEGREES);
                                 product.addTiePointGrid(lonGrid);
                             }
@@ -1217,8 +1270,6 @@ public class BiomassProductDirectory extends XMLProductDirectory {
                             // The reference PFD v1.6.1 Sec.4.3.2 processor masks the fill before
                             // interpolating; we do the same. lat/lon are built in their own branch
                             // above and are intentionally left untouched (see TestBiomassLutNoData).
-                            floatData = fillNoDataNodes(floatData, gridWidth, gridHeight, NoDataValue);
-
                             if(name.equalsIgnoreCase("incidenceangle")) {
                                 name = OperatorUtils.TPG_INCIDENT_ANGLE;
                             } else if(name.equalsIgnoreCase("elevationangle")) {
@@ -1235,17 +1286,21 @@ public class BiomassProductDirectory extends XMLProductDirectory {
                                 AbstractMetadata.setAttribute(absRoot, AbstractMetadata.avg_scene_height, avgHeight);
                             }
                             final TiePointGrid tpg = new TiePointGrid(name,
-                                    gridWidth, gridHeight, 0.5f, 0.5f, subSamplingX, subSamplingY, floatData);
+                                    gridWidth, gridHeight, offset, offset, subSamplingX, subSamplingY, floatData);
                             tpg.setUnit(getTiePointGridUnit(name));
                             product.addTiePointGrid(tpg);
                         }
                     } catch (Exception e) {
-                        SystemUtils.LOG.warning("Error reading netCDFLUT variable: " + e.getMessage());
+                        // raise: a lost lat/lon or calibration grid opened "fine" behind a warning (review 3b)
+                        throw new IOException("BIOMASS: error reading LUT variable " + variable.getShortName()
+                                + " from " + netCDFLUTFile.getName() + ": " + e.getMessage(), e);
                     }
                 }
 
+            } catch (IOException e) {
+                throw e;
             } catch (Exception e) {
-                SystemUtils.LOG.warning("Error reading netCDFLUT file: " + e.getMessage());
+                throw new IOException("BIOMASS: error reading LUT file " + netCDFLUTFile.getName() + ": " + e.getMessage(), e);
             }
         }
         

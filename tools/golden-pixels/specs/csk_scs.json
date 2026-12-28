@@ -1,0 +1,9 @@
+{
+  "description": "COSMO-SkyMed 1st gen SCS_B S2 VV 20100623. HDF5 /S01/SBI int16 (lines, columns, 2); per the CSK Product Specification the last axis is [I, Q]. Lines Order EARLY-LATE and Columns Order NEAR-FAR, so SNAP row 0 = first line and column 0 = near range: no flips, no transpose. No rescaling (Rescaling_Factor is metadata only).",
+  "tolerance": 0, "relativeTolerance": 0,
+  "points": {"count": 24, "seed": 7, "avoidZero": "i_VV"},
+  "bands": {
+    "i_VV": {"source": "hdf5", "file": "Cosmo/level1B/hdf5/EL20100624_102783_1129476.6.2/CSKS2_SCS_B_S2_01_VV_RA_SF_20100623045532_20100623045540.h5", "dataset": "/S01/SBI", "sample": 0},
+    "q_VV": {"source": "hdf5", "file": "Cosmo/level1B/hdf5/EL20100624_102783_1129476.6.2/CSKS2_SCS_B_S2_01_VV_RA_SF_20100623045532_20100623045540.h5", "dataset": "/S01/SBI", "sample": 1}
+  }
+}
