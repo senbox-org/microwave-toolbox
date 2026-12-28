@@ -203,4 +203,30 @@ public class TestCalibrationCSK extends ProcessorTest {
             assertTrue("pol filter wrongly dropped all bands", tgt.getNumBands() > 0);
         }
     }
+
+    @Test
+    @STTM("SNAP-4412")
+    public void testCSG_scanSarBeta0AndGamma0UseTheProductsIncidenceAngle() throws Exception {
+        assumeTrue(inputCSG_SC1 + " not found", inputCSG_SC1.exists());
+        try (Product src = TestUtils.readSourceProduct(inputCSG_SC1)) {
+            final double w = src.getSceneRasterWidth();
+            assertEquals(17.75, src.getTiePointGrid("incident_angle").getPixelDouble(0, 0), 0.01);
+            assertEquals(31.39, src.getTiePointGrid("incident_angle").getPixelDouble(w, 0), 0.01);
+            final CalibrationOp op = (CalibrationOp) spi.createOperator();
+            op.setSourceProduct(src);
+            op.setParameter("outputSigmaBand", true);
+            op.setParameter("outputBetaBand", true);
+            op.setParameter("outputGammaBand", true);
+            final Product tgt = op.getTargetProduct();
+            final int x = src.getSceneRasterWidth() / 2, y = src.getSceneRasterHeight() / 2;
+            final double angle = Math.toRadians(src.getTiePointGrid("incident_angle").getPixelDouble(x, y));
+            final float[] sigma = new float[1], beta = new float[1], gamma = new float[1];
+            tgt.getBand("Sigma0_HH").readPixels(x, y, 1, 1, sigma);
+            tgt.getBand("Beta0_HH").readPixels(x, y, 1, 1, beta);
+            tgt.getBand("Gamma0_HH").readPixels(x, y, 1, 1, gamma);
+            assertTrue(sigma[0] > 0);
+            assertEquals(sigma[0] / Math.sin(angle), beta[0], 1e-3 * beta[0]);
+            assertEquals(sigma[0] / Math.cos(angle), gamma[0], 1e-3 * gamma[0]);
+        }
+    }
 }

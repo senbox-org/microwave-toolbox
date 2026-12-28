@@ -48,7 +48,6 @@ public final class BiomassCalibrator extends BaseCalibrator implements Calibrato
     private TiePointGrid sigma0TPG = null;
     private TiePointGrid gamma0TPG = null;
     private TiePointGrid incidenceAngleTPG = null;
-    private CALTYPE dataType = null;
     private Boolean doRetroCalibration = false;
 
     public enum CALTYPE {SIGMA0, BETA0, GAMMA, DN}
@@ -58,6 +57,11 @@ public final class BiomassCalibrator extends BaseCalibrator implements Calibrato
      * requires that an operator has a default constructor.
      */
     public BiomassCalibrator() {
+    }
+
+    @Override
+    public boolean acceptsCalibratedInput() {
+        return true;
     }
 
     @Override
@@ -112,9 +116,6 @@ public final class BiomassCalibrator extends BaseCalibrator implements Calibrato
             getSampleType();
 
             doRetroCalibration = absRoot.getAttribute(AbstractMetadata.abs_calibration_flag).getData().getElemBoolean();
-            if (doRetroCalibration) {
-                dataType = getCalibrationType(sourceProduct.getBandAt(0).getName());
-            }
 
             getTiePointGrids();
 
@@ -285,6 +286,7 @@ public final class BiomassCalibrator extends BaseCalibrator implements Calibrato
             final Unit.UnitType srcBandUnit = Unit.getUnitType(sourceBand1);
             final boolean isUnitAmplitude = srcBandUnit == Unit.UnitType.AMPLITUDE;
             final boolean isUnitIntensitydB = srcBandUnit == Unit.UnitType.INTENSITY_DB;
+            final boolean isUnitIntensity = srcBandUnit == Unit.UnitType.INTENSITY; // a calibrated product
             final boolean isUnitReal = srcBandUnit == Unit.UnitType.REAL;
 
             final ProductData tgtData = targetTile.getDataBuffer();
@@ -294,6 +296,8 @@ public final class BiomassCalibrator extends BaseCalibrator implements Calibrato
             final int maxX = x0 + w;
 
             final CALTYPE calType = getCalibrationType(targetBandName);
+            // of the band itself: a calibrated product can hold sigma0, gamma0 and beta0 side by side
+            final CALTYPE dataType = getCalibrationType(srcBandNames[0]);
             final String bandPol = OperatorUtils.getPolarizationFromBandName(targetBandName);
             double srcNodataValue = sourceBand1.getNoDataValue();
             double trgNodataValue = targetBand.getNoDataValue();
@@ -317,7 +321,7 @@ public final class BiomassCalibrator extends BaseCalibrator implements Calibrato
                         calibrationFactor = getLutValue(calType, x, y, bandPol);
                     }
 
-                    if (doRetroCalibration && dataType != null) {
+                    if (doRetroCalibration) {
                         calibrationFactor /= getLutValue(dataType, x, y, bandPol);
                     }
 
@@ -338,7 +342,7 @@ public final class BiomassCalibrator extends BaseCalibrator implements Calibrato
                         } else {
                             phaseTerm = 0.0;
                         }
-                    } else {
+                    } else if (!isUnitIntensity) {
                         throw new OperatorException("Biomass Calibration: unhandled unit");
                     }
 
@@ -413,24 +417,37 @@ public final class BiomassCalibrator extends BaseCalibrator implements Calibrato
             final double v, final double rangeIndex, final double azimuthIndex, final double slantRange,
             final double satelliteHeight, final double sceneToEarthCentre, final double localIncidenceAngle,
             final String bandName, final String bandPolar, final Unit.UnitType bandUnit, int[] subSwathIndex) {
+        return applyCalibration(v, rangeIndex, azimuthIndex, slantRange, satelliteHeight, sceneToEarthCentre,
+                localIncidenceAngle, bandName, bandPolar, bandUnit, subSwathIndex, bandName);
+    }
+
+    @Override
+    public double applyCalibration(
+            final double v, final double rangeIndex, final double azimuthIndex, final double slantRange,
+            final double satelliteHeight, final double sceneToEarthCentre, final double localIncidenceAngle,
+            final String bandName, final String bandPolar, final Unit.UnitType bandUnit, int[] subSwathIndex,
+            final String sourceBandName) {
 
         final CALTYPE calType = getCalibrationType(bandName);
-        final double lutVal = getLutValue(calType, rangeIndex, azimuthIndex, bandPolar);
+        double lutVal = getLutValue(calType, rangeIndex, azimuthIndex, bandPolar);
+        if (doRetroCalibration) { // calibrated already: from the source band's quantity, as in computeTile
+            lutVal /= getLutValue(getCalibrationType(sourceBandName), rangeIndex, azimuthIndex, bandPolar);
+        }
 
         double sigma = 0.0;
         if (bandUnit == Unit.UnitType.AMPLITUDE) {
             sigma = v * v * lutVal;
-        } else if (bandUnit == Unit.UnitType.INTENSITY) {
-            sigma = v * lutVal;
+        } else if (bandUnit == Unit.UnitType.INTENSITY
+                || bandUnit == Unit.UnitType.REAL || bandUnit == Unit.UnitType.IMAGINARY) {
+            sigma = v * lutVal; // of an i/q pair the caller passes i^2 + q^2
         } else if (bandUnit == Unit.UnitType.INTENSITY_DB) {
             sigma = Math.pow(10, v / 10.0) * lutVal; // convert dB to linear scale
-        } else if (bandUnit == Unit.UnitType.REAL || bandUnit == Unit.UnitType.IMAGINARY) {
-            sigma = v * Math.sqrt(lutVal);
         } else {
             throw new OperatorException("Unknown band unit");
         }
 
-        return sigma;
+        return calType == CALTYPE.SIGMA0 ? toProjectedLocalAngle(sigma, incidenceAngleTPG, rangeIndex + 0.5,
+                azimuthIndex + 0.5, localIncidenceAngle) : sigma;
     }
 
     public double applyRetroCalibration(

@@ -75,6 +75,12 @@ public class NisarSMEProductReader extends NisarSubReader {
         List<Variable> rasterVariables = new ArrayList<>();
         if (getGrids() != null) {
             collectRasters(groupFrequencyA, rasterVariables);
+            // a layer covers the grid; other 2-D datasets are tables, which made the product multi-size
+            final Variable lat = groupFrequencyA.findVariable("latitude"), lon = groupFrequencyA.findVariable("longitude");
+            if (lat != null && lon != null) {
+                rasterVariables.removeIf(v -> v.getDimension(0).getLength() != lat.getSize()
+                        || v.getDimension(1).getLength() != lon.getSize());
+            }
             return rasterVariables.toArray(new Variable[0]);
         }
 
@@ -92,7 +98,7 @@ public class NisarSMEProductReader extends NisarSubReader {
 
     private static void collectRasters(final Group group, final List<Variable> rasters) {
         for (Variable v : group.getVariables()) {
-            if (v.getRank() == 2) {
+            if (v.getRank() == 2 && v.getDataType().isNumeric()) { // a list of names is 2-D text
                 rasters.add(v);
             }
         }

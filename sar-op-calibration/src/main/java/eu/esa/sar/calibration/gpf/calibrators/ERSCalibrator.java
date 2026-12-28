@@ -2391,7 +2391,7 @@ public final class ERSCalibrator extends BaseCalibrator implements Calibrator {
         }
 
         if (multilookFlag && antennaPatternCorrectionFlag) { // calibration constant and incidence angle corrections only
-            return Math.sin(Math.abs(localIncidenceAngle) * Constants.DTOR) /
+            return sigma * Math.sin(Math.abs(localIncidenceAngle) * Constants.DTOR) /
                     Math.sin(referenceIncidenceAngle) / calibrationConstant;
         }
 

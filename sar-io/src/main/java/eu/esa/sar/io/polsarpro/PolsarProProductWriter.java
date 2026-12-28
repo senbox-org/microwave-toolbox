@@ -345,17 +345,49 @@ public class PolsarProProductWriter extends EnviProductWriter {
                 return "pp3";
             case C2:
                 return dualPairFromMetadata(srcProduct);
+            case C3:
+            case T3:
+            case C4:
+            case T4:
+            case FULL:
+                return "full"; // by the bands: PolSARpro's own matrix folders have no polarisation metadata
             case LCHCP:
             case RCHCP:
                 throw new IOException("PolSARpro writer: compact polarimetric products are not supported");
             default:
-                final String polarType = PolBandUtils.getPolarType(srcProduct);
-                if (!polarType.equals("full")) {
-                    throw new IOException("PolSARpro writer: a quad- or dual-polarisation product is needed, "
-                            + srcProduct.getName() + " is " + polarType + "-pol");
+                if (srcProduct.containsBand("T22") && !srcProduct.containsBand("T33")) {
+                    return dualPairFromMetadata(srcProduct); // T2
                 }
-                return polarType;
+                // derived bands (decompositions) or a single channel: only the metadata can tell
+                final String polarType = PolBandUtils.getPolarType(srcProduct);
+                if (polarType.equals("full")) {
+                    return polarType;
+                } else if (polarType.equals("dual")) {
+                    return dualPairFromMetadata(srcProduct);
+                } else if (isPolarisationUnknown(srcProduct)) {
+                    SystemUtils.LOG.warning("PolSARpro writer: the polarisations of " + srcProduct.getName()
+                            + " are not known, PolarType is written as full");
+                    return "full";
+                }
+                throw new IOException("PolSARpro writer: a quad- or dual-polarisation product is needed, "
+                        + srcProduct.getName() + " is single-pol");
         }
+    }
+
+    /** Neither the metadata nor a band name says which polarisation this is. */
+    private static boolean isPolarisationUnknown(final Product srcProduct) {
+        final MetadataElement absRoot = AbstractMetadata.getAbstractedMetadata(srcProduct);
+        if (absRoot != null && !AbstractMetadata.isNoData(absRoot, AbstractMetadata.mds1_tx_rx_polar)) {
+            return false;
+        }
+        for (String name : srcProduct.getBandNames()) {
+            for (String pol : S2_CHANNELS.keySet()) {
+                if (name.toUpperCase().contains(pol)) {
+                    return false;
+                }
+            }
+        }
+        return true;
     }
 
     private static String dualPairFromMetadata(final Product srcProduct) throws IOException {
@@ -375,8 +407,10 @@ public class PolsarProProductWriter extends EnviProductWriter {
         } else if (pols.contains("HH") && pols.contains("VV")) {
             return "pp3";
         }
-        throw new IOException("PolSARpro writer: cannot tell the dual-polarisation pair of the C2 matrix from "
-                + pols + " (compact polarimetry is not supported)");
+        throw new IOException("PolSARpro writer: " + (pols.isEmpty()
+                ? "the polarisations of " + srcProduct.getName() + " are not known: set mds1_tx_rx_polar and"
+                + " mds2_tx_rx_polar in its abstracted metadata"
+                : "cannot tell the dual-polarisation pair from " + pols + " (compact polarimetry is not supported)"));
     }
 
     private static String getPolarCase(final Product srcProduct) {

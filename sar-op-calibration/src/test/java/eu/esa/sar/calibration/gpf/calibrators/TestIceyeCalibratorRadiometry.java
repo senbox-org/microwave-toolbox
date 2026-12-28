@@ -18,6 +18,7 @@ package eu.esa.sar.calibration.gpf.calibrators;
 import com.bc.ceres.annotation.STTM;
 import org.esa.snap.core.datamodel.MetadataElement;
 import org.esa.snap.core.datamodel.Product;
+import org.esa.snap.core.datamodel.ProductData;
 import org.esa.snap.core.datamodel.TiePointGrid;
 import org.esa.snap.core.gpf.OperatorException;
 import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
@@ -32,7 +33,8 @@ import static org.junit.Assert.fail;
 
 /**
  * ICEYE radiometric normalisation used by terrain correction (review 2i): applyCalibration must agree with
- * computeTile (sigma0 = K*DN^2 for GRD, K*|DN|^2*sin(theta_e) for SLC), and applyRetroCalibration must not cancel it.
+ * computeTile (sigma0 = K*DN^2 for GRD, K*|DN|^2*sin(theta_e) for SLC) once the projected local incidence angle is
+ * replaced by the ellipsoid's, which terrain correction does with a virtual band for the ellipsoid selection.
  */
 public class TestIceyeCalibratorRadiometry {
 
@@ -67,8 +69,9 @@ public class TestIceyeCalibratorRadiometry {
     @Test
     @STTM("SNAP-4412")
     public void ellipsoidMatchesComputeTile() throws Exception {
-        assertEquals(K * V, apply(calibrator(false, ELLIPSOID), V), 1e-12);
-        assertEquals(K * V * sin(THETA_E), apply(calibrator(true, ELLIPSOID), V), 1e-12);
+        final double virtualBand = sin(THETA_E) / sin(THETA_LOCAL); // CalibrationFactory's expression
+        assertEquals(K * V, apply(calibrator(false, ELLIPSOID), V) * virtualBand, 1e-12);
+        assertEquals(K * V * sin(THETA_E), apply(calibrator(true, ELLIPSOID), V) * virtualBand, 1e-12);
     }
 
     @Test
@@ -104,21 +107,58 @@ public class TestIceyeCalibratorRadiometry {
     @Test
     @STTM("SNAP-4412")
     public void terrainCorrectionCalibratesTheProductsValues() {
-        assertEquals(K * V * sin(THETA_E), terrainCorrect(initialized(true, ELLIPSOID, true)), 1e-12);
+        assertEquals(K * V * sin(THETA_LOCAL), terrainCorrect(initialized(true, ELLIPSOID, true)), 1e-12);
         assertEquals(K * V * sin(THETA_LOCAL), terrainCorrect(initialized(true, DEM, true)), 1e-12);
-        assertEquals(K * V, terrainCorrect(initialized(false, ELLIPSOID, true)), 1e-12);
+        assertEquals(K * V / sin(THETA_E) * sin(THETA_LOCAL), terrainCorrect(initialized(false, ELLIPSOID, true)), 1e-12);
         assertEquals(K * V / sin(THETA_E) * sin(THETA_LOCAL), terrainCorrect(initialized(false, DEM, true)), 1e-12);
     }
 
     @Test
     @STTM("SNAP-4412")
-    public void detectedProductNeedsTheIncidenceGridForTheDemAngleOnly() {
-        assertEquals(K * V, terrainCorrect(initialized(false, ELLIPSOID, false)), 1e-12);
+    public void detectedProductNeedsTheIncidenceGrid() {
         try {
             terrainCorrect(initialized(false, DEM, false));
             fail("no incidence angle to normalise with");
         } catch (OperatorException expected) {
             assertTrue(expected.getMessage(), expected.getMessage().contains("incidence angle"));
+        }
+    }
+
+    /** A Beta0 or Gamma0 band of a calibrated product was taken for sigma0, by terrain correction and Calibration. */
+    @Test
+    @STTM("SNAP-4412")
+    public void aCalibratedBandIsConvertedFromItsQuantity() throws Exception {
+        final double[] sigma0 = {0.3, 0.3 * Math.cos(Math.toRadians(THETA_E)), 0.3 * sin(THETA_E)};
+        final String[] names = {"Sigma0_VV", "Gamma0_VV", "Beta0_VV"};
+        for (int b = 0; b < 3; b++) {
+            final Product p = new Product("iceye", "GRD", 100, 100);
+            p.setStartTime(AbstractMetadata.parseUTC("01-JAN-2026 00:00:00.000"));
+            p.setEndTime(AbstractMetadata.parseUTC("01-JAN-2026 00:00:10.000"));
+            final org.esa.snap.core.datamodel.Band band = p.addBand(names[b], ProductData.TYPE_FLOAT32);
+            band.setUnit(Unit.INTENSITY);
+            final float[] data = new float[100 * 100];
+            java.util.Arrays.fill(data, 0.3f);
+            band.setData(ProductData.createInstance(data));
+            final MetadataElement abs = AbstractMetadata.addAbstractedMetadataHeader(p.getMetadataRoot());
+            AbstractMetadata.addOriginalProductMetadata(p.getMetadataRoot());
+            AbstractMetadata.setAttribute(abs, AbstractMetadata.MISSION, "ICEYE");
+            AbstractMetadata.setAttribute(abs, AbstractMetadata.SAMPLE_TYPE, "DETECTED");
+            AbstractMetadata.setAttribute(abs, AbstractMetadata.calibration_factor, K);
+            AbstractMetadata.setAttribute(abs, AbstractMetadata.abs_calibration_flag, 1);
+            AbstractMetadata.setAttribute(abs, AbstractMetadata.radar_frequency, 9650.0);
+            final float t = (float) THETA_E;
+            p.addTiePointGrid(new TiePointGrid("incident_angle", 2, 2, 0, 0, 100, 100, new float[]{t, t, t, t}));
+            final IceyeCalibrator c = new IceyeCalibrator();
+            c.initialize(null, p, p, true, false);
+            assertEquals(names[b], sigma0[b] * sin(THETA_LOCAL) / sin(THETA_E), c.applyCalibration(0.3, 10, 10, 0, 0, 0,
+                    THETA_LOCAL, "Sigma0_VV", "VV", Unit.UnitType.INTENSITY, null, names[b]), 1e-8);
+
+            final eu.esa.sar.calibration.gpf.CalibrationOp op =
+                    (eu.esa.sar.calibration.gpf.CalibrationOp) new eu.esa.sar.calibration.gpf.CalibrationOp.Spi().createOperator();
+            op.setSourceProduct(p);
+            final float[] v = new float[1];
+            op.getTargetProduct().getBand("Sigma0_VV").readPixels(5, 5, 1, 1, v);
+            assertEquals("calibration of " + names[b], sigma0[b], v[0], 1e-6);
         }
     }
 }

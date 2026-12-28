@@ -37,6 +37,7 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.text.DateFormat;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
@@ -50,6 +51,7 @@ public class K5GeoTiff implements K5Format {
     private Product product;
     private boolean isComplex = false;
     private final ProductReader geoTiffReader;
+    private final List<Product> imaginaryProducts = new ArrayList<>(); // each keeps its TIFF open
     private final DateFormat standardDateFormat = ProductData.UTC.createDateFormat("yyyy-MM-dd HH:mm:ss");
 
     public K5GeoTiff(final ProductReaderPlugIn readerPlugIn, final Kompsat5Reader reader) {
@@ -105,6 +107,7 @@ public class K5GeoTiff implements K5Format {
                         final String fname = f.getName().toUpperCase();
                         if (fname.contains("Q_SCS") || fname.contains("Q_01_SCS")) {
                             final Product productQ = ProductIO.readProduct(f, "GeoTiff");
+                            imaginaryProducts.add(productQ);
                             final Band bandQ = productQ.getBandAt(0);
                             String bnameQ = "q_" + polarization;
                             bandQ.setName(bnameQ);
@@ -126,7 +129,7 @@ public class K5GeoTiff implements K5Format {
                     }
                 } else if (name.endsWith("TIF") & !name.contains("GIM") & (name.contains("_GEC_") || name.contains("_GTC_") || name.contains("_WEC_") || name.contains("_WTC_"))) {
                     final String polarization = getPolarization(name);
-                    product = ProductIO.readProduct(file, "GeoTiff");
+                    product = geoTiffReader.readProductNodes(file, null); // the one close() closes
                     final Band band = product.getBandAt(0);
 
                     band.setName("Amplitude_" + polarization);
@@ -385,7 +388,7 @@ public class K5GeoTiff implements K5Format {
 
     private void addSlantRangeToFirstPixel() {
         final MetadataElement absRoot = AbstractMetadata.getAbstractedMetadata(product);
-        final MetadataElement bandElem = AbstractMetadata.getOriginalProductMetadata(product).getElement("SBI");
+        final MetadataElement bandElem = getBandElement();
         if (bandElem != null) {
             final double slantRangeTime = bandElem.getAttributeDouble("ZeroDopplerRangeFirstTime"); //s
             AbstractMetadata.setAttribute(absRoot, AbstractMetadata.slant_range_to_first_pixel,
@@ -398,7 +401,7 @@ public class K5GeoTiff implements K5Format {
         final MetadataElement absRoot = AbstractMetadata.getAbstractedMetadata(product);
         final MetadataElement root = AbstractMetadata.getOriginalProductMetadata(product);
         final MetadataElement globalElem = root.getElement("Auxiliary").getElement("root");
-        final MetadataElement bandElem = root.getElement("SBI");
+        final MetadataElement bandElem = getBandElement();
 
         if (bandElem != null) {
             final double referenceUTC = ReaderUtils.getTime(globalElem, "ReferenceUTC", standardDateFormat).getMJD(); // in days
@@ -622,6 +625,12 @@ public class K5GeoTiff implements K5Format {
 
     public void close() throws IOException {
         geoTiffReader.close();
+        for (Product productQ : imaginaryProducts) {
+            if (productQ.getProductReader() != null) {
+                productQ.getProductReader().close();
+            }
+        }
+        imaginaryProducts.clear();
     }
 
     public void readBandRasterDataImpl(int sourceOffsetX, int sourceOffsetY, int sourceWidth, int sourceHeight,

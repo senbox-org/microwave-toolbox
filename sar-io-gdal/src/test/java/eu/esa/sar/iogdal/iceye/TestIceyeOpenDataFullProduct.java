@@ -47,7 +47,7 @@ import static org.junit.Assume.assumeTrue;
  * {@link TestIceyeOpenDataCOGReader} cover everything else.
  * <p>
  * The overviews of the full SLC and the time per tile are covered by
- * {@link TestGDALTileImages}.
+ * {@link eu.esa.sar.iogdal.support.TestGDALTileImages}.
  *
  * @author Luis Veci
  */

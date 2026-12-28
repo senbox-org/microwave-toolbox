@@ -46,7 +46,7 @@ public class StriXGRDProductDirectory extends XMLProductDirectory {
     private String productType;
     private String pol;
     private int width, height;
-    private Product bandProduct;
+    Product bandProduct;
 
     private static final GeoTiffProductReaderPlugIn geoTiffPlugIn = new GeoTiffProductReaderPlugIn();
     private final DateFormat standardDateFormat = ProductData.UTC.createDateFormat("yyyy-MM-dd HH:mm:ss");
@@ -75,9 +75,13 @@ public class StriXGRDProductDirectory extends XMLProductDirectory {
 
     @Override
     public void close() throws IOException  {
-        super.close();
-        if(bandProduct != null) {
-            bandProduct.dispose();
+        // before the directory: that deletes the image extracted from a zip, which fails while it is open
+        try {
+            if (bandProduct != null) {
+                bandProduct.dispose();
+            }
+        } finally {
+            super.close();
         }
     }
 
@@ -209,12 +213,13 @@ public class StriXGRDProductDirectory extends XMLProductDirectory {
     }
 
     protected void addImageFile(final String imgPath, final MetadataElement newRoot) throws IOException {
-        final String name = getBandFileNameFromImage(imgPath);
+        // lower case only when the path has a folder in it: compare without case
+        final String name = getBandFileNameFromImage(imgPath).toLowerCase();
         String prefix = "IMG";
         if(!productName.startsWith("PAR-"+pol)) {
             prefix += "-"+pol;
         }
-        final String imageName = productName.replace("PAR", prefix);
+        final String imageName = productName.replace("PAR", prefix).toLowerCase();
         if ((name.endsWith("tif")) && name.startsWith(imageName) && !name.contains("preview")) {
             try {
                 if(!productDir.isCompressed()) {
@@ -255,6 +260,9 @@ public class StriXGRDProductDirectory extends XMLProductDirectory {
     @Override
     protected Dimension getProductDimensions(final MetadataElement newRoot) {
         final MetadataElement absRoot = newRoot.getElement(AbstractMetadata.ABSTRACT_METADATA_ROOT);
+        if (bandProduct == null) {
+            throw new IllegalStateException("StriX GRD: no image of the product was found beside its metadata");
+        }
         int w = bandProduct.getSceneRasterWidth();
         int h = bandProduct.getSceneRasterHeight();
         absRoot.setAttributeInt(AbstractMetadata.num_samples_per_line, w);

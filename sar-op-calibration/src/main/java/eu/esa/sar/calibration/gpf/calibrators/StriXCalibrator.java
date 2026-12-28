@@ -14,7 +14,6 @@ import org.esa.snap.core.gpf.OperatorException;
 import org.esa.snap.core.gpf.Tile;
 import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import org.esa.snap.engine_utilities.datamodel.Unit;
-import org.esa.snap.engine_utilities.eo.Constants;
 import org.esa.snap.engine_utilities.gpf.OperatorUtils;
 import org.esa.snap.engine_utilities.gpf.TileIndex;
 
@@ -43,7 +42,6 @@ public class StriXCalibrator extends BaseCalibrator implements Calibrator {
     private double calibrationFactor = 0;
     private TiePointGrid incidenceAngle = null;
 
-    private static final String USE_INCIDENCE_ANGLE_FROM_DEM = "Use projected local incidence angle from DEM";
 
     /**
      * Default constructor. The graph processing framework
@@ -276,19 +274,12 @@ public class StriXCalibrator extends BaseCalibrator implements Calibrator {
             throw new OperatorException("Unknown band unit");
         }
 
-        if (incidenceAngleSelection.contains(USE_INCIDENCE_ANGLE_FROM_DEM)) {
-            return sigma * calibrationFactor * Math.sin(localIncidenceAngle * Constants.DTOR);
-        } else { // USE_INCIDENCE_ANGLE_FROM_ELLIPSOID
-            return sigma * calibrationFactor;
-        }
+        return toProjectedLocalAngle(sigma * calibrationFactor, incidenceAngle, rangeIndex, azimuthIndex,
+                localIncidenceAngle);
     }
 
     public double applyRetroCalibration(int x, int y, double v, String bandPolar, final Unit.UnitType bandUnit, int[] subSwathIndex) {
-        if (incidenceAngleSelection.contains(USE_INCIDENCE_ANGLE_FROM_DEM)) {
-            return v / Math.sin(incidenceAngle.getPixelDouble(x, y) * Constants.DTOR);
-        } else { // USE_INCIDENCE_ANGLE_FROM_ELLIPSOID
-            return v;
-        }
+        return v; // applyCalibration does it all: divided here, an amplitude was squared afterwards
     }
 
     public void removeFactorsForCurrentTile(Band targetBand, Tile targetTile, String srcBandName) throws OperatorException {

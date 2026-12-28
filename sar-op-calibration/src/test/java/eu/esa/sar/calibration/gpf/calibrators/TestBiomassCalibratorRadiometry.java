@@ -90,7 +90,7 @@ public class TestBiomassCalibratorRadiometry {
     public void lutsAreUsedWhenPresent() {
         assertEquals(0.4, factor(SIGMA0, 0.4f, true), 1e-7);
         assertEquals(0.8, factor(GAMMA, 0.4f, true), 1e-7);
-        assertEquals(0.4 * V, calibrator(0.4f, true).applyCalibration(V, 10, 10, 0, 0, 0, 40, "Intensity_HH",
+        assertEquals(0.4 * V, calibrator(0.4f, true).applyCalibration(V, 10, 10, 0, 0, 0, THETA, "Intensity_HH",
                 "HH", Unit.UnitType.INTENSITY, null), 1e-7);
     }
 
@@ -104,6 +104,98 @@ public class TestBiomassCalibratorRadiometry {
             } catch (OperatorException expected) {
                 assertTrue(expected.getMessage(), expected.getMessage().contains("incidence angle"));
             }
+        }
+    }
+
+    @Test
+    @STTM("SNAP-4412")
+    public void complexPixelsArePassedAsPower() {
+        for (Unit.UnitType unit : new Unit.UnitType[]{Unit.UnitType.REAL, Unit.UnitType.IMAGINARY}) {
+            assertEquals(0.4 * V, calibrator(0.4f, true).applyCalibration(V, 10, 10, 0, 0, 0, THETA, "i_HH",
+                    "HH", unit, null), 1e-7);
+        }
+    }
+
+    /** A calibrated product, of one band, calibrated to the given quantity by the operator. */
+    private static Product recalibrate(final Product calibrated, final boolean beta) {
+        final eu.esa.sar.calibration.gpf.CalibrationOp op =
+                (eu.esa.sar.calibration.gpf.CalibrationOp) new eu.esa.sar.calibration.gpf.CalibrationOp.Spi().createOperator();
+        op.setSourceProduct(calibrated);
+        op.setParameter("outputSigmaBand", !beta);
+        op.setParameter("outputBetaBand", beta);
+        return op.getTargetProduct();
+    }
+
+    private static Product sigma0Product() {
+        final Product p = new Product("biomass", "SCS", 100, 100);
+        p.setStartTime(AbstractMetadata.parseUTC("01-JAN-2026 00:00:00.000"));
+        p.setEndTime(AbstractMetadata.parseUTC("01-JAN-2026 00:00:10.000"));
+        final org.esa.snap.core.datamodel.Band band = p.addBand("Sigma0_HH", ProductData.TYPE_FLOAT32);
+        band.setUnit(Unit.INTENSITY);
+        final float[] data = new float[100 * 100];
+        java.util.Arrays.fill(data, (float) (0.4 * V));
+        band.setData(ProductData.createInstance(data));
+        final MetadataElement abs = AbstractMetadata.addAbstractedMetadataHeader(p.getMetadataRoot());
+        AbstractMetadata.addOriginalProductMetadata(p.getMetadataRoot());
+        AbstractMetadata.setAttribute(abs, AbstractMetadata.MISSION, "BIOMASS");
+        AbstractMetadata.setAttribute(abs, AbstractMetadata.SAMPLE_TYPE, "DETECTED");
+        AbstractMetadata.setAttribute(abs, AbstractMetadata.abs_calibration_flag, 1);
+        AbstractMetadata.setAttribute(abs, AbstractMetadata.radar_frequency, 435.0);
+        final MetadataElement elem = AbstractMetadata.addBandAbstractedMetadata(abs, "Band_HH");
+        AbstractMetadata.setAttribute(elem, AbstractMetadata.polarization, "HH");
+        AbstractMetadata.setAttribute(elem, AbstractMetadata.calibration_factor, 1234.5);
+        p.addTiePointGrid(grid("sigmaNought", 0.4f));
+        p.addTiePointGrid(grid("gammaNought", 0.8f));
+        p.addTiePointGrid(grid("incident_angle", (float) THETA));
+        return p;
+    }
+
+    @Test
+    @STTM("SNAP-4412")
+    public void aCalibratedProductIsConvertedToAnotherQuantity() throws Exception {
+        final Product beta = recalibrate(sigma0Product(), true);
+        final float[] v = new float[1];
+        beta.getBand("Beta0_HH").readPixels(5, 5, 1, 1, v);
+        assertEquals(V, v[0], 1e-6);
+    }
+
+    @Test
+    @STTM("SNAP-4412")
+    public void terrainCorrectionDoesNotCalibrateACalibratedProductAgain() {
+        final Product p = sigma0Product();
+        final BiomassCalibrator c = new BiomassCalibrator();
+        c.initialize(null, p, p, true, false);
+        assertEquals(0.4 * V, c.applyCalibration(0.4 * V, 10, 10, 0, 0, 0, THETA, "Sigma0_HH", "HH",
+                Unit.UnitType.INTENSITY, null), 1e-7);
+    }
+
+    /** Sigma0, Gamma0 and Beta0 side by side: each source band is converted from its own quantity. */
+    @Test
+    @STTM("SNAP-4412")
+    public void aProductOfSeveralQuantitiesIsConvertedBandByBand() throws Exception {
+        final String[] names = {"Sigma0_HH", "Gamma0_HH", "Beta0_HH"};
+        final double[] values = {0.4 * V, 0.8 * V, V};
+        for (int b = 0; b < 3; b++) {
+            final Product p = sigma0Product();
+            for (int k = 1; k < 3; k++) {
+                final org.esa.snap.core.datamodel.Band band = p.addBand(names[k], ProductData.TYPE_FLOAT32);
+                band.setUnit(Unit.INTENSITY);
+                final float[] data = new float[100 * 100];
+                java.util.Arrays.fill(data, (float) values[k]);
+                band.setData(ProductData.createInstance(data));
+            }
+            final BiomassCalibrator c = new BiomassCalibrator();
+            c.initialize(null, p, p, true, false);
+            assertEquals("terrain correction of " + names[b], 0.4 * V, c.applyCalibration(values[b], 10, 10, 0, 0, 0, THETA,
+                    "Sigma0_HH", "HH", Unit.UnitType.INTENSITY, null, names[b]), 1e-7);
+
+            final eu.esa.sar.calibration.gpf.CalibrationOp op =
+                    (eu.esa.sar.calibration.gpf.CalibrationOp) new eu.esa.sar.calibration.gpf.CalibrationOp.Spi().createOperator();
+            op.setSourceProduct(p);
+            op.setParameter("sourceBands", new String[]{names[b]});
+            final float[] v = new float[1];
+            op.getTargetProduct().getBand("Sigma0_HH").readPixels(5, 5, 1, 1, v);
+            assertEquals("calibration of " + names[b], 0.4 * V, v[0], 1e-6);
         }
     }
 }

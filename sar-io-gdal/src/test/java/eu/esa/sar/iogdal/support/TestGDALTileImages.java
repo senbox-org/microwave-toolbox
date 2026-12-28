@@ -13,15 +13,26 @@
  * You should have received a copy of the GNU General Public License along
  * with this program; if not, see http://www.gnu.org/licenses/
  */
-package eu.esa.sar.iogdal.iceye;
+package eu.esa.sar.iogdal.support;
 
 import com.bc.ceres.annotation.STTM;
 import com.bc.ceres.multilevel.MultiLevelImage;
 import eu.esa.sar.commons.test.TestData;
+import eu.esa.sar.iogdal.iceye.IceyeCOGReaderPlugIn;
+import eu.esa.sar.iogdal.iceye.IceyeOpenDataFixtures;
+import org.esa.snap.core.dataio.ProductIO;
 import org.esa.snap.core.datamodel.Band;
+import org.esa.snap.core.datamodel.CrsGeoCoding;
+import org.esa.snap.core.datamodel.GeoCoding;
+import org.esa.snap.core.datamodel.GeoPos;
+import org.esa.snap.core.datamodel.PixelPos;
 import org.esa.snap.core.datamodel.Product;
+import org.esa.snap.core.datamodel.ProductData;
 import org.esa.snap.dataio.gdal.reader.plugins.GTiffDriverProductReaderPlugIn;
+import org.geotools.referencing.CRS;
+import org.junit.Rule;
 import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
 
 import java.awt.Rectangle;
 import java.awt.image.Raster;
@@ -36,9 +47,14 @@ import static org.junit.Assume.assumeTrue;
 /** The direct tile images hold what the GDAL reader's own images hold, without their cost per tile. */
 public class TestGDALTileImages {
 
+    @Rule
+    public final TemporaryFolder tmp = new TemporaryFolder();
+
     private static void assertSameImages(final File file) throws Exception {
         final Product gdal = new GTiffDriverProductReaderPlugIn().createReaderInstance().readProductNodes(file, null);
         try (GDALTileImages images = new GDALTileImages(file)) {
+            assertEquals(gdal.getSceneRasterWidth(), images.getWidth());
+            assertEquals(gdal.getSceneRasterHeight(), images.getHeight());
             for (int b = 0; b < gdal.getNumBands(); b++) {
                 final Band band = gdal.getBandAt(b);
                 final MultiLevelImage expected = band.getSourceImage();
@@ -139,6 +155,66 @@ public class TestGDALTileImages {
             assertTrue(overview.getSampleFloat(overview.getWidth() / 2, overview.getHeight() / 2, 0) > 0);
         } finally {
             product.dispose();
+        }
+    }
+
+    /** COSMO-SkyMed GEC and GTC take their geocoding from the file, in map or geographic coordinates. */
+    @Test
+    @STTM("SNAP-4412")
+    public void theMapGridIsTheGdalReaders() throws Exception {
+        final Object[][] grids = {{"EPSG:4326", 16.5, 41.2, 1e-4}, {"EPSG:32633", 500_000.0, 4_600_000.0, 10.0}};
+        for (Object[] grid : grids) {
+            final Product written = new Product("map", "t", 70, 40);
+            written.setSceneGeoCoding(new CrsGeoCoding(CRS.decode((String) grid[0], true), 70, 40, (double) grid[1],
+                    (double) grid[2], (double) grid[3], (double) grid[3]));
+            final short[] data = new short[70 * 40];
+            for (int k = 0; k < data.length; k++) {
+                data[k] = (short) k;
+            }
+            written.addBand("b", ProductData.TYPE_INT16).setData(ProductData.createInstance(data));
+            final File file = new File(tmp.getRoot(), ((String) grid[0]).substring(5) + ".tif");
+            ProductIO.writeProduct(written, file, "GeoTIFF", false);
+            assertSameImages(file);
+
+            final Product gdal = new GTiffDriverProductReaderPlugIn().createReaderInstance().readProductNodes(file, null);
+            try (GDALTileImages images = new GDALTileImages(file)) {
+                final GeoCoding expected = gdal.getSceneGeoCoding(), actual = images.getMapGeoCoding();
+                final MultiLevelImage image = images.getImage(0, actual), stock = gdal.getBandAt(0).getSourceImage();
+                for (int level = 0; level < stock.getModel().getLevelCount(); level++) { // masks and overlays go by it
+                    final double[] e = new double[6], a = new double[6];
+                    stock.getModel().getImageToModelTransform(level).getMatrix(e);
+                    image.getModel().getImageToModelTransform(level).getMatrix(a);
+                    assertArrayEquals(file.getName(), e, a, 1e-9);
+                }
+                for (double[] at : new double[][]{{0.5, 0.5}, {69.5, 0.5}, {35, 39.5}}) {
+                    final PixelPos pixel = new PixelPos(at[0], at[1]);
+                    final GeoPos e = expected.getGeoPos(pixel, null), a = actual.getGeoPos(pixel, null);
+                    assertEquals(file.getName(), e.lat, a.lat, 1e-9);
+                    assertEquals(file.getName(), e.lon, a.lon, 1e-9);
+                    final GeoPos w = written.getSceneGeoCoding().getGeoPos(pixel, null);
+                    assertEquals(file.getName(), w.lat, a.lat, 1e-7);
+                    assertEquals(file.getName(), w.lon, a.lon, 1e-7);
+                }
+            } finally {
+                gdal.dispose();
+                written.dispose();
+            }
+        }
+    }
+
+    @Test
+    @STTM("SNAP-4412")
+    public void tileOfAClosedProductRaises() throws Exception {
+        final GDALTileImages images = new GDALTileImages(IceyeOpenDataFixtures.grdCog());
+        final RenderedImage image = images.getImage(0).getImage(0);
+        images.close();
+        try {
+            image.getData(new Rectangle(0, 0, 8, 8));
+            org.junit.Assert.fail("a closed product gave an empty tile");
+        } catch (RuntimeException expected) {
+            final java.io.StringWriter trace = new java.io.StringWriter();
+            expected.printStackTrace(new java.io.PrintWriter(trace));
+            assertTrue(trace.toString(), trace.toString().contains("closed"));
         }
     }
 }

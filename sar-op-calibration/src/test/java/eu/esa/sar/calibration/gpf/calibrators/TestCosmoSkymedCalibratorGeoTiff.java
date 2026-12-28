@@ -15,6 +15,7 @@
  */
 package eu.esa.sar.calibration.gpf.calibrators;
 
+import org.esa.snap.core.datamodel.TiePointGrid;
 import com.bc.ceres.annotation.STTM;
 import org.esa.snap.core.datamodel.MetadataElement;
 import org.esa.snap.core.datamodel.Product;
@@ -69,18 +70,28 @@ public class TestCosmoSkymedCalibratorGeoTiff {
         return product;
     }
 
+    private static final double THETA_E = 30, THETA_LOCAL = 40;
+
+    private static double sin(final double degrees) {
+        return Math.sin(Math.toRadians(degrees));
+    }
+
+    /** As terrain correction calls it: the result is sigma0 on the projected local incidence angle. */
     private static double calibrate(final Product product, final double amplitude) {
+        final float t = (float) THETA_E;
+        product.addTiePointGrid(new TiePointGrid("incident_angle", 2, 2, 0, 0, 4, 4, new float[]{t, t, t, t}));
         final CosmoSkymedCalibrator calibrator = new CosmoSkymedCalibrator();
         calibrator.initialize(null, product, product, false, true);
-        return calibrator.applyCalibration(amplitude, 0, 0, 0, 0, 0, 0, "Amplitude_HH", "HH",
+        return calibrator.applyCalibration(amplitude, 0, 0, 0, 0, 0, THETA_LOCAL, "Amplitude_HH", "HH",
                 Unit.UnitType.AMPLITUDE, new int[1]);
     }
 
     @Test
     @STTM("SNAP-4412")
     public void secondGenerationIsTheSquaredAmplitudeOverTheSquaredFactor() {
-        assertEquals(0.09, calibrate(csg("1", 1.0), 0.3), 1e-12);
-        assertEquals(0.09, calibrate(csg("1", 0.002), 0.3 * 0.002), 1e-12);
+        final double sigma0 = 0.09 * sin(THETA_LOCAL) / sin(THETA_E);
+        assertEquals(sigma0, calibrate(csg("1", 1.0), 0.3), 1e-9);
+        assertEquals(sigma0, calibrate(csg("1", 0.002), 0.3 * 0.002), 1e-9);
     }
 
     private static void assertRefused(final Product product, final String message) {
@@ -97,5 +108,48 @@ public class TestCosmoSkymedCalibratorGeoTiff {
     public void secondGenerationWithoutAnAppliedConstantOrFactorIsRefused() {
         assertRefused(csg("0", 1.0), "constant is not applied");
         assertRefused(csg("1", null), "no rescaling factor");
+    }
+
+    @Test
+    @STTM("SNAP-4412")
+    public void aCalibratedProductIsNotCalibratedAgain() {
+        final Product product = csg("1", 0.002);
+        AbstractMetadata.setAttribute(AbstractMetadata.getAbstractedMetadata(product),
+                AbstractMetadata.abs_calibration_flag, 1);
+        assertEquals(0.09 * sin(THETA_LOCAL) / sin(THETA_E), calibrate(product, 0.3), 1e-9);
+    }
+
+    @Test
+    @STTM("SNAP-4412")
+    public void normalisationWithoutIncidenceAnglesIsRefused() {
+        final Product product = csg("1", 1.0);
+        final CosmoSkymedCalibrator calibrator = new CosmoSkymedCalibrator();
+        calibrator.initialize(null, product, product, false, true);
+        try {
+            calibrator.applyCalibration(0.3, 0, 0, 0, 0, 0, THETA_LOCAL, "Amplitude_HH", "HH",
+                    Unit.UnitType.AMPLITUDE, new int[1]);
+            fail("normalised by an unknown angle");
+        } catch (OperatorException e) {
+            assertTrue(String.valueOf(e.getMessage()), String.valueOf(e.getMessage()).contains("incidence angle"));
+        }
+    }
+
+    /** 0.3 as sigma0, gamma0 and beta0 are three different backscatters. */
+    @Test
+    @STTM("SNAP-4412")
+    public void aCalibratedBandIsConvertedFromItsQuantity() {
+        final double[] sigma0 = {0.3, 0.3 * Math.cos(Math.toRadians(THETA_E)), 0.3 * sin(THETA_E)};
+        final String[] names = {"Sigma0_HH", "Gamma0_HH", "Beta0_HH"};
+        for (int b = 0; b < 3; b++) {
+            final Product product = csg("1", 0.002);
+            AbstractMetadata.setAttribute(AbstractMetadata.getAbstractedMetadata(product),
+                    AbstractMetadata.abs_calibration_flag, 1);
+            final float t = (float) THETA_E;
+            product.addTiePointGrid(new TiePointGrid("incident_angle", 2, 2, 0, 0, 4, 4, new float[]{t, t, t, t}));
+            final CosmoSkymedCalibrator calibrator = new CosmoSkymedCalibrator();
+            calibrator.initialize(null, product, product, false, true);
+            assertEquals(names[b], sigma0[b] * sin(THETA_LOCAL) / sin(THETA_E), calibrator.applyCalibration(0.3, 0, 0, 0,
+                    0, 0, THETA_LOCAL, "Sigma0_HH", "HH", Unit.UnitType.INTENSITY, new int[1], names[b]), 1e-8);
+        }
     }
 }

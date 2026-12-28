@@ -321,8 +321,9 @@ public class TestSARReaderSubset {
                     AbstractMetadata.azimuth_spacing, AbstractMetadata.slant_range_to_first_pixel}) {
                 assertEquals(name, AbstractMetadata.NO_METADATA, abs.getAttributeDouble(name), 0); // was 199998
             }
-            assertEquals("no line interval to move the time by", FIRST_MJD * 86400.0,
-                    seconds(abs, AbstractMetadata.first_line_time), 1e-5);
+            // the first and last line time give the time of a line; the unset interval is not needed
+            assertEquals(FIRST_MJD * 86400.0 + 20 * LTI, seconds(abs, AbstractMetadata.first_line_time), 1e-5);
+            assertEquals(FIRST_MJD * 86400.0 + 58 * LTI, seconds(abs, AbstractMetadata.last_line_time), 1e-5);
         } finally {
             sub.dispose();
         }
@@ -447,6 +448,379 @@ public class TestSARReaderSubset {
             assertEquals(30, sub.getSceneRasterWidth());
         } finally {
             sub.dispose();
+        }
+    }
+
+    @Test
+    @STTM("SNAP-4412")
+    public void unsetLineTimesStayUnset() throws Exception {
+        final Reader reader = new Reader(false) {
+            @Override
+            protected Product readProductNodesImpl() {
+                final Product p = super.readProductNodesImpl();
+                AbstractMetadata.setAttribute(AbstractMetadata.getAbstractedMetadata(p),
+                        AbstractMetadata.last_line_time, AbstractMetadata.NO_METADATA_UTC);
+                return p;
+            }
+        };
+        final Product sub = reader.readProductNodes(null, def(new Rectangle(10, 20, 60, 40), 2));
+        try {
+            final MetadataElement abs = AbstractMetadata.getAbstractedMetadata(sub);
+            assertEquals(FIRST_MJD * 86400.0, seconds(abs, AbstractMetadata.first_line_time), 1e-5);
+            assertEquals(AbstractMetadata.NO_METADATA_UTC.getMJD(),
+                    abs.getAttributeUTC(AbstractMetadata.last_line_time).getMJD(), 0);
+        } finally {
+            sub.dispose();
+        }
+    }
+
+    /** The scene plus a layer of the same extent with pixels 1 / factor times the scene's (NISAR GUNW, RSLC B). */
+    private static Reader layerReader(final int width, final int height, final boolean ownGeoCoding) {
+        return new Reader(false) {
+            @Override
+            protected Product readProductNodesImpl() {
+                final Product p = super.readProductNodesImpl();
+                final Band layer = new Band("layer", ProductData.TYPE_FLOAT32, width, height);
+                p.addBand(layer);
+                if (ownGeoCoding) {
+                    final double dx = DEG * W / width, dy = DEG * H / height;
+                    try {
+                        layer.setGeoCoding(new org.esa.snap.core.datamodel.CrsGeoCoding(
+                                org.geotools.referencing.crs.DefaultGeographicCRS.WGS84, width, height,
+                                LON0 + (dx - DEG) / 2, LAT0 - (dy - DEG) / 2, dx, dy));
+                    } catch (Exception e) {
+                        throw new IllegalStateException(e);
+                    }
+                }
+                return p;
+            }
+        };
+    }
+
+    @Test
+    @STTM("SNAP-4412")
+    public void aFinerLayerDoesNotBecomeTheScene() throws Exception {
+        for (boolean ownGeoCoding : new boolean[]{true, false}) {
+            final Product sub = layerReader(4 * W, 4 * H, ownGeoCoding).readProductNodes(null,
+                    def(new Rectangle(40, 20, 30, 24), 1));
+            try {
+                assertEquals(30, sub.getSceneRasterWidth());
+                assertEquals(24, sub.getSceneRasterHeight());
+                assertEquals(30, sub.getBand("Amplitude_VV").getRasterWidth());
+                assertEquals(120, sub.getBand("layer").getRasterWidth(), 4); // to a scene pixel
+                assertEquals(96, sub.getBand("layer").getRasterHeight(), 4);
+                final float[] px = new float[1];
+                sub.getBand("layer").readPixels(0, 0, 1, 1, px);
+                assertEquals(160, px[0] % 1000, 2);
+                assertEquals(80, (int) (px[0] / 1000), 2);
+                final MetadataElement abs = AbstractMetadata.getAbstractedMetadata(sub);
+                assertEquals(RANGE_SPACING, abs.getAttributeDouble(AbstractMetadata.range_spacing), 0);
+                assertEquals(AZ_SPACING, abs.getAttributeDouble(AbstractMetadata.azimuth_spacing), 0);
+                assertEquals(30, abs.getAttributeInt(AbstractMetadata.num_samples_per_line));
+                assertEquals(LON0 + 40 * DEG, sub.getSceneGeoCoding().getGeoPos(
+                        new org.esa.snap.core.datamodel.PixelPos(0.5, 0.5), null).lon, 0.01 * DEG);
+            } finally {
+                sub.dispose();
+            }
+        }
+    }
+
+    @Test
+    @STTM("SNAP-4412")
+    public void theSpacingFollowsALayerThatBecomesTheScene() throws Exception {
+        final ProductSubsetDef def = def(new Rectangle(40, 20, 30, 24), 1);
+        def.setNodeNames(new String[]{"layer"});
+        final Product sub = layerReader(W / 4, H, true).readProductNodes(null, def);
+        try {
+            assertEquals(sub.getBand("layer").getRasterWidth(), sub.getSceneRasterWidth());
+            assertEquals(7.5, sub.getSceneRasterWidth(), 1);
+            final MetadataElement abs = AbstractMetadata.getAbstractedMetadata(sub);
+            assertEquals(4 * RANGE_SPACING, abs.getAttributeDouble(AbstractMetadata.range_spacing), 1e-3);
+            assertEquals(AZ_SPACING, abs.getAttributeDouble(AbstractMetadata.azimuth_spacing), 0);
+            assertEquals(LTI, abs.getAttributeDouble(AbstractMetadata.line_time_interval), 0);
+        } finally {
+            sub.dispose();
+        }
+    }
+
+    /** A swath keeps the scene's spacing, however far the scene's sparse geocoding misjudges its pixels. */
+    @Test
+    @STTM("SNAP-4412")
+    public void aSwathAloneKeepsTheSpacing() throws Exception {
+        final Reader reader = new Reader(false) {
+            @Override
+            protected Product readProductNodesImpl() {
+                final Product p = super.readProductNodesImpl();
+                final Band swath = new Band("i_IW2_VV", ProductData.TYPE_FLOAT32, 40, 30);
+                p.addBand(swath);
+                try { // from the scene's (40, 10), 1.13 of its pixels apart
+                    swath.setGeoCoding(new org.esa.snap.core.datamodel.CrsGeoCoding(
+                            org.geotools.referencing.crs.DefaultGeographicCRS.WGS84, 40, 30,
+                            LON0 + 40 * DEG, LAT0 - 10 * DEG, 1.13 * DEG, 1.13 * DEG));
+                } catch (Exception e) {
+                    throw new IllegalStateException(e);
+                }
+                return p;
+            }
+        };
+        final ProductSubsetDef def = def(new Rectangle(50, 15, 20, 20), 1);
+        def.setNodeNames(new String[]{"i_IW2_VV"});
+        final Product sub = reader.readProductNodes(null, def);
+        try {
+            assertEquals(sub.getBand("i_IW2_VV").getRasterWidth(), sub.getSceneRasterWidth());
+            final MetadataElement abs = AbstractMetadata.getAbstractedMetadata(sub);
+            assertEquals(RANGE_SPACING, abs.getAttributeDouble(AbstractMetadata.range_spacing), 0);
+            assertEquals(AZ_SPACING, abs.getAttributeDouble(AbstractMetadata.azimuth_spacing), 0);
+            assertEquals(LTI, abs.getAttributeDouble(AbstractMetadata.line_time_interval), 0);
+        } finally {
+            sub.dispose();
+        }
+    }
+
+    /** Alone, a layer coarser or finer than the scene is the scene: its size, corners, spacing and near range. */
+    @Test
+    @STTM("SNAP-4412")
+    public void aLayerAloneIsTheSceneWhateverItsSize() throws Exception {
+        final Rectangle region = new Rectangle(W / 10, H / 10, W * 8 / 10, H * 8 / 10); // finer: more than W x H pixels
+        for (double finer : new double[]{0.25, 4}) {
+            final ProductSubsetDef def = def(region, 1);
+            def.setNodeNames(new String[]{"layer"});
+            final Product sub = layerReader((int) (finer * W), (int) (finer * H), true).readProductNodes(null, def);
+            try {
+                final Band layer = sub.getBand("layer");
+                assertEquals(layer.getRasterSize(), sub.getSceneRasterSize());
+                assertEquals(finer * region.width, layer.getRasterWidth(), Math.max(2, finer));
+                assertEquals(finer * region.height, layer.getRasterHeight(), Math.max(2, finer));
+                assertNull(sub.getTiePointGrid(OperatorUtils.TPG_INCIDENT_ANGLE));
+                final MetadataElement abs = AbstractMetadata.getAbstractedMetadata(sub);
+                assertEquals(RANGE_SPACING / finer, abs.getAttributeDouble(AbstractMetadata.range_spacing), 1e-3);
+                assertEquals(AZ_SPACING / finer, abs.getAttributeDouble(AbstractMetadata.azimuth_spacing), 1e-3);
+                assertEquals(LTI / finer, abs.getAttributeDouble(AbstractMetadata.line_time_interval), 1e-6);
+                // near range is on the right
+                assertEquals(NEAR_RANGE + (W - region.x - region.width) * RANGE_SPACING,
+                        abs.getAttributeDouble(AbstractMetadata.slant_range_to_first_pixel), 0.01);
+                assertEquals(LON0 + (region.x + region.width) * DEG,
+                        abs.getAttributeDouble(AbstractMetadata.last_near_long), 5 * DEG);
+                assertEquals(LAT0 - (region.y + region.height) * DEG,
+                        abs.getAttributeDouble(AbstractMetadata.last_near_lat), 5 * DEG);
+            } finally {
+                sub.dispose();
+            }
+        }
+    }
+
+    /** One pixel has no outline to place a region on: it failed the subset of all the other bands too. */
+    @Test
+    @STTM("SNAP-4412")
+    public void aSinglePixelRasterDoesNotFailTheSubset() throws Exception {
+        final ProductSubsetDef def = def(new Rectangle(40, 20, 30, 24), 1);
+        def.setNodeNames(new String[]{"Amplitude_VV"});
+        final Product sub = layerReader(1, 1, true).readProductNodes(null, def);
+        try {
+            assertEquals(30, sub.getBand("Amplitude_VV").getRasterWidth());
+        } finally {
+            sub.dispose();
+        }
+    }
+
+    @Test
+    @STTM("SNAP-4412")
+    public void aOneLineImageKeepsItsTimes() throws Exception {
+        final Reader reader = new Reader(false) {
+            @Override
+            protected Product readProductNodesImpl() {
+                final Product p = new Product("line", "SLC", W, 1);
+                p.addBand("Amplitude_VV", ProductData.TYPE_FLOAT32);
+                final MetadataElement abs = AbstractMetadata.addAbstractedMetadataHeader(p.getMetadataRoot());
+                for (String name : new String[]{AbstractMetadata.first_line_time, AbstractMetadata.last_line_time}) {
+                    AbstractMetadata.setAttribute(abs, name, new ProductData.UTC(FIRST_MJD));
+                }
+                AbstractMetadata.setAttribute(abs, AbstractMetadata.radar_frequency, 5405.0);
+                return p;
+            }
+        };
+        final Product sub = reader.readProductNodes(null, def(new Rectangle(10, 0, 30, 1), 1));
+        try {
+            final MetadataElement abs = AbstractMetadata.getAbstractedMetadata(sub);
+            assertEquals(FIRST_MJD * 86400, seconds(abs, AbstractMetadata.first_line_time), 1e-5);
+            assertEquals(FIRST_MJD * 86400, seconds(abs, AbstractMetadata.last_line_time), 1e-5);
+        } finally {
+            sub.dispose();
+        }
+    }
+
+    private static final double SWATH_FIRST_MJD = 7000.6, SWATH_NEAR_RANGE = 810000;
+
+    /** {@link #swathReader()} with the metadata Sentinel-1 has per swath: its own first line and near range. */
+    private static Reader annotatedSwathReader() {
+        final Reader swaths = swathReader();
+        return new Reader(false) {
+            @Override
+            protected Product readProductNodesImpl() {
+                final Product p = swaths.readProductNodesImpl();
+                final MetadataElement band = new MetadataElement("Band_IW2_VV");
+                band.setAttributeUTC(AbstractMetadata.first_line_time, new ProductData.UTC(SWATH_FIRST_MJD));
+                band.setAttributeDouble(AbstractMetadata.line_time_interval, LTI);
+                band.setAttributeDouble(AbstractMetadata.slant_range_to_first_pixel, SWATH_NEAR_RANGE);
+                AbstractMetadata.getAbstractedMetadata(p).addElement(band);
+                return p;
+            }
+        };
+    }
+
+    /** The calibration and noise vectors of a swath count its own pixels: so must the offset of a swath cut alone. */
+    @Test
+    @STTM("SNAP-4412")
+    public void aSwathAloneIsDescribedInItsOwnPixels() throws Exception {
+        final ProductSubsetDef def = def(new Rectangle(55, 25, 20, 15), 1);
+        def.setNodeNames(new String[]{"i_IW2_VV", "incident_angle"});
+        final Product sub = annotatedSwathReader().readProductNodes(null, def);
+        try {
+            final Band swath = sub.getBand("i_IW2_VV");
+            final float[] px = new float[1];
+            swath.readPixels(0, 0, 1, 1, px);
+            final int x = Math.round(px[0]) % 1000, y = Math.round(px[0]) / 1000;
+            assertEquals(15, x, 1);
+            assertEquals(15, y, 1);
+            final MetadataElement abs = AbstractMetadata.getAbstractedMetadata(sub);
+            assertEquals(new java.awt.Point(x, y), eu.esa.sar.commons.Sentinel1Utils.getSubsetOffset(abs, "IW2", "VV"));
+            assertEquals(SWATH_FIRST_MJD * 86400 + y * LTI, seconds(abs, AbstractMetadata.first_line_time), 0.1 * LTI);
+            assertEquals(SWATH_FIRST_MJD * 86400 + (y + swath.getRasterHeight() - 1) * LTI,
+                    seconds(abs, AbstractMetadata.last_line_time), 0.1 * LTI);
+            // near range is on the right
+            assertEquals(SWATH_NEAR_RANGE + (60 - x - swath.getRasterWidth()) * RANGE_SPACING,
+                    abs.getAttributeDouble(AbstractMetadata.slant_range_to_first_pixel), 0.01);
+            assertEquals("the scene's grid is the swath's", x + 3,
+                    sub.getTiePointGrid(OperatorUtils.TPG_INCIDENT_ANGLE).getPixelDouble(3.5, 2.5), 0.01);
+        } finally {
+            sub.dispose();
+        }
+    }
+
+    /** Bursts of 15 lines that start every 12 line times: a line's time counts from its own burst's start. */
+    @Test
+    @STTM("SNAP-4412")
+    public void theLineTimesOfASwathFollowItsBursts() throws Exception {
+        final Reader swaths = annotatedSwathReader();
+        final Reader reader = new Reader(false) {
+            @Override
+            protected Product readProductNodesImpl() {
+                final Product p = swaths.readProductNodesImpl();
+                AbstractMetadata.getAbstractedMetadata(p).getElement("Band_IW2_VV")
+                        .setAttributeString(AbstractMetadata.annotation, "iw2.xml");
+                MetadataElement elem = AbstractMetadata.addOriginalProductMetadata(p.getMetadataRoot());
+                for (String name : new String[]{"annotation", "iw2.xml", "product", "swathTiming"}) {
+                    final MetadataElement child = new MetadataElement(name);
+                    elem.addElement(child);
+                    elem = child;
+                }
+                elem.setAttributeString("linesPerBurst", "15");
+                final MetadataElement bursts = new MetadataElement("burstList");
+                elem.addElement(bursts);
+                for (int b = 0; b < 3; b++) {
+                    final MetadataElement burst = new MetadataElement("burst" + b);
+                    burst.setAttributeString("azimuthTime", ProductData.UTC.createDateFormat(
+                            "yyyy-MM-dd'T'HH:mm:ss").format(new ProductData.UTC(SWATH_FIRST_MJD).getAsDate()) + String.format(
+                            java.util.Locale.ROOT, ".%06d", Math.round(b * 12 * LTI * 1e6)));
+                    bursts.addElement(burst);
+                }
+                return p;
+            }
+        };
+        for (int[] rows : new int[][]{{25, 5}, {36, 5}, {20, 25}, {23, 3}}) { // in one burst, and across bursts
+            final ProductSubsetDef def = def(new Rectangle(55, rows[0], 20, rows[1]), 1);
+            def.setNodeNames(new String[]{"i_IW2_VV"});
+            final Product sub = reader.readProductNodes(null, def);
+            try {
+                final float[] px = new float[1];
+                sub.getBand("i_IW2_VV").readPixels(0, 0, 1, 1, px);
+                double first = Double.MAX_VALUE, last = 0;
+                for (int k = 0; k < sub.getSceneRasterHeight(); k++) {
+                    final int line = Math.round(px[0]) / 1000 + k;
+                    final double time = SWATH_FIRST_MJD * 86400 + (line / 15 * 12 + line % 15) * LTI;
+                    first = Math.min(first, time);
+                    last = Math.max(last, time);
+                }
+                final MetadataElement abs = AbstractMetadata.getAbstractedMetadata(sub);
+                assertEquals("first of " + rows[0], first, seconds(abs, AbstractMetadata.first_line_time), 1e-4);
+                assertEquals("last of " + rows[0], last, seconds(abs, AbstractMetadata.last_line_time), 1e-4);
+            } finally {
+                sub.dispose();
+            }
+        }
+    }
+
+    /** Beside the scene, or another swath, a swath keeps its own offset, also through a later subset. */
+    @Test
+    @STTM("SNAP-4412")
+    public void everySwathKeepsItsOwnOffset() throws Exception {
+        final Product sub = annotatedSwathReader().readProductNodes(null, def(new Rectangle(55, 25, 20, 15), 1));
+        try {
+            final float[] px = new float[1];
+            sub.getBand("i_IW2_VV").readPixels(0, 0, 1, 1, px);
+            final int x = Math.round(px[0]) % 1000, y = Math.round(px[0]) / 1000;
+            final MetadataElement abs = AbstractMetadata.getAbstractedMetadata(sub);
+            assertEquals(55, abs.getAttributeInt(AbstractMetadata.subset_offset_x));
+            assertEquals(25, abs.getAttributeInt(AbstractMetadata.subset_offset_y));
+            assertEquals(new java.awt.Point(x, y), eu.esa.sar.commons.Sentinel1Utils.getSubsetOffset(abs, "IW2", "VV"));
+            assertEquals("a band without its own", new java.awt.Point(55, 25),
+                    eu.esa.sar.commons.Sentinel1Utils.getSubsetOffset(abs, "IW1", "VV"));
+            abs.setAttributeInt(AbstractMetadata.subset_offset_x, 58);
+            assertEquals(new java.awt.Point(x + 3, y), eu.esa.sar.commons.Sentinel1Utils.getSubsetOffset(abs, "IW2", "VV"));
+        } finally {
+            sub.dispose();
+        }
+    }
+
+    /** Selected without a region, a layer of another size is the scene as it is with one: whole, spacing and grids. */
+    @Test
+    @STTM("SNAP-4412")
+    public void aLayerSelectedWithoutARegionIsTheScene() throws Exception {
+        for (double finer : new double[]{0.25, 2}) {
+            final int w = (int) (finer * W), h = (int) (finer * H);
+            final ProductSubsetDef def = new ProductSubsetDef();
+            def.setNodeNames(new String[]{"layer", "incident_angle"});
+            final Product sub = layerReader(w, h, true).readProductNodes(null, def);
+            try {
+                assertEquals(w, sub.getSceneRasterWidth());
+                assertEquals(h, sub.getSceneRasterHeight());
+                assertEquals(w, sub.getBand("layer").getRasterWidth());
+                assertEquals(h, sub.getBand("layer").getRasterHeight());
+                final MetadataElement abs = AbstractMetadata.getAbstractedMetadata(sub);
+                assertEquals(RANGE_SPACING / finer, abs.getAttributeDouble(AbstractMetadata.range_spacing), 0.02);
+                assertEquals(AZ_SPACING / finer, abs.getAttributeDouble(AbstractMetadata.azimuth_spacing), 0.02);
+                assertEquals(w, abs.getAttributeInt(AbstractMetadata.num_samples_per_line));
+                assertIncidenceOfTheScene(sub, 0, finer);
+            } finally {
+                sub.dispose();
+            }
+        }
+    }
+
+    /** The scene's grids are sampled in the scene's pixels: a layer that becomes the scene needs them in its own. */
+    @Test
+    @STTM("SNAP-4412")
+    public void theGridsFollowALayerThatBecomesTheScene() throws Exception {
+        for (double finer : new double[]{0.25, 2}) {
+            final ProductSubsetDef def = def(new Rectangle(40, 20, 32, 24), 1);
+            def.setNodeNames(new String[]{"layer", "incident_angle"});
+            final Product sub = layerReader((int) (finer * W), (int) (finer * H), true).readProductNodes(null, def);
+            try {
+                final float[] px = new float[1];
+                sub.getBand("layer").readPixels(0, 0, 1, 1, px);
+                assertIncidenceOfTheScene(sub, Math.round(px[0]) % 1000, finer);
+            } finally {
+                sub.dispose();
+            }
+        }
+    }
+
+    /** The incidence angle falls from 40 at the scene's x = 0 to 30 at x = W - 1. */
+    private static void assertIncidenceOfTheScene(final Product sub, final int firstColumn, final double finer) {
+        final TiePointGrid grid = sub.getTiePointGrid(OperatorUtils.TPG_INCIDENT_ANGLE);
+        assertEquals(sub.getSceneRasterWidth(), grid.getRasterWidth());
+        for (double x : new double[]{1.5, sub.getSceneRasterWidth() - 1.5}) {
+            assertEquals(40 - 10 * (firstColumn + x) / finer / (W - 1), grid.getPixelDouble(x, 1.5), 0.05);
         }
     }
 }

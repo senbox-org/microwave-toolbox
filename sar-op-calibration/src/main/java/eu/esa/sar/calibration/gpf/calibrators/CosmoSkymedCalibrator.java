@@ -21,6 +21,7 @@ import org.esa.snap.core.datamodel.Band;
 import org.esa.snap.core.datamodel.MetadataElement;
 import org.esa.snap.core.datamodel.Product;
 import org.esa.snap.core.datamodel.ProductData;
+import org.esa.snap.core.datamodel.TiePointGrid;
 import org.esa.snap.core.gpf.Operator;
 import org.esa.snap.core.gpf.OperatorException;
 import org.esa.snap.core.gpf.Tile;
@@ -54,12 +55,18 @@ public class CosmoSkymedCalibrator extends BaseCalibrator implements Calibrator 
     private boolean applyIncidenceAngleCorrection = false;
     private boolean applyConstantCorrection = false;
     private boolean secondGeneration = false;
+    private TiePointGrid incidenceAngle = null;
 
     /**
      * Default constructor. The graph processing framework
      * requires that an operator has a default constructor.
      */
     public CosmoSkymedCalibrator() {
+    }
+
+    @Override
+    public boolean acceptsCalibratedInput() {
+        return true;
     }
 
     @Override
@@ -120,6 +127,8 @@ public class CosmoSkymedCalibrator extends BaseCalibrator implements Calibrator 
             }
 
             getSampleType();
+
+            incidenceAngle = OperatorUtils.getIncidenceAngle(sourceProduct);
 
             if (mustUpdateMetadata) {
                 updateTargetProductMetadata();
@@ -321,6 +330,16 @@ public class CosmoSkymedCalibrator extends BaseCalibrator implements Calibrator 
             final double v, final double rangeIndex, final double azimuthIndex, final double slantRange,
             final double satelliteHeight, final double sceneToEarthCentre, final double localIncidenceAngle,
             final String bandName, final String bandPolar, final Unit.UnitType bandUnit, int[] subSwathIndex) {
+        return applyCalibration(v, rangeIndex, azimuthIndex, slantRange, satelliteHeight, sceneToEarthCentre,
+                localIncidenceAngle, bandName, bandPolar, bandUnit, subSwathIndex, bandName);
+    }
+
+    @Override
+    public double applyCalibration(
+            final double v, final double rangeIndex, final double azimuthIndex, final double slantRange,
+            final double satelliteHeight, final double sceneToEarthCentre, final double localIncidenceAngle,
+            final String bandName, final String bandPolar, final Unit.UnitType bandUnit, int[] subSwathIndex,
+            final String sourceBandName) {
 
         double Ks = 1.0;
         if (applyConstantCorrection) {
@@ -338,13 +357,26 @@ public class CosmoSkymedCalibrator extends BaseCalibrator implements Calibrator 
             throw new OperatorException("Unknown band unit");
         }
 
-        if (applyRangeSpreadingLossCorrection)
-            sigma *= Math.pow(referenceSlantRange, 2 * referenceSlantRangeExp);
+        if (!inputSigma0) { // a calibrated product was calibrated once more
+            if (applyRangeSpreadingLossCorrection)
+                sigma *= Math.pow(referenceSlantRange, 2 * referenceSlantRangeExp);
 
-        if (applyIncidenceAngleCorrection)
-            sigma *= Math.sin(referenceIncidenceAngle);
+            if (applyIncidenceAngleCorrection)
+                sigma *= Math.sin(referenceIncidenceAngle);
 
-        sigma /= (rescalingFactor * rescalingFactor * Ks);
+            sigma /= (rescalingFactor * rescalingFactor * Ks);
+        } else {
+            sigma = calibratedToSigma0(sigma, getQuantity(sourceBandName), rangeIndex, azimuthIndex);
+        }
+
+        // sigma0 on the ellipsoid so far. Terrain correction derives its other bands from sigma0 on the projected
+        // local incidence angle, whatever angle is selected (CalibrationFactory)
+        final double ellipsoidAngle = incidenceAngle == null ? 0 : incidenceAngle.getPixelDouble(rangeIndex, azimuthIndex);
+        if (!(ellipsoidAngle > 0)) {
+            throw new OperatorException("COSMO-SkyMed: an incidence angle tie-point grid is needed to normalise by the"
+                    + " local incidence angle, and the product has none");
+        }
+        sigma *= Math.sin(localIncidenceAngle * Constants.DTOR) / Math.sin(ellipsoidAngle * Constants.DTOR);
 
         if (outputImageScaleInDb) { // convert calibration result to dB
             if (sigma < underFlowFloat) {
@@ -412,6 +444,7 @@ public class CosmoSkymedCalibrator extends BaseCalibrator implements Calibrator 
 
         double sigma, dn, i, q, phaseTerm = 0.0;
         final CalibratedQuantity quantity = getTargetQuantity(targetBand);
+        final CalibratedQuantity sourceQuantity = inputSigma0 ? getTargetQuantity(sourceBand1) : CalibratedQuantity.SIGMA0;
         int srcIdx, tgtIdx;
         final double powFactor = Math.pow(referenceSlantRange, 2 * referenceSlantRangeExp);
         final double sinRefIncidenceAngle = Math.sin(referenceIncidenceAngle);
@@ -450,7 +483,7 @@ public class CosmoSkymedCalibrator extends BaseCalibrator implements Calibrator 
                 }
 
                 if (inputSigma0) {
-                    sigma = dn;
+                    sigma = calibratedToSigma0(dn, sourceQuantity, x, y);
                 } else {
                     double calFactor = 1.0;
                     if (applyRangeSpreadingLossCorrection)

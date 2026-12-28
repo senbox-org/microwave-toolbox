@@ -244,4 +244,29 @@ public class TestPolsarProS2Export {
         addBand(product, "i_HH_slv1", Unit.REAL, 0, false);
         assertRefused(product, "split the stack");
     }
+
+    /** PolSARpro's own C2 folder has no metadata.xml: config.txt alone says which pair it is. */
+    @Test
+    @STTM("SNAP-4412")
+    public void aC2FolderOfPolSARproIsExportedAgain() throws Exception {
+        for (String type : new String[]{"pp1", "pp2", "pp3"}) {
+            final File folder = tmp.newFolder(type, "C2");
+            for (String name : new String[]{"C11", "C12_real", "C12_imag", "C22"}) {
+                Files.write(new File(folder, name + ".bin").toPath(), new byte[4 * W * H]);
+                Files.write(new File(folder, name + ".bin.hdr").toPath(), Arrays.asList("ENVI", "description = {" + name + "}",
+                        "samples = " + W, "lines = " + H, "bands = 1", "header offset = 0", "file type = ENVI Standard",
+                        "data type = 4", "interleave = bsq", "sensor type = Unknown", "byte order = 0",
+                        "band names = {", name + " }"));
+            }
+            Files.write(new File(folder, "config.txt").toPath(), Arrays.asList("Nrow", "" + H, "---------", "Ncol", "" + W,
+                    "---------", "PolarCase", "monostatic", "---------", "PolarType", type));
+            final Product read = new PolsarProProductReaderPlugIn().createReaderInstance().readProductNodes(
+                    new File(folder, "C11.bin.hdr"), null);
+            try {
+                assertEquals(type, PolsarProProductWriter.getPolarType(read));
+            } finally {
+                read.dispose();
+            }
+        }
+    }
 }

@@ -36,7 +36,7 @@ SNAP reads RCM products with the <b>RCM</b> reader.</p>
   <tr><td>GRD</td><td>Ground Range Detected</td></tr>
   <tr><td>GCC</td><td>Geocoded Complex</td></tr>
   <tr><td>GCD</td><td>Geocoded Detected</td></tr>
-  <tr><td>MLC</td><td>Multi-Look Complex (compact-pol covariance)</td></tr>
+  <tr><td>MLC</td><td>Multi-Look Complex (compact- or dual-pol covariance)</td></tr>
 </table>
 
 <h2>How to open</h2>
@@ -51,8 +51,10 @@ folders; the reader's file extensions are <code>.zip</code> and <code>.safe</cod
   <li>GRD, GCD: <code>Amplitude_</code> bands and virtual <code>Intensity_</code> bands.</li>
   <li>Compact-pol channels are named <code>RCH</code> and <code>RCV</code>, for example
       <code>i_RCH</code>.</li>
-  <li>MLC: the compact-pol covariance matrix C2 as <code>C11</code>, <code>C12_real</code>,
-      <code>C12_imag</code> and <code>C22</code>.</li>
+  <li>MLC: the covariance matrix C2 as <code>C11</code>, <code>C12_real</code>,
+      <code>C12_imag</code> and <code>C22</code>. C11 and C22 are CH and CV, HH and HV, or VV and VH. The product
+      stores square roots, so these bands are not the covariance matrix yet: run Calibration with
+      <i>Save as complex output</i> before any polarimetric operator.</li>
   <li>Tie-point grids for latitude, longitude, incidence angle and slant-range time; GCC and GCD
       take the map geocoding of the GeoTIFF.</li>
   <li>The calibration look-up tables (&sigma;&deg;, &beta;&deg;, &gamma;&deg;) and noise levels, used by

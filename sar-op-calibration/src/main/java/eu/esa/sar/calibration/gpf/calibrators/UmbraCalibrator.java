@@ -231,8 +231,6 @@ public class UmbraCalibrator extends BaseCalibrator implements Calibrator {
             final double satelliteHeight, final double sceneToEarthCentre, final double localIncidenceAngle,
             final String bandName, final String bandPolar, final Unit.UnitType bandUnit, int[] subSwathIndex) {
 
-        // Only the GEC fallback path needs this (used by SAR-Sim retro-cal chain).
-        // For the TPG path, calibration is per-pixel and not expressible as a single-pixel function.
         double dn;
         if (bandUnit == Unit.UnitType.AMPLITUDE) {
             dn = v * v;
@@ -244,20 +242,15 @@ public class UmbraCalibrator extends BaseCalibrator implements Calibrator {
             throw new OperatorException("Unknown band unit");
         }
         if (tpgPath) {
-            // Per-pixel TPG path: cannot apply at a single point without (x,y); return uncorrected.
-            return dn;
+            // beta0 has no incidence angle in it
+            return dn * beta0Scale.getPixelDouble(rangeIndex, azimuthIndex) * Math.sin(localIncidenceAngle * Constants.DTOR);
         }
         return dn * constantScale * Math.sin(localIncidenceAngle * Constants.DTOR);
     }
 
     @Override
     public double applyRetroCalibration(int x, int y, double v, String bandPolar, final Unit.UnitType bandUnit, int[] subSwathIndex) {
-        if (tpgPath) {
-            // Per-pixel: divide by sigma0 scale at (x, y) to invert TPG-calibrated value.
-            double scale = sigma0Scale.getPixelDouble(x, y);
-            return scale != 0.0 ? v / scale : v;
-        }
-        return v;
+        return v; // applyCalibration does it all
     }
 
     @Override

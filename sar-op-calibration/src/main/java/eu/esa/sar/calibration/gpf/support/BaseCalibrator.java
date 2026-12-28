@@ -402,13 +402,26 @@ public class BaseCalibrator {
      * that band, Terrain-Flattening first, low by sin(theta).
      */
     protected CalibratedQuantity getTargetQuantity(final Band targetBand) {
-        final CalibratedQuantity quantity = quantityOf(targetBand.getName());
+        return getQuantity(targetBand.getName());
+    }
+
+    /** {@link #getTargetQuantity} by the band's name, for source bands of a calibrated product as well. */
+    protected CalibratedQuantity getQuantity(final String bandName) {
+        final CalibratedQuantity quantity = quantityOf(bandName);
         if ((quantity == CalibratedQuantity.BETA0 || quantity == CalibratedQuantity.GAMMA0)
                 && quantityIncidenceAngle == null) {
             final TiePointGrid incidenceAngle = OperatorUtils.getIncidenceAngle(sourceProduct);
             if (incidenceAngle == null) {
-                throw new OperatorException(targetBand.getName() +
+                throw new OperatorException(bandName +
                         " requires an incidence_angle tie-point grid in the source product");
+            }
+            boolean known = false;
+            for (float angle : incidenceAngle.getTiePoints()) {
+                known |= angle > 0;
+            }
+            if (!known) {
+                throw new OperatorException(bandName + " requires incidence angles, and those of the" +
+                        " source product are all 0");
             }
             quantityIncidenceAngle = incidenceAngle;
         }
@@ -425,5 +438,39 @@ public class BaseCalibrator {
             return sigma0;
         }
         return sigma0To(quantity, sigma0, quantityIncidenceAngle.getPixelDouble(x, y));
+    }
+
+    /**
+     * The inverse, for a calibrated source band: its linear value as sigma0. A Beta0 band taken for sigma0 is high by
+     * 1 / sin(theta). The quantity comes from {@link #getQuantity} of the source band's name.
+     */
+    protected double calibratedToSigma0(final double value, final CalibratedQuantity quantity,
+                                        final double x, final double y) {
+        if (quantity != CalibratedQuantity.BETA0 && quantity != CalibratedQuantity.GAMMA0) {
+            return value;
+        }
+        return value / sigma0To(quantity, 1, quantityIncidenceAngle.getPixelDouble(x, y));
+    }
+
+    /**
+     * What {@link Calibrator#applyCalibration} returns to terrain correction: sigma0 on the projected local incidence
+     * angle, whatever angle is selected. {@link CalibrationFactory} derives the bands of the other selections from it.
+     *
+     * @param sigma0 sigma0 on the ellipsoid, as the Calibration operator writes it
+     * @param ellipsoidAngle the ellipsoid's incidence angle at the pixel, in degrees
+     */
+    protected static double toProjectedLocalAngle(final double sigma0, final double ellipsoidAngle,
+                                                  final double localIncidenceAngle) {
+        if (!(ellipsoidAngle > 0)) {
+            throw new OperatorException("Radiometric normalisation needs the incidence angle of every pixel, and the"
+                    + " product has no incidence angle grid, or one without a value here");
+        }
+        return sigma0 * Math.sin(localIncidenceAngle * Constants.DTOR) / Math.sin(ellipsoidAngle * Constants.DTOR);
+    }
+
+    protected static double toProjectedLocalAngle(final double sigma0, final TiePointGrid ellipsoidAngle,
+                                                  final double x, final double y, final double localIncidenceAngle) {
+        return toProjectedLocalAngle(sigma0, ellipsoidAngle == null ? 0 : ellipsoidAngle.getPixelDouble(x, y),
+                localIncidenceAngle);
     }
 }

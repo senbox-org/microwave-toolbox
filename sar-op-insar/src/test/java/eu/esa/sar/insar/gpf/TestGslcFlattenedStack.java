@@ -409,4 +409,54 @@ public class TestGslcFlattenedStack {
             // ok
         }
     }
+
+    /** A stack without the carrier-model bands keeps the carrier difference in the phase: it says so. */
+    @Test
+    @STTM("SNAP-4412")
+    public void testMissingCarrierBandsOfBothLegsAreReported() throws Exception {
+        final java.util.List<String> messages = new java.util.concurrent.CopyOnWriteArrayList<>();
+        final java.util.logging.Handler handler = new java.util.logging.Handler() {
+            @Override
+            public void publish(final java.util.logging.LogRecord record) {
+                messages.add(record.getMessage());
+            }
+
+            @Override
+            public void flush() {
+            }
+
+            @Override
+            public void close() {
+            }
+        };
+        org.esa.snap.core.util.SystemUtils.LOG.addHandler(handler);
+        try {
+            runIfg(newStack(true, true, true));
+            assertTrue(messages.stream().noneMatch(m -> m.contains("neither leg")));
+            final Product stack = newStack(true, true, true);
+            stack.removeBand(stack.getBand("azimuthCarrierPhase_ref_23Jun2026"));
+            stack.removeBand(stack.getBand("azimuthCarrierPhase_sec1_24Jun2026"));
+            runIfg(stack);
+            assertTrue("" + messages, messages.stream().anyMatch(m -> m.contains("neither leg")));
+            assertTrue("not for InSAR", messages.stream().noneMatch(m -> m.contains("outputAzimuthCarrier")));
+        } finally {
+            org.esa.snap.core.util.SystemUtils.LOG.removeHandler(handler);
+        }
+    }
+
+    /** TOPSAR-Split can leave one burst. That is TOPS still, and was taken for stripmap: the carriers stayed. */
+    @Test
+    @STTM("SNAP-4412")
+    public void testSingleBurstStackRemovesCarrierDifference() throws Exception {
+        for (boolean raw : new boolean[]{false, true}) {
+            final Product stack = newStack(!raw, !raw, true);
+            final MetadataElement burstList = stack.getMetadataRoot().getElement(AbstractMetadata.ORIGINAL_PRODUCT_METADATA)
+                    .getElement("annotation").getElementAt(0).getElement("product").getElement("swathTiming")
+                    .getElement("burstList");
+            burstList.removeElement(burstList.getElementAt(1));
+            assertEquals(1, burstList.getNumElements());
+            assertEquals(raw ? "raw" : "flattened", 0.0,
+                    maxDeviationFromPlane(raw ? runRawIfg(stack, false) : runIfg(stack)), 1e-4);
+        }
+    }
 }

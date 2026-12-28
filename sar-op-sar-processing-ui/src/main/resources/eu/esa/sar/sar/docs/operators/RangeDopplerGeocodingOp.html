@@ -103,6 +103,16 @@ GETASSE30, SRTM 1Sec, SRTM 3Sec&nbsp;GeoTiff).</p><p>DEM tiles are downloaded au
 <p>This option implements a radiometric normalization based on the approach proposed by Kellndorfer et al., TGRS, Sept.
     1998 where <br><img style="width: 233px; height: 67px;" alt="" src="images/range_doppler_eq5.jpg"></p>
 
+<p>This option calibrates the product, so give it the product as delivered. A product that has been through the
+    Calibration operator is accepted for BIOMASS, COSMO-SkyMed, ICEYE, RCM and SAOCOM only and refused for other missions:
+    switch the option off for it. For Sentinel-1 and RCM the product must not be multilooked, resampled or subsampled
+    before it is calibrated; run Calibration first and leave this option off. The option gives intensities: it is
+    refused together with complex output.</p>
+
+<p>The <code>Sigma0</code> band is the Calibration operator's &#963;<sup>0</sup> times sin(projected local angle) /
+    sin(ellipsoid angle), whichever angle is selected; the selected angle is applied in the additional &#963;<sup>0</sup>
+    and &#947;<sup>0</sup> virtual bands. Sentinel-1 is different, see below.</p>
+
 <p>In current implementation <span style="font-style: italic;">&#952;</span><sub style="font-style: italic;">DEM</sub>
     is the local incidence angle projected into the range plane and defined
     as the angle between the incoming radiation vector and the projected
@@ -121,7 +131,7 @@ GETASSE30, SRTM 1Sec, SRTM 3Sec&nbsp;GeoTiff).</p><p>DEM tiles are downloaded au
     option of incidence angle from ellipsoid correction (incidence angle
     from tie points of the source product) is also available.<br></p>
 <h4>Sentinel-1</h4>
-<p>For Sentinel-1 the <code>Sigma0</code> band is the ellipsoid-based &#963;<sup>0</sup> from the product
+<p>For Sentinel-1 (and Spacety) the <code>Sigma0</code> band is the ellipsoid-based &#963;<sup>0</sup> from the product
     calibration table, with no local-angle factor. The derived Gamma0 and Beta0 virtual bands therefore mix an
     ellipsoid &#963;<sup>0</sup> with a local angle and are not a consistent normalisation. For terrain-flattened
     &#947;<sup>0</sup> use <a href="TerrainFlatteningOp.html">Terrain Flattening</a> before Terrain Correction.</p>
@@ -325,6 +335,9 @@ Please note that the simplified approach&nbsp; where Noise Equivalent Beta Naugh
     </li>
     <li>In case of selection of "USE incidence angle from Ellipsoid", the radiometric normalisation is performed
         deriving <span style="font-style: italic;">&#963;</span><sup style="font-style: italic;"><sub>0</sub></sup><sub style="font-style: italic;">Ellipsoid</sub> [7] <br></li>
+    <li>For COSMO-SkyMed, ICEYE and RCM the <code>Sigma0</code> band itself always holds the value for the projected angle.
+        The value for another selected angle is in the band named after the selection, for example
+        <code>Sigma0_HH_use_inci_angle_from_ellipsoid</code>.</li>
 </ul>
 <span style="text-decoration: underline; font-weight: bold;">Definitions:</span><br>
 <ol>

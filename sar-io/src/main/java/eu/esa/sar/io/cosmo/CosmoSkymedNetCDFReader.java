@@ -860,6 +860,13 @@ public class CosmoSkymedNetCDFReader implements CosmoSkymedReader.CosmoReader {
         addGeocodingFromMetadata(product, bandElem);
     }
 
+    /** The image's angle, or the product's: early CSG ScanSAR DGM products annotate 0 at the image. */
+    static double getIncidenceAngle(final Product product, final MetadataElement bandElem, final String name) {
+        final double angle = bandElem.getAttributeDouble(name, 0);
+        final MetadataElement globalElem = AbstractMetadata.getOriginalProductMetadata(product).getElement("Global_Attributes");
+        return angle != 0 || globalElem == null ? angle : globalElem.getAttributeDouble(name, 0);
+    }
+
     private static void addIncidenceAnglesSlantRangeTime(final Product product, final MetadataElement bandElem) {
         if (bandElem == null) return;
 
@@ -868,8 +875,8 @@ public class CosmoSkymedNetCDFReader implements CosmoSkymedReader.CosmoReader {
         final float subSamplingX = product.getSceneRasterWidth() / (float) (gridWidth - 1);
         final float subSamplingY = product.getSceneRasterHeight() / (float) (gridHeight - 1);
 
-        final double nearRangeAngle = bandElem.getAttributeDouble("Near_Incidence_Angle", 0);
-        final double farRangeAngle = bandElem.getAttributeDouble("Far_Incidence_Angle", 0);
+        final double nearRangeAngle = getIncidenceAngle(product, bandElem, "Near_Incidence_Angle");
+        final double farRangeAngle = getIncidenceAngle(product, bandElem, "Far_Incidence_Angle");
 
         final double firstRangeTime = bandElem.getAttributeDouble("Zero_Doppler_Range_First_Time", 0) * Constants.oneBillion;
         final double lastRangeTime = bandElem.getAttributeDouble("Zero_Doppler_Range_Last_Time", 0) * Constants.oneBillion;

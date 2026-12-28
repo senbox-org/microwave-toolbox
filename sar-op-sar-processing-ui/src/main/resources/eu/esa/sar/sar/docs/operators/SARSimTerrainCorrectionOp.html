@@ -103,6 +103,17 @@
 <p>This option implements a radiometric normalization based on the approach proposed by Kellndorfer et al., TGRS, Sept.
     1998 where <br><img style="width: 233px; height: 67px;" alt="" src="images/range_doppler_eq5.jpg"></p>
 
+<p>This option calibrates the product, so give it the product as delivered. A product that has been through the
+    Calibration operator is accepted for BIOMASS, COSMO-SkyMed, ICEYE, RCM and SAOCOM only and refused for other missions:
+    switch the option off for it. For Sentinel-1 and RCM the product must not be multilooked, resampled or subsampled
+    before it is calibrated; run Calibration first and leave this option off. The option gives intensities: it is
+    refused together with complex output.</p>
+
+<p>The <code>Sigma0</code> band is the Calibration operator's &#963;<sup>0</sup> times sin(projected local angle) /
+    sin(ellipsoid angle), whichever angle is selected; the selected angle is applied in the additional &#963;<sup>0</sup>
+    and &#947;<sup>0</sup> virtual bands. For Sentinel-1 and Spacety it is the
+    ellipsoid-based &#963;<sup>0</sup> of the product's calibration table, with no local-angle factor.</p>
+
 <p>In current implementation <span style="font-style: italic;">&#952;</span><sub style="font-style: italic;">DEM</sub>
     is the local incidence angle projected into the range plane and defined
     as the angle between the incoming radiation vector and the projected

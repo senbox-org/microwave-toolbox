@@ -36,6 +36,8 @@ import javax.imageio.stream.ImageInputStream;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -219,6 +221,37 @@ public class PolsarProProductReader extends EnviProductReader {
         }
     }
 
+    /** PolSARpro's config.txt says which pair a dual-pol matrix (C2, T2) is of: pp1, pp2 or pp3. */
+    static void addDualPolMetadata(final MetadataElement absRoot, final File folder) throws IOException {
+        final File config = new File(folder, "config.txt");
+        if (!AbstractMetadata.isNoData(absRoot, AbstractMetadata.mds1_tx_rx_polar) || !config.isFile()) {
+            return;
+        }
+        final List<String> lines = Files.readAllLines(config.toPath(), StandardCharsets.ISO_8859_1);
+        for (int i = 0; i < lines.size() - 1; i++) {
+            if (!lines.get(i).trim().equalsIgnoreCase("PolarType")) {
+                continue;
+            }
+            final String[] pair;
+            switch (lines.get(i + 1).trim().toLowerCase()) {
+                case "pp1":
+                    pair = new String[]{"HH", "HV"};
+                    break;
+                case "pp2":
+                    pair = new String[]{"VV", "VH"};
+                    break;
+                case "pp3":
+                    pair = new String[]{"HH", "VV"};
+                    break;
+                default:
+                    return; // full: told by the bands
+            }
+            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.mds1_tx_rx_polar, pair[0]);
+            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.mds2_tx_rx_polar, pair[1]);
+            return;
+        }
+    }
+
     private static void addMetadata(final Product product, final File inputFile) throws IOException {
         if (!AbstractMetadata.hasAbstractedMetadata(product)) {
             final MetadataElement root = product.getMetadataRoot();
@@ -234,6 +267,7 @@ public class PolsarProProductReader extends EnviProductReader {
 
         final MetadataElement absRoot = AbstractMetadata.getAbstractedMetadata(product);
         addS2Metadata(product, absRoot);
+        addDualPolMetadata(absRoot, inputFile.getParentFile());
         absRoot.setAttributeInt(AbstractMetadata.polsarData, 1);
         // polsarpro data automatically calibrated for Radarsat2 only
         //absRoot.setAttributeInt(AbstractMetadata.abs_calibration_flag, 1);

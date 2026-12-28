@@ -456,6 +456,11 @@ public class Sentinel1Level1Directory extends XMLProductDirectory implements Sen
                                               imageInformation.getAttributeInt("numberOfSamples"));
                 AbstractMetadata.setAttribute(bandAbsRoot, AbstractMetadata.num_output_lines,
                                               imageInformation.getAttributeInt("numberOfLines"));
+                if (imageInformation.containsAttribute("slantRangeTime")) {
+                    // of this swath: the scene's is the nearest swath's
+                    AbstractMetadata.setAttribute(bandAbsRoot, AbstractMetadata.slant_range_to_first_pixel,
+                                                  imageInformation.getAttributeDouble("slantRangeTime") * Constants.halfLightSpeed);
+                }
                 AbstractMetadata.setAttribute(bandAbsRoot, AbstractMetadata.sample_type,
                                               imageInformation.getAttributeString("pixelValue").toUpperCase());
 

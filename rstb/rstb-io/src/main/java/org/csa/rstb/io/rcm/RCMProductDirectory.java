@@ -186,20 +186,44 @@ public class RCMProductDirectory extends XMLProductDirectory {
         }
     }
 
+    /**
+     * The covariance matrix of [xH, xV], x being the transmitted polarisation (RCM-SP-53-0419, MLC): C11 is |xH|^2,
+     * C22 is |xV|^2 and XC is xH * conj(xV). x is circular, or H or V in the dual linear products. SNAP's matrix of the
+     * VH/VV pair is of [VV, VH] (PolBandUtils): there C11 is |VV|^2, C22 |VH|^2 and C12 the conjugate of XC.
+     * <p>
+     * The images hold square roots, scaled by the calibration tables: they are the matrix after Calibration only.
+     */
     private void addC2Bands(final Product product, final int width, final int height) throws IOException {
 
-        final ImageIOFile imgCH = getImageFile("_ch");
-        final ImageIOFile imgCX = getImageFile("_xc");
-        final ImageIOFile imgCV = getImageFile("_cv");
-
-        if(imgCH == null || imgCX == null || imgCV == null) {
-            throw new IOException("RCM MLC product " + product.getName() + " is incomplete: no " +
-                    (imgCH == null ? "CH" : imgCX == null ? "XC" : "CV") + " image in its imagery folder");
+        String tx = "C";
+        for (String t : new String[]{"C", "H", "V"}) {
+            if (getImageFile('_' + t.toLowerCase() + 'h') != null || getImageFile('_' + t.toLowerCase() + 'v') != null) {
+                tx = t;
+                break;
+            }
         }
-        addBand(product, "C11", width, height, imgCH, 0, Unit.INTENSITY);
-        addBand(product, "C12_real", width, height, imgCX, 0, Unit.REAL);
-        addBand(product, "C12_imag", width, height, imgCX, 1, Unit.IMAGINARY);
-        addBand(product, "C22", width, height, imgCV, 0, Unit.INTENSITY);
+        final ImageIOFile imgXH = getImageFile('_' + tx.toLowerCase() + 'h');
+        final ImageIOFile imgXC = getImageFile("_xc");
+        final ImageIOFile imgXV = getImageFile('_' + tx.toLowerCase() + 'v');
+
+        if(imgXH == null || imgXC == null || imgXV == null) {
+            throw new IOException("RCM MLC product " + product.getName() + " is incomplete: no " +
+                    (imgXH == null ? tx + 'H' : imgXC == null ? "XC" : tx + 'V') + " image in its imagery folder");
+        }
+        final boolean vertical = tx.equals("V");
+        addBand(product, "C11", width, height, vertical ? imgXV : imgXH, 0, Unit.INTENSITY);
+        addBand(product, "C12_real", width, height, imgXC, 0, Unit.REAL);
+        final Band imag = addBand(product, "C12_imag", width, height, imgXC, 1, Unit.IMAGINARY);
+        if (vertical) {
+            imag.setScalingFactor(-1);
+        }
+        addBand(product, "C22", width, height, vertical ? imgXH : imgXV, 0, Unit.INTENSITY);
+        for (Band band : product.getBands()) {
+            band.setDescription("Uncalibrated: the square root of " + band.getName().substring(0, 3)
+                    + ". Run Calibration with complex output before any polarimetric processing");
+        }
+        SystemUtils.LOG.warning("RCM MLC product " + product.getName() + ": the bands hold square roots of the covariance"
+                + " matrix. Run Calibration with complex output before any polarimetric processing");
     }
 
     private ImageIOFile getImageFile(final String pol) {
@@ -345,6 +369,10 @@ public class RCMProductDirectory extends XMLProductDirectory {
         productType = generalProcessingInformation.getAttributeString("productType");
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.PRODUCT_TYPE, productType);
         isMLC = productType.equals("MLC");
+        if (isMLC) {
+            // C2 matrix: C12_real and C12_imag are no i/q pair, which Multilook and terrain correction square
+            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.polsarData, 1);
+        }
         // complex sample types; GCC (geocoded complex) too (review B27: it showed the real part as Amplitude)
         if(productType.equals("SLC") || productType.equals("GRC") || productType.equals("GCC") || isMLC) {
             setSLC(true);
@@ -507,6 +535,9 @@ public class RCMProductDirectory extends XMLProductDirectory {
 
                 final String pol = elem.getAttributeString("pole", "").toUpperCase();
                 polarizationMap.put(elem.getAttributeString("ipdf", "").toLowerCase(), pol);
+                if (pol.equals("XC")) {
+                    continue; // the cross product of an MLC, not a polarisation: a dual-pol pair was not recognised
+                }
                 absRoot.setAttributeString(AbstractMetadata.polarTags[i], pol);
                 ++i;
             }

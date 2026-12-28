@@ -116,6 +116,7 @@ public class TestNisarCurrentProducts {
 
         if (type.equals("SME2")) {
             assertEquals(2700, product.getSceneRasterWidth());
+            assertFalse("a table of names became a band", product.isMultiSize());
             // pixel (2000, 900) of the file's own longitude and latitude axes (h5py)
             final org.esa.snap.core.datamodel.GeoPos pos = product.getSceneGeoCoding().getGeoPos(
                     new org.esa.snap.core.datamodel.PixelPos(2000.5, 900.5), null);

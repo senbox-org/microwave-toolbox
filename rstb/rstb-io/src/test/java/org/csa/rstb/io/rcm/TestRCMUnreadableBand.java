@@ -17,6 +17,7 @@ package org.csa.rstb.io.rcm;
 
 import com.bc.ceres.annotation.STTM;
 import eu.esa.sar.commons.io.ImageIOFile;
+import org.esa.snap.core.datamodel.MetadataElement;
 import org.esa.snap.core.datamodel.Product;
 import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import org.junit.Rule;
@@ -52,11 +53,25 @@ public class TestRCMUnreadableBand {
         }
 
         void addImage(final String name) throws IOException {
+            addImage(name, 1, 0);
+        }
+
+        void addImage(final String name, final int bands, final int value) throws IOException {
             final File file = new File(folder, name);
-            assertTrue(ImageIO.write(new BufferedImage(4, 4, BufferedImage.TYPE_USHORT_GRAY), "TIFF", file));
+            final java.awt.image.WritableRaster raster = java.awt.image.Raster.createInterleavedRaster(
+                    java.awt.image.DataBuffer.TYPE_USHORT, 4, 4, bands, null);
+            for (int k = 0; k < 16; k++) {
+                for (int b = 0; b < bands; b++) {
+                    raster.setSample(k % 4, k / 4, b, value + 100 * b);
+                }
+            }
+            assertTrue(ImageIO.write(new BufferedImage(new java.awt.image.ComponentColorModel(
+                    java.awt.color.ColorSpace.getInstance(java.awt.color.ColorSpace.CS_GRAY), bands == 2, false,
+                    bands == 2 ? java.awt.Transparency.TRANSLUCENT : java.awt.Transparency.OPAQUE,
+                    java.awt.image.DataBuffer.TYPE_USHORT), raster, false, null), "TIFF", file));
             final ImageInputStream stream = ImageIO.createImageInputStream(file);
             bandImageFileMap.put(name, new ImageIOFile(name, stream,
-                    ImageIO.getImageReadersByFormatName("TIFF").next(), 1, 1, 12, file));
+                    ImageIO.getImageReadersByFormatName("TIFF").next(), 1, bands, 12, file));
         }
 
         @Override
@@ -124,5 +139,58 @@ public class TestRCMUnreadableBand {
             directory.close();
         }
         assertEquals(0, product.getNumBands());
+    }
+
+    /**
+     * C11 = |xH|^2 and C22 = |xV|^2 for a circular or H transmitted wave (RCM-SP-53-0419, MLC). For V they are SNAP's
+     * [VV, VH], and C12 is the conjugate of the product's XC = VH conj(VV).
+     */
+    @Test
+    @STTM("SNAP-4412")
+    public void mlcReadsCompactAndDualPol() throws Exception {
+        for (String tx : new String[]{"c", "h", "v"}) {
+            final Directory directory = new Directory(tmp.newFolder(tx));
+            final Field isMLC = RCMProductDirectory.class.getDeclaredField("isMLC");
+            isMLC.setAccessible(true);
+            isMLC.set(directory, true);
+            directory.addImage("1_" + tx + "h.tif", 1, 11);
+            directory.addImage("1_xc.tif", 2, 12);
+            directory.addImage("1_" + tx + "v.tif", 1, 22);
+            final Product product = product();
+            directory.addBands(product);
+            org.junit.Assert.assertArrayEquals(tx, new String[]{"C11", "C12_real", "C12_imag", "C22"}, product.getBandNames());
+            final int[] expected = tx.equals("v") ? new int[]{22, 12, -112, 11} : new int[]{11, 12, 112, 22};
+            final int[] pixel = new int[1];
+            for (int b = 0; b < 4; b++) {
+                product.getBandAt(b).readPixels(1, 1, 1, 1, pixel);
+                assertEquals(tx + ' ' + product.getBandAt(b).getName(), expected[b], pixel[0]);
+                assertTrue(product.getBandAt(b).getDescription().contains("Calibration with complex output"));
+            }
+            directory.close();
+        }
+    }
+
+    /** XC is no polarisation: as a third one it kept PolarimetricParametersOp from seeing the pair. */
+    @Test
+    @STTM("SNAP-4412")
+    public void crossProductIsNotListedAsAPolarisation() throws Exception {
+        final MetadataElement attributes = new MetadataElement("imageAttributes");
+        for (String pol : new String[]{"VH", "XC", "VV"}) {
+            final MetadataElement ipdf = new MetadataElement("ipdf");
+            ipdf.setAttributeString("pole", pol);
+            ipdf.setAttributeString("ipdf", "imagery/1_" + pol + ".tif");
+            attributes.addElement(ipdf);
+        }
+        final Product product = product();
+        final MetadataElement abs = AbstractMetadata.addAbstractedMetadataHeader(product.getMetadataRoot());
+        final Directory directory = new Directory(tmp.getRoot());
+        final java.lang.reflect.Method method = RCMProductDirectory.class.getDeclaredMethod("getPolarizations",
+                MetadataElement.class, MetadataElement.class);
+        method.setAccessible(true);
+        method.invoke(directory, abs, attributes);
+        assertEquals("VH", abs.getAttributeString(AbstractMetadata.mds1_tx_rx_polar));
+        assertEquals("VV", abs.getAttributeString(AbstractMetadata.mds2_tx_rx_polar));
+        assertTrue(AbstractMetadata.isNoData(abs, AbstractMetadata.mds3_tx_rx_polar));
+        directory.close();
     }
 }

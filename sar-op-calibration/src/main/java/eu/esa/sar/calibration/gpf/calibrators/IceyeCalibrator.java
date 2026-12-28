@@ -44,13 +44,16 @@ public class IceyeCalibrator extends BaseCalibrator implements Calibrator {
     private double calibrationFactor;
     private TiePointGrid incidenceAngle = null;
 
-    private static final String USE_INCIDENCE_ANGLE_FROM_DEM = "Use projected local incidence angle from DEM";
-
     /**
      * Default constructor. The graph processing framework
      * requires that an operator has a default constructor.
      */
     public IceyeCalibrator() {
+    }
+
+    @Override
+    public boolean acceptsCalibratedInput() {
+        return true;
     }
 
     @Override
@@ -209,6 +212,7 @@ public class IceyeCalibrator extends BaseCalibrator implements Calibrator {
 
         double sigma, dn, i, q, phaseTerm = 0.0;
         final CalibratedQuantity quantity = getTargetQuantity(targetBand);
+        final CalibratedQuantity sourceQuantity = inputSigma0 ? getTargetQuantity(sourceBand1) : CalibratedQuantity.SIGMA0;
         int srcIdx, tgtIdx;
 
         for (int y = y0; y < maxY; ++y) {
@@ -250,7 +254,7 @@ public class IceyeCalibrator extends BaseCalibrator implements Calibrator {
                 }
 
                 if (inputSigma0) {
-                    sigma = dn;
+                    sigma = calibratedToSigma0(dn, sourceQuantity, x, y);
                 } else {
                     //K * DN2, calibrated_dB=10*log10(calibrated), DN2=square(S_I)+square(S_Q)
                     if (isComplex) { // SLC
@@ -283,6 +287,16 @@ public class IceyeCalibrator extends BaseCalibrator implements Calibrator {
             final double v, final double rangeIndex, final double azimuthIndex, final double slantRange,
             final double satelliteHeight, final double sceneToEarthCentre, final double localIncidenceAngle,
             final String bandName, final String bandPolar, final Unit.UnitType bandUnit, int[] subSwathIndex) {
+        return applyCalibration(v, rangeIndex, azimuthIndex, slantRange, satelliteHeight, sceneToEarthCentre,
+                localIncidenceAngle, bandName, bandPolar, bandUnit, subSwathIndex, bandName);
+    }
+
+    @Override
+    public double applyCalibration(
+            final double v, final double rangeIndex, final double azimuthIndex, final double slantRange,
+            final double satelliteHeight, final double sceneToEarthCentre, final double localIncidenceAngle,
+            final String bandName, final String bandPolar, final Unit.UnitType bandUnit, int[] subSwathIndex,
+            final String sourceBandName) {
 
         double sigma = 0.0;
         if (bandUnit == Unit.UnitType.AMPLITUDE) {
@@ -298,20 +312,21 @@ public class IceyeCalibrator extends BaseCalibrator implements Calibrator {
         // sigma0 on the ellipsoid exactly as computeTile computes it: K*DN^2 for GRD, K*|DN|^2*sin(theta_e) for SLC
         // (K*|DN|^2 is beta0 there). Review 2i: the ellipsoid branch returned DN^2 / K, and the DEM branch skipped
         // the GRD ellipsoid normalisation.
+        if (isComplex && !inputSigma0) {
+            return calibrationFactor * sigma * Math.sin(localIncidenceAngle * Constants.DTOR);
+        }
         final double sigma0Ellipsoid;
         if (inputSigma0) {
-            sigma0Ellipsoid = sigma;
+            sigma0Ellipsoid = calibratedToSigma0(sigma, getQuantity(sourceBandName), rangeIndex, azimuthIndex);
         } else if (isComplex) {
             sigma0Ellipsoid = calibrationFactor * sigma * sinEllipsoidIncidence(rangeIndex, azimuthIndex);
         } else {
             sigma0Ellipsoid = calibrationFactor * sigma;
         }
 
-        if (incidenceAngleSelection.contains(USE_INCIDENCE_ANGLE_FROM_DEM)) {
-            return sigma0Ellipsoid / sinEllipsoidIncidence(rangeIndex, azimuthIndex) * Math.sin(localIncidenceAngle * Constants.DTOR);
-        } else { // USE_INCIDENCE_ANGLE_FROM_ELLIPSOID
-            return sigma0Ellipsoid;
-        }
+        // always on the projected local incidence angle: terrain correction derives the sigma0 of the other angle
+        // selections from this one (CalibrationFactory), so honouring the selection here converted twice
+        return sigma0Ellipsoid / sinEllipsoidIncidence(rangeIndex, azimuthIndex) * Math.sin(localIncidenceAngle * Constants.DTOR);
     }
 
     /**

@@ -17,8 +17,9 @@ package eu.esa.sar.iogdal.cosmo;
 
 import eu.esa.sar.commons.io.SARReader;
 import eu.esa.sar.commons.io.XMLProductDirectory;
-import org.esa.snap.core.dataio.ProductReader;
+import eu.esa.sar.iogdal.support.GDALTileImages;
 import org.esa.snap.core.datamodel.Band;
+import org.esa.snap.core.datamodel.GeoCoding;
 import org.esa.snap.core.datamodel.MetadataAttribute;
 import org.esa.snap.core.datamodel.MetadataElement;
 import org.esa.snap.core.datamodel.Product;
@@ -29,7 +30,6 @@ import org.esa.snap.core.dataop.downloadable.XMLSupport;
 import org.esa.snap.core.util.ProductUtils;
 import org.esa.snap.core.util.SystemUtils;
 import org.esa.snap.core.util.StringUtils;
-import org.esa.snap.dataio.gdal.reader.plugins.GTiffDriverProductReaderPlugIn;
 import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import org.esa.snap.engine_utilities.datamodel.Unit;
 import org.esa.snap.engine_utilities.datamodel.metadata.AbstractMetadataIO;
@@ -60,8 +60,11 @@ public class CosmoSkymedGDALProductDirectory extends XMLProductDirectory {
 
     private final DateFormat standardDateFormat = ProductData.UTC.createDateFormat("yyyy-MM-dd_HH:mm:ss");
 
-    private static final GTiffDriverProductReaderPlugIn gdalGTiffPlugIn = new GTiffDriverProductReaderPlugIn();
-    private final List<Product> bandProducts = new ArrayList<>();
+    /** An image file, read tile by tile: the GDAL product reader took over 1 GB of heap to open a large one. */
+    private record ImageFile(String name, GDALTileImages images) {
+    }
+
+    private final List<ImageFile> imageFiles = new ArrayList<>();
 
     public CosmoSkymedGDALProductDirectory(final File headerFile) {
         super(headerFile);
@@ -69,11 +72,10 @@ public class CosmoSkymedGDALProductDirectory extends XMLProductDirectory {
 
     @Override
     public void close() throws IOException {
-        for (Product bandProduct : bandProducts) {
-            bandProduct.closeIO();
-            bandProduct.dispose();
+        for (ImageFile imageFile : imageFiles) {
+            imageFile.images().close();
         }
-        bandProducts.clear();
+        imageFiles.clear();
         super.close();
     }
 
@@ -82,19 +84,16 @@ public class CosmoSkymedGDALProductDirectory extends XMLProductDirectory {
         if ((name.endsWith("tif") || name.endsWith("tiff")) && !name.contains("_browse") && !name.contains(".qlk.")) {
             final File file = getBaseDir().toPath().resolve(imgPath).toFile();
             if (file.exists() && file.length() > 0) {
-                final ProductReader gdalReader = gdalGTiffPlugIn.createReaderInstance();
-                final Product bandProduct = gdalReader.readProductNodes(file, null);
-                bandProduct.setName(name);
-                bandProducts.add(bandProduct);
+                imageFiles.add(new ImageFile(name, new GDALTileImages(file)));
             }
         }
     }
 
     @Override
     protected Dimension getProductDimensions(final MetadataElement newRoot) {
-        if (bandProducts.size() > 0) {
-            final int sceneWidth = bandProducts.get(0).getSceneRasterWidth();
-            final int sceneHeight = bandProducts.get(0).getSceneRasterHeight();
+        if (!imageFiles.isEmpty()) {
+            final int sceneWidth = imageFiles.get(0).images().getWidth();
+            final int sceneHeight = imageFiles.get(0).images().getHeight();
             final MetadataElement absRoot = newRoot.getElement(AbstractMetadata.ABSTRACT_METADATA_ROOT);
             absRoot.setAttributeInt(AbstractMetadata.num_samples_per_line, sceneWidth);
             absRoot.setAttributeInt(AbstractMetadata.num_output_lines, sceneHeight);
@@ -124,17 +123,18 @@ public class CosmoSkymedGDALProductDirectory extends XMLProductDirectory {
                 absRoot.getAttributeString(AbstractMetadata.mds4_tx_rx_polar, "")
         };
 
+        final GeoCoding mapGeoCoding = getMapGeoCoding();
         int polIdx = 0;
-        for (Product bandProduct : bandProducts) {
-            // Determine polarization for this band product
+        for (ImageFile imageFile : imageFiles) {
+            // Determine polarization for this image file
             String pol = null;
             if (polIdx < pols.length && !pols[polIdx].isEmpty()
                     && !pols[polIdx].equals(AbstractMetadata.NO_METADATA_STRING)) {
                 pol = pols[polIdx];
             }
-            // Fallback: extract from band product filename
-            if (pol == null && bandProduct.getName() != null) {
-                final String bpName = bandProduct.getName().toUpperCase();
+            // Fallback: extract from the file name
+            if (pol == null) {
+                final String bpName = imageFile.name().toUpperCase();
                 if (bpName.contains("_HH")) pol = "HH";
                 else if (bpName.contains("_HV")) pol = "HV";
                 else if (bpName.contains("_VH")) pol = "VH";
@@ -143,17 +143,14 @@ public class CosmoSkymedGDALProductDirectory extends XMLProductDirectory {
             if (pol == null) pol = "VV";
             polIdx++;
 
-            if (isSLC && bandProduct.getNumBands() >= 2) {
+            if (isSLC && imageFile.images().getNumBands() >= 2) {
                 // SLC: create I/Q band pairs
-                Band srcBandI = bandProduct.getBandAt(0);
-                Band srcBandQ = bandProduct.getBandAt(1);
-
-                Band trgBandI = ProductUtils.copyBand(srcBandI.getName(), bandProduct, "i_" + pol, trgProduct, true);
+                final Band trgBandI = addBand(trgProduct, "i_" + pol, imageFile.images(), 0, mapGeoCoding);
                 trgBandI.setUnit(Unit.REAL);
                 trgBandI.setNoDataValue(0);
                 trgBandI.setNoDataValueUsed(true);
 
-                Band trgBandQ = ProductUtils.copyBand(srcBandQ.getName(), bandProduct, "q_" + pol, trgProduct, true);
+                final Band trgBandQ = addBand(trgProduct, "q_" + pol, imageFile.images(), 1, mapGeoCoding);
                 trgBandQ.setUnit(Unit.IMAGINARY);
                 trgBandQ.setNoDataValue(0);
                 trgBandQ.setNoDataValueUsed(true);
@@ -161,8 +158,7 @@ public class CosmoSkymedGDALProductDirectory extends XMLProductDirectory {
                 ReaderUtils.createVirtualIntensityBand(trgProduct, trgBandI, trgBandQ, "_" + pol);
             } else {
                 // GRD: create Amplitude band
-                Band srcBand = bandProduct.getBandAt(0);
-                Band trgBand = ProductUtils.copyBand(srcBand.getName(), bandProduct, "Amplitude_" + pol, trgProduct, true);
+                final Band trgBand = addBand(trgProduct, "Amplitude_" + pol, imageFile.images(), 0, mapGeoCoding);
                 trgBand.setUnit(Unit.AMPLITUDE);
                 trgBand.setNoDataValue(0);
                 trgBand.setNoDataValueUsed(true);
@@ -170,6 +166,14 @@ public class CosmoSkymedGDALProductDirectory extends XMLProductDirectory {
                 SARReader.createVirtualIntensityBand(trgProduct, trgBand, "_" + pol);
             }
         }
+    }
+
+    private static Band addBand(final Product product, final String name, final GDALTileImages images, final int index,
+                                final GeoCoding mapGeoCoding) {
+        final Band band = new Band(name, images.getDataType(index), images.getWidth(), images.getHeight());
+        band.setSourceImage(images.getImage(index, mapGeoCoding));
+        product.addBand(band);
+        return band;
     }
 
     @Override
@@ -477,6 +481,18 @@ public class CosmoSkymedGDALProductDirectory extends XMLProductDirectory {
         }
     }
 
+    /** The scene's geocoding when the product is on a map grid; null when it is not, or the file has none to use. */
+    private GeoCoding getMapGeoCoding() {
+        if (isMapProjectedProductType(productType) && !imageFiles.isEmpty()) {
+            try {
+                return imageFiles.get(0).images().getMapGeoCoding();
+            } catch (IOException e) {
+                SystemUtils.LOG.warning("COSMO " + productType + ": " + e.getMessage());
+            }
+        }
+        return null;
+    }
+
     @Override
     protected void addGeoCoding(final Product product) {
 
@@ -486,12 +502,10 @@ public class CosmoSkymedGDALProductDirectory extends XMLProductDirectory {
 
         // GEC / GTC are on a map grid: the GeoTIFF's own CRS geocoding is the georeferencing (review B9: the
         // edge-coordinate tie points below were used for them too, ~65 km off and mirrored on STRIPMAP GEC)
-        if (isMapProjectedProductType(productType) && !bandProducts.isEmpty()
-                && bandProducts.get(0).getSceneGeoCoding() != null) {
-            ProductUtils.copyGeoCoding(bandProducts.get(0), product);
-            if (product.getSceneGeoCoding() != null) {
-                return;
-            }
+        final GeoCoding mapGeoCoding = getMapGeoCoding();
+        if (mapGeoCoding != null) {
+            product.setSceneGeoCoding(mapGeoCoding);
+            return;
         }
         if (isMapProjectedProductType(productType)) {
             SystemUtils.LOG.warning("COSMO " + productType + ": GeoTIFF has no usable CRS; using the scene edge "
@@ -513,7 +527,27 @@ public class CosmoSkymedGDALProductDirectory extends XMLProductDirectory {
 
     @Override
     protected void addTiePointGrids(Product product) {
+        final MetadataElement absRoot = AbstractMetadata.getAbstractedMetadata(product);
+        addIncidenceAngleGrid(product, productType, absRoot.getAttributeDouble(AbstractMetadata.incidence_near),
+                absRoot.getAttributeDouble(AbstractMetadata.incidence_far));
+    }
 
+    /** As the HDF5 reader's: near to far range across the image. A map grid (GEC, GTC) has no such direction. */
+    static void addIncidenceAngleGrid(final Product product, final String productType, final double near, final double far) {
+        if (isMapProjectedProductType(productType) || near == AbstractMetadata.NO_METADATA || near == 0
+                || far == AbstractMetadata.NO_METADATA || far == 0
+                || product.getTiePointGrid(OperatorUtils.TPG_INCIDENT_ANGLE) != null) {
+            return;
+        }
+        final int gridWidth = 11, gridHeight = 11;
+        final float[] angles = new float[gridWidth * gridHeight];
+        ReaderUtils.createFineTiePointGrid(2, 2, gridWidth, gridHeight,
+                new float[]{(float) near, (float) far, (float) near, (float) far}, angles);
+        final TiePointGrid grid = new TiePointGrid(OperatorUtils.TPG_INCIDENT_ANGLE, gridWidth, gridHeight, 0, 0,
+                product.getSceneRasterWidth() / (double) (gridWidth - 1),
+                product.getSceneRasterHeight() / (double) (gridHeight - 1), angles);
+        grid.setUnit(Unit.DEGREES);
+        product.addTiePointGrid(grid);
     }
 
     private static void addGeocodingFromMetadata(final Product product, final MetadataElement rootElem) {

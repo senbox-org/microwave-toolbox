@@ -25,6 +25,7 @@ import org.junit.Test;
 import java.io.IOException;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
 /** config.txt PolarType must be a PolSARpro value: full, pp1 (HH,HV), pp2 (VH,VV), pp3 (HH,VV) — not "dual". */
@@ -77,6 +78,58 @@ public class TestPolsarProPolarType {
             fail("wrote a config whose PolarType PolSARpro cannot read");
         } catch (IOException expected) {
             // compact polarimetry
+        }
+    }
+
+    @Test
+    @STTM("SNAP-4412")
+    public void matrixWithoutPolarisationMetadataIsFull() throws IOException {
+        // PolSARpro's own C3 / T3 / C4 / T4 folders, read back, carry no polarisations
+        for (int size : new int[]{3, 4}) {
+            for (String letter : new String[]{"C", "T"}) {
+                final java.util.List<String> bands = new java.util.ArrayList<>();
+                for (int i = 1; i <= size; i++) {
+                    bands.add(letter + i + i);
+                    for (int j = i + 1; j <= size; j++) {
+                        bands.add(letter + i + j + "_real");
+                        bands.add(letter + i + j + "_imag");
+                    }
+                }
+                assertEquals(letter + size, "full", PolsarProProductWriter.getPolarType(product(bands.toArray(new String[0]))));
+            }
+        }
+    }
+
+    @Test
+    @STTM("SNAP-4412")
+    public void decompositionTakesThePairFromTheMetadata() throws IOException {
+        final String[] bands = {"Entropy", "Anisotropy", "Alpha"};
+        assertEquals("pp1", PolsarProProductWriter.getPolarType(product(bands, "HH", "HV")));
+        assertEquals("pp2", PolsarProProductWriter.getPolarType(product(bands, "VV", "VH")));
+        assertEquals("full", PolsarProProductWriter.getPolarType(product(bands, "HH", "HV", "VH", "VV")));
+        assertEquals("full", PolsarProProductWriter.getPolarType(product(bands)));
+    }
+
+    @Test
+    @STTM("SNAP-4412")
+    public void singlePolIsRefused() {
+        try {
+            PolsarProProductWriter.getPolarType(product(new String[]{"Sigma0_VV"}, "VV"));
+            fail("wrote a config for a single-polarisation product");
+        } catch (IOException expected) {
+            // PolSARpro has no single-pol type
+        }
+    }
+
+    @Test
+    @STTM("SNAP-4412")
+    public void t2IsADualPolMatrix() throws IOException {
+        final String[] t2 = {"T11", "T12_real", "T12_imag", "T22"};
+        assertEquals("pp3", PolsarProProductWriter.getPolarType(product(t2, "HH", "VV")));
+        try {
+            fail("written as " + PolsarProProductWriter.getPolarType(product(t2)));
+        } catch (IOException e) {
+            assertTrue(e.getMessage(), e.getMessage().contains("mds1_tx_rx_polar"));
         }
     }
 }

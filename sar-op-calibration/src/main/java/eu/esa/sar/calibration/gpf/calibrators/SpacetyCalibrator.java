@@ -620,18 +620,21 @@ public final class SpacetyCalibrator extends BaseCalibrator implements Calibrato
             final String bandName, final String bandPolar, final Unit.UnitType bandUnit, int[] subSwathIndex) {
 
         final CalibrationInfo calInfo = targetBandToCalInfo.get(bandName);
-        final int calVecIdx = calInfo.getCalibrationVectorIndex((int)azimuthIndex);
+        // the vectors count the original product's pixels
+        final double line = azimuthIndex + subsetOffsetY;
+        final double pixel = rangeIndex + subsetOffsetX;
+        final int calVecIdx = calInfo.getCalibrationVectorIndex((int)line);
         final Sentinel1Utils.CalibrationVector vec0 = calInfo.getCalibrationVector(calVecIdx);
         final Sentinel1Utils.CalibrationVector vec1 = calInfo.getCalibrationVector(calVecIdx + 1);
         final CALTYPE calType = getCalibrationType(bandName);
         final float[] vec0LUT = getVector(calType, vec0);
         final float[] vec1LUT = getVector(calType, vec1);
         final Sentinel1Utils.CalibrationVector calVec = calInfo.calibrationVectorList[calVecIdx];
-        final int pixelIdx = calVec.getPixelIndex((int)rangeIndex);
-        final double azTime = calInfo.firstLineTime + azimuthIndex * calInfo.lineTimeInterval;
+        final int pixelIdx = calVec.getPixelIndex((int)pixel);
+        final double azTime = calInfo.firstLineTime + line * calInfo.lineTimeInterval;
         final double muY = (azTime - vec0.timeMJD) / (vec1.timeMJD - vec0.timeMJD);
         final double muX =
-                (rangeIndex - vec0.pixels[pixelIdx]) / (double)(vec0.pixels[pixelIdx + 1] - vec0.pixels[pixelIdx]);
+                (pixel - vec0.pixels[pixelIdx]) / (double)(vec0.pixels[pixelIdx + 1] - vec0.pixels[pixelIdx]);
 
         final double lutVal =
                 (1 - muY) * ((1 - muX) * vec0LUT[pixelIdx] + muX * vec0LUT[pixelIdx + 1]) +
@@ -640,12 +643,11 @@ public final class SpacetyCalibrator extends BaseCalibrator implements Calibrato
         double sigma = 0.0;
         if (bandUnit == Unit.UnitType.AMPLITUDE) {
             sigma = v*v / (lutVal*lutVal);
-        } else if (bandUnit == Unit.UnitType.INTENSITY) {
-            sigma = v / (lutVal*lutVal);
+        } else if (bandUnit == Unit.UnitType.INTENSITY
+                || bandUnit == Unit.UnitType.REAL || bandUnit == Unit.UnitType.IMAGINARY) {
+            sigma = v / (lutVal*lutVal); // of an i/q pair the caller passes i^2 + q^2
         } else if (bandUnit == Unit.UnitType.INTENSITY_DB) {
             sigma = Math.pow(10, v / 10.0) / (lutVal * lutVal); // convert dB to linear scale
-        } else if (bandUnit == Unit.UnitType.REAL || bandUnit == Unit.UnitType.IMAGINARY) {
-            sigma = v / lutVal;
         } else {
             throw new OperatorException("Unknown band unit");
         }

@@ -44,7 +44,6 @@ public class Risat1Calibrator extends BaseCalibrator implements Calibrator {
     private TiePointGrid incidenceAngle = null;
     private double incidenceAngleAtSceneCentre = 0.0;
 
-    private static final String USE_INCIDENCE_ANGLE_FROM_DEM = "Use projected local incidence angle from DEM";
 
     /**
      * Default constructor. The graph processing framework
@@ -290,20 +289,13 @@ public class Risat1Calibrator extends BaseCalibrator implements Calibrator {
             throw new OperatorException("Unknown band unit");
         }
 
-        if (incidenceAngleSelection.contains(USE_INCIDENCE_ANGLE_FROM_DEM)) {
-            return sigma * Math.sin(localIncidenceAngle * Constants.DTOR) /
-                    (Ks*Math.sin(incidenceAngleAtSceneCentre * Constants.DTOR));
-        } else { // USE_INCIDENCE_ANGLE_FROM_ELLIPSOID
-            return sigma / Ks;
-        }
+        // computeTile's sigma0, with the local angle in place of the ellipsoid's
+        return sigma * Math.sin(localIncidenceAngle * Constants.DTOR) /
+                (Ks * Math.sin(incidenceAngleAtSceneCentre * Constants.DTOR));
     }
 
     public double applyRetroCalibration(int x, int y, double v, String bandPolar, final Unit.UnitType bandUnit, int[] subSwathIndex) {
-        if (incidenceAngleSelection.contains(USE_INCIDENCE_ANGLE_FROM_DEM)) {
-            return v / Math.sin(incidenceAngle.getPixelDouble(x, y) * Constants.DTOR);
-        } else { // USE_INCIDENCE_ANGLE_FROM_ELLIPSOID
-            return v;
-        }
+        return v; // applyCalibration does it all: divided here, an amplitude was squared afterwards
     }
 
     public void removeFactorsForCurrentTile(Band targetBand, Tile targetTile, String srcBandName) throws OperatorException {

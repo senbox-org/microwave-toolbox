@@ -16,6 +16,7 @@
 package eu.esa.sar.calibration.gpf;
 
 import com.bc.ceres.core.ProgressMonitor;
+import eu.esa.sar.calibration.gpf.support.OriginalRaster;
 import eu.esa.sar.calibration.gpf.support.NoiseSubtraction;
 import eu.esa.sar.calibration.gpf.support.RCMNoiseModel;
 import org.esa.snap.core.datamodel.Band;
@@ -146,8 +147,9 @@ public class RCMRemoveThermalNoiseOp extends Operator {
             }
 
             new InputProductValidator(sourceProduct).checkIfMapProjected(false);
-            checkRasterNotResampled(absRoot);
-            checkNotSubsampled(sourceProduct.getMetadataRoot().getElement(Product.HISTORY_ROOT_NAME));
+            OriginalRaster.checkRCM(absRoot, origMetadataRoot, "Thermal noise removal");
+            OriginalRaster.checkNotSubsampled(
+                    sourceProduct.getMetadataRoot().getElement(Product.HISTORY_ROOT_NAME), "Thermal noise removal");
 
             subsetOffsetX = absRoot.getAttributeInt(AbstractMetadata.subset_offset_x);
             subsetOffsetY = absRoot.getAttributeInt(AbstractMetadata.subset_offset_y);
@@ -176,52 +178,6 @@ public class RCMRemoveThermalNoiseOp extends Operator {
         return spi != null && Boolean.parseBoolean(spi.getAttributeString("noiseSubtractionPerformed", "false"));
     }
 
-    /**
-     * The noise and calibration LUTs are given on the delivered raster; a multilooked or resampled product
-     * changes the pixel spacing recorded in the abstracted metadata.
-     */
-    private void checkRasterNotResampled(final MetadataElement absRoot) {
-        final MetadataElement product = origMetadataRoot == null ? null : origMetadataRoot.getElement("product");
-        final MetadataElement reference = product == null ? null : product.getElement("imageReferenceAttributes");
-        final MetadataElement raster = reference == null ? null : reference.getElement("rasterAttributes");
-        final double pixelSpacing = readValue(raster, "sampledPixelSpacing");
-        final double lineSpacing = readValue(raster, "sampledLineSpacing");
-        if (differs(absRoot.getAttributeDouble(AbstractMetadata.range_spacing, 0), pixelSpacing) ||
-                differs(absRoot.getAttributeDouble(AbstractMetadata.azimuth_spacing, 0), lineSpacing)) {
-            throw new OperatorException("Thermal noise removal must be applied before multilooking or resampling");
-        }
-    }
-
-    /** A product.xml value: a child element (leaf with a units attribute) or a plain attribute; 0 when absent. */
-    private static double readValue(final MetadataElement parent, final String name) {
-        if (parent == null) {
-            return 0;
-        }
-        final MetadataElement child = parent.getElement(name);
-        if (child != null && child.containsAttribute(name)) {
-            return child.getAttributeDouble(name);
-        }
-        return parent.containsAttribute(name) ? parent.getAttributeDouble(name) : 0;
-    }
-
-    /**
-     * A subsampled subset keeps the abstracted pixel spacing and subset offsets of the full-resolution raster, so
-     * the spacing check cannot see it; the subset builder records the subsampling in the history (SubsetInfo,
-     * with earlier subsets nested inside).
-     */
-    private static void checkNotSubsampled(final MetadataElement elem) {
-        if (elem == null) {
-            return;
-        }
-        if (elem.getAttributeInt("SubSampling.x", 1) != 1 || elem.getAttributeInt("SubSampling.y", 1) != 1) {
-            throw new OperatorException("Thermal noise removal must be applied before subsampling; " +
-                    "use a subset without subsampling");
-        }
-        for (MetadataElement child : elem.getElements()) {
-            checkNotSubsampled(child);
-        }
-    }
-
     /** MLC covariance products (C11, C12_real, C12_imag, C22) have no per-channel noise model here. */
     private boolean isMLC(final MetadataElement absRoot) {
         if ("MLC".equalsIgnoreCase(sourceProduct.getProductType()) ||
@@ -234,10 +190,6 @@ public class RCMRemoveThermalNoiseOp extends Operator {
             }
         }
         return false;
-    }
-
-    private static boolean differs(final double a, final double b) {
-        return a > 0 && b > 0 && Math.abs(a - b) > 1e-3 * b;
     }
 
     private static MetadataElement getSarProcessingInformation(final MetadataElement origRoot) {

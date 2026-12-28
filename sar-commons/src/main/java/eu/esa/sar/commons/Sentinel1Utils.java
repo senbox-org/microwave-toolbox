@@ -56,6 +56,25 @@ public final class Sentinel1Utils {
     public boolean srgrFlag = false;
     public AbstractMetadata.SRGRCoefficientList[] srgrConvParams = null;
 
+    /** Band metadata of a subset: where its swath starts, relative to the abstracted metadata's subset offset. */
+    public static final String SWATH_OFFSET_X = "swath_offset_x";
+    public static final String SWATH_OFFSET_Y = "swath_offset_y";
+
+    /**
+     * The pixel of the original swath a product's pixel (0, 0) is. The swaths of an SLC are rasters of their own, each
+     * cut at an offset of its own.
+     */
+    public static Point getSubsetOffset(final MetadataElement absRoot, final String swath, final String polarization) {
+        final Point offset = new Point(absRoot.getAttributeInt(AbstractMetadata.subset_offset_x, 0),
+                absRoot.getAttributeInt(AbstractMetadata.subset_offset_y, 0));
+        final MetadataElement band = swath == null || polarization == null ? null
+                : absRoot.getElement(AbstractMetadata.BAND_PREFIX + swath + '_' + polarization);
+        if (band != null) {
+            offset.translate(band.getAttributeInt(SWATH_OFFSET_X, 0), band.getAttributeInt(SWATH_OFFSET_Y, 0));
+        }
+        return offset;
+    }
+
     public Sentinel1Utils(final Product sourceProduct) throws Exception {
 
         this.sourceProduct = sourceProduct;
