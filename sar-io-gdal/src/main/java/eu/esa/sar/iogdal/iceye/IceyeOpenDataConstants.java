@@ -39,9 +39,14 @@ public class IceyeOpenDataConstants {
 
     public static final String PRODUCT_NAME_ITEM = "PRODUCT_NAME";
     public static final String PRODUCT_FILE_ITEM = "PRODUCT_FILE";
+    public static final String amplitude_mapping = "iceye:amplitude_mapping";
+
     public static final String SCALE_ITEM = "SCALE";
     public static final String OFFSET_ITEM = "OFFSET";
     public static final String NAME_ITEM = "NAME";
+
+    /** Start of the names of the processors whose Doppler centroid estimates agree with the image. */
+    public static final String PROCESSOR_WITH_CENTROIDS = "ICEYE_P_";
 
     /** Element name under Original_Product_Metadata holding the STAC properties. */
     public static final String PRODUCT_METADATA = "stacItem";

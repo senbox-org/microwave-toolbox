@@ -46,7 +46,7 @@
       <sourceProduct refid="Calibration"/>
     </sources>
     <parameters class="com.bc.ceres.binding.dom.XppDomElement">
-      <sourceBands></sourceBands>
+      <sourceBands/>
       <backgroundWindowDim>4.5</backgroundWindowDim>
       <k>2.0</k>
     </parameters>

@@ -252,6 +252,12 @@ public class DemodulateOp extends Operator {
         // Load dopplerSpotlight element
         final MetadataElement dopplerSpotlight = abs.getElement("dopplerSpotlight");
 
+        if (dopplerSpotlight == null || dopplerSpotlight.getElement("azimuthTimeZdSpotlight") == null) {
+            throw new OperatorException("Product '" + sourceProduct.getName() + "' cannot be demodulated: the metadata " +
+                    "of this spotlight image (" + abs.getAttributeString(AbstractMetadata.PRODUCT, abs.getName()) +
+                    ") has no Doppler centroid model that SNAP can use");
+        }
+
         // Load Doppler-related attributes
         final String[] dopplerCentroidSpotlight = dopplerSpotlight.getAttributeString("dopplerCentroidSpotlight").split(",");
         final String[] dopplerRateSpotlight = dopplerSpotlight.getAttributeString("dopplerRateSpotlight").split(",");

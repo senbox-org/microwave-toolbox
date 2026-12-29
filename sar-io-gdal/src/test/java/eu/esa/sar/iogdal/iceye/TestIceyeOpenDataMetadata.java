@@ -23,9 +23,15 @@ import org.esa.snap.engine_utilities.datamodel.OrbitStateVector;
 import org.junit.BeforeClass;
 import org.junit.Test;
 
+import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.Map;
+
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 /**
@@ -105,6 +111,56 @@ public class TestIceyeOpenDataMetadata {
         assertEquals(-1698.783, first.x_vel, 1e-6);
         assertEquals(749.488, first.y_vel, 1e-6);
         assertEquals(-7419.8, first.z_vel, 1e-6);
+    }
+
+    /** A scale given for the second band only must not reach the first. */
+    @Test
+    public void testAnItemOfOneBandDoesNotReachAnother() throws Exception {
+        final Map<String, String> items = IceyeOpenDataProductReader.parseGdalItems(IceyeOpenDataProductReader.parseXML(
+                "<GDALMetadata><Item name=\"SCALE\" sample=\"1\" role=\"scale\">0.5</Item>"
+                        + "<Item name=\"OFFSET\">3</Item></GDALMetadata>"));
+        assertEquals(1, IceyeOpenDataProductReader.getBandItem(items, "SCALE", 0, 1), 0);
+        assertEquals(0.5, IceyeOpenDataProductReader.getBandItem(items, "SCALE", 1, 1), 0);
+        assertEquals(3, IceyeOpenDataProductReader.getBandItem(items, "OFFSET", 0, 0), 0);
+        assertEquals(0, IceyeOpenDataProductReader.getBandItem(items, "OFFSET", 1, 0), 0);
+    }
+
+    /**
+     * Demodulate needs the centroid's line. The estimates of ICEYE_P processors match a pulse-pair measurement of
+     * the image, those of ICEYE_I do not (no ramp where the file claims 5168 Hz/s, or 28 kHz off), so for these
+     * the model is left out.
+     */
+    @Test
+    public void testSpotlightCentroidModel() throws Exception {
+        final MetadataElement unverified = abstractedMetadata(slc);
+        assertNull(unverified.getElement("dopplerSpotlight"));
+
+        final String json = new String(Files.readAllBytes(IceyeOpenDataFixtures.slcStacItem().toPath()),
+                StandardCharsets.UTF_8).replace("ICEYE_I_1.1.4", "ICEYE_P_1.17.5");
+        final File file = File.createTempFile("ICEYE_spotlight_", ".json");
+        try {
+            Files.write(file.toPath(), json.getBytes(StandardCharsets.UTF_8));
+            final MetadataElement doppler = abstractedMetadata(IceyeOpenDataMetadata.fromStacItem(file))
+                    .getElement("dopplerSpotlight");
+            assertNotNull(doppler);
+            final String[] centroids = doppler.getAttributeString("dopplerCentroidSpotlight").split(",");
+            final String[] rates = doppler.getAttributeString("dopplerRateSpotlight").split(",");
+            assertEquals(512, centroids.length);
+            assertEquals(512, rates.length);
+            // from -1851.83 Hz to 1832.93 Hz in 0.715427 s
+            assertEquals(-9.45, Double.parseDouble(centroids[0]), 0.1);
+            assertEquals(5150.4, Double.parseDouble(rates[511]), 1);
+            assertEquals(-0.715427 / 2, doppler.getElement("azimuthTimeZdSpotlight")
+                    .getAttributeDouble("AzimuthTimeZdOffset"), 1e-6);
+        } finally {
+            Files.delete(file.toPath());
+        }
+    }
+
+    private static MetadataElement abstractedMetadata(final IceyeOpenDataMetadata metadata) {
+        final MetadataElement absRoot = AbstractMetadata.addAbstractedMetadataHeader(new MetadataElement("root"));
+        metadata.populateAbstractedMetadata(absRoot);
+        return absRoot;
     }
 
     @Test

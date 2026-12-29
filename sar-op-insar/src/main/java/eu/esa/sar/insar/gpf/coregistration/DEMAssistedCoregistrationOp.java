@@ -41,8 +41,10 @@ import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import org.esa.snap.engine_utilities.datamodel.OrbitStateVector;
 import org.esa.snap.engine_utilities.datamodel.ProductInformation;
 import org.esa.snap.engine_utilities.datamodel.Unit;
+import org.esa.snap.engine_utilities.datamodel.PosVector;
 import org.esa.snap.engine_utilities.eo.Constants;
 import org.esa.snap.engine_utilities.eo.GeoUtils;
+import org.esa.snap.engine_utilities.util.Maths;
 import org.esa.snap.engine_utilities.gpf.OperatorUtils;
 import org.esa.snap.engine_utilities.gpf.ReaderUtils;
 import org.esa.snap.engine_utilities.gpf.StackUtils;
@@ -51,8 +53,10 @@ import org.jlinda.core.delaunay.TriangleInterpolator;
 import org.jlinda.core.geom.DemReadException;
 
 import java.awt.*;
+import java.awt.geom.Rectangle2D;
 import java.io.File;
 import java.util.*;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Co-registering non-burst products based on orbits and DEM.
@@ -90,7 +94,7 @@ public final class DEMAssistedCoregistrationOp extends Operator {
             label = "Resampling Type")
     private String resamplingType = ResamplingFactory.BISINC_5_POINT_INTERPOLATION_NAME;
 
-    @Parameter(label = "Tile Extension [%]", description = "Define tile extension percentage.", interval = "[0, *)",
+    @Parameter(label = "Tile Extension [%]", description = "Margin around each tile for the triangulation of the DEM, in percent of the tile size.", interval = "[0, *)",
             defaultValue = "50")
     private int tileExtensionPercent = 50;
 
@@ -111,7 +115,14 @@ public final class DEMAssistedCoregistrationOp extends Operator {
     private double noDataValue = 0.0;
     private GeoCoding targetGeoCoding = null;
     private final HashMap<Band, Band> secondaryBandToTargetBandMap = new HashMap<>(2);
+    private double[] sceneHeightRange = null;
     private static final double invalidIndex = -9999.0;
+    private static final int MIN_MARGIN_DEM_CELLS = 5;
+    private static final int HEIGHT_SAMPLES = 200;   // along the longer side
+    private static final double LOWEST_TERRAIN = -600;   // metres above the ellipsoid
+    private static final double HIGHEST_TERRAIN = 9000;
+    private static final int OUTLINE_STEPS = 8;   // points on each side of a tile
+    private final AtomicBoolean warnedOfEmptyTile = new AtomicBoolean();
 
     private static final String PRODUCT_SUFFIX = "_Stack";
 
@@ -196,14 +207,25 @@ public final class DEMAssistedCoregistrationOp extends Operator {
         return mission != null && productType != null && mission.startsWith("SENTINEL-1") && productType.equals("SLC");
     }
 
-    private static void getProductMetadata(final Product sourceProduct, final Metadata metadata) throws Exception {
+    static void getProductMetadata(final Product sourceProduct, final Metadata metadata) throws Exception {
 
         metadata.product = sourceProduct;
 
-        metadata.sourceImageWidth = sourceProduct.getSceneRasterWidth();
-        metadata.sourceImageHeight = sourceProduct.getSceneRasterHeight();
+        readMetadata(AbstractMetadata.getAbstractedMetadata(sourceProduct),
+                sourceProduct.getSceneRasterWidth(), sourceProduct.getSceneRasterHeight(), metadata);
 
-        metadata.absRoot = AbstractMetadata.getAbstractedMetadata(sourceProduct);
+        final TiePointGrid incidenceAngle = OperatorUtils.getIncidenceAngle(sourceProduct);
+        metadata.nearRangeOnLeft = SARGeocoding.isNearRangeOnLeft(incidenceAngle, metadata.sourceImageWidth);
+    }
+
+    /** All but the side near range is on, which only a product's tie points tell. */
+    static void readMetadata(final MetadataElement absRoot, final int width, final int height,
+                             final Metadata metadata) throws Exception {
+
+        metadata.sourceImageWidth = width;
+        metadata.sourceImageHeight = height;
+
+        metadata.absRoot = absRoot;
 
         metadata.srgrFlag = AbstractMetadata.getAttributeBoolean(metadata.absRoot, AbstractMetadata.srgr_flag);
 
@@ -237,9 +259,6 @@ public final class DEMAssistedCoregistrationOp extends Operator {
             metadata.nearEdgeSlantRange = AbstractMetadata.getAttributeDouble(
                     metadata.absRoot, AbstractMetadata.slant_range_to_first_pixel);
         }
-
-        final TiePointGrid incidenceAngle = OperatorUtils.getIncidenceAngle(sourceProduct);
-        metadata.nearRangeOnLeft = SARGeocoding.isNearRangeOnLeft(incidenceAngle, metadata.sourceImageWidth);
     }
 
     /**
@@ -259,7 +278,7 @@ public final class DEMAssistedCoregistrationOp extends Operator {
         final String[] referenceBandNames = referenceProduct.getBandNames();
         final String refSuffix = StackUtils.REF + StackUtils.createBandTimeStamp(referenceProduct);
         for (String bandName : referenceBandNames) {
-            if (referenceProduct.getBand(bandName) instanceof VirtualBand) {
+            if (!isStackBand(referenceProduct, referenceProduct.getBand(bandName))) {
                 continue;
             }
 
@@ -290,7 +309,7 @@ public final class DEMAssistedCoregistrationOp extends Operator {
             final String secSuffix = StackUtils.SEC + k + StackUtils.createBandTimeStamp(secondaryProduct);
             for (String bandName : secondaryBandNames) {
                 final Band srcBand = secondaryProduct.getBand(bandName);
-                if (srcBand instanceof VirtualBand) {
+                if (!isStackBand(secondaryProduct, srcBand)) {
                     continue;
                 }
 
@@ -437,11 +456,20 @@ public final class DEMAssistedCoregistrationOp extends Operator {
                 getElevationModel();
             }
 
+            final ReferencePoints points = computeReferencePoints(tx0, ty0, tw, th);
+            if (points.azimuth.size() == 0) {
+                if (warnedOfEmptyTile.compareAndSet(false, true)) {
+                    SystemUtils.LOG.warning(String.format("DEM-Assisted-Coregistration: DEM '%s' has no point in the " +
+                            "tile at x=%d, y=%d; the secondaries stay empty there (reported once)", demName, tx0, ty0));
+                }
+                return;
+            }
+
             for(Metadata secondaryMetadata : secMetadatas) {
-                final PixelPos[][] secondaryPixPos = computeSecondaryPixPos(tx0, ty0, tw, th, secondaryMetadata);
+                final PixelPos[][] secondaryPixPos = computeSecondaryPixPos(tx0, ty0, tw, th, points, secondaryMetadata);
 
                 if (secondaryPixPos == null) {
-                    return;
+                    continue;
                 }
 
                 if (outputRangeAzimuthOffset) {
@@ -452,7 +480,7 @@ public final class DEMAssistedCoregistrationOp extends Operator {
                 final Rectangle sourceRectangle = getBoundingBox(secondaryMetadata, secondaryPixPos, margin);
 
                 if (sourceRectangle == null) {
-                    return;
+                    continue;
                 }
 
                 performInterpolation(tx0, ty0, tw, th, sourceRectangle, targetTileMap, secondaryPixPos, secondaryMetadata);
@@ -491,107 +519,97 @@ public final class DEMAssistedCoregistrationOp extends Operator {
         isElevationModelAvailable = true;
     }
 
-    private PixelPos[][] computeSecondaryPixPos(final int x0, final int y0, final int w, final int h, Metadata secMetadata)
-            throws Exception {
+    /** DEM points in and around a tile: their place in the reference image and on the ground. */
+    private static final class ReferencePoints {
+        final DoubleList azimuth = new DoubleList();
+        final DoubleList range = new DoubleList();
+        final DoubleList lat = new DoubleList();
+        final DoubleList lon = new DoubleList();
+        final DoubleList x = new DoubleList();
+        final DoubleList y = new DoubleList();
+        final DoubleList z = new DoubleList();
+    }
+
+    /** The DEM points whose position in the reference image is in the tile or in the margin around it. */
+    private ReferencePoints computeReferencePoints(final int x0, final int y0, final int w, final int h) throws Exception {
+        final GeoidModel egm = DEMFactory.getGeoidModel(dem);   // EGM2008 for the Copernicus DEM
+        final double[][] egmWorkspace = new double[4][4];   // reused for every sea pixel
+        final Rectangle demRectangle = getDEMRectangle(x0, y0, w, h, egm);
+
+        final double[] demStep = getDEMStep();
+        final double demCell = Math.max(demStep[0], demStep[1]);   // near the poles tracks run east-west
+        final double azMargin = Math.max(h * tileExtensionPercent / 100.0,
+                MIN_MARGIN_DEM_CELLS * demCell / refMetadata.azimuthSpacing);
+        final double rgMargin = Math.max(w * tileExtensionPercent / 100.0,
+                MIN_MARGIN_DEM_CELLS * demCell / refMetadata.rangeSpacing);
+
+        final ReferencePoints points = new ReferencePoints();
+        final SARPosition refSARPosition = createSARPosition(refMetadata);
+        final SARPosition.PositionData posData = new SARPosition.PositionData();
+        final PixelPos pix = new PixelPos();
+        double firstLon = Double.NaN;
+
+        for (int l = 0; l < demRectangle.height; l++) {
+            for (int p = 0; p < demRectangle.width; p++) {
+                pix.setLocation(demRectangle.x + p, demRectangle.y + l);
+                final GeoPos gp = dem.getGeoPos(pix);
+                if (!gp.isValid()) {
+                    continue;
+                }
+                final double alt = getHeight(gp, egm, egmWorkspace);
+
+                GeoUtils.geo2xyzWGS84(gp.lat, gp.lon, alt, posData.earthPoint);
+                if (!refSARPosition.getPosition(posData)) {
+                    continue;
+                }
+                final double azimuth = posData.azimuthIndex;
+                final double range = posData.rangeIndex;
+                if (azimuth >= y0 - azMargin && azimuth <= y0 + h + azMargin
+                        && range >= x0 - rgMargin && range <= x0 + w + rgMargin) {
+                    if (Double.isNaN(firstLon)) {
+                        firstLon = gp.lon;
+                    }
+                    points.azimuth.add(azimuth);
+                    points.range.add(range);
+                    points.lat.add(gp.lat);
+                    points.lon.add(unwrap(gp.lon, firstLon));   // it is interpolated between the points
+                    points.x.add(posData.earthPoint.x);
+                    points.y.add(posData.earthPoint.y);
+                    points.z.add(posData.earthPoint.z);
+                }
+            }
+        }
+        return points;
+    }
+
+    private PixelPos[][] computeSecondaryPixPos(final int x0, final int y0, final int w, final int h,
+                                                final ReferencePoints points, final Metadata secMetadata) {
 
         try {
-            // Compute lat/lon boundaries for target tile
-            final double[] latLonMinMax = new double[4];
-            computeImageGeoBoundary(x0, x0 + w, y0, y0 + h, latLonMinMax);
+            final DoubleList refAz = new DoubleList();
+            final DoubleList refRg = new DoubleList();
+            final DoubleList secAz = new DoubleList();
+            final DoubleList secRg = new DoubleList();
+            final DoubleList lat = new DoubleList();
+            final DoubleList lon = new DoubleList();
 
-            final double extralat = (latLonMinMax[1] - latLonMinMax[0]) * tileExtensionPercent / 100.0;
-            final double extralon = (latLonMinMax[3] - latLonMinMax[2]) * tileExtensionPercent / 100.0;
-
-            final double latMin = latLonMinMax[0] - extralat;
-            final double latMax = latLonMinMax[1] + extralat;
-            final double lonMin = latLonMinMax[2] - extralon;
-            final double lonMax = latLonMinMax[3] + extralon;
-
-            // Compute lat/lon indices in DEM for the boundaries;
-            final PixelPos upperLeft = dem.getIndex(new GeoPos(latMax, lonMin));
-            final PixelPos lowerRight = dem.getIndex(new GeoPos(latMin, lonMax));
-            final int latMaxIdx = (int)Math.floor(upperLeft.getY());
-            final int latMinIdx = (int)Math.ceil(lowerRight.getY());
-            final int lonMinIdx = (int)Math.floor(upperLeft.getX());
-            final int lonMaxIdx = (int)Math.ceil(lowerRight.getX());
-
-            final GeoidModel egm = DEMFactory.getGeoidModel(dem);   // EGM2008 for the Copernicus DEM
-            final double[][] egmWorkspace = new double[4][4];   // reused for every sea pixel
-
-            // Loop through all DEM points bounded by the indices computed above. For each point,
-            // get its lat/lon and its azimuth/range indices in target image;
-            final int numLines = latMinIdx - latMaxIdx;
-            final int numPixels = lonMaxIdx - lonMinIdx;
-            final double[][] refAz = new double[numLines][numPixels];
-            final double[][] refRg = new double[numLines][numPixels];
-            final double[][] secAz = new double[numLines][numPixels];
-            final double[][] secRg = new double[numLines][numPixels];
-            final double[][] lat = new double[numLines][numPixels];
-            final double[][] lon = new double[numLines][numPixels];
-
-            final SARPosition refSARPosition = new SARPosition(
-                    refMetadata.firstLineTime,
-                    refMetadata.lastLineTime,
-                    refMetadata.lineTimeInterval,
-                    refMetadata.wavelength,
-                    refMetadata.rangeSpacing,
-                    refMetadata.sourceImageWidth,
-                    refMetadata.srgrFlag,
-                    refMetadata.nearEdgeSlantRange,
-                    refMetadata.nearRangeOnLeft,
-                    refMetadata.orbit,
-                    refMetadata.srgrConvParams
-            );
-            final SARPosition secSARPosition = new SARPosition(
-                    secMetadata.firstLineTime,
-                    secMetadata.lastLineTime,
-                    secMetadata.lineTimeInterval,
-                    secMetadata.wavelength,
-                    secMetadata.rangeSpacing,
-                    secMetadata.sourceImageWidth,
-                    secMetadata.srgrFlag,
-                    secMetadata.nearEdgeSlantRange,
-                    secMetadata.nearRangeOnLeft,
-                    secMetadata.orbit,
-                    secMetadata.srgrConvParams
-            );
+            final SARPosition secSARPosition = createSARPosition(secMetadata);
             final SARPosition.PositionData posData = new SARPosition.PositionData();
-            final PixelPos pix = new PixelPos();
-
-            boolean noValidSecondaryPixPos = true;
-            for (int l = 0; l < numLines; l++) {
-                for (int p = 0; p < numPixels; p++) {
-
-                    pix.setLocation(lonMinIdx + p, latMaxIdx + l);
-                    GeoPos gp = dem.getGeoPos(pix);
-                    lat[l][p] = gp.lat;
-                    lon[l][p] = gp.lon;
-                    Double alt = dem.getElevation(gp);
-
-                    if (alt.equals(demNoDataValue)) { // get corrected elevation for 0
-                        alt = (double)egm.getEGM(gp.lat, gp.lon, egmWorkspace);
-                    }
-
-                    GeoUtils.geo2xyzWGS84(gp.lat, gp.lon, alt, posData.earthPoint);
-                    if(refSARPosition.getPosition(posData)) {
-
-                        refAz[l][p] = posData.azimuthIndex;
-                        refRg[l][p] = posData.rangeIndex;
-                        if (secSARPosition.getPosition(posData)) {
-
-                            secAz[l][p] = posData.azimuthIndex;
-                            secRg[l][p] = posData.rangeIndex;
-                            noValidSecondaryPixPos = false;
-                            continue;
-                        }
-                    }
-
-                    refAz[l][p] = invalidIndex;
-                    refRg[l][p] = invalidIndex;
+            for (int i = 0; i < points.azimuth.size(); i++) {
+                posData.earthPoint.x = points.x.get(i);
+                posData.earthPoint.y = points.y.get(i);
+                posData.earthPoint.z = points.z.get(i);
+                if (secSARPosition.getPosition(posData)) {
+                    refAz.add(points.azimuth.get(i));
+                    refRg.add(points.range.get(i));
+                    secAz.add(posData.azimuthIndex);
+                    secRg.add(posData.rangeIndex);
+                    lat.add(points.lat.get(i));
+                    lon.add(points.lon.get(i));
                 }
             }
 
-            if (noValidSecondaryPixPos) {
+            if (refAz.size() == 0) {
                 return null;
             }
 
@@ -612,13 +630,13 @@ public final class DEMAssistedCoregistrationOp extends Operator {
             }
 
             TriangleInterpolator.ZData[] dataList = new TriangleInterpolator.ZData[] {
-                    new TriangleInterpolator.ZData(secAz, azArray),
-                    new TriangleInterpolator.ZData(secRg, rgArray),
-                    new TriangleInterpolator.ZData(lat, latArray),
-                    new TriangleInterpolator.ZData(lon, lonArray)
+                    new TriangleInterpolator.ZData(secAz.toArray(), azArray),
+                    new TriangleInterpolator.ZData(secRg.toArray(), rgArray),
+                    new TriangleInterpolator.ZData(lat.toArray(), latArray),
+                    new TriangleInterpolator.ZData(lon.toArray(), lonArray)
             };
 
-            TriangleInterpolator.gridDataLinear(refAz, refRg, dataList,
+            TriangleInterpolator.gridDataLinear(refAz.toArray(), refRg.toArray(), dataList,
                                                 tileWindow, rgAzRatio, 1, 1, invalidIndex, 0);
 
             boolean allElementsAreNull = true;
@@ -667,48 +685,247 @@ public final class DEMAssistedCoregistrationOp extends Operator {
         return null;
     }
 
+    static SARPosition createSARPosition(final Metadata metadata) {
+        return new SARPosition(
+                metadata.firstLineTime,
+                metadata.lastLineTime,
+                metadata.lineTimeInterval,
+                metadata.wavelength,
+                metadata.rangeSpacing,
+                metadata.sourceImageWidth,
+                metadata.srgrFlag,
+                metadata.nearEdgeSlantRange,
+                metadata.nearRangeOnLeft,
+                metadata.orbit,
+                metadata.srgrConvParams);
+    }
+
+    /** Height above the ellipsoid, the geoid where the DEM has no data. */
+    private double getHeight(final GeoPos geoPos, final GeoidModel egm, final double[][] egmWorkspace) throws Exception {
+        final double height = dem.getElevation(geoPos);
+        // Double.compare: the no-data value may be NaN
+        return Double.compare(height, demNoDataValue) == 0 ? egm.getEGM(geoPos.lat, geoPos.lon, egmWorkspace) : height;
+    }
+
+    /** Extent in metres of a DEM cell along latitude and longitude, at the centre of the reference image. */
+    private double[] getDEMStep() throws Exception {
+        final GeoPos centre = targetGeoCoding.getGeoPos(new PixelPos(
+                refMetadata.sourceImageWidth / 2.0, refMetadata.sourceImageHeight / 2.0), null);
+        final PixelPos index = dem.getIndex(centre);
+        final GeoPos g0 = dem.getGeoPos(new PixelPos(index.x, index.y));
+        final GeoPos gx = dem.getGeoPos(new PixelPos(index.x + 1, index.y));
+        final GeoPos gy = dem.getGeoPos(new PixelPos(index.x, index.y + 1));
+        final double metresPerDegree = Math.toRadians(Constants.semiMajorAxis);
+        return new double[]{(Math.abs(gx.lat - g0.lat) + Math.abs(gy.lat - g0.lat)) * metresPerDegree,
+                (Math.abs(unwrap(gx.lon, g0.lon) - g0.lon) + Math.abs(unwrap(gy.lon, g0.lon) - g0.lon))
+                        * metresPerDegree * Math.cos(Math.toRadians(centre.lat))};
+    }
+
+    /** The longitude, plus or minus 360 degrees, that is closest to another. */
+    private static double unwrap(final double lon, final double closeTo) {
+        return lon + 360 * Math.rint((closeTo - lon) / 360);
+    }
+
     /**
-     * Compute source image geodetic boundary (minimum/maximum latitude/longitude) from the its corner
-     * latitude/longitude.
-     *
-     * @throws Exception The exceptions.
+     * The part of the DEM that can hold the terrain seen in a tile. The terrain at height h that has the
+     * range of a pixel lies h / tan(incidence angle) further from the sensor than the point at height 0, often
+     * several tiles away. The tile is therefore placed at the lowest and the highest height of the
+     * terrain: first of the whole scene, then of the rectangle this gives.
      */
-    private void computeImageGeoBoundary(final int xMin, final int xMax, final int yMin, final int yMax,
-                                         double[] latLonMinMax) throws Exception {
+    private Rectangle getDEMRectangle(final int x0, final int y0, final int w, final int h,
+                                      final GeoidModel egm) throws Exception {
+        final double[] sceneHeights = getSceneHeightRange(egm);
+        final Rectangle rectangle = getDEMRectangle(dem, targetGeoCoding, refMetadata, x0, y0, w, h, sceneHeights,
+                tileExtensionPercent);
+        return getDEMRectangle(dem, targetGeoCoding, refMetadata, x0, y0, w, h, getHeightRange(rectangle, egm),
+                tileExtensionPercent);
+    }
 
-        final GeoPos geoPosFirstNear = targetGeoCoding.getGeoPos(new PixelPos(xMin, yMin), null);
-        final GeoPos geoPosFirstFar = targetGeoCoding.getGeoPos(new PixelPos(xMax, yMin), null);
-        final GeoPos geoPosLastNear = targetGeoCoding.getGeoPos(new PixelPos(xMin, yMax), null);
-        final GeoPos geoPosLastFar = targetGeoCoding.getGeoPos(new PixelPos(xMax, yMax), null);
-
-        final double[] lats = {geoPosFirstNear.getLat(), geoPosFirstFar.getLat(), geoPosLastNear.getLat(), geoPosLastFar.getLat()};
-        final double[] lons = {geoPosFirstNear.getLon(), geoPosFirstFar.getLon(), geoPosLastNear.getLon(), geoPosLastFar.getLon()};
-        double latMin = 90.0;
-        double latMax = -90.0;
-        for (double lat : lats) {
-            if (lat < latMin) {
-                latMin = lat;
+    /**
+     * The DEM indices covered by the outline of an image part at the given heights. The outline is followed in DEM
+     * indices, not in latitude and longitude: a projected DEM may be rotated against these by any angle.
+     *
+     * @param extensionPercent added on each side, in percent of the part's own size
+     */
+    static Rectangle getDEMRectangle(final ElevationModel dem, final GeoCoding geoCoding, final Metadata metadata,
+                                     final int x0, final int y0, final int w, final int h, final double[] heights,
+                                     final double extensionPercent) throws Exception {
+        // the product's own geocoding stays the least that is covered
+        final Rectangle2D.Double own = new Rectangle2D.Double(0, 0, -1, -1);
+        final Rectangle2D.Double all = new Rectangle2D.Double(0, 0, -1, -1);
+        double firstLon = Double.NaN;
+        for (int i = 0; i < 4 * OUTLINE_STEPS; i++) {
+            final double t = (i % OUTLINE_STEPS) / (double) OUTLINE_STEPS;
+            final int side = i / OUTLINE_STEPS;
+            final double u = side == 0 ? t : side == 1 ? 1 : side == 2 ? 1 - t : 0;
+            final double v = side == 0 ? 0 : side == 1 ? t : side == 2 ? 1 : 1 - t;
+            final double x = x0 + u * w;
+            final double y = y0 + v * h;
+            final GeoPos start = geoCoding.getGeoPos(new PixelPos(x, y), null);
+            if (!start.isValid()) {
+                continue;
             }
-            if (lat > latMax) {
-                latMax = lat;
+            if (Double.isNaN(firstLon)) {
+                firstLon = start.lon;
+            }
+            addIndex(dem, start, firstLon, own);
+            for (double height : heights) {
+                final GeoPos geoPos = geolocate(metadata, x, y, height, start);
+                if (geoPos != null) {
+                    addIndex(dem, geoPos, firstLon, all);
+                }
             }
         }
+        if (own.width < 0) {
+            return new Rectangle();
+        }
+        if (all.width >= 0) {
+            all.add(own);
+        } else {
+            all.setRect(own);
+        }
+        final double extraX = own.width * extensionPercent / 100.0 + MIN_MARGIN_DEM_CELLS;
+        final double extraY = own.height * extensionPercent / 100.0 + MIN_MARGIN_DEM_CELLS;
+        final int minX = (int) Math.floor(all.getMinX() - extraX);
+        final int minY = (int) Math.floor(all.getMinY() - extraY);
+        final int maxX = (int) Math.ceil(all.getMaxX() + extraX);
+        final int maxY = (int) Math.ceil(all.getMaxY() + extraY);
+        return new Rectangle(minX, minY, maxX - minX, maxY - minY);
+    }
 
-        double lonMin = 180.0;
-        double lonMax = -180.0;
-        for (double lon : lons) {
-            if (lon < lonMin) {
-                lonMin = lon;
+    private static void addIndex(final ElevationModel dem, final GeoPos geoPos, final double closeToLon,
+                                 final Rectangle2D.Double box) throws Exception {
+        final PixelPos index = dem.getIndex(new GeoPos(geoPos.lat, unwrap(geoPos.lon, closeToLon)));
+        if (index == null || !Double.isFinite(index.x) || !Double.isFinite(index.y)) {
+            return;
+        }
+        if (box.width < 0) {
+            box.setRect(index.x, index.y, 0, 0);
+        } else {
+            box.add(index.x, index.y);
+        }
+    }
+
+    /** The lowest and the highest terrain that can be in the reference image; computed once. */
+    private synchronized double[] getSceneHeightRange(final GeoidModel egm) throws Exception {
+        if (sceneHeightRange == null) {
+            double[] range = {0, 0};
+            // higher terrain beyond the footprint is imaged too: widen until no more is found
+            for (int i = 0; i < 5; i++) {
+                final double[] found = getHeightRange(getDEMRectangle(dem, targetGeoCoding, refMetadata, 0, 0,
+                        refMetadata.sourceImageWidth, refMetadata.sourceImageHeight, range, 0), egm);
+                if (found[0] >= range[0] && found[1] <= range[1]) {
+                    break;
+                }
+                range = new double[]{Math.min(range[0], found[0]), Math.max(range[1], found[1])};
             }
-            if (lon > lonMax) {
-                lonMax = lon;
+            sceneHeightRange = range;
+        }
+        return sceneHeightRange;
+    }
+
+    /**
+     * Lowest and highest terrain in a part of the DEM, from a grid of samples. Between the samples the terrain
+     * may be higher or lower by half their distance, a slope of 45 degrees.
+     */
+    double[] getHeightRange(final Rectangle demRectangle, final GeoidModel egm) throws Exception {
+        final int step = Math.max(1, Math.max(demRectangle.width, demRectangle.height) / HEIGHT_SAMPLES);
+        final double[][] egmWorkspace = new double[4][4];
+        final PixelPos pix = new PixelPos();
+        double min = Double.POSITIVE_INFINITY;
+        double max = Double.NEGATIVE_INFINITY;
+        for (int y = demRectangle.y; y < demRectangle.y + demRectangle.height; y += step) {
+            for (int x = demRectangle.x; x < demRectangle.x + demRectangle.width; x += step) {
+                pix.setLocation(x, y);
+                final GeoPos geoPos = dem.getGeoPos(pix);
+                if (!geoPos.isValid()) {
+                    continue;
+                }
+                final double height = getHeight(geoPos, egm, egmWorkspace);
+                if (height < LOWEST_TERRAIN || height > HIGHEST_TERRAIN) {
+                    continue;   // a void that the no-data value does not name
+                }
+                if (height < min) {
+                    min = height;
+                }
+                if (height > max) {
+                    max = height;
+                }
             }
         }
+        if (min > max) {
+            return new double[]{0, 0};
+        }
+        final double[] demStep = getDEMStep();
+        final double margin = step == 1 ? 0 : 0.5 * step * Math.max(demStep[0], demStep[1]);
+        return new double[]{min - margin, max + margin};
+    }
 
-        latLonMinMax[0] = latMin;
-        latLonMinMax[1] = latMax;
-        latLonMinMax[2] = lonMin;
-        latLonMinMax[3] = lonMax;
+    /**
+     * The point at a height above the ellipsoid that is seen at a pixel of an image: at the pixel's slant
+     * range from the sensor, in the zero-Doppler plane of its line.
+     *
+     * @param start a point nearby, on the side the sensor looks to
+     * @return null when there is none
+     */
+    static GeoPos geolocate(final Metadata metadata, final double x, final double y, final double height,
+                                    final GeoPos start) {
+        final double time = metadata.firstLineTime + y * metadata.lineTimeInterval;
+        final double pixel = metadata.nearRangeOnLeft ? x : metadata.sourceImageWidth - 1 - x;
+        double slantRange = metadata.nearEdgeSlantRange + pixel * metadata.rangeSpacing;
+        if (metadata.srgrFlag) {
+            final AbstractMetadata.SRGRCoefficientList[] lists = metadata.srgrConvParams;
+            if (lists == null || lists.length == 0) {
+                return null;
+            }
+            int idx = 0;
+            while (idx + 1 < lists.length && time >= lists[idx + 1].timeMJD) {
+                idx++;
+            }
+            slantRange = Maths.computePolynomialValue(
+                    pixel * metadata.rangeSpacing + lists[idx].ground_range_origin, lists[idx].coefficients);
+        }
+
+        final OrbitStateVectors.PositionVelocity sensor = metadata.orbit.getPositionVelocity(time);
+        final double speed = Math.sqrt(sensor.velocity.x * sensor.velocity.x
+                + sensor.velocity.y * sensor.velocity.y + sensor.velocity.z * sensor.velocity.z);
+        final double a = Constants.semiMajorAxis + height;
+        final double b = Constants.semiMinorAxis + height;
+
+        // Newton's method for range, Doppler and ellipsoid, all three in metres
+        final PosVector p = new PosVector();
+        GeoUtils.geo2xyzWGS84(start.lat, start.lon, height, p);
+        for (int i = 0; i < 20; i++) {
+            final double dx = p.x - sensor.position.x, dy = p.y - sensor.position.y, dz = p.z - sensor.position.z;
+            final double r = Math.sqrt(dx * dx + dy * dy + dz * dz);
+            final double e = Math.sqrt((p.x * p.x + p.y * p.y) / (a * a) + p.z * p.z / (b * b));
+            final double[] f = {r - slantRange,
+                    (dx * sensor.velocity.x + dy * sensor.velocity.y + dz * sensor.velocity.z) / speed,
+                    a * (e - 1)};
+            final double[] j0 = {dx / r, dy / r, dz / r};
+            final double[] j1 = {sensor.velocity.x / speed, sensor.velocity.y / speed, sensor.velocity.z / speed};
+            final double[] j2 = {p.x / (a * e), p.y / (a * e), a * p.z / (b * b * e)};
+
+            // Cramer's rule through the cross products of the rows
+            final double[] c12 = cross(j1, j2), c20 = cross(j2, j0), c01 = cross(j0, j1);
+            final double det = j0[0] * c12[0] + j0[1] * c12[1] + j0[2] * c12[2];
+            final double sx = (f[0] * c12[0] + f[1] * c20[0] + f[2] * c01[0]) / det;
+            final double sy = (f[0] * c12[1] + f[1] * c20[1] + f[2] * c01[1]) / det;
+            final double sz = (f[0] * c12[2] + f[1] * c20[2] + f[2] * c01[2]) / det;
+            p.x -= sx;
+            p.y -= sy;
+            p.z -= sz;
+            if (Math.abs(sx) + Math.abs(sy) + Math.abs(sz) < 0.01) {
+                final GeoPos geoPos = new GeoPos();
+                GeoUtils.xyz2geoWGS84(new double[]{p.x, p.y, p.z}, geoPos);
+                return geoPos;
+            }
+        }
+        return null;
+    }
+
+    private static double[] cross(final double[] u, final double[] v) {
+        return new double[]{u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]};
     }
 
     /**
@@ -762,7 +979,7 @@ public final class DEMAssistedCoregistrationOp extends Operator {
 
         try {
             final Product secondaryProduct = secMetadata.product;
-            final Band[] secondaryBands = getNonVirtualBands(secondaryProduct);
+            final Band[] secondaryBands = getStackBands(secondaryProduct);
             final int numSecBands = secondaryBands.length;
 
             Tile targetTile = null;
@@ -807,10 +1024,31 @@ public final class DEMAssistedCoregistrationOp extends Operator {
         }
     }
 
-    private Band[] getNonVirtualBands(final Product product) {
+    /**
+     * The stack holds the measured bands. When a product offers its complex samples as amplitude and phase with
+     * virtual i and q, the stack holds i and q instead: a phase cannot be resampled.
+     */
+    private static boolean isStackBand(final Product product, final Band band) {
+        boolean virtualComplex = false;
+        for (Band b : product.getBands()) {
+            if (isComplex(b)) {
+                virtualComplex = b instanceof VirtualBand;
+                if (!virtualComplex) {
+                    break;
+                }
+            }
+        }
+        return virtualComplex ? isComplex(band) : !(band instanceof VirtualBand);
+    }
+
+    private static boolean isComplex(final Band band) {
+        return Unit.REAL.equals(band.getUnit()) || Unit.IMAGINARY.equals(band.getUnit());
+    }
+
+    private Band[] getStackBands(final Product product) {
         final java.util.List<Band> bandList = new ArrayList<>(product.getNumBands());
         for (Band band : product.getBands()) {
-            if (!(band instanceof VirtualBand)) {
+            if (isStackBand(product, band)) {
                 bandList.add(band);
             }
         }
@@ -865,6 +1103,30 @@ public final class DEMAssistedCoregistrationOp extends Operator {
         }
     }
 
+    private static final class DoubleList {
+        private double[] values = new double[1024];
+        private int size = 0;
+
+        void add(final double value) {
+            if (size == values.length) {
+                values = Arrays.copyOf(values, 2 * size);
+            }
+            values[size++] = value;
+        }
+
+        double get(final int i) {
+            return values[i];
+        }
+
+        int size() {
+            return size;
+        }
+
+        double[] toArray() {
+            return Arrays.copyOf(values, size);
+        }
+    }
+
     private static class ResamplingRaster implements Resampling.Raster {
 
         private final Tile tile;
@@ -906,7 +1168,7 @@ public final class DEMAssistedCoregistrationOp extends Operator {
         }
     }
 
-    private static class Metadata {
+    static class Metadata {
         public Product product = null;
         public MetadataElement absRoot = null;
         public OrbitStateVectors orbit = null;

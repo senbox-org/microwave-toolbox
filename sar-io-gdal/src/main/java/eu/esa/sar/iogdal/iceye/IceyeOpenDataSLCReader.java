@@ -28,9 +28,9 @@ import java.io.IOException;
 /**
  * The complex half of the ICEYE Open Data delivery.
  * <p>
- * The SLC COG holds two 32-bit float samples per pixel, named {@code AMPLITUDE}
- * and {@code PHASE} by the COG's own GDAL band metadata - not real and
- * imaginary. i and q are therefore virtual bands derived from them, which is
+ * The SLC COG holds two samples per pixel, 32-bit float or scaled 16-bit integer,
+ * named {@code AMPLITUDE} and {@code PHASE} by the COG's own GDAL band metadata -
+ * not real and imaginary. i and q are therefore virtual bands derived from them, which is
  * what the rest of SNAP's interferometric chain expects to find.
  *
  * @author Luis Veci

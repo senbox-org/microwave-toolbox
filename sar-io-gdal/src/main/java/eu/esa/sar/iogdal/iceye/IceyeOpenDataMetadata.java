@@ -33,6 +33,7 @@ import java.io.Reader;
 import java.nio.file.Files;
 import java.text.DateFormat;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 /**
@@ -44,9 +45,11 @@ import java.util.List;
  * TIFF's {@code ICEYE_PROPERTIES} GDAL metadata item - so the mapping is worth
  * exercising on its own.
  * <p>
- * Note the axis convention. {@code proj:shape} is {@code [azimuth, range]},
- * matching the TIFF's {@code [ImageWidth, ImageLength]}, which is the transpose
- * of SNAP's raster. {@link #getRangeSamples()} and {@link #getAzimuthLines()}
+ * Note the axis convention. Azimuth runs along the TIFF's columns and range along
+ * its rows, the transpose of SNAP's raster. {@code proj:shape} is no guide to which
+ * is which: some deliveries write {@code [azimuth, range]}, others
+ * {@code [range, azimuth]}, so a reader has to give the size of the raster to
+ * {@link #setRasterSize}. {@link #getRangeSamples()} and {@link #getAzimuthLines()}
  * name the axes rather than the storage order so callers cannot mix them up.
  *
  * @author Luis Veci
@@ -57,6 +60,8 @@ public class IceyeOpenDataMetadata {
     private static final int MAX_FRACTION_DIGITS = 6;
 
     private final JSONObject properties;
+    private int rangeSamples;
+    private int azimuthLines;
 
     private IceyeOpenDataMetadata(final JSONObject properties) {
         this.properties = properties;
@@ -222,14 +227,20 @@ public class IceyeOpenDataMetadata {
         return shape.length > index ? (int) shape[index] : 0;
     }
 
+    /** The size of the raster itself, which takes the place of {@code proj:shape}. */
+    public void setRasterSize(final int rangeSamples, final int azimuthLines) {
+        this.rangeSamples = rangeSamples;
+        this.azimuthLines = azimuthLines;
+    }
+
     /** Range samples - SNAP's raster width, and the TIFF's ImageLength. */
     public int getRangeSamples() {
-        return shape(1);
+        return rangeSamples > 0 ? rangeSamples : shape(1);
     }
 
     /** Azimuth lines - SNAP's raster height, and the TIFF's ImageWidth. */
     public int getAzimuthLines() {
-        return shape(0);
+        return azimuthLines > 0 ? azimuthLines : shape(0);
     }
 
     /**
@@ -297,6 +308,27 @@ public class IceyeOpenDataMetadata {
             maxLat = Math.max(maxLat, lat);
         }
         return new double[]{minLon, minLat, maxLon, maxLat};
+    }
+
+    /** How the amplitude was compressed before it was stored; linear when the delivery does not say. */
+    IceyeAmplitudeMapping getAmplitudeMapping() throws IOException {
+        final Object mapping = get(IceyeOpenDataConstants.amplitude_mapping);
+        if (!(mapping instanceof JSONObject)) {
+            return IceyeAmplitudeMapping.LINEAR;
+        }
+        final Object parameters = ((JSONObject) mapping).get("parameters");
+        if (!(parameters instanceof JSONObject)) {
+            return IceyeAmplitudeMapping.LINEAR;
+        }
+        final Object scale = ((JSONObject) parameters).get("scale");
+        final Object exponent = ((JSONObject) parameters).get("exponent");
+        try {
+            return new IceyeAmplitudeMapping(
+                    scale instanceof Number ? ((Number) scale).doubleValue() : 1,
+                    exponent instanceof Number ? ((Number) exponent).doubleValue() : 1);
+        } catch (IllegalArgumentException e) {
+            throw new IOException(e.getMessage(), e);
+        }
     }
 
     public int getBandCount() {
@@ -566,6 +598,62 @@ public class IceyeOpenDataMetadata {
         addSRGRCoefficients(absRoot);
         addGeoCorners(absRoot);
         AbstractMetadata.setDopplerCentroidCoefficients(absRoot, getDopplerCentroidCoefficients());
+        addSpotlightCentroidModel(absRoot);
+    }
+
+    /**
+     * The straight line through the centroid estimates, as Demodulate reads it. Only for the processors whose
+     * estimates agree with the image: against a pulse-pair measurement, three ICEYE_P products (1.1.6, 1.17.5)
+     * match, whereas ICEYE_I products do not (SLH1L has no ramp where the file gives 5168 Hz/s, one SLEDF is
+     * 28 kHz off). Without the model Demodulate refuses the product.
+     */
+    private void addSpotlightCentroidModel(final MetadataElement absRoot) {
+        final String processor = getProcessorVersion();
+        final UTC first = getFirstLineTime();
+        final UTC last = getLastLineTime();
+        if (!isComplex() || !IceyeConstants.spotlight.equalsIgnoreCase(getAcquisitionMode())
+                || processor == null || !processor.startsWith(IceyeOpenDataConstants.PROCESSOR_WITH_CENTROIDS)
+                || first == null || last == null || getRangeSamples() <= 0) {
+            return;
+        }
+        final AbstractMetadata.DopplerCentroidCoefficientList[] estimates = getDopplerCentroidCoefficients();
+        final double midAperture = 0.5 * (first.getMJD() + last.getMJD());
+        double sumT = 0, sumC = 0, sumTT = 0, sumTC = 0;
+        for (AbstractMetadata.DopplerCentroidCoefficientList estimate : estimates) {
+            if (estimate.time == null || estimate.coefficients == null || estimate.coefficients.length == 0) {
+                return;
+            }
+            final double t = (estimate.timeMJD - midAperture) * Constants.secondsInDay;
+            sumT += t;
+            sumC += estimate.coefficients[0];
+            sumTT += t * t;
+            sumTC += t * estimate.coefficients[0];
+        }
+        final int n = estimates.length;
+        final double rate = (n * sumTC - sumT * sumC) / (n * sumTT - sumT * sumT);
+        final double centroid = (sumC - rate * sumT) / n;
+        if (!Double.isFinite(centroid)) {   // also for fewer than two estimates
+            return;
+        }
+
+        final MetadataElement doppler = new MetadataElement("dopplerSpotlight");
+        absRoot.addElement(doppler);
+        // one value per range sample
+        AbstractMetadata.addAbstractedAttribute(doppler, "dopplerRateSpotlight",
+                ProductData.TYPE_ASCII, "", "Doppler Rate Spotlight");
+        AbstractMetadata.setAttribute(doppler, "dopplerRateSpotlight",
+                String.join(",", Collections.nCopies(getRangeSamples(), String.valueOf(rate))));
+        AbstractMetadata.addAbstractedAttribute(doppler, "dopplerCentroidSpotlight",
+                ProductData.TYPE_ASCII, "", "Doppler Centroid Spotlight");
+        AbstractMetadata.setAttribute(doppler, "dopplerCentroidSpotlight",
+                String.join(",", Collections.nCopies(getRangeSamples(), String.valueOf(centroid))));
+
+        final MetadataElement azimuthTime = new MetadataElement("azimuthTimeZdSpotlight");
+        doppler.addElement(azimuthTime);
+        AbstractMetadata.addAbstractedAttribute(azimuthTime, "AzimuthTimeZdOffset",
+                ProductData.TYPE_FLOAT64, "s", "Azimuth Time Zero Doppler Offset");
+        AbstractMetadata.setAttribute(azimuthTime, "AzimuthTimeZdOffset",
+                (first.getMJD() - midAperture) * Constants.secondsInDay);
     }
 
     private static boolean gt1(final Integer looks) {

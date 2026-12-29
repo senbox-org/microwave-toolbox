@@ -17,6 +17,7 @@ package eu.esa.sar.insar.gpf.coregistration;
 
 import com.bc.ceres.core.ProgressMonitor;
 import eu.esa.sar.insar.gpf.support.JAIFunctions;
+import eu.esa.sar.insar.gpf.support.SARPosition;
 import org.esa.snap.core.datamodel.*;
 import org.esa.snap.core.dataop.dem.ElevationModel;
 import org.esa.snap.core.dataop.dem.ElevationModelDescriptor;
@@ -36,6 +37,7 @@ import org.esa.snap.core.util.math.MathUtils;
 import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import org.esa.snap.engine_utilities.datamodel.Unit;
 import org.esa.snap.engine_utilities.eo.Constants;
+import org.esa.snap.engine_utilities.eo.GeoUtils;
 import org.esa.snap.engine_utilities.gpf.InputProductValidator;
 import org.esa.snap.engine_utilities.gpf.OperatorUtils;
 import org.esa.snap.engine_utilities.gpf.StackUtils;
@@ -564,6 +566,8 @@ public class CrossCorrelationOp extends Operator {
                 determiningImageOffset(slaveBand1, slaveBand2, offset);
             }
 
+            final Map<Placemark, PixelPos> predicted = computeOffset ? null : predictSecondaryPositions(slaveBand1);
+
             final ThreadExecutor executor = new ThreadExecutor();
 
             //final ProcessTimeMonitor timeMonitor = new ProcessTimeMonitor();
@@ -582,9 +586,9 @@ public class CrossCorrelationOp extends Operator {
 
                     final GeoPos mGCPGeoPos = mPin.getGeoPos();
                     final PixelPos mGCPPixelPos = mPin.getPixelPos();
-                    final PixelPos sGCPPixelPos = new PixelPos(mPin.getPixelPos().x + offset[0],
-                                                               mPin.getPixelPos().y + offset[1]);
-                    if (!checkSlaveGCPValidity(sGCPPixelPos)) {
+                    final PixelPos sGCPPixelPos = predicted != null ? predicted.get(mPin) :
+                            new PixelPos(mPin.getPixelPos().x + offset[0], mPin.getPixelPos().y + offset[1]);
+                    if (sGCPPixelPos == null || !checkSlaveGCPValidity(sGCPPixelPos)) {
                         //System.out.println("GCP(" + i + ") is outside secondary image.");
                         status.worked(1);
                         continue;
@@ -653,6 +657,112 @@ public class CrossCorrelationOp extends Operator {
         }
 
         gcpsComputedMap.put(slaveBand1, true);
+    }
+
+    /**
+     * Where the orbits put the reference GCPs in the secondary. CreateStack shifts the secondary by one offset, the
+     * orbits' offset at the scene centre. When the products differ in line interval or viewing angle, as spotlight
+     * products of one place do, the offset changes by hundreds of lines over the scene and the search window
+     * around the reference position does not hold the match.
+     *
+     * @return the position in the stack of every GCP that is in the secondary, or null when one offset is good
+     * enough (it leaves less than an eighth of the search window) or the orbits cannot tell. They cannot when the
+     * secondary was warped, nor when the offset at the scene centre does not vanish: then the metadata no longer
+     * describe the stack. Subset, for one, moves the reference's to the cut and leaves the secondary's.
+     */
+    private Map<Placemark, PixelPos> predictSecondaryPositions(final Band secondaryBand) {
+        final MetadataElement absRoot = AbstractMetadata.getAbstractedMetadata(sourceProduct);
+        final MetadataElement orbitOffsets = absRoot == null ? null : absRoot.getElement("Orbit_Offsets");
+        final MetadataElement initOffset = orbitOffsets == null ? null :
+                orbitOffsets.getElement("init_offsets" + StackUtils.getBandSuffix(secondaryBand.getName()));
+        final MetadataElement secondaryRoot = findSecondaryMetadata(secondaryBand);
+        if (initOffset == null || secondaryRoot == null || sourceProduct.getSceneGeoCoding() == null
+                || absRoot.getAttributeInt(AbstractMetadata.srgr_flag, 0) == 1 || isWarped(absRoot, secondaryBand)) {
+            return null;
+        }
+        final double toleranceX = cWindowWidth / 8.0;
+        final double toleranceY = cWindowHeight / 8.0;
+
+        try {
+            final DEMAssistedCoregistrationOp.Metadata reference = new DEMAssistedCoregistrationOp.Metadata();
+            DEMAssistedCoregistrationOp.getProductMetadata(sourceProduct, reference);
+            final DEMAssistedCoregistrationOp.Metadata secondary = new DEMAssistedCoregistrationOp.Metadata();
+            DEMAssistedCoregistrationOp.readMetadata(secondaryRoot,
+                    secondaryRoot.getAttributeInt(AbstractMetadata.num_samples_per_line),
+                    secondaryRoot.getAttributeInt(AbstractMetadata.num_output_lines), secondary);
+            secondary.nearRangeOnLeft = reference.nearRangeOnLeft;
+
+            final SARPosition secondaryPosition = DEMAssistedCoregistrationOp.createSARPosition(secondary);
+            final int offsetX = initOffset.getAttributeInt("init_offset_X");
+            final int offsetY = initOffset.getAttributeInt("init_offset_Y");
+
+            final PixelPos centre = new PixelPos(
+                    0.5 * sourceProduct.getSceneRasterWidth(), 0.5 * sourceProduct.getSceneRasterHeight());
+            final PixelPos secondaryCentre = predictPosition(centre, reference, secondaryPosition, offsetX, offsetY);
+            if (secondaryCentre == null || Math.abs(secondaryCentre.x - centre.x) > toleranceX
+                    || Math.abs(secondaryCentre.y - centre.y) > toleranceY) {
+                SystemUtils.LOG.warning("Cross-Correlation: the metadata of " + secondaryBand.getName() +
+                        " do not fit its place in the stack (was the stack subset?); searching around the reference positions");
+                return null;
+            }
+
+            final Map<Placemark, PixelPos> positions = new HashMap<>();
+            double maxX = 0, maxY = 0;
+            for (Placemark pin : masterGcpGroup.toArray(new Placemark[0])) {
+                final PixelPos pos = pin.getPixelPos();
+                final PixelPos predicted = predictPosition(pos, reference, secondaryPosition, offsetX, offsetY);
+                if (predicted != null) {
+                    // whole samples from the reference position, like the single offset
+                    predicted.setLocation(pos.x + Math.rint(predicted.x - pos.x), pos.y + Math.rint(predicted.y - pos.y));
+                    positions.put(pin, predicted);
+                    maxX = Math.max(maxX, Math.abs(predicted.x - pos.x));
+                    maxY = Math.max(maxY, Math.abs(predicted.y - pos.y));
+                }
+            }
+            if (positions.isEmpty() || (maxX <= toleranceX && maxY <= toleranceY)) {
+                return null;
+            }
+            SystemUtils.LOG.info(String.format("Cross-Correlation: %s lies up to %.0f samples and %.0f lines from " +
+                    "the reference by the orbits; searching from there", secondaryBand.getName(), maxX, maxY));
+            return positions;
+        } catch (Exception e) {
+            SystemUtils.LOG.warning("Cross-Correlation: the orbits give no start positions for " +
+                    secondaryBand.getName() + ": " + e.getMessage());
+            return null;
+        }
+    }
+
+    /** Where the orbits put a point of the reference, at height 0, in the secondary band of the stack. */
+    private PixelPos predictPosition(final PixelPos pos, final DEMAssistedCoregistrationOp.Metadata reference,
+                                     final SARPosition secondaryPosition, final int offsetX, final int offsetY)
+            throws Exception {
+        final GeoPos geoPos = DEMAssistedCoregistrationOp.geolocate(reference, pos.x, pos.y, 0,
+                sourceProduct.getSceneGeoCoding().getGeoPos(pos, null));
+        if (geoPos == null) {
+            return null;
+        }
+        final SARPosition.PositionData data = new SARPosition.PositionData();
+        GeoUtils.geo2xyzWGS84(geoPos.lat, geoPos.lon, 0, data.earthPoint);
+        return secondaryPosition.getPosition(data) ?
+                new PixelPos(data.rangeIndex - offsetX, data.azimuthIndex - offsetY) : null;
+    }
+
+    private static boolean isWarped(final MetadataElement absRoot, final Band band) {
+        final MetadataElement bandElem = AbstractMetadata.getBandAbsMetadata(absRoot, band.getName(), false);
+        return bandElem != null && bandElem.getElement("WarpData") != null;
+    }
+
+    private MetadataElement findSecondaryMetadata(final Band band) {
+        final MetadataElement secondaryRoot = StackUtils.findSecondaryMetadataRoot(sourceProduct);
+        if (secondaryRoot == null) {
+            return null;
+        }
+        for (String name : StackUtils.getSecondaryProductNames(sourceProduct)) {
+            if (StackUtils.isSecondaryBand(band.getName(), sourceProduct, name)) {
+                return secondaryRoot.getElement(name);
+            }
+        }
+        return null;
     }
 
     private void determiningImageOffset(final Band slaveBand1, final Band slaveBand2, int[] offset) {

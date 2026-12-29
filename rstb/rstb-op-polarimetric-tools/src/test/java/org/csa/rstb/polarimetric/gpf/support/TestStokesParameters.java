@@ -131,6 +131,37 @@ public class TestStokesParameters {
     // ---------- computeStokesParameters high-level ----------
 
     @Test
+    public void testFullyPolarisedNeverExceedsOne() {
+        // Rounding can put sqrt(g1^2 + g2^2 + g3^2) / g0 just above 1; the square roots of the m-chi and m-delta
+        // volume 1 - m would then be NaN.
+        for (String mode : new String[]{CompactPolProcessor.rch, CompactPolProcessor.lch}) {
+            for (int chi = -45; chi <= 45; chi++) {
+                for (int psi = 0; psi < 180; psi += 5) {
+                    final double x = Math.toRadians(2.0 * chi), y = Math.toRadians(2.0 * psi);
+                    final double[] g = {1, Math.cos(x) * Math.cos(y), Math.cos(x) * Math.sin(y), Math.sin(x)};
+                    final double[] up = {g[0] - 1e-15, g[1], g[2], g[3]};
+                    for (double[] v : new double[][]{g, up}) {
+                        final StokesParameters p = StokesParameters.computeStokesParameters(v, mode);
+                        assertTrue("m " + p.DegreeOfPolarization, p.DegreeOfPolarization <= 1);
+                        assertTrue("1 - m " + p.DegreeOfDepolarization, p.DegreeOfDepolarization >= 0);
+                        assertTrue("sin 2chi " + p.DegreeOfCircularity, Math.abs(p.DegreeOfCircularity) <= 1);
+                        assertEquals(1, p.DegreeOfPolarization, 1e-12);
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    public void testUnpolarisedHasNoCircularity() {
+        // m = 0: the ratio g3 / (m g0) was 0 / 0, which made the m-chi surface and double bounce NaN
+        final StokesParameters p = StokesParameters.computeStokesParameters(
+                new double[]{2, 0, 0, 0}, CompactPolProcessor.rch);
+        assertEquals(0, p.DegreeOfCircularity, 0);
+        assertEquals(0, p.DegreeOfEllipticity, 0);
+    }
+
+    @Test
     public void testComputeStokesParametersFullyPolarizedRCH() {
         // Fully polarised circular: g = {I, 0, 0, -I}  (RCH)
         final double i = 1.0;

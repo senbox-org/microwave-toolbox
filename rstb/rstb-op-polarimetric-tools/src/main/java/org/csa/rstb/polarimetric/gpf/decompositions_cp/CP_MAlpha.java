@@ -133,11 +133,11 @@ public class CP_MAlpha extends DecompositionBase implements Decomposition, Compa
                     for (TargetInfo target : targetInfo) {
                         final double v;
                         if (target.colour == TargetBandColour.R) {
-                            v = Math.sqrt(Math.max(pd, 0));
+                            v = Math.max(pd, 0);
                         } else if (target.colour == TargetBandColour.G) {
-                            v = Math.sqrt(Math.max(pv, 0));
+                            v = Math.max(pv, 0);
                         } else {
-                            v = Math.sqrt(Math.max(ps, 0));
+                            v = Math.max(ps, 0);
                         }
                         target.dataBuffer.setElemFloatAt(index, (float) v);
                     }

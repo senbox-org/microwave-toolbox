@@ -23,6 +23,7 @@ import org.esa.snap.engine_utilities.gpf.OperatorUtils;
 import org.esa.snap.engine_utilities.gpf.ReaderUtils;
 import eu.esa.sar.io.netcdf.NetCDFCacheSupport;
 import ucar.ma2.Array;
+import ucar.ma2.ArrayChar;
 import ucar.nc2.NetcdfFile;
 import ucar.nc2.Variable;
 
@@ -342,6 +343,8 @@ public class IceyeSLCProductReader extends SARReader {
             } else {
                 AbstractMetadata.setAttribute(absRoot, AbstractMetadata.srgr_flag, 1);
             }
+            // the line times in the file are zero-Doppler times of the scene, already corrected
+            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.bistatic_correction_applied, 1);
             AbstractMetadata.setAttribute(absRoot, AbstractMetadata.avg_scene_height, netcdfFile.getRootGroup().findVariable(IceyeConstants.AVG_SCENE_HEIGHT).readScalarDouble());
 
             AbstractMetadata.setAttribute(absRoot, AbstractMetadata.lat_pixel_res, IceyeConstants.LAT_PIXEL_RES_DEFAULT_VALUE);
@@ -470,13 +473,71 @@ public class IceyeSLCProductReader extends SARReader {
         addDopplerCentroidCoefficients();
     }
 
-    private void addDopplerRateAndCentroidSpotlight(MetadataElement elem) {
-        // Compute doppler rate and centroid
+    /**
+     * The straight line through the Doppler centroid estimates.
+     *
+     * @param times     estimate times in seconds from mid-aperture
+     * @param centroids the estimates in Hz
+     * @return the centroid at mid-aperture in Hz and its rate in Hz/s
+     */
+    static double[] fitDopplerCentroid(final double[] times, final double[] centroids) {
+        final double meanTime = Arrays.stream(times).average().orElse(0);
+        final double meanCentroid = Arrays.stream(centroids).average().orElse(0);
+        double covariance = 0, variance = 0;
+        for (int i = 0; i < times.length; ++i) {
+            covariance += (times[i] - meanTime) * (centroids[i] - meanCentroid);
+            variance += (times[i] - meanTime) * (times[i] - meanTime);
+        }
+        final double rate = variance > 0 ? covariance / variance : 0;
+        return new double[]{meanCentroid - rate * meanTime, rate};
+    }
+
+    /**
+     * The centroid model from the product's estimates, null when it holds fewer than two. The estimates
+     * are polynomials in range whose terms above the constant are zero in every spotlight product seen.
+     */
+    private double[] readDopplerCentroidModel() throws IOException {
+        final Variable coefficients = netcdfFile.getRootGroup().findVariable(IceyeConstants.DC_ESTIMATE_COEFFS);
+        final Variable timesUTC = netcdfFile.getRootGroup().findVariable(IceyeConstants.DC_ESTIMATE_TIME_UTC);
+        if (coefficients == null || timesUTC == null || coefficients.getRank() != 2
+                || coefficients.getDimension(0).getLength() < 2) {
+            return null;
+        }
+        final int numEstimates = coefficients.getDimension(0).getLength();
+        final int numCoefficients = coefficients.getDimension(1).getLength();
+        final double[] values = (double[]) coefficients.read().get1DJavaArray(double.class);
+        // fixed-length HDF5 strings arrive as characters, with the length as an extra dimension
+        Array times = timesUTC.read();
+        if (times instanceof ArrayChar) {
+            times = ((ArrayChar) times).make1DStringArray();
+        }
+        if (times.getSize() != numEstimates) {
+            return null;
+        }
+        final double first = timeUTCtoSecs(netcdfFile.getRootGroup().findVariable(IceyeConstants.FIRST_LINE_TIME).readScalarString());
+        final double last = timeUTCtoSecs(netcdfFile.getRootGroup().findVariable(IceyeConstants.LAST_LINE_TIME).readScalarString());
+
+        final double[] seconds = new double[numEstimates];
+        final double[] centroids = new double[numEstimates];
+        for (int i = 0; i < numEstimates; ++i) {
+            seconds[i] = timeUTCtoSecs(times.getObject(i).toString()) - 0.5 * (first + last);
+            centroids[i] = values[i * numCoefficients];
+        }
+        return fitDopplerCentroid(seconds, centroids);
+    }
+
+    private void addDopplerRateAndCentroidSpotlight(MetadataElement elem) throws IOException {
+        // The centroid's rate comes from the centroid estimates. doppler_rate_coeffs is the rate of a
+        // target, whose sign against the centroid's differs between processor versions; it only
+        // stands in for the products of 2019, which carry a single placeholder estimate. Their spectrum
+        // is centred on half the line rate at mid-aperture (measured on both spotlight products known).
         MetadataElement origProdRoot = AbstractMetadata.getOriginalProductMetadata(product);
         MetadataElement dopplerRateCoeffs = origProdRoot.getElement(IceyeConstants.DR_COEFFS);
         String dopplerRate = dopplerRateCoeffs.getAttributeString("data").split(",")[0]; // take first coefficient
-        final double fmRate = Double.parseDouble(dopplerRate);
-        final double dopplerCentroid = 0.0; // TODO: load from original metadata once it's accurate
+        final double[] model = readDopplerCentroidModel();
+        final double fmRate = model != null ? model[1] : Double.parseDouble(dopplerRate);
+        final double dopplerCentroid = model != null ? model[0] :
+                0.5 / netcdfFile.getRootGroup().findVariable(IceyeConstants.LINE_TIME_INTERVAL).readScalarDouble();
 
         final int rasterWidth = product.getSceneRasterWidth();
         final double[] dopplerRateSpotlight = new double[rasterWidth];

@@ -2,6 +2,7 @@ package eu.esa.sar.iogdal.iceye;
 
 import com.bc.ceres.core.ProgressMonitor;
 import eu.esa.sar.commons.io.SARReader;
+import eu.esa.sar.commons.OrbitStateVectors;
 import eu.esa.sar.commons.product.Missions;
 import it.geosolutions.imageio.plugins.tiff.TIFFField;
 import it.geosolutions.imageioimpl.plugins.tiff.TIFFImageMetadata;
@@ -10,6 +11,7 @@ import org.esa.snap.core.dataio.IllegalFileFormatException;
 import org.esa.snap.core.dataio.ProductReader;
 import org.esa.snap.core.dataio.ProductReaderPlugIn;
 import org.esa.snap.core.datamodel.Band;
+import org.esa.snap.core.datamodel.GeoPos;
 import org.esa.snap.core.datamodel.MetadataAttribute;
 import org.esa.snap.core.datamodel.MetadataElement;
 import org.esa.snap.core.datamodel.Product;
@@ -21,8 +23,11 @@ import org.esa.snap.core.util.ProductUtils;
 import org.esa.snap.core.util.SystemUtils;
 import org.esa.snap.dataio.gdal.reader.plugins.GTiffDriverProductReaderPlugIn;
 import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
+import org.esa.snap.engine_utilities.datamodel.OrbitStateVector;
+import org.esa.snap.engine_utilities.datamodel.PosVector;
 import org.esa.snap.engine_utilities.datamodel.Unit;
 import org.esa.snap.engine_utilities.eo.Constants;
+import org.esa.snap.engine_utilities.eo.GeoUtils;
 import org.esa.snap.engine_utilities.gpf.OperatorUtils;
 import org.esa.snap.engine_utilities.gpf.ReaderUtils;
 import org.w3c.dom.Document;
@@ -430,10 +435,61 @@ public class IceyeGRDProductReader extends SARReader {
                     IceyeConstants.COREGISTERED_STACK_DEFAULT_VALUE);
 
             addOrbitStateVectors(absRoot);
+            setBistaticCorrection(absRoot, firstNear, firstFar);
             addSRGRCoefficients(absRoot);
 
         } catch (Exception e) {
             SystemUtils.LOG.severe(e.getMessage());
+        }
+    }
+
+    /**
+     * Whether the line times are zero-Doppler times. Processor 0.99 wrote those; processor 1.11 wrote receive
+     * times, later by the range over the speed of light. No field tells which, but the corners of the first line do.
+     * (Those of the last line do not: in stripmap products they miss their line by several milliseconds.)
+     *
+     * @param firstLineTime MJD
+     * @return null when the orbit and the corners cannot tell
+     */
+    static Boolean isBistaticCorrected(final OrbitStateVector[] orbit, final GeoPos[] corners,
+                                       final double height, final double firstLineTime) {
+        if (orbit.length < 2) {
+            return null;
+        }
+        final OrbitStateVectors vectors = new OrbitStateVectors(orbit);
+        double delay = 0;   // of the first line, in units of the range over the speed of light
+        for (GeoPos corner : corners) {
+            final PosVector point = new PosVector();
+            GeoUtils.geo2xyzWGS84(corner.lat, corner.lon, height, point);
+            double time = firstLineTime;
+            double range = 0;
+            for (int i = 0; i < 10; ++i) {
+                final OrbitStateVectors.PositionVelocity sensor = vectors.getPositionVelocity(time);
+                final double dx = point.x - sensor.position.x;
+                final double dy = point.y - sensor.position.y;
+                final double dz = point.z - sensor.position.z;
+                final PosVector v = sensor.velocity;
+                time += (dx * v.x + dy * v.y + dz * v.z) / (v.x * v.x + v.y * v.y + v.z * v.z) / Constants.secondsInDay;
+                range = Math.sqrt(dx * dx + dy * dy + dz * dz);
+            }
+            delay += (firstLineTime - time) * Constants.secondsInDay * Constants.lightSpeed / range / corners.length;
+        }
+        if (!(delay > -0.5 && delay < 1.5)) {   // also NaN; such corners are not those of the first line
+            return null;
+        }
+        return delay < 0.5;
+    }
+
+    private void setBistaticCorrection(final MetadataElement absRoot, final double[] firstNear, final double[] firstFar)
+            throws Exception {
+        final Boolean corrected = isBistaticCorrected(AbstractMetadata.getOrbitStateVectors(absRoot),
+                new GeoPos[]{new GeoPos(firstNear[2], firstNear[3]), new GeoPos(firstFar[2], firstFar[3])},
+                Double.parseDouble(getRequired(IceyeConstants.AVG_SCENE_HEIGHT)),
+                absRoot.getAttributeUTC(AbstractMetadata.first_line_time).getMJD());
+        if (corrected == null) {
+            SystemUtils.LOG.warning("ICEYE: the orbit and the corners do not tell whether the line times are zero-Doppler times");
+        } else {
+            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.bistatic_correction_applied, corrected ? 1 : 0);
         }
     }
 

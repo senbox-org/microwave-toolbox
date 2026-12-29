@@ -37,7 +37,6 @@
       <filterSizeX>3</filterSizeX>
       <filterSizeY>3</filterSizeY>
       <dampingFactor>2</dampingFactor>
-      <edgeThreshold>5000.0</edgeThreshold>
       <estimateENL>true</estimateENL>
       <enl>1.0</enl>
     </parameters>
@@ -53,12 +52,6 @@
       <demResamplingMethod>BICUBIC_INTERPOLATION</demResamplingMethod>
       <externalDEMFile/>
       <externalDEMNoDataValue>0.0</externalDEMNoDataValue>
-      <isSARSimTC>true</isSARSimTC>
-	  <reGridMethod>false</reGridMethod>
-	  <orbitMethod>false</orbitMethod>
-	  <saveDEM>false</saveDEM>
-	  <saveZeroHeightSimulation>false</saveZeroHeightSimulation>
-	  <saveLocalIncidenceAngle>false</saveLocalIncidenceAngle>
       <saveLayoverShadowMask>false</saveLayoverShadowMask>
     </parameters>
   </node>

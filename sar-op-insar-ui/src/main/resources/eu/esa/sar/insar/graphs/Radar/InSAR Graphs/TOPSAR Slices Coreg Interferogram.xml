@@ -104,9 +104,6 @@
       <sourceProduct refid="Back-Geocoding"/>
     </sources>
     <parameters class="com.bc.ceres.binding.dom.XppDomElement">
-      <registrationWindowSize>512</registrationWindowSize>
-      <interpFactor>4</interpFactor>
-      <maxIteration>10</maxIteration>
     </parameters>
   </node>
   <node id="Interferogram">

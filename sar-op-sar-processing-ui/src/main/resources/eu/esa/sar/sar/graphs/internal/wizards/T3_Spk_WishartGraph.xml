@@ -33,7 +33,7 @@
             <sourceProduct refid="3-Polarimetric-Speckle-Filter"/>
         </sources>
         <parameters>
-            <classification>Unsupervised Wishart Classification</classification>
+            <classification>H Alpha Wishart</classification>
             <windowSize>5</windowSize>
             <maxIterations>3</maxIterations>
             <numInitialClasses>90</numInitialClasses>

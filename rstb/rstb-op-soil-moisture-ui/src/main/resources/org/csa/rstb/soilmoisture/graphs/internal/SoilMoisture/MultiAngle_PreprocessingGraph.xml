@@ -20,10 +20,7 @@
             <sourceProduct refid="Read"/>
         </sources>
         <parameters class="com.bc.ceres.binding.dom.XppDomElement">
-            <sourceBands>
-                <band>Intensity_VV</band>
-                <band>Intensity_HH</band>
-            </sourceBands>
+            <sourceBands>Intensity_VV,Intensity_HH</sourceBands>
             <auxFile>Latest Auxiliary File</auxFile>
             <externalAuxFile/>
             <outputImageInComplex>false</outputImageInComplex>
@@ -38,10 +35,7 @@
             <sourceProduct refid="Read(2)"/>
         </sources>
         <parameters class="com.bc.ceres.binding.dom.XppDomElement">
-            <sourceBands>
-                <band>Intensity_VV</band>
-                <band>Intensity_HH</band>
-            </sourceBands>
+            <sourceBands>Intensity_VV,Intensity_HH</sourceBands>
             <auxFile>Latest Auxiliary File</auxFile>
             <externalAuxFile/>
             <outputImageInComplex>false</outputImageInComplex>
@@ -57,11 +51,10 @@
         </sources>
         <parameters class="com.bc.ceres.binding.dom.XppDomElement">
             <sourceBands/>
-            <filter>Mean</filter>
+            <filter>Boxcar</filter>
             <filterSizeX>5</filterSizeX>
             <filterSizeY>5</filterSizeY>
             <dampingFactor>2</dampingFactor>
-            <edgeThreshold>5000.0</edgeThreshold>
             <estimateENL>true</estimateENL>
             <enl>1.0</enl>
         </parameters>
@@ -73,11 +66,10 @@
         </sources>
         <parameters class="com.bc.ceres.binding.dom.XppDomElement">
             <sourceBands/>
-            <filter>Mean</filter>
+            <filter>Boxcar</filter>
             <filterSizeX>5</filterSizeX>
             <filterSizeY>5</filterSizeY>
             <dampingFactor>2</dampingFactor>
-            <edgeThreshold>5000.0</edgeThreshold>
             <estimateENL>true</estimateENL>
             <enl>1.0</enl>
         </parameters>
@@ -165,10 +157,8 @@
             <sourceProduct.1 refid="Terrain-Correction(2)"/>
         </sources>
         <parameters class="com.bc.ceres.binding.dom.XppDomElement">
-            <masterBands>
-            </masterBands>
-            <sourceBands>
-            </sourceBands>
+            <masterBands/>
+            <sourceBands/>
             <resamplingType>BILINEAR_INTERPOLATION</resamplingType>
             <extent>Master</extent>
             <initialOffsetMethod>Orbit</initialOffsetMethod>
