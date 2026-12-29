@@ -33,6 +33,8 @@ import org.esa.snap.engine_utilities.gpf.StackUtils;
 import org.esa.snap.engine_utilities.util.TestUtils;
 import org.geotools.referencing.crs.DefaultGeographicCRS;
 import org.junit.Test;
+import org.esa.snap.core.datamodel.VirtualBand;
+import java.util.Arrays;
 
 import static org.junit.Assert.*;
 
@@ -151,6 +153,53 @@ public class TestCreateStackOp extends ProcessorTest {
         assertEquals("pixels[0]", 0.0f, pixels[0], 0.0001f);
         assertEquals("pixels[10]", 40.62154f, pixels[10], 0.0001f);
         assertEquals("pixels[100]", 100.77306f, pixels[100], 0.0001f);
+    }
+
+    /**
+     * A complex sample with i = 0 and q != 0 is a measurement, common in 16-bit SLCs with low amplitudes.
+     * It must not blank the other date; only i = q = 0 is no data.
+     */
+    @Test
+    public void testZeroInOneComplexPartIsNotNoData() throws Exception {
+        final int w = 20, h = 20;
+        final short[] refI = new short[w * h], refQ = new short[w * h];
+        // dates of the same size are copied without looking at the samples
+        final short[] sec = new short[w * (h + 4)];
+        Arrays.fill(refI, (short) 3);
+        Arrays.fill(refQ, (short) 4);
+        Arrays.fill(sec, (short) 7);
+        refI[45] = 0;                   // valid
+        refI[46] = 0; refQ[46] = 0;     // no data
+        final Product target = stack(createComplexProduct(w, h, refI, refQ), createComplexProduct(w, h + 4, sec, sec));
+
+        int checked = 0;
+        for (Band band : target.getBands()) {
+            if (band.getName().contains("_sec") && !(band instanceof VirtualBand)) {
+                final float[] pixels = new float[w * h];
+                band.readPixels(0, 0, w, h, pixels, ProgressMonitor.NULL);
+                assertEquals(band.getName(), 7, pixels[44], 0);
+                assertEquals(band.getName(), 7, pixels[45], 0);
+                assertEquals(band.getName(), 0, pixels[46], 0);
+                checked++;
+            }
+        }
+        assertEquals(2, checked);
+    }
+
+    private static Product stack(final Product... products) {
+        final CreateStackOp op = (CreateStackOp) spi.createOperator();
+        op.setSourceProducts(products);
+        op.setTestParameters(CreateStackOp.MASTER_EXTENT, CreateStackOp.INITIAL_OFFSET_GEOLOCATION);
+        return op.getTargetProduct();
+    }
+
+    private static Product createComplexProduct(final int w, final int h, final short[] i, final short[] q) {
+        final Product product = TestUtils.createProduct("ASA_IMS_1P", w, h);
+        final Band iBand = TestUtils.createBand(product, "i_VV", ProductData.TYPE_INT16, Unit.REAL, w, h, true);
+        iBand.setData(ProductData.createInstance(i));
+        final Band qBand = TestUtils.createBand(product, "q_VV", ProductData.TYPE_INT16, Unit.IMAGINARY, w, h, true);
+        qBand.setData(ProductData.createInstance(q));
+        return product;
     }
 
     private static Product createTestProduct(final int w, final int h) {

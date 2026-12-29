@@ -157,17 +157,26 @@ public class HAlphaC2 extends DecompositionBase implements Decomposition, DualPo
 
         EigenDecomposition.eigenDecomposition(2, Cr, Ci, EigenVectRe, EigenVectIm, EigenVal);
 
-        final double sum = EigenVal[0] + EigenVal[1];
-        final double[] p = {EigenVal[0] / sum, EigenVal[1] / sum};
+        final double[] p = getProbabilities(EigenVal);
         data.entropy = -(p[0] * Math.log(p[0] + Constants.EPS) + p[1] * Math.log(p[1] + Constants.EPS)) / Math.log(2);
         data.anisotropy = (p[0] - p[1]) / (p[0] + p[1] + Constants.EPS);
 
-        final double alpha = Math.acos(norm(EigenVectRe[0][0], EigenVectIm[0][0])) * Constants.RTOD;
-        final double alpha2 = Math.acos(norm(EigenVectRe[0][1], EigenVectIm[0][1])) * Constants.RTOD;
+        final double alpha = Math.acos(Math.min(1.0, norm(EigenVectRe[0][0], EigenVectIm[0][0]))) * Constants.RTOD;
+        final double alpha2 = Math.acos(Math.min(1.0, norm(EigenVectRe[0][1], EigenVectIm[0][1]))) * Constants.RTOD;
         //data.alpha = p[0] * alpha + p[1] * (Constants.HALF_PI - alpha);
         data.alpha = p[0] * alpha + p[1] * alpha2; // match POLSARPro result
 
         return data;
+    }
+
+    /**
+     * The shares of the two eigenvalues. For a fully polarised pixel, the rounding of single-precision input can
+     * make the smaller eigenvalue slightly negative; it counts as 0, or the entropy would be NaN.
+     */
+    protected static double[] getProbabilities(final double[] eigenValues) {
+        final double l0 = Math.max(eigenValues[0], 0.0);
+        final double l1 = Math.max(eigenValues[1], 0.0);
+        return new double[]{l0 / (l0 + l1), l1 / (l0 + l1)};
     }
 
     private static double norm(final double real, final double imag) {

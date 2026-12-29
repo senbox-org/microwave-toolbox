@@ -68,9 +68,7 @@
       <sourceProduct refid="1-DeburstWSS"/>
     </sources>
     <parameters>
-      <sourceBands>
-        <band>Intensity_SS1</band>
-      </sourceBands>
+      <sourceBands>Intensity_SS1</sourceBands>
       <externalAuxFile/>
 	  <outputImageInComplex>false</outputImageInComplex>
       <outputImageScaleInDb>false</outputImageScaleInDb>
@@ -84,9 +82,7 @@
       <sourceProduct refid="2-DeburstWSS"/>
     </sources>
     <parameters>
-      <sourceBands>
-        <band>Intensity_SS2</band>
-      </sourceBands>
+      <sourceBands>Intensity_SS2</sourceBands>
       <externalAuxFile/>
 	  <outputImageInComplex>false</outputImageInComplex>
       <outputImageScaleInDb>false</outputImageScaleInDb>
@@ -100,9 +96,7 @@
       <sourceProduct refid="3-DeburstWSS"/>
     </sources>
     <parameters>
-      <sourceBands>
-        <band>Intensity_SS3</band>
-      </sourceBands>
+      <sourceBands>Intensity_SS3</sourceBands>
       <externalAuxFile/>
 	  <outputImageInComplex>false</outputImageInComplex>
       <outputImageScaleInDb>false</outputImageScaleInDb>
@@ -116,9 +110,7 @@
       <sourceProduct refid="4-DeburstWSS"/>
     </sources>
     <parameters>
-      <sourceBands>
-        <band>Intensity_SS4</band>
-      </sourceBands>
+      <sourceBands>Intensity_SS4</sourceBands>
       <externalAuxFile/>
 	  <outputImageInComplex>false</outputImageInComplex>
       <outputImageScaleInDb>false</outputImageScaleInDb>
@@ -132,9 +124,7 @@
       <sourceProduct refid="5-DeburstWSS"/>
     </sources>
     <parameters>
-      <sourceBands>
-        <band>Intensity_SS5</band>
-      </sourceBands>
+      <sourceBands>Intensity_SS5</sourceBands>
       <externalAuxFile/>
 	  <outputImageInComplex>false</outputImageInComplex>
       <outputImageScaleInDb>false</outputImageScaleInDb>

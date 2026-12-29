@@ -13,8 +13,8 @@
       <sourceProduct refid="ProductSet-Reader"/>
     </sources>
     <parameters>
-      <masterBands></masterBands>
-      <sourceBands></sourceBands>
+      <masterBands/>
+      <sourceBands/>
       <resamplingType>NONE</resamplingType>
       <initialOffsetMethod>Orbit</initialOffsetMethod>
       <extent>Master</extent>

@@ -398,7 +398,8 @@ public class TopoPhase {
             pixelCorners[0] = new PixelPos(Math.floor(pixelCorners[0].x), Math.floor(pixelCorners[0].y));
             pixelCorners[1] = new PixelPos(Math.ceil(pixelCorners[1].x), Math.ceil(pixelCorners[1].y));
 
-            GeoPos upperLeftGeo = dem.getGeoPos(pixelCorners[0]);
+            final double centre = getSamplePosition(dem);
+            GeoPos upperLeftGeo = dem.getGeoPos(new PixelPos(pixelCorners[0].x + centre, pixelCorners[0].y + centre));
 
             int nLatPixels = (int) Math.abs(pixelCorners[1].y - pixelCorners[0].y);
             int nLonPixels = (int) Math.abs(pixelCorners[1].x - pixelCorners[0].x);
@@ -433,6 +434,15 @@ public class TopoPhase {
         } catch (Exception e) {
             throw new OperatorException("The selected DEM has no overlap with the image or is invalid: " + e, e);
         }
+    }
+
+    /**
+     * Where in a DEM cell its sample lies, from the index of the cell. The models with a descriptor count from
+     * sample to sample: the position of index (x, y) is that of the sample. An external DEM file, which has no
+     * descriptor, has the geocoding of a product, where (x, y) is the upper left corner of the cell.
+     */
+    private static double getSamplePosition(final ElevationModel dem) {
+        return dem.getDescriptor() == null ? 0.5 : 0.0;
     }
 
     public static TopoPhase computeTopoPhase(

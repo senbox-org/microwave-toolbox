@@ -68,9 +68,7 @@
       <sourceProduct refid="1-DeburstWSS"/>
     </sources>
     <parameters>
-      <sourceBands>
-        <band>Intensity_SS1</band>
-      </sourceBands>
+      <sourceBands>Intensity_SS1</sourceBands>
       <externalAuxFile/>
       <outputImageInComplex>false</outputImageInComplex>
       <outputImageScaleInDb>false</outputImageScaleInDb>
@@ -80,7 +78,6 @@
       <outputSigmaBand>false</outputSigmaBand>
       <outputGammaBand>false</outputGammaBand>
       <outputBetaBand>false</outputBetaBand>
-      <outputDNBand>false</outputDNBand>
     </parameters>
   </node>
   <node id="7-Calibration">
@@ -89,9 +86,7 @@
       <sourceProduct refid="2-DeburstWSS"/>
     </sources>
     <parameters>
-      <sourceBands>
-        <band>Intensity_SS2</band>
-      </sourceBands>
+      <sourceBands>Intensity_SS2</sourceBands>
       <externalAuxFile/>
       <outputImageInComplex>false</outputImageInComplex>
       <outputImageScaleInDb>false</outputImageScaleInDb>
@@ -101,7 +96,6 @@
       <outputSigmaBand>false</outputSigmaBand>
       <outputGammaBand>false</outputGammaBand>
       <outputBetaBand>false</outputBetaBand>
-      <outputDNBand>false</outputDNBand>
     </parameters>
   </node>
   <node id="8-Calibration">
@@ -110,9 +104,7 @@
       <sourceProduct refid="3-DeburstWSS"/>
     </sources>
     <parameters>
-      <sourceBands>
-        <band>Intensity_SS3</band>
-      </sourceBands>
+      <sourceBands>Intensity_SS3</sourceBands>
       <externalAuxFile/>
       <outputImageInComplex>false</outputImageInComplex>
       <outputImageScaleInDb>false</outputImageScaleInDb>
@@ -122,7 +114,6 @@
       <outputSigmaBand>false</outputSigmaBand>
       <outputGammaBand>false</outputGammaBand>
       <outputBetaBand>false</outputBetaBand>
-      <outputDNBand>false</outputDNBand>
     </parameters>
   </node>
   <node id="9-Calibration">
@@ -131,9 +122,7 @@
       <sourceProduct refid="4-DeburstWSS"/>
     </sources>
     <parameters>
-      <sourceBands>
-        <band>Intensity_SS4</band>
-      </sourceBands>
+      <sourceBands>Intensity_SS4</sourceBands>
       <externalAuxFile/>
       <outputImageInComplex>false</outputImageInComplex>
       <outputImageScaleInDb>false</outputImageScaleInDb>
@@ -143,7 +132,6 @@
       <outputSigmaBand>false</outputSigmaBand>
       <outputGammaBand>false</outputGammaBand>
       <outputBetaBand>false</outputBetaBand>
-      <outputDNBand>false</outputDNBand>
     </parameters>
   </node>
   <node id="10-Calibration">
@@ -152,9 +140,7 @@
       <sourceProduct refid="5-DeburstWSS"/>
     </sources>
     <parameters>
-      <sourceBands>
-        <band>Intensity_SS5</band>
-      </sourceBands>
+      <sourceBands>Intensity_SS5</sourceBands>
       <externalAuxFile/>
       <outputImageInComplex>false</outputImageInComplex>
       <outputImageScaleInDb>false</outputImageScaleInDb>
@@ -164,7 +150,6 @@
       <outputSigmaBand>false</outputSigmaBand>
       <outputGammaBand>false</outputGammaBand>
       <outputBetaBand>false</outputBetaBand>
-      <outputDNBand>false</outputDNBand>
     </parameters>
   </node>
   <node id="11-Multilook">

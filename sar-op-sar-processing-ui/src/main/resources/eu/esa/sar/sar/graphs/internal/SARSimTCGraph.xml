@@ -13,17 +13,11 @@
       <sourceProduct refid="Read"/>
     </sources>
     <parameters>
-      <sourceBands>Amplitude</sourceBands>
+      <sourceBands/>
       <demName>Copernicus 30m Global DEM</demName>
       <demResamplingMethod>BICUBIC_INTERPOLATION</demResamplingMethod>
       <externalDEMFile/>
       <externalDEMNoDataValue>0.0</externalDEMNoDataValue>
-	  <isSARSimTC>true</isSARSimTC>
-	  <reGridMethod>false</reGridMethod>
-	  <orbitMethod>false</orbitMethod>
-	  <saveDEM>false</saveDEM>
-	  <saveZeroHeightSimulation>false</saveZeroHeightSimulation>
-	  <saveLocalIncidenceAngle>false</saveLocalIncidenceAngle>
       <saveLayoverShadowMask>false</saveLayoverShadowMask>
     </parameters>
   </node>

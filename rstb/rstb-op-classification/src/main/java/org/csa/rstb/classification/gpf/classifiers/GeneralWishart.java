@@ -211,6 +211,9 @@ public class GeneralWishart extends PolClassifierBase implements PolClassifier, 
         }
 
         category = new int[srcHeight][srcWidth];
+        for (int[] row : category) {
+            Arrays.fill(row, numCategories); // mixed, also for pixels without a valid decomposition
+        }
         cluster = new int[srcHeight][srcWidth];
         final double[][] dominantPower = new double[srcHeight][srcWidth];
         final ArrayList<ArrayList<ClusterInfo>> clusterCenterList = new ArrayList<>(numCategories);
@@ -275,6 +278,7 @@ public class GeneralWishart extends PolClassifierBase implements PolClassifier, 
                 clusterCenterList.add(centerList);
             }
 
+            checkHasClusters(clusterCenterList.stream().anyMatch(list -> !list.isEmpty()));
             mergeInitialClusters(clusterCenterList);
 
         } catch (Throwable e) {
@@ -416,7 +420,7 @@ public class GeneralWishart extends PolClassifierBase implements PolClassifier, 
         }
     }
 
-    private double[] getDecompositionPower(
+    double[] getDecompositionPower(
             final int x, final int y, final TileIndex srcIndex, final Tile[] sourceTiles, final ProductData[] dataBuffers) {
 
         final double[][] Mr = new double[3][3];
@@ -450,8 +454,8 @@ public class GeneralWishart extends PolClassifierBase implements PolClassifier, 
 
             case PolarimetricDecompositionOp.GENERALIZED_FREEMAN_DURDEN_DECOMPOSITION:
 
-                getMeanCovarianceMatrix(x, y, halfWindowSizeX, halfWindowSizeY,
-                        sourceProductType, sourceTiles, dataBuffers, Mr, Mi);
+                getMeanCoherencyMatrix(x, y, halfWindowSizeX, halfWindowSizeY, srcWidth,
+                        srcHeight, sourceProductType, srcIndex, dataBuffers, Mr, Mi);
 
                 final GeneralizedFreemanDurden.FDD gfdd =
                         GeneralizedFreemanDurden.getGeneralizedFreemanDurdenDecomposition(Mr, Mi);
@@ -822,7 +826,9 @@ public class GeneralWishart extends PolClassifierBase implements PolClassifier, 
                                             category[y][x] = CategoryCluster[0];
                                             cluster[y][x] = CategoryCluster[1];
                                         }
-                                        newClusterCenters.get(category[y][x]).get(cluster[y][x]).addElem(Tr, Ti);
+                                        if (cluster[y][x] != NO_CLUSTER) {
+                                            newClusterCenters.get(category[y][x]).get(cluster[y][x]).addElem(Tr, Ti);
+                                        }
                                     }
                                 }
                             }
@@ -888,6 +894,9 @@ public class GeneralWishart extends PolClassifierBase implements PolClassifier, 
 
             for (int y = 0; y < srcHeight; y++) {
                 for (int x = 0; x < srcWidth; x++) {
+                    if (cluster[y][x] == NO_CLUSTER) {
+                        continue;
+                    }
                     clusterPower.get(category[y][x]).set(cluster[y][x],
                             clusterPower.get(category[y][x]).get(cluster[y][x]) + dominantPower[y][x]);
                 }
@@ -919,14 +928,22 @@ public class GeneralWishart extends PolClassifierBase implements PolClassifier, 
         }
     }
 
+    /**
+     * Find the nearest cluster of all categories. A category without any cluster is left out.
+     *
+     * @return The category and the cluster, or numCategories (mixed) and NO_CLUSTER if there is none.
+     */
     private int[] findNearestCategoryCluster(final double[][] Tr, final double[][] Ti,
                                              final ArrayList<ArrayList<ClusterInfo>> clusterCenterList) {
 
-        int nearestCluster = -1;
-        int nearestCategory = -1;
+        int nearestCluster = NO_CLUSTER;
+        int nearestCategory = numCategories;
         double minDistance = Double.MAX_VALUE;
         for (int i = 0; i < numCategories; ++i) {
             final int j = findClosestCluster(Tr, Ti, clusterCenterList.get(i));
+            if (j == NO_CLUSTER) {
+                continue;
+            }
 
             final double d = HAlphaWishart.computeWishartDistance(
                     Tr, Ti, clusterCenterList.get(i).get(j));
@@ -959,13 +976,13 @@ public class GeneralWishart extends PolClassifierBase implements PolClassifier, 
      * @param Tr             Real part of the T3 matrix
      * @param Ti             Imaginary part of the T3 matrix
      * @param clusterCenters The cluster centers
-     * @return The zone index for the nearest cluster
+     * @return The index of the nearest cluster, or NO_CLUSTER if there is none
      */
     public static int findClosestCluster(final double[][] Tr, final double[][] Ti,
                                          final java.util.List<ClusterInfo> clusterCenters) {
 
         double minDistance = Double.MAX_VALUE;
-        int clusterIndex = -1;
+        int clusterIndex = NO_CLUSTER;
         for (int c = 0; c < clusterCenters.size(); ++c) {
             final double d = HAlphaWishart.computeWishartDistance(Tr, Ti, clusterCenters.get(c));
             if (minDistance > d) {
@@ -978,6 +995,9 @@ public class GeneralWishart extends PolClassifierBase implements PolClassifier, 
     }
 
     private int getOutputClusterIndex(final int x, final int y) {
+        if (cluster[y][x] == NO_CLUSTER) {
+            return NODATACLASS;
+        }
         return colourIndexMap.get(category[y][x]).get(cluster[y][x]);
     }
 

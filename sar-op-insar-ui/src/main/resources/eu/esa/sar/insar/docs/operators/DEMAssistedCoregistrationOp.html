@@ -59,6 +59,8 @@ bands in I/Q format. <br>
 DEMs are supported<br>
 </li>
 <ul>
+<li>Copernicus 30m Global DEM</li>
+<li>Copernicus 90m Global DEM</li>
 <li>ACE2_5min</li>
 <li>ACE30</li>
 <li>ASTER 1sec GDEM<br>
@@ -115,7 +117,7 @@ coast in the co-registered images.<br>
 <tr><td><code>externalDEMFile</code></td><td>File</td><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td><td>External DEM</td></tr>
 <tr><td><code>externalDEMNoDataValue</code></td><td>double</td><td>0</td><td>&nbsp;</td><td>&nbsp;</td><td>DEM No Data Value</td></tr>
 <tr><td><code>resamplingType</code></td><td>String</td><td>BISINC_5_POINT_INTERPOLATION</td><td>&nbsp;</td><td>&nbsp;</td><td>The method to be used when resampling the secondary grid onto the reference grid.</td></tr>
-<tr><td><code>tileExtensionPercent</code></td><td>int</td><td>50</td><td>[0, *)</td><td>&nbsp;</td><td>Define tile extension percentage.</td></tr>
+<tr><td><code>tileExtensionPercent</code></td><td>int</td><td>50</td><td>[0, *)</td><td>&nbsp;</td><td>Margin around each tile for the triangulation of the DEM, in percent of the tile size. It is at least five cells of the DEM.</td></tr>
 <tr><td><code>maskOutAreaWithoutElevation</code></td><td>boolean</td><td>true</td><td>&nbsp;</td><td>&nbsp;</td><td>Mask out areas with no elevation</td></tr>
 <tr><td><code>outputRangeAzimuthOffset</code></td><td>boolean</td><td>false</td><td>&nbsp;</td><td>&nbsp;</td><td>Output Range and Azimuth Offset</td></tr>
 </table>

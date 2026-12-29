@@ -2177,6 +2177,20 @@ public class CreateStackOp extends Operator {
      */
     private static final java.util.Map<Product, Band> VALIDITY_PROBE_CACHE = new java.util.WeakHashMap<>();
 
+    /** The imaginary band that follows a real band in its product, null when there is none. */
+    private static Band imaginaryPartner(final Band band) {
+        if (band == null || !Unit.REAL.equals(band.getUnit())) {
+            return null;
+        }
+        final Product product = band.getProduct();
+        final int next = product.getBandIndex(band.getName()) + 1;
+        if (next >= product.getNumBands()) {
+            return null;
+        }
+        final Band candidate = product.getBandAt(next);
+        return Unit.IMAGINARY.equals(candidate.getUnit()) ? candidate : null;
+    }
+
     private static Band validityProbeBand(final Product product) {
         if (product == null) return null;
         synchronized (VALIDITY_PROBE_CACHE) {
@@ -4058,6 +4072,11 @@ public class CreateStackOp extends Operator {
                 final TileIndex trgIndex = new TileIndex(targetTile);
                 final TileIndex srcIndex = new TileIndex(srcTile);
 
+                // A complex sample is no data when both its parts are: i = 0 beside q != 0 is a measurement, common
+                // in integer SLCs with low amplitudes. q is only read when the probe holds such a zero.
+                final Band otherProbeImaginary = imaginaryPartner(otherSideProbe);
+                Tile otherImaginaryTile = null;
+
                 boolean isInt = false;
                 final int trgDataType = trgData.getType();
                 if (trgDataType == srcData.getType() &&
@@ -4112,6 +4131,14 @@ public class CreateStackOp extends Operator {
                                 final double ov = otherProbeData.getElemDoubleAt(ox - otherRowStride);
                                 otherNoDataHere = Double.isNaN(ov) || ov == 0.0 ||
                                         (otherUsesNoData && ov == otherNoData);
+                                if (ov == 0.0 && otherProbeImaginary != null) {
+                                    if (otherImaginaryTile == null) {
+                                        otherImaginaryTile = getSourceTile(otherProbeImaginary,
+                                                otherProbeTile.getRectangle());
+                                    }
+                                    final double oq = otherImaginaryTile.getSampleDouble(ox, ty + otherSideOffset[1]);
+                                    otherNoDataHere = Double.isNaN(oq) || oq == 0.0;
+                                }
                             }
                         }
 

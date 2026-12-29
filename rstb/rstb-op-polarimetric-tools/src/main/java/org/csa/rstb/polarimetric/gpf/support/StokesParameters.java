@@ -40,12 +40,17 @@ public class StokesParameters {
 
         final StokesParameters parameters = new StokesParameters();
 
-        parameters.DegreeOfPolarization = Math.sqrt(g[1] * g[1] + g[2] * g[2] + g[3] * g[3]) / g[0];
+        // For a fully polarised wave, rounding can put the ratios just above 1 and 1 - m below 0
+        final double polarisedPower = Math.sqrt(g[1] * g[1] + g[2] * g[2] + g[3] * g[3]);
+        final double circularity = polarisedPower == 0.0 ? 0.0 :
+                Math.max(-1.0, Math.min(1.0, g[3] / polarisedPower));
+
+        parameters.DegreeOfPolarization = Math.min(1.0, polarisedPower / g[0]);
         parameters.DegreeOfDepolarization = 1 - parameters.DegreeOfPolarization;
 
         if (compactMode.equals(CompactPolProcessor.lch)) {
 
-            parameters.DegreeOfCircularity = -g[3] / (g[0] * parameters.DegreeOfPolarization);
+            parameters.DegreeOfCircularity = -circularity;
             parameters.circularPolarizationRatio = (g[0] + g[3]) / (g[0] - g[3]);
             parameters.RelativePhase = Math.atan2(-g[3], g[2]);
             parameters.Alphas = 0.5 * Math.atan2(Math.sqrt(g[1] * g[1] + g[2] * g[2]), -g[3]);
@@ -54,7 +59,7 @@ public class StokesParameters {
 
         } else { //  Right Circular Hybrid Mode
 
-            parameters.DegreeOfCircularity = g[3] / (g[0] * parameters.DegreeOfPolarization);
+            parameters.DegreeOfCircularity = circularity;
             parameters.circularPolarizationRatio = (g[0] - g[3]) / (g[0] + g[3]);
             parameters.RelativePhase = Math.atan2(g[3], g[2]);
             parameters.Alphas = 0.5 * Math.atan2(Math.sqrt(g[1] * g[1] + g[2] * g[2]), g[3]);

@@ -17,6 +17,7 @@ package eu.esa.sar.iogdal.iceye;
 
 import eu.esa.sar.iogdal.support.GDALTileImages;
 import com.bc.ceres.core.ProgressMonitor;
+import com.bc.ceres.multilevel.MultiLevelImage;
 import com.bc.ceres.multilevel.support.DefaultMultiLevelImage;
 import eu.esa.sar.commons.io.JSONProductDirectory;
 import eu.esa.sar.commons.io.SARReader;
@@ -123,6 +124,7 @@ public abstract class IceyeOpenDataProductReader extends SARReader {
         // ICEYE stores azimuth along the TIFF columns and range along the rows.
         azimuthLines = intField(rootIFD, TIFF_TAG_IMAGE_WIDTH, metadata.getAzimuthLines());
         rangeSamples = intField(rootIFD, TIFF_TAG_IMAGE_LENGTH, metadata.getRangeSamples());
+        metadata.setRasterSize(rangeSamples, azimuthLines);
         lookLeft = metadata.isLookLeft();
         if (rangeSamples <= 0 || azimuthLines <= 0) {
             throw new IOException("Raster dimensions not found in " + inputFile.getName());
@@ -191,6 +193,11 @@ public abstract class IceyeOpenDataProductReader extends SARReader {
             SystemUtils.LOG.warning("ICEYE: unreadable GDAL metadata in " + inputFile.getName());
             return;
         }
+        gdalItems.putAll(parseGdalItems(document));
+    }
+
+    static Map<String, String> parseGdalItems(final Document document) {
+        final Map<String, String> items = new LinkedHashMap<>();
         final NodeList children = document.getFirstChild().getChildNodes();
         for (int i = 0; i < children.getLength(); ++i) {
             final Node child = children.item(i);
@@ -199,9 +206,16 @@ public abstract class IceyeOpenDataProductReader extends SARReader {
                 continue;
             }
             final String name = attributes.getNamedItem("name").getNodeValue();
-            // per-sample items repeat the same name; the first is sample 0
-            gdalItems.putIfAbsent(name, unescapeXML(child.getTextContent()));
+            final String value = unescapeXML(child.getTextContent());
+            // per-sample items repeat the same name, one per band
+            final Node sample = attributes.getNamedItem("sample");
+            if (sample != null) {
+                items.putIfAbsent(sampleKey(name, sample.getNodeValue().trim()), value);
+            } else {
+                items.putIfAbsent(name, value);
+            }
         }
+        return items;
     }
 
     /**
@@ -233,15 +247,25 @@ public abstract class IceyeOpenDataProductReader extends SARReader {
         return gdalItems.get(name);
     }
 
-    protected Double getGdalItemAsDouble(final String name) {
-        final String value = gdalItems.get(name);
+    private static String sampleKey(final String name, final String sample) {
+        return name + '#' + sample;
+    }
+
+    /** An item of one band. An item written without a sample number belongs to the first band. */
+    static double getBandItem(final Map<String, String> items, final String name, final int gdalBandIndex,
+                              final double defaultValue) throws IOException {
+        String value = items.get(sampleKey(name, String.valueOf(gdalBandIndex)));
+        if (value == null && gdalBandIndex == 0) {
+            value = items.get(name);
+        }
         if (value == null || value.trim().isEmpty()) {
-            return null;
+            return defaultValue;
         }
         try {
-            return Double.valueOf(value.trim());
+            return Double.parseDouble(value.trim());
         } catch (NumberFormatException e) {
-            return null;
+            throw new IOException("ICEYE: " + name + " of band " + (gdalBandIndex + 1)
+                    + " is not a number: " + value, e);
         }
     }
 
@@ -286,9 +310,6 @@ public abstract class IceyeOpenDataProductReader extends SARReader {
         final MetadataElement absRoot = AbstractMetadata.addAbstractedMetadataHeader(root);
         metadata.populateAbstractedMetadata(absRoot);
 
-        // the raster is authoritative over proj:shape, which can lag a re-tiling
-        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.num_samples_per_line, rangeSamples);
-        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.num_output_lines, azimuthLines);
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.TOT_SIZE,
                 inputFile.length() / (1024.0 * 1024.0));
 
@@ -306,26 +327,16 @@ public abstract class IceyeOpenDataProductReader extends SARReader {
         final String polarization = metadata.getPolarization();
         final String suffix = polarization == null ? "" : '_' + polarization;
 
-        final Band amplitudeBand = addTransposedBand(product,
-                IceyeConstants.amplitude_band_prefix + polarization,
+        addTransposedBand(product, IceyeConstants.amplitude_band_prefix + polarization,
                 IceyeConstants.AMPLITUDE_BAND_INDEX, Unit.AMPLITUDE);
-
-        // the GRD stores DN; the delivery's GDAL SCALE/OFFSET items convert to amplitude
-        final Double scale = getGdalItemAsDouble(IceyeOpenDataConstants.SCALE_ITEM);
-        if (scale != null && scale != 0) {
-            amplitudeBand.setScalingFactor(scale);
-        }
-        final Double offset = getGdalItemAsDouble(IceyeOpenDataConstants.OFFSET_ITEM);
-        if (offset != null) {
-            amplitudeBand.setScalingOffset(offset);
-        }
 
         addProductSpecificBands(product, polarization, suffix);
     }
 
     /**
      * Wraps a GDAL band in the transpose that takes it from the delivery's
-     * azimuth-by-range layout into SNAP's range-by-azimuth one.
+     * azimuth-by-range layout into SNAP's range-by-azimuth one. The band's GDAL
+     * SCALE and OFFSET items convert its DN to amplitude or radians.
      */
     protected Band addTransposedBand(final Product product, final String name,
                                      final int gdalBandIndex, final String unit) throws IOException {
@@ -334,15 +345,37 @@ public abstract class IceyeOpenDataProductReader extends SARReader {
                     + " raster band(s) in " + product.getName() + ", found " + tileImages.getNumBands());
         }
 
-        final Band band = new Band(name, tileImages.getDataType(gdalBandIndex), rangeSamples, azimuthLines);
+        final boolean isPhase = Unit.PHASE.equals(unit);
+        final int dataType = tileImages.getDataType(gdalBandIndex);
+        final IceyeAmplitudeMapping mapping = isPhase ? IceyeAmplitudeMapping.LINEAR : metadata.getAmplitudeMapping();
+        final double itemScale = getBandItem(gdalItems, IceyeOpenDataConstants.SCALE_ITEM, gdalBandIndex, 1);
+        final double scale = itemScale == 0 ? 1 : itemScale;
+        final double offset = getBandItem(gdalItems, IceyeOpenDataConstants.OFFSET_ITEM, gdalBandIndex, 0);
+
+        final Band band = new Band(name, mapping.isLinear() ? dataType : ProductData.TYPE_FLOAT32,
+                rangeSamples, azimuthLines);
         band.setUnit(unit);
         // The COG declares a no-data of 0, which marks fill outside the swath.
         // That holds for amplitude but not for phase, where 0 is a real value,
         // so phase gets the out-of-range sentinel the other ICEYE readers use.
-        band.setNoDataValue(Unit.PHASE.equals(unit) ? PHASE_NO_DATA : tileImages.getNoDataValue(gdalBandIndex));
-        band.setNoDataValueUsed(true);
-        band.setSourceImage(new DefaultMultiLevelImage(new IceyeTransposedMultiLevelSource(
-                tileImages.getImage(gdalBandIndex), rangeSamples, azimuthLines, lookLeft)));
+        // An integer phase uses every count and has no room for a sentinel.
+        if (!isPhase) {
+            band.setNoDataValue(tileImages.getNoDataValue(gdalBandIndex));
+            band.setNoDataValueUsed(true);
+        } else if (ProductData.isFloatingPointType(dataType)) {
+            band.setNoDataValue(PHASE_NO_DATA);
+            band.setNoDataValueUsed(true);
+        }
+
+        final MultiLevelImage image = new DefaultMultiLevelImage(new IceyeTransposedMultiLevelSource(
+                tileImages.getImage(gdalBandIndex), rangeSamples, azimuthLines, lookLeft));
+        if (mapping.isLinear()) {
+            band.setScalingFactor(scale);
+            band.setScalingOffset(offset);
+            band.setSourceImage(image);
+        } else {
+            band.setSourceImage(mapping.apply(image, scale, offset));
+        }
         product.addBand(band);
         return band;
     }

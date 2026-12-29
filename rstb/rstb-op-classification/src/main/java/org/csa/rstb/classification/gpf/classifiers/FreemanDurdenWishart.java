@@ -203,6 +203,8 @@ public class FreemanDurdenWishart extends PolClassifierBase implements PolClassi
             //System.out.println("Step 2");
             getClusterCenters(pvCenterList, pdCenterList, psCenterList, srcBandList, tileRectangles, op);
 
+            checkHasClusters(!pvCenterList.isEmpty() || !pdCenterList.isEmpty() || !psCenterList.isEmpty());
+
             // Step 3. Merge small clusters in each category until user specified total number of clusters is reached
             //System.out.println("Step 3");
             mergeInitialClusters(pvCenterList, pdCenterList, psCenterList);
@@ -810,54 +812,22 @@ public class FreemanDurdenWishart extends PolClassifierBase implements PolClassi
 
                                     synchronized (clusterCounter) {
 
+                                        if (category[y][x] == null || category[y][x] == Categories.mix) {
+                                            category[y][x] = findNearestCategory(
+                                                    Tr, Ti, pvCenterList, pdCenterList, psCenterList);
+                                        }
+
                                         if (category[y][x] == Categories.vol) { // pv
-                                            cluster[y][x] = findClosestCluster(Tr, Ti, pvCenterList);
-                                            computeSummationOfT3(cluster[y][x] + 1, Tr, Ti, pvSumRe, pvSumIm);
-                                            clusterCounter[0][cluster[y][x]] += 1;
-
+                                            cluster[y][x] = addToClosestCluster(
+                                                    Tr, Ti, pvCenterList, pvSumRe, pvSumIm, clusterCounter[0]);
                                         } else if (category[y][x] == Categories.dbl) { // pd
-                                            cluster[y][x] = findClosestCluster(Tr, Ti, pdCenterList);
-                                            computeSummationOfT3(cluster[y][x] + 1, Tr, Ti, pdSumRe, pdSumIm);
-                                            clusterCounter[1][cluster[y][x]] += 1;
-
+                                            cluster[y][x] = addToClosestCluster(
+                                                    Tr, Ti, pdCenterList, pdSumRe, pdSumIm, clusterCounter[1]);
                                         } else if (category[y][x] == Categories.suf) { // ps
-                                            cluster[y][x] = findClosestCluster(Tr, Ti, psCenterList);
-                                            computeSummationOfT3(cluster[y][x] + 1, Tr, Ti, psSumRe, psSumIm);
-                                            clusterCounter[2][cluster[y][x]] += 1;
-
-                                        } else { // mixed
-
-                                            final int nearestPvCluster = findClosestCluster(Tr, Ti, pvCenterList);
-                                            final int nearestPdCluster = findClosestCluster(Tr, Ti, pdCenterList);
-                                            final int nearestPsCluster = findClosestCluster(Tr, Ti, psCenterList);
-
-                                            final double dPv = HAlphaWishart.computeWishartDistance(
-                                                    Tr, Ti, pvCenterList.get(nearestPvCluster));
-
-                                            final double dPd = HAlphaWishart.computeWishartDistance(
-                                                    Tr, Ti, pdCenterList.get(nearestPdCluster));
-
-                                            final double dPs = HAlphaWishart.computeWishartDistance(
-                                                    Tr, Ti, psCenterList.get(nearestPsCluster));
-
-                                            if (dPv <= dPd && dPv <= dPs) { // pv
-                                                cluster[y][x] = nearestPvCluster;
-                                                computeSummationOfT3(cluster[y][x] + 1, Tr, Ti, pvSumRe, pvSumIm);
-                                                clusterCounter[0][cluster[y][x]] += 1;
-                                                category[y][x] = Categories.vol;
-
-                                            } else if (dPd <= dPv && dPd <= dPs) { // pd
-                                                cluster[y][x] = nearestPdCluster;
-                                                computeSummationOfT3(cluster[y][x] + 1, Tr, Ti, pdSumRe, pdSumIm);
-                                                clusterCounter[1][cluster[y][x]] += 1;
-                                                category[y][x] = Categories.dbl;
-
-                                            } else { // ps
-                                                cluster[y][x] = nearestPsCluster;
-                                                computeSummationOfT3(cluster[y][x] + 1, Tr, Ti, psSumRe, psSumIm);
-                                                clusterCounter[2][cluster[y][x]] += 1;
-                                                category[y][x] = Categories.suf;
-                                            }
+                                            cluster[y][x] = addToClosestCluster(
+                                                    Tr, Ti, psCenterList, psSumRe, psSumIm, clusterCounter[2]);
+                                        } else { // invalid pixel
+                                            cluster[y][x] = NO_CLUSTER;
                                         }
                                     }
                                 }
@@ -908,6 +878,9 @@ public class FreemanDurdenWishart extends PolClassifierBase implements PolClassi
 
             for (int y = 0; y < srcHeight; y++) {
                 for (int x = 0; x < srcWidth; x++) {
+                    if (cluster[y][x] == NO_CLUSTER) {
+                        continue;
+                    }
                     if (category[y][x] == Categories.vol) { // pv
                         pvAvgClusterPower[cluster[y][x]] += fdd[y][x];
                     } else if (category[y][x] == Categories.dbl) { // pd
@@ -972,13 +945,13 @@ public class FreemanDurdenWishart extends PolClassifierBase implements PolClassi
      * @param Tr             Real part of the T3 matrix
      * @param Ti             Imaginary part of the T3 matrix
      * @param clusterCenters The cluster centers
-     * @return The zone index for the nearest cluster
+     * @return The index of the nearest cluster, or NO_CLUSTER if there is none
      */
     public static int findClosestCluster(final double[][] Tr, final double[][] Ti,
                                          final java.util.List<ClusterInfo> clusterCenters) {
 
         double minDistance = Double.MAX_VALUE;
-        int clusterIndex = -1;
+        int clusterIndex = NO_CLUSTER;
         for (int c = 0; c < clusterCenters.size(); ++c) {
             final double d = HAlphaWishart.computeWishartDistance(Tr, Ti, clusterCenters.get(c));
             if (minDistance > d) {
@@ -988,6 +961,49 @@ public class FreemanDurdenWishart extends PolClassifierBase implements PolClassi
         }
 
         return clusterIndex;
+    }
+
+    /**
+     * Find the category with the nearest cluster. A category without any cluster is left out.
+     *
+     * @return The nearest category, or mix if the pixel has no valid distance to any cluster.
+     */
+    private static Categories findNearestCategory(final double[][] Tr, final double[][] Ti,
+                                                  final java.util.List<ClusterInfo> pvCenterList,
+                                                  final java.util.List<ClusterInfo> pdCenterList,
+                                                  final java.util.List<ClusterInfo> psCenterList) {
+
+        final double dPv = getShortestDistance(Tr, Ti, pvCenterList);
+        final double dPd = getShortestDistance(Tr, Ti, pdCenterList);
+        final double dPs = getShortestDistance(Tr, Ti, psCenterList);
+
+        if (dPv == Double.MAX_VALUE && dPd == Double.MAX_VALUE && dPs == Double.MAX_VALUE) {
+            return Categories.mix;
+        } else if (dPv <= dPd && dPv <= dPs) {
+            return Categories.vol;
+        } else if (dPd <= dPv && dPd <= dPs) {
+            return Categories.dbl;
+        }
+        return Categories.suf;
+    }
+
+    private static double getShortestDistance(final double[][] Tr, final double[][] Ti,
+                                              final java.util.List<ClusterInfo> clusterCenters) {
+        final int c = findClosestCluster(Tr, Ti, clusterCenters);
+        return c == NO_CLUSTER ? Double.MAX_VALUE :
+                HAlphaWishart.computeWishartDistance(Tr, Ti, clusterCenters.get(c));
+    }
+
+    private static int addToClosestCluster(final double[][] Tr, final double[][] Ti,
+                                           final java.util.List<ClusterInfo> clusterCenters,
+                                           final double[][][] sumRe, final double[][][] sumIm,
+                                           final int[] clusterCounter) {
+        final int c = findClosestCluster(Tr, Ti, clusterCenters);
+        if (c != NO_CLUSTER) {
+            computeSummationOfT3(c + 1, Tr, Ti, sumRe, sumIm);
+            clusterCounter[c]++;
+        }
+        return c;
     }
 
     private static void updateClusterCenter(final java.util.List<ClusterInfo> centerList, final int[] clusterCounter,
@@ -1010,6 +1026,9 @@ public class FreemanDurdenWishart extends PolClassifierBase implements PolClassi
 
     private int getOutputClusterIndex(final int x, final int y) {
 
+        if (cluster[y][x] == NO_CLUSTER) {
+            return NODATACLASS;
+        }
         return category[y][x] == Categories.vol ? pvColourIndexMap[cluster[y][x]] :
                 category[y][x] == Categories.dbl ? pdColourIndexMap[cluster[y][x]] :
                         psColourIndexMap[cluster[y][x]];

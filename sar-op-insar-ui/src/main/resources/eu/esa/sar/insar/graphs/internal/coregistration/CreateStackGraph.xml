@@ -18,7 +18,6 @@
       <resamplingType>NONE</resamplingType>
 	  <initialOffsetMethod>Orbit</initialOffsetMethod>
 	  <extent>Master</extent>
-	  <includeMaster>true</includeMaster>
     </parameters>
   </node>
   <node id="3-Write">

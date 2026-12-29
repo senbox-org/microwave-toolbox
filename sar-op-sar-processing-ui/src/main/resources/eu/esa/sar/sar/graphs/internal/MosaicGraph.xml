@@ -13,8 +13,7 @@
       <sourceProduct refid="ProductSet-Reader"/>
     </sources>
     <parameters>
-      <sourceBands>
-      </sourceBands>
+      <sourceBands/>
       <resamplingMethod>BILINEAR_INTERPOLATION</resamplingMethod>
 	  <average>true</average>
 	  <normalizeByMean>true</normalizeByMean>

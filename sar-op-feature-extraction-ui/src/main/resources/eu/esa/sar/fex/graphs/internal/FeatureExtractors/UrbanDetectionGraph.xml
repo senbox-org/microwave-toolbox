@@ -32,7 +32,6 @@
       <outputSigmaBand>true</outputSigmaBand>
       <outputGammaBand>false</outputGammaBand>
       <outputBetaBand>false</outputBetaBand>
-      <outputDNBand>false</outputDNBand>
     </parameters>
   </node>
   <node id="Land-Sea-Mask">
@@ -55,7 +54,7 @@
       <sourceProduct refid="Land-Sea-Mask"/>
     </sources>
     <parameters class="com.bc.ceres.binding.dom.XppDomElement">
-      <demName>Copernicus 30m Global DEM</demName>
+      <demName>SRTM 1Sec HGT</demName>
       <demResamplingMethod>NEAREST_NEIGHBOUR</demResamplingMethod>
       <externalDEMFile/>
       <externalDEMNoDataValue>0.0</externalDEMNoDataValue>
