@@ -60,4 +60,54 @@ public class TestCosmoSkymedGDALAttributes {
             org.junit.Assert.assertTrue(expected.getMessage().contains("Radar Frequency"));
         }
     }
+
+    /** One product's image: every tif in the folder used to become a band of the product. */
+    @Test
+    public void onlyTheProductsOwnImage() {
+        final String header = "CSG_SSAR1_DGM_B_0101_STR_012_HH_RD.attribs.xml";
+        org.junit.Assert.assertTrue(CosmoSkymedGDALProductDirectory.isImageOf(
+                "csg_ssar1_dgm_b_0101_str_012_hh_rd.img.tif", header));
+        org.junit.Assert.assertTrue(CosmoSkymedGDALProductDirectory.isImageOf(
+                "CSG_SSAR1_DGM_B_0101_STR_012_HH_RD.IMG.tiff", header));
+        org.junit.Assert.assertFalse(CosmoSkymedGDALProductDirectory.isImageOf(
+                "CSG_SSAR1_DGM_B_0101_STR_012_HV_RD.IMG.tif", header));
+        org.junit.Assert.assertFalse(CosmoSkymedGDALProductDirectory.isImageOf(
+                "CSG_SSAR1_DGM_B_0101_STR_012_HH_RD.QLK.tif", header));
+    }
+
+    @Test
+    public void zeroDopplerTimesAreAfterTheReference() {
+        final org.esa.snap.core.datamodel.ProductData.UTC reference =
+                new org.esa.snap.core.datamodel.ProductData.UTC(7000.0);
+        final MetadataElement img = new MetadataElement("IMG");
+        org.junit.Assert.assertNull(CosmoSkymedGDALProductDirectory.ZeroDopplerTimes.of(reference, img));
+        img.setAttributeString("Zero Doppler Azimuth First Time", "86.4");
+        img.setAttributeString("Zero Doppler Azimuth Last Time", "172.8");
+        final CosmoSkymedGDALProductDirectory.ZeroDopplerTimes times =
+                CosmoSkymedGDALProductDirectory.ZeroDopplerTimes.of(reference, img);
+        assertEquals(7000.001, times.first().getMJD(), 1e-9);
+        assertEquals(7000.002, times.last().getMJD(), 1e-9);
+        org.junit.Assert.assertNull(CosmoSkymedGDALProductDirectory.ZeroDopplerTimes.of(null, img));
+    }
+
+    /** As the HDF5 reader: the ground projection reference range added to c0, ci divided by spacing^i. */
+    @Test
+    public void srgrFromTheGroundToSlantPolynomial() {
+        final MetadataElement absRoot = AbstractMetadata.addAbstractedMetadataHeader(new MetadataElement("root"));
+        final MetadataElement rootElem = new MetadataElement("_ROOT_");
+        CosmoSkymedGDALProductDirectory.addSRGRCoefficients(absRoot, rootElem, AbstractMetadata.NO_METADATA_UTC, 2.5);
+        assertEquals("nothing without the attributes", 0,
+                absRoot.getElement(AbstractMetadata.srgr_coefficients).getNumElements());
+
+        rootElem.setAttributeString("Ground to Slant Polynomial", "10 0.5 0.25");
+        rootElem.setAttributeString("Reference Slant Range", "1");   // the calibration reference: not this
+        CosmoSkymedGDALProductDirectory.addSRGRCoefficients(absRoot, rootElem, AbstractMetadata.NO_METADATA_UTC, 2.5);
+        assertEquals("not from the calibration reference range", 0,
+                absRoot.getElement(AbstractMetadata.srgr_coefficients).getNumElements());
+        rootElem.setAttributeString("Ground Projection Polynomial Reference Range", "800000");
+        CosmoSkymedGDALProductDirectory.addSRGRCoefficients(absRoot, rootElem, AbstractMetadata.NO_METADATA_UTC, 2.5);
+        final AbstractMetadata.SRGRCoefficientList[] srgr = AbstractMetadata.getSRGRCoefficients(absRoot);
+        assertEquals(1, srgr.length);
+        org.junit.Assert.assertArrayEquals(new double[]{800010, 0.5 / 2.5, 0.25 / 6.25}, srgr[0].coefficients, 1e-12);
+    }
 }

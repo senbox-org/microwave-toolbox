@@ -42,15 +42,12 @@ import org.w3c.dom.Document;
 import org.w3c.dom.NamedNodeMap;
 import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
-import org.xml.sax.InputSource;
 
 import javax.imageio.ImageIO;
 import javax.imageio.ImageReader;
 import javax.imageio.stream.ImageInputStream;
-import javax.xml.parsers.DocumentBuilderFactory;
 import java.io.File;
 import java.io.IOException;
-import java.io.StringReader;
 import java.nio.file.Path;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
@@ -235,8 +232,7 @@ public abstract class IceyeOpenDataProductReader extends SARReader {
 
     static Document parseXML(final String xml) {
         try {
-            final DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
-            return factory.newDocumentBuilder().parse(new InputSource(new StringReader(xml)));
+            return eu.esa.sar.iogdal.support.SecureXml.parse(xml);
         } catch (Exception e) {
             SystemUtils.LOG.severe("ICEYE: " + e.getMessage());
             return null;

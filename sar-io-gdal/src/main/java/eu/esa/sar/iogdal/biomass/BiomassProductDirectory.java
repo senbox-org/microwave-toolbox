@@ -403,6 +403,11 @@ public class BiomassProductDirectory extends XMLProductDirectory {
         }
     }
 
+    static boolean isAtOrUnder(final String file, final String path) {
+        final String folder = path.endsWith("/") ? path : path + '/';
+        return file.equals(path) || file.startsWith(folder);
+    }
+
     @Override
     public boolean exists(final String path) {
         boolean found = getProductDir().exists(path);
@@ -410,7 +415,8 @@ public class BiomassProductDirectory extends XMLProductDirectory {
             try {
                 String[] files = productDir.listAllFiles();
                 for (String file : files) {
-                    if (file.startsWith(path)) {
+                    // a folder: "annotation" matched "annotation_primary/..." too, so STA never read its primary
+                    if (isAtOrUnder(file, path)) {
                         found = true;
                         break;
                     }
@@ -1217,6 +1223,9 @@ public class BiomassProductDirectory extends XMLProductDirectory {
                         final boolean isLatLon = name.equals(OperatorUtils.TPG_LATITUDE)
                                 || name.equals(OperatorUtils.TPG_LONGITUDE);
                         if (!isLatLon) {
+                            // NaN and the variable's own fill were interpolated into valid pixels: only -9999 was
+                            // masked. Packed values are unpacked, as netCDF's scale_factor / add_offset ask.
+                            floatData = unpack(variable, floatData, NoDataValue.floatValue());
                             floatData = fillNoDataNodes(floatData, gridWidth, gridHeight, NoDataValue);
                         }
 
@@ -1236,9 +1245,15 @@ public class BiomassProductDirectory extends XMLProductDirectory {
                             subSamplingX = registration.subSamplingX;
                             subSamplingY = registration.subSamplingY;
                             floatData = registered;
-                        } else {
-                            SystemUtils.LOG.warning("BIOMASS: LUT " + name + " has no usable time/range axes; "
+                        } else if (registration != null && LutRegistration.isOnLutAxes(variable)) {
+                            // spread evenly over the image the LUT was seconds (~14 km) off: review B8, silently
+                            throw new IOException("LUT " + name + " has no usable time / range axes");
+                        } else if (registration != null) {
+                            SystemUtils.LOG.warning("BIOMASS: " + name + " is not on the LUT time / range axes; "
                                     + "its nodes are spread evenly over the image");
+                        } else {
+                            SystemUtils.LOG.warning("BIOMASS: no reference azimuth time or line timing to place the "
+                                    + "LUTs with; LUT " + name + " is spread evenly over the image");
                         }
 
                         if(name.equals(OperatorUtils.TPG_LATITUDE)) {
@@ -1276,7 +1291,12 @@ public class BiomassProductDirectory extends XMLProductDirectory {
                                 name = OperatorUtils.TPG_ELEVATION_ANGLE;
                             } else if(name.equalsIgnoreCase("terrainslope")) {
                                 name = "terrain_slope";
-                            } else if(name.equalsIgnoreCase("height")) {
+                            }
+                            final String unit = getTiePointGridUnit(name);   // before a group prefix hides the name
+                            if (product.getTiePointGrid(name) != null) {
+                                // the same name in two groups: addTiePointGrid threw, and the open failed
+                                name = variable.getParentGroup().getShortName() + '_' + name;
+                            } else if(name.equalsIgnoreCase("height")) {   // the first height grid only
                                 double sum = 0;
                                 for(float val : floatData) {
                                     sum += val;
@@ -1285,9 +1305,12 @@ public class BiomassProductDirectory extends XMLProductDirectory {
                                 MetadataElement absRoot = AbstractMetadata.getAbstractedMetadata(product);
                                 AbstractMetadata.setAttribute(absRoot, AbstractMetadata.avg_scene_height, avgHeight);
                             }
+                            if (product.getTiePointGrid(name) != null) {
+                                throw new IOException("two LUTs named " + name);
+                            }
                             final TiePointGrid tpg = new TiePointGrid(name,
                                     gridWidth, gridHeight, offset, offset, subSamplingX, subSamplingY, floatData);
-                            tpg.setUnit(getTiePointGridUnit(name));
+                            tpg.setUnit(unit);
                             product.addTiePointGrid(tpg);
                         }
                     } catch (Exception e) {
@@ -1325,6 +1348,31 @@ public class BiomassProductDirectory extends XMLProductDirectory {
         }
         // incidence / elevation / terrain-slope and other geometry grids are angles
         return Unit.DEGREES;
+    }
+
+    /** NaN and the variable's _FillValue / missing_value become noData; scale_factor and add_offset are applied. */
+    static float[] unpack(final Variable variable, final float[] data, final float noData) {
+        final float fill = attributeValue(variable, "_FillValue", attributeValue(variable, "missing_value", Float.NaN));
+        final float scale = attributeValue(variable, "scale_factor", 1f);
+        final float offset = attributeValue(variable, "add_offset", 0f);
+        final float[] out = data.clone();
+        for (int k = 0; k < out.length; k++) {
+            final float v = out[k];
+            if (Float.isNaN(v) || v == fill || v == noData) {
+                out[k] = noData;
+            } else {
+                out[k] = v * scale + offset;
+            }
+        }
+        return out;
+    }
+
+    private static float attributeValue(final Variable variable, final String name, final float defaultValue) {
+        final ucar.nc2.Attribute attribute = variable.findAttribute(name);
+        if (attribute == null || attribute.getNumericValue() == null) {
+            return defaultValue;
+        }
+        return attribute.getNumericValue().floatValue();
     }
 
     /**

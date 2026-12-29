@@ -78,4 +78,23 @@ public class TestPluginQualification {
         assertEquals(DecodeQualification.UNABLE, plugIn.getDecodeQualification(bandMetaZip("risat1.zip", "RISAT-1")));
         assertEquals(DecodeQualification.UNABLE, plugIn.getDecodeQualification(bandMetaZip("eos04.zip", "EOS-04")));
     }
+
+    /** Any file beside a BAND_META.txt was claimed: another product's header in the same folder, a report, ... */
+    @Test
+    public void eos04OnlyItsHeaderFolderOrImagery() throws Exception {
+        final EOS4CogProductReaderPlugIn plugIn = new EOS4CogProductReaderPlugIn();
+        final File product = tmp.newFolder("eos04");
+        Files.write(new File(product, "BAND_META.txt").toPath(),
+                "SatID=EOS-04\nSensor=SAR\n".getBytes(StandardCharsets.US_ASCII));
+        final File scene = new File(product, "scene_HH");
+        org.junit.Assert.assertTrue(scene.mkdir());
+        final File imagery = file(scene, "imagery_HH.tif");
+
+        assertEquals(DecodeQualification.INTENDED, plugIn.getDecodeQualification(new File(product, "BAND_META.txt")));
+        assertEquals(DecodeQualification.INTENDED, plugIn.getDecodeQualification(product));
+        assertEquals(DecodeQualification.INTENDED, plugIn.getDecodeQualification(imagery));
+        assertEquals(DecodeQualification.UNABLE, plugIn.getDecodeQualification(file(product, "S1A_manifest.safe")));
+        assertEquals(DecodeQualification.UNABLE, plugIn.getDecodeQualification(file(product, "other.tif")));
+        assertEquals(DecodeQualification.UNABLE, plugIn.getDecodeQualification(file(scene, "browse_HH.tif")));
+    }
 }

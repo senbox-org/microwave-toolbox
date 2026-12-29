@@ -150,7 +150,7 @@ final class LutRegistration {
                                    final double to) throws IOException {
         double cells = 0;
         for (Variable v : netcdfFile.getVariables()) {
-            if (v.getShortName().startsWith(axisName) && v.getRank() == 1 && v.getSize() > 1) {
+            if (isAxisNamed(v.getShortName(), axisName) && v.getRank() == 1 && v.getSize() > 1) {
                 final double[] axis = (double[]) v.read().get1DJavaArray(DataType.DOUBLE);
                 cells = Math.max(cells, Math.abs(fractionalIndex(axis, to) - fractionalIndex(axis, from)));
             }
@@ -158,12 +158,38 @@ final class LutRegistration {
         return cells;
     }
 
+    /** The variable named so in the variable's group or the nearest group above it; else in the root group. */
+    static Variable findAxisVariable(final Variable variable, final String name, final NetcdfFile netcdfFile) {
+        Variable v = null;
+        for (ucar.nc2.Group g = variable.getParentGroup(); g != null && v == null; g = g.getParentGroup()) {
+            v = g.findVariable(name);   // this group only (findVariableOrInParent walks up)
+        }
+        return v != null ? v : netcdfFile.findVariable(name);
+    }
+
+    /** A LUT on (azimuth time, slant range time): the variables this class places on the image. */
+    static boolean isOnLutAxes(final Variable variable) {
+        final int rank = variable.getRank();
+        if (rank < 2) {
+            return false;
+        }
+        final String time = variable.getDimension(rank - 2).getShortName();
+        final String range = variable.getDimension(rank - 1).getShortName();
+        return time != null && range != null && isAxisNamed(time, "relativeAzimuthTime")
+                && isAxisNamed(range, "slantRangeTime");
+    }
+
+    /** slantRangeTime, slantRangeTime_2, slantRangeTime2; not slantRangeTimeOffset. */
+    static boolean isAxisNamed(final String name, final String axisName) {
+        return name.startsWith(axisName) && name.substring(axisName.length()).matches("(_\\d+|\\d*)");
+    }
+
     /** The LUT resampled onto this grid, or null when the variable has no axes; an unreadable axis raises. */
     float[] resample(final Variable variable, final float[] lut, final int lutWidth, final int lutHeight,
                      final boolean longitude) throws IOException {
         final int rank = variable.getRank();
-        final double[] timeAxis = axis(variable.getDimension(rank - 2).getShortName(), lutHeight);
-        final double[] rangeAxis = axis(variable.getDimension(rank - 1).getShortName(), lutWidth);
+        final double[] timeAxis = axis(variable, variable.getDimension(rank - 2).getShortName(), lutHeight);
+        final double[] rangeAxis = axis(variable, variable.getDimension(rank - 1).getShortName(), lutWidth);
         if (timeAxis == null || rangeAxis == null) {
             return null;
         }
@@ -183,11 +209,15 @@ final class LutRegistration {
         return out;
     }
 
-    private double[] axis(final String name, final int length) throws IOException {
+    /**
+     * The coordinate variable of a dimension: in the variable's own group or one above it. findVariable(shortName)
+     * looked in the root group only, and the LUTs of a netCDF-4 file sit in subgroups with their axes.
+     */
+    private double[] axis(final Variable variable, final String name, final int length) throws IOException {
         if (name == null) {
             return null;
         }
-        final Variable v = netcdfFile.findVariable(name);
+        final Variable v = findAxisVariable(variable, name, netcdfFile);
         if (v == null || v.getRank() != 1 || v.getSize() != length || length < 2) {
             return null;
         }
@@ -226,12 +256,29 @@ final class LutRegistration {
         final double ax = fx - x0, ay = fy - y0;
         final double v00 = data[y0 * w + x0], v01 = data[y0 * w + x0 + 1];
         final double v10 = data[(y0 + 1) * w + x0], v11 = data[(y0 + 1) * w + x0 + 1];
-        return (1 - ay) * ((1 - ax) * v00 + ax * v01) + ay * ((1 - ax) * v10 + ax * v11);
+        final double value = (1 - ay) * ((1 - ax) * v00 + ax * v01) + ay * ((1 - ax) * v10 + ax * v11);
+        if (!Double.isNaN(value)) {
+            return value;
+        }
+        // a NaN node spread into every pixel around it: weigh the valid nodes only
+        double sum = 0, weight = 0;
+        final double[] v = {v00, v01, v10, v11};
+        final double[] wt = {(1 - ay) * (1 - ax), (1 - ay) * ax, ay * (1 - ax), ay * ax};
+        for (int k = 0; k < 4; k++) {
+            if (!Double.isNaN(v[k]) && wt[k] > 0) {
+                sum += wt[k] * v[k];
+                weight += wt[k];
+            }
+        }
+        return weight > 0 ? sum / weight : Double.NaN;
     }
 
     private static float[] unwrapLongitude(final float[] lon) {
         float min = Float.MAX_VALUE, max = -Float.MAX_VALUE;
         for (float v : lon) {
+            if (Float.isNaN(v)) {
+                continue;   // NaN made max - min NaN, and every negative longitude was shifted by 360
+            }
             min = Math.min(min, v);
             max = Math.max(max, v);
         }

@@ -1,8 +1,6 @@
 package eu.esa.sar.iogdal.iceye;
 
-import org.esa.snap.core.datamodel.ProductData.UTC;
 
-import java.text.DateFormat;
 
 public class IceyeConstants {
     public static final String PRODUCT = "product_name";
@@ -118,7 +116,6 @@ public class IceyeConstants {
     public static final String Quicklook = "Quicklook";
     public static final String Thumbnail = "Thumbnail";
 
-    public static final DateFormat standardDateFormat = UTC.createDateFormat("yyyy-MM-dd'T'HH:mm:ss");
 
     public static final int TIFFTagImageWidth = 256;
     public static final int TIFFTagImageLength = 257;

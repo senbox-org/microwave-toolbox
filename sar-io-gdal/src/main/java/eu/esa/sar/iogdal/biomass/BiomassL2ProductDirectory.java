@@ -99,6 +99,14 @@ public class BiomassL2ProductDirectory extends XMLProductDirectory {
     private static final Double NO_DATA_FLOAT = -9999.0;
     private static final double NO_DATA_BYTE  = 255.0;
 
+    /**
+     * Spec 5.1: 255 for the uint8 masks, -9999 otherwise. The test was {@code type <= TYPE_INT32}, but TYPE_UINT8 is
+     * 20 > TYPE_INT32 = 12: masks got -9999, so their 255 fill counted as data, and signed integers got 255.
+     */
+    static double defaultNoDataValue(final int dataType) {
+        return dataType == org.esa.snap.core.datamodel.ProductData.TYPE_UINT8 ? NO_DATA_BYTE : NO_DATA_FLOAT;
+    }
+
     public static class ReaderData {
         ProductReader reader;
         Product bandProduct;
@@ -233,15 +241,14 @@ public class BiomassL2ProductDirectory extends XMLProductDirectory {
         band.setUnit(unit);
         band.setSourceImage(srcBand.getSourceImage());
 
-        // L2 no-data: integer mask bands use 255; float bands use -9999.0.
+        // L2 no-data: uint8 mask bands use 255; every other band -9999.0 (spec 5.1).
         // Inherit from the source band if it has one declared; otherwise infer from data type.
         if (srcBand.isNoDataValueUsed()) {
             band.setNoDataValueUsed(true);
             band.setNoDataValue(srcBand.getNoDataValue());
         } else {
             band.setNoDataValueUsed(true);
-            band.setNoDataValue(srcBand.getDataType() <= org.esa.snap.core.datamodel.ProductData.TYPE_INT32
-                    ? NO_DATA_BYTE : NO_DATA_FLOAT);
+            band.setNoDataValue(defaultNoDataValue(srcBand.getDataType()));
         }
 
         product.addBand(band);

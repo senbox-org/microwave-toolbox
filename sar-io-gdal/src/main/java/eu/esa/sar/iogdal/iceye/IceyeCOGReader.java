@@ -100,15 +100,15 @@ public class IceyeCOGReader extends SARReader {
     }
 
     private ProductReader createReaderFor(final File inputFile) throws IOException {
-        final String metadataItem = findMetadataItemName(inputFile);
+        final java.util.Map<String, String> items = readGdalItems(inputFile);
         final String name = inputFile.getName().toLowerCase();
 
-        if (IceyeOpenDataConstants.ICEYE_PROPERTIES.equals(metadataItem)) {
-            return name.contains("slc") || name.contains("cpx")
+        if (items.containsKey(IceyeOpenDataConstants.ICEYE_PROPERTIES)) {
+            return isComplex(items, name)
                     ? new IceyeOpenDataSLCReader(getReaderPlugIn())
                     : new IceyeOpenDataGRDReader(getReaderPlugIn());
         }
-        if (IceyeOpenDataConstants.METADATA_JSON.equals(metadataItem)) {
+        if (items.containsKey(IceyeOpenDataConstants.METADATA_JSON)) {
             if (name.endsWith("aml.tif")) {
                 return new IceyeAMLProductReader(getReaderPlugIn());
             }
@@ -118,10 +118,33 @@ public class IceyeCOGReader extends SARReader {
     }
 
     /**
-     * Returns whichever of the two known metadata items the COG carries, or
-     * null if it carries neither.
+     * SLC or GRD as the product says: a renamed SLC was read by the GRD reader as amplitude only, a GRD with "slc"
+     * in its name refused. The name decides only when the properties give no product type.
      */
-    private static String findMetadataItemName(final File inputFile) throws IOException {
+    static boolean isComplex(final java.util.Map<String, String> items, final String lowerCaseName) throws IOException {
+        final IceyeOpenDataMetadata metadata =
+                IceyeOpenDataMetadata.fromPropertiesJSON(items.get(IceyeOpenDataConstants.ICEYE_PROPERTIES));
+        if (metadata.getProductType() != null) {
+            return metadata.isComplex();
+        }
+        return lowerCaseName.contains("slc") || lowerCaseName.contains("cpx");
+    }
+
+    /** The GDAL metadata items of the COG, by name; empty when it has none. */
+    private static java.util.Map<String, String> readGdalItems(final File inputFile) throws IOException {
+        final String xml = readGdalMetadata(inputFile);
+        if (xml == null) {
+            return java.util.Map.of();
+        }
+        final org.w3c.dom.Document document = IceyeOpenDataProductReader.parseXML(xml);
+        if (document == null || document.getFirstChild() == null) {
+            return java.util.Map.of();
+        }
+        return IceyeOpenDataProductReader.parseGdalItems(document);
+    }
+
+    /** The COG's GDAL metadata XML, or null. */
+    private static String readGdalMetadata(final File inputFile) throws IOException {
         try (ImageInputStream stream = ImageIO.createImageInputStream(inputFile)) {
             if (stream == null) {
                 throw new IOException("Unable to open " + inputFile.getName());
@@ -142,14 +165,11 @@ public class IceyeCOGReader extends SARReader {
                 if (field == null) {
                     return null;
                 }
-                final String xml = field.getAsString(0);
-                if (xml.contains(IceyeOpenDataConstants.ICEYE_PROPERTIES)) {
-                    return IceyeOpenDataConstants.ICEYE_PROPERTIES;
+                try {
+                    return field.getAsString(0);
+                } finally {
+                    tiffReader.dispose();
                 }
-                if (xml.contains(IceyeOpenDataConstants.METADATA_JSON)) {
-                    return IceyeOpenDataConstants.METADATA_JSON;
-                }
-                return null;
             }
         }
         return null;
@@ -172,6 +192,6 @@ public class IceyeCOGReader extends SARReader {
             int sourceStepX, int sourceStepY, Band destBand, int destOffsetX,
             int destOffsetY, int destWidth, int destHeight, ProductData destBuffer,
             ProgressMonitor pm) throws IOException {
-        // All band data is accessed via source images set from GDAL/GeoTiff readers
+        throw new IOException("ICEYE: " + destBand.getName() + " is read through its source image");
     }
 }

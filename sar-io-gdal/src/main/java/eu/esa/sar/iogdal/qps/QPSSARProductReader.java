@@ -17,16 +17,15 @@ package eu.esa.sar.iogdal.qps;
 
 import com.bc.ceres.core.ProgressMonitor;
 import eu.esa.sar.commons.io.SARReader;
-import org.esa.snap.core.dataio.ProductReader;
 import org.esa.snap.core.dataio.ProductReaderPlugIn;
 import org.esa.snap.core.datamodel.Band;
 import org.esa.snap.core.datamodel.MetadataElement;
 import org.esa.snap.core.datamodel.Product;
 import org.esa.snap.core.datamodel.ProductData;
 import org.esa.snap.core.datamodel.VirtualBand;
-import org.esa.snap.core.util.ProductUtils;
 import org.esa.snap.core.util.SystemUtils;
-import org.esa.snap.dataio.gdal.reader.plugins.GTiffDriverProductReaderPlugIn;
+import eu.esa.sar.iogdal.support.GDALTileImages;
+import org.esa.snap.core.datamodel.GeoCoding;
 import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import org.esa.snap.engine_utilities.datamodel.Unit;
 import org.esa.snap.engine_utilities.eo.Constants;
@@ -45,12 +44,12 @@ import java.text.DateFormat;
  * - Level 1.2: Ground range projected (SLA/MLA)
  * - Level 1.3: Orthorectified (SLA/MLA)
  *
- * Uses GDAL for raster data reading via GTiffDriverProductReaderPlugIn.
+ * Reads the raster tile by tile through {@link eu.esa.sar.iogdal.support.GDALTileImages}.
  */
 public class QPSSARProductReader extends SARReader {
 
-    private static final GTiffDriverProductReaderPlugIn gdalPlugIn = new GTiffDriverProductReaderPlugIn();
-    private Product bandProduct = null;
+    /** read tile by tile: the GDAL product reader built a JAI mosaic and wrote .ovr files beside large inputs */
+    private GDALTileImages images = null;
 
     public QPSSARProductReader(final ProductReaderPlugIn readerPlugIn) {
         super(readerPlugIn);
@@ -58,9 +57,9 @@ public class QPSSARProductReader extends SARReader {
 
     @Override
     public void close() throws IOException {
-        if (bandProduct != null) {
-            bandProduct.dispose();
-            bandProduct = null;
+        if (images != null) {
+            images.close();
+            images = null;
         }
         super.close();
     }
@@ -90,15 +89,9 @@ public class QPSSARProductReader extends SARReader {
             }
 
             // Open via GDAL for raster data
-            final ProductReader gdalReader = gdalPlugIn.createReaderInstance();
-            bandProduct = gdalReader.readProductNodes(inputFile, null);
-
-            if (bandProduct == null) {
-                throw new IOException("Unable to read GeoTIFF: " + inputFile);
-            }
-
-            final int width = bandProduct.getSceneRasterWidth();
-            final int height = bandProduct.getSceneRasterHeight();
+            images = new GDALTileImages(inputFile);
+            final int width = images.getWidth();
+            final int height = images.getHeight();
 
             // Determine product type from filename
             final ProductInfo info = parseProductInfo(inputFile.getName());
@@ -109,20 +102,18 @@ public class QPSSARProductReader extends SARReader {
             product.setDescription("iQPS " + info.satellite + " " + info.productType + " " + info.mode);
 
             // Add metadata
-            addMetadata(product, info, bandProduct);
+            addMetadata(product, info, images);
 
             // Add bands based on product type
-            addBands(product, bandProduct, info);
-
-            // Copy geocoding from GDAL product
-            if (bandProduct.getSceneGeoCoding() != null) {
-                ProductUtils.copyGeoCoding(bandProduct, product);
-            }
-
-            // Match resolution levels for COG pyramid compatibility with virtual bands
-            final Band firstProductBand = product.getBandAt(0);
-            if (firstProductBand != null && firstProductBand.isSourceImageSet()) {
-                product.setNumResolutionsMax(firstProductBand.getSourceImage().getModel().getLevelCount());
+            // the GDAL product reader's geocoding: the map grid of a geocoded product, else the GCPs
+            final GeoCoding mapGeoCoding = info.isComplex ? null : images.getMapGeoCoding();
+            addBands(product, images, info, mapGeoCoding);
+            final GeoCoding geoCoding = mapGeoCoding != null ? mapGeoCoding : images.getGcpGeoCoding(product);
+            if (geoCoding != null) {
+                product.setSceneGeoCoding(geoCoding);
+            } else {
+                SystemUtils.LOG.warning("QPS-SAR: " + inputFile.getName() + " has neither a map grid nor ground "
+                        + "control points; the product is not geocoded");
             }
 
             addCommonSARMetadata(product);
@@ -149,17 +140,7 @@ public class QPSSARProductReader extends SARReader {
             if (tif.exists()) return tif;
         }
 
-        // Try finding any QPS-SAR TIFF in same directory
-        File[] files = dir.listFiles();
-        if (files != null) {
-            for (File f : files) {
-                String name = f.getName().toUpperCase();
-                if (QPSSARProductReaderPlugIn.isQPSSAR(name) &&
-                        (name.endsWith(".TIF") || name.endsWith(".TIFF"))) {
-                    return f;
-                }
-            }
-        }
+        // no other QPS tif of the folder: an .xml whose own image was missing opened another product's raster
         return null;
     }
 
@@ -226,16 +207,17 @@ public class QPSSARProductReader extends SARReader {
         return info;
     }
 
-    private void addMetadata(Product product, ProductInfo info, Product gdalProduct) {
+    private void addMetadata(Product product, ProductInfo info, GDALTileImages gdalImages) throws IOException {
         final MetadataElement root = product.getMetadataRoot();
         final MetadataElement absRoot = AbstractMetadata.addAbstractedMetadataHeader(root);
         final MetadataElement origProdRoot = AbstractMetadata.addOriginalProductMetadata(root);
 
-        // Copy any metadata from GDAL product
-        if (gdalProduct.getMetadataRoot() != null) {
-            for (MetadataElement elem : gdalProduct.getMetadataRoot().getElements()) {
-                origProdRoot.addElement(elem.createDeepClone());
-            }
+        // the GeoTIFF's own metadata items (TIFFTAG_*, the GDAL metadata domain)
+        final java.util.SortedMap<String, String> items = gdalImages.getMetadata(null);
+        if (!items.isEmpty()) {
+            final MetadataElement gdalElem = new MetadataElement("GDAL Metadata");
+            items.forEach(gdalElem::setAttributeString);
+            origProdRoot.addElement(gdalElem);
         }
 
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.PRODUCT, info.productName);
@@ -248,8 +230,8 @@ public class QPSSARProductReader extends SARReader {
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.radar_frequency, 9650.0); // MHz
 
         // Image dimensions
-        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.num_samples_per_line, gdalProduct.getSceneRasterWidth());
-        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.num_output_lines, gdalProduct.getSceneRasterHeight());
+        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.num_samples_per_line, gdalImages.getWidth());
+        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.num_output_lines, gdalImages.getHeight());
 
         // Polarization — QPS-SAR is VV only
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.mds1_tx_rx_polar, "VV");
@@ -262,34 +244,11 @@ public class QPSSARProductReader extends SARReader {
             AbstractMetadata.setAttribute(absRoot, AbstractMetadata.srgr_flag, 1);
         }
 
-        // Try to extract additional metadata from GDAL tags
-        extractGdalMetadata(absRoot, gdalProduct);
 
         // Look for XML sidecar metadata
         File inputFile = product.getFileLocation();
         if (inputFile != null) {
             loadSidecarMetadata(origProdRoot, absRoot, inputFile);
-        }
-    }
-
-    /**
-     * Extract metadata from GDAL GeoTIFF tags if available.
-     */
-    private void extractGdalMetadata(MetadataElement absRoot, Product gdalProduct) {
-        try {
-            // GeoTIFF may contain GDAL metadata domain with SAR-specific tags
-            MetadataElement gdalMeta = gdalProduct.getMetadataRoot();
-            if (gdalMeta != null) {
-                // Look for pixel spacing in GeoTIFF model pixel scale
-                for (MetadataElement elem : gdalMeta.getElements()) {
-                    if (elem.getName().contains("GeoTransform") || elem.getName().contains("ModelPixelScale")) {
-                        // Try to extract pixel spacing
-                        break;
-                    }
-                }
-            }
-        } catch (Exception e) {
-            SystemUtils.LOG.fine("Unable to extract GDAL metadata: " + e.getMessage());
         }
     }
 
@@ -317,41 +276,40 @@ public class QPSSARProductReader extends SARReader {
         // JSON sidecar metadata could be added here when format is confirmed
     }
 
-    private void addBands(Product product, Product gdalProduct, ProductInfo info) {
+    private void addBands(Product product, GDALTileImages gdalImages, ProductInfo info, GeoCoding mapGeoCoding)
+            throws IOException {
         final String pol = "VV";
+        final int width = product.getSceneRasterWidth(), height = product.getSceneRasterHeight();
 
-        if (info.isComplex && gdalProduct.getNumBands() >= 2) {
-            // SLC: two bands (I and Q)
-            Band gdalBandI = gdalProduct.getBandAt(0);
-            Band gdalBandQ = gdalProduct.getBandAt(1);
-
-            final Band iBand = new Band("i_" + pol, gdalBandI.getDataType(),
-                    product.getSceneRasterWidth(), product.getSceneRasterHeight());
+        if (info.isComplex) {
+            // an SLC of one band was read as the amplitude of a detected product
+            if (gdalImages.getNumBands() != 2) {
+                throw new IOException("QPS-SAR SLC: " + gdalImages.getNumBands()
+                        + " bands, not the i and q bands this reader reads");
+            }
+            final Band iBand = new Band("i_" + pol, gdalImages.getDataType(0), width, height);
             iBand.setUnit(Unit.REAL);
             iBand.setNoDataValue(0);
             iBand.setNoDataValueUsed(true);
-            iBand.setSourceImage(gdalBandI.getSourceImage());
+            iBand.setSourceImage(gdalImages.getImage(0));
             product.addBand(iBand);
 
-            final Band qBand = new Band("q_" + pol, gdalBandQ.getDataType(),
-                    product.getSceneRasterWidth(), product.getSceneRasterHeight());
+            final Band qBand = new Band("q_" + pol, gdalImages.getDataType(1), width, height);
             qBand.setUnit(Unit.IMAGINARY);
             qBand.setNoDataValue(0);
             qBand.setNoDataValueUsed(true);
-            qBand.setSourceImage(gdalBandQ.getSourceImage());
+            qBand.setSourceImage(gdalImages.getImage(1));
             product.addBand(qBand);
 
             ReaderUtils.createVirtualIntensityBand(product, iBand, qBand, "_" + pol);
 
         } else {
             // Detected products: single amplitude band
-            Band gdalBand = gdalProduct.getBandAt(0);
-            final Band ampBand = new Band("Amplitude_" + pol, gdalBand.getDataType(),
-                    product.getSceneRasterWidth(), product.getSceneRasterHeight());
+            final Band ampBand = new Band("Amplitude_" + pol, gdalImages.getDataType(0), width, height);
             ampBand.setUnit(Unit.AMPLITUDE);
             ampBand.setNoDataValue(0);
             ampBand.setNoDataValueUsed(true);
-            ampBand.setSourceImage(gdalBand.getSourceImage());
+            ampBand.setSourceImage(gdalImages.getImage(0, mapGeoCoding));
             product.addBand(ampBand);
 
             SARReader.createVirtualIntensityBand(product, ampBand, "_" + pol);
@@ -363,7 +321,8 @@ public class QPSSARProductReader extends SARReader {
                                           int sourceStepX, int sourceStepY, Band destBand, int destOffsetX,
                                           int destOffsetY, int destWidth, int destHeight, ProductData destBuffer,
                                           ProgressMonitor pm) throws IOException {
-        // Band data accessed via GDAL source images
+        // was empty: a band without a source image read as zeros
+        throw new IOException("QPS-SAR: " + destBand.getName() + " is read through its source image");
     }
 
     static class ProductInfo {

@@ -34,6 +34,7 @@ import java.io.IOException;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
@@ -73,6 +74,26 @@ public class TestIceyeOpenDataCOGReader extends ReaderTest {
         validator.validateMetadata();
         validator.validateBands(new String[]{"Amplitude_VV", "Intensity_VV"});
         validator.validateBandData();
+    }
+
+    /** SLC or GRD comes from the product type the COG declares, not from its name. */
+    @Test
+    public void testRenamedCogsOpenAsWhatTheyAre() throws Exception {
+        final java.io.File dir = java.nio.file.Files.createTempDirectory("iceye_renamed").toFile();
+        final java.io.File slc = new java.io.File(dir, "ICEYE_RENAMED_A.tif");
+        final java.io.File grd = new java.io.File(dir, "ICEYE_RENAMED_slc_B.tif");
+        java.nio.file.Files.copy(IceyeOpenDataFixtures.slcCog().toPath(), slc.toPath());
+        java.nio.file.Files.copy(IceyeOpenDataFixtures.grdCog().toPath(), grd.toPath());
+        try {
+            final Product slcProduct = testReader(slc.toPath());
+            assertNotNull("a renamed SLC lost its phase", slcProduct.getBand("Phase_VV"));
+            final Product grdProduct = testReader(grd.toPath());
+            assertNull(grdProduct.getBand("Phase_VV"));
+            assertNotNull(grdProduct.getBand("Amplitude_VV"));
+        } finally {
+            close();
+            org.esa.snap.core.util.io.FileUtils.deleteTree(dir);
+        }
     }
 
     @Test

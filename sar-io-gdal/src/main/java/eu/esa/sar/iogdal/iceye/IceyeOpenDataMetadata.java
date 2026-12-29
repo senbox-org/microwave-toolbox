@@ -56,7 +56,7 @@ import java.util.List;
  */
 public class IceyeOpenDataMetadata {
 
-    private static final DateFormat dateFormat = UTC.createDateFormat("yyyy-MM-dd'T'HH:mm:ss");
+    private static final String DATE_PATTERN = "yyyy-MM-dd'T'HH:mm:ss";
     private static final int MAX_FRACTION_DIGITS = 6;
 
     private final JSONObject properties;
@@ -155,7 +155,7 @@ public class IceyeOpenDataMetadata {
             value = value.substring(0, dot + 1 + MAX_FRACTION_DIGITS);
         }
         try {
-            return UTC.parse(value, dateFormat);
+            return UTC.parse(value, UTC.createDateFormat(DATE_PATTERN));   // a shared SimpleDateFormat is not thread safe
         } catch (Exception e) {
             SystemUtils.LOG.warning("ICEYE: unable to parse timestamp '" + text + '\'');
             return null;

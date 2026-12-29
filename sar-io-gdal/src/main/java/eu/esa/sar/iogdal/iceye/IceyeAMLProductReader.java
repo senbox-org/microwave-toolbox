@@ -38,12 +38,13 @@ public class IceyeAMLProductReader extends IceyeAMLCPXProductReader {
                 list.addElement(coefElem);
                 AbstractMetadata.addAbstractedAttribute(coefElem, AbstractMetadata.srgr_coef,
                         ProductData.TYPE_FLOAT64, "", "SRGR Coefficient");
-                AbstractMetadata.setAttribute(coefElem, AbstractMetadata.srgr_coef, (double) coeffs[i]);
+                AbstractMetadata.setAttribute(coefElem, AbstractMetadata.srgr_coef, coeffs[i]);
             }
             ProductData.UTC zero_doppler_time = parseUTC((String) getFromJSON(IceyeConstants.zero_doppler_time_utc));
             list.setAttributeUTC(AbstractMetadata.srgr_coef_time, zero_doppler_time);
         } catch (Exception e) {
-            SystemUtils.LOG.severe("Unable to parse SRGR coefficients: " + e.getMessage());
+            // geometry needs it: logged and dropped, the product opened and failed later in TC (review 2)
+            throw new IllegalArgumentException("ICEYE: SRGR coefficients: " + e.getMessage(), e);
         }
     }
 
@@ -55,7 +56,7 @@ public class IceyeAMLProductReader extends IceyeAMLCPXProductReader {
     float[] getSlantRangeTimeList(int gridWidth, int gridHeight, int subSamplingX) {
         float[] slantRangeTimeList = new float[gridWidth * gridHeight];
         double[] coeffs = getDoublesFromJSON(IceyeConstants.grsr_coefficients);
-        double rangeSpacing = (double) getFromJSON(IceyeConstants.range_spacing);
+        double rangeSpacing = requiredDouble(IceyeConstants.range_spacing);
         for (int i = 0; i < gridHeight; i++) {
             for (int j = 0; j < gridWidth; j++) {
                 double groundRangeDist = rangeSpacing * subSamplingX * j;

@@ -66,6 +66,15 @@ public class TestUmbraReaderPlugInSelection {
         return z;
     }
 
+    /** A renamed SICD without "_": the sidecar lookup threw StringIndexOutOfBounds and the open failed. */
+    @Test
+    public void sicdSidecarOfARenamedFileIsAbsent() throws IOException {
+        assertNull(UmbraSICDReaderPlugIn.findMetadataFile(tmp.newFile("scene.nitf")));
+        final File dir = delivery(C + "_SICD.nitf", C + "_METADATA.json");
+        assertEquals(new File(dir, C + "_METADATA.json"),
+                UmbraSICDReaderPlugIn.findMetadataFile(new File(dir, C + "_SICD.nitf")));
+    }
+
     @Test
     @STTM("SNAP-4345")
     public void fullDeliveryFolder() throws IOException {

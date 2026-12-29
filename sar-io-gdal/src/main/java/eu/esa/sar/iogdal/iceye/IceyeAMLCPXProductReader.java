@@ -111,7 +111,9 @@ public abstract class IceyeAMLCPXProductReader extends SARReader {
             Node metadataXML = xmlRoot.getFirstChild();
             for (Node child = metadataXML.getFirstChild(); child != null; child = child.getNextSibling()) {
                 NamedNodeMap attributes = child.getAttributes();
-                if (attributes != null && attributes.item(0).getNodeValue().equals(IceyeConstants.METADATA_JSON)) {
+                // by name: item(0) is the first attribute in name order, "domain" before "name"
+                final Node nameAttribute = attributes == null ? null : attributes.getNamedItem("name");
+                if (nameAttribute != null && nameAttribute.getNodeValue().equals(IceyeConstants.METADATA_JSON)) {
                     metadataJSON = parseMetadataJSON(child.getTextContent());
                     break;
                 }
@@ -136,6 +138,10 @@ public abstract class IceyeAMLCPXProductReader extends SARReader {
             addMetadataToProduct(product);
             addBandsToProduct(product);
             addGeoCodingToProduct(product, tiffMetadata);
+            // the TIFF tags are read: the stream held the file (a Windows lock) for the product's life
+            tiffReader.dispose();
+            inputStream.close();
+            inputStream = null;
             addTiePointGridsToProduct(product);
 
             // Match resolution levels for COG pyramid compatibility with virtual bands
@@ -187,13 +193,9 @@ public abstract class IceyeAMLCPXProductReader extends SARReader {
         return (JSONObject) parser.parse(jsonString);
     }
 
+    /** As the Open Data reader's: the Z is optional and a seventh fractional digit is dropped, not the time. */
     static UTC parseUTC(String input) {
-        try {
-            return UTC.parse(input.substring(0, input.length() - 1), IceyeConstants.standardDateFormat);
-        } catch (Exception e) {
-            SystemUtils.LOG.severe("Unable to parse date: " + e.getMessage());
-            return null;
-        }
+        return IceyeOpenDataMetadata.parseUTC(input);
     }
 
     @Override
@@ -265,8 +267,15 @@ public abstract class IceyeAMLCPXProductReader extends SARReader {
         addMetaDouble(absRoot, AbstractMetadata.azimuth_spacing, IceyeConstants.azimuth_spacing);
         addMetaDouble(absRoot, AbstractMetadata.range_spacing, IceyeConstants.range_spacing);
 
-        double prf = addMetaDouble(absRoot, AbstractMetadata.pulse_repetition_frequency, IceyeConstants.pulse_repetition_frequency);
-        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.line_time_interval, 1 / prf);
+        final Double prf = addMetaDouble(absRoot, AbstractMetadata.pulse_repetition_frequency,
+                IceyeConstants.pulse_repetition_frequency);
+        // the time between lines of the image, not between pulses: a ground range product is resampled in azimuth
+        // (1/PRF was half the interval of a stripmap GRD)
+        final double lineTimeInterval = lineTimeInterval(parseUTC(getString(IceyeConstants.first_line_time)),
+                parseUTC(getString(IceyeConstants.last_line_time)), imageHeight, prf);
+        if (lineTimeInterval > 0) {
+            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.line_time_interval, lineTimeInterval);
+        }
         addMetaMHz(absRoot, AbstractMetadata.radar_frequency, IceyeConstants.radar_frequency);
 
         double totalSize = product.getFileLocation().length() / (1024.0f * 1024.0f);
@@ -319,6 +328,36 @@ public abstract class IceyeAMLCPXProductReader extends SARReader {
 
     abstract void addProductSpecificMetadata(MetadataElement absRoot);
 
+    /** @return seconds from line to line, from the zero-Doppler times of the first and last lines; 1/PRF without them */
+    static double lineTimeInterval(final UTC first, final UTC last, final int lines, final Double prf) {
+        if (first != null && last != null && lines > 1) {
+            final double interval = (last.getMJD() - first.getMJD()) * Constants.secondsInDay / (lines - 1);
+            if (interval > 0) {
+                return interval;
+            }
+        }
+        return prf != null && prf > 0 ? 1 / prf : 0;
+    }
+
+    private String getString(final String keyString) {
+        final Object value = getFromJSON(keyString);
+        return value == null ? null : value.toString();
+    }
+
+    /** A number the product cannot do without. */
+    double requiredDouble(final String keyString) {
+        final Double value = toDouble(getFromJSON(keyString));
+        if (value == null) {
+            throw new IllegalArgumentException("ICEYE: " + keyString + " is missing from the metadata");
+        }
+        return value;
+    }
+
+    /** json-simple reads 28 as a Long and 28.0 as a Double; a cast to Double dropped the first. */
+    static Double toDouble(final Object value) {
+        return value instanceof Number ? ((Number) value).doubleValue() : null;
+    }
+
     private void addOrbitStateVectors(MetadataElement meta) {
         try {
             MetadataElement list = meta.getElement(AbstractMetadata.orbit_state_vectors);
@@ -334,19 +373,20 @@ public abstract class IceyeAMLCPXProductReader extends SARReader {
                     meta.setAttributeUTC(AbstractMetadata.STATE_VECTOR_TIME, time);
 
                 JSONArray pos = (JSONArray) getFromJSON(state, IceyeConstants.position);
-                vector.setAttributeDouble(AbstractMetadata.orbit_vector_x_pos, (Double) pos.get(0));
-                vector.setAttributeDouble(AbstractMetadata.orbit_vector_y_pos, (Double) pos.get(1));
-                vector.setAttributeDouble(AbstractMetadata.orbit_vector_z_pos, (Double) pos.get(2));
+                vector.setAttributeDouble(AbstractMetadata.orbit_vector_x_pos, toDouble(pos.get(0)));
+                vector.setAttributeDouble(AbstractMetadata.orbit_vector_y_pos, toDouble(pos.get(1)));
+                vector.setAttributeDouble(AbstractMetadata.orbit_vector_z_pos, toDouble(pos.get(2)));
 
                 JSONArray vel = (JSONArray) getFromJSON(state, IceyeConstants.velocity);
-                vector.setAttributeDouble(AbstractMetadata.orbit_vector_x_vel, (Double) vel.get(0));
-                vector.setAttributeDouble(AbstractMetadata.orbit_vector_y_vel, (Double) vel.get(1));
-                vector.setAttributeDouble(AbstractMetadata.orbit_vector_z_vel, (Double) vel.get(2));
+                vector.setAttributeDouble(AbstractMetadata.orbit_vector_x_vel, toDouble(vel.get(0)));
+                vector.setAttributeDouble(AbstractMetadata.orbit_vector_y_vel, toDouble(vel.get(1)));
+                vector.setAttributeDouble(AbstractMetadata.orbit_vector_z_vel, toDouble(vel.get(2)));
 
                 list.addElement(vector);
             }
         } catch (Exception e) {
-            SystemUtils.LOG.severe("Error adding orbit state vectors: " + e.getMessage());
+            // geometry needs it: logged and dropped, the product opened and failed later in TC (review 2)
+            throw new IllegalArgumentException("ICEYE: orbit state vectors: " + e.getMessage(), e);
         }
     }
 
@@ -370,30 +410,25 @@ public abstract class IceyeAMLCPXProductReader extends SARReader {
     }
 
     private void addMetaLong(MetadataElement meta, String tag, String keyString) {
-        try {
-            AbstractMetadata.setAttribute(meta, tag, (Long) getFromJSON(keyString));
-        } catch (Exception e) {
-            SystemUtils.LOG.severe("Unable to parse long from metadata :: tag: " + tag);
+        final Object value = getFromJSON(keyString);
+        if (value instanceof Number) {
+            AbstractMetadata.setAttribute(meta, tag, ((Number) value).longValue());
         }
     }
 
     private Double addMetaDouble(MetadataElement meta, String tag, String keyString) {
-        try {
-            Double value = (Double) getFromJSON(keyString);
+        final Double value = toDouble(getFromJSON(keyString));
+        if (value != null) {
             AbstractMetadata.setAttribute(meta, tag, value);
-            return value;
-        } catch (Exception e) {
-            SystemUtils.LOG.severe("Unable to parse double from metadata :: tag: " + tag);
         }
-        return null;
+        return value;
     }
 
     private void addMetaMHz(MetadataElement meta, String tag, String keyString) {
-        Object value = getFromJSON(keyString);
-        if (value instanceof Long)
-            AbstractMetadata.setAttribute(meta, tag, ((Long) value) / Constants.oneMillion);
-        else if (value instanceof Double)
-            AbstractMetadata.setAttribute(meta, tag, ((Double) value) / Constants.oneMillion);
+        final Double value = toDouble(getFromJSON(keyString));
+        if (value != null) {
+            AbstractMetadata.setAttribute(meta, tag, value / Constants.oneMillion);
+        }
     }
 
     Object getFromJSON(String keyString) {
@@ -403,14 +438,13 @@ public abstract class IceyeAMLCPXProductReader extends SARReader {
     static Object getFromJSON(JSONObject obj, String keyString) {
         String[] keys = keyString.split(IceyeConstants.SEP);
         int i = 0;
-        while (i < keys.length - 1) {
-            if (obj == null) {
-                SystemUtils.LOG.severe("JSON error --- Key not found in metadata: " + keys[i]);
-            } else
-                obj = (JSONObject) obj.get(keys[i++]);
+        // a missing key on the way used to spin here for ever: i only moved on while obj was not null
+        for (; i < keys.length - 1 && obj != null; ++i) {
+            final Object child = obj.get(keys[i]);
+            obj = child instanceof JSONObject ? (JSONObject) child : null;
         }
         if (obj == null) {
-            SystemUtils.LOG.severe("JSON error --- Key not found in metadata: " + keys[i]);
+            SystemUtils.LOG.warning("ICEYE: key not found in metadata: " + keyString);
             return null;
         }
         return obj.get(keys[i]);
@@ -497,6 +531,9 @@ public abstract class IceyeAMLCPXProductReader extends SARReader {
 
         try {
             double[] coeffs = getDoublesFromJSON(IceyeConstants.inc_angle_coeffs);
+            if (coeffs.length == 0) {
+                throw new IllegalArgumentException("no incidence angle coefficients");
+            }
             for (int i = 0; i < gridHeight; i++) {
                 for (int j = 0; j < gridWidth; j++) {
                     incidenceAngleList[i * gridWidth + j] = (float) applyPolynomial(coeffs, j * subSamplingX);
@@ -509,7 +546,8 @@ public abstract class IceyeAMLCPXProductReader extends SARReader {
             incidentAngleGrid.setUnit(Unit.DEGREES);
             product.addTiePointGrid(incidentAngleGrid);
         } catch (Exception e) {
-            SystemUtils.LOG.severe("Error adding incidence angle TPG: " + e.getMessage());
+            // geometry needs it: logged and dropped, the product opened and failed later in TC (review 2)
+            throw new IllegalArgumentException("ICEYE: incidence angle: " + e.getMessage(), e);
         }
 
         try {
@@ -520,7 +558,8 @@ public abstract class IceyeAMLCPXProductReader extends SARReader {
             slantRangeTimeGrid.setUnit(Unit.NANOSECONDS);
             product.addTiePointGrid(slantRangeTimeGrid);
         } catch (Exception e) {
-            SystemUtils.LOG.severe("Error adding slant range time TPG: " + e.getMessage());
+            // geometry needs it: logged and dropped, the product opened and failed later in TC (review 2)
+            throw new IllegalArgumentException("ICEYE: slant range time: " + e.getMessage(), e);
         }
     }
 
@@ -533,13 +572,17 @@ public abstract class IceyeAMLCPXProductReader extends SARReader {
     private static double[] getDoublesFromJSON(JSONObject json, String keyString) {
         JSONArray jsonarray = (JSONArray) getFromJSON(json, keyString);
         if (jsonarray == null) {
-            SystemUtils.LOG.severe("Unable to parse double array :: keystring: " + keyString);
-            return new double[0];
+            // an empty array made an SRGR list without coefficients, and applyPolynomial threw later
+            throw new IllegalArgumentException("ICEYE: no " + keyString + " in the metadata");
         }
         double[] coeffs = new double[jsonarray.size()];
-        for (int i = 0; i < jsonarray.size(); i++)
-            if (jsonarray.get(i) instanceof Double)
-                coeffs[i] = (double) jsonarray.get(i);
+        for (int i = 0; i < jsonarray.size(); i++) {
+            final Double value = toDouble(jsonarray.get(i));
+            if (value == null) {
+                throw new IllegalArgumentException("ICEYE: " + keyString + " holds " + jsonarray.get(i));
+            }
+            coeffs[i] = value;   // an integer coefficient was read as 0
+        }
         return coeffs;
     }
 
@@ -577,7 +620,8 @@ public abstract class IceyeAMLCPXProductReader extends SARReader {
                 addAzimuthTimeZpSpotlight(absRoot, dopplerSpotlightElem);
             }
         } catch (Exception e) {
-            SystemUtils.LOG.severe("Error adding Doppler centroid coefficients: " + e.getMessage());
+            // geometry needs it: logged and dropped, the product opened and failed later in TC (review 2)
+            throw new IllegalArgumentException("ICEYE: Doppler centroid coefficients: " + e.getMessage(), e);
         }
     }
 
@@ -590,7 +634,8 @@ public abstract class IceyeAMLCPXProductReader extends SARReader {
                     ProductData.TYPE_ASCII, "", "Doppler Rate Spotlight");
             AbstractMetadata.setAttribute(elem, "dopplerRateSpotlight", dopplerRateSpotlightStr);
         } catch (Exception e) {
-            SystemUtils.LOG.severe("Error adding Doppler rate coefficients: " + e.getMessage());
+            // geometry needs it: logged and dropped, the product opened and failed later in TC (review 2)
+            throw new IllegalArgumentException("ICEYE: Doppler rate (spotlight): " + e.getMessage(), e);
         }
         try {
             String dopStr = "";
@@ -603,7 +648,8 @@ public abstract class IceyeAMLCPXProductReader extends SARReader {
                     ProductData.TYPE_ASCII, "", "Doppler Centroid Spotlight");
             AbstractMetadata.setAttribute(elem, "dopplerCentroidSpotlight", dopStr);
         } catch (Exception e) {
-            SystemUtils.LOG.severe("Error adding Doppler centroid string: " + e.getMessage());
+            // geometry needs it: logged and dropped, the product opened and failed later in TC (review 2)
+            throw new IllegalArgumentException("ICEYE: Doppler centroid (spotlight): " + e.getMessage(), e);
         }
     }
 
@@ -621,7 +667,8 @@ public abstract class IceyeAMLCPXProductReader extends SARReader {
                     ProductData.TYPE_FLOAT64, "s", "Azimuth Time Zero Doppler Offset");
             AbstractMetadata.setAttribute(azimuthTimeZd, "AzimuthTimeZdOffset", AzimuthTimeZdOffset);
         } catch (Exception e) {
-            SystemUtils.LOG.severe("Error adding AzimuthTimeZdOffset: " + e.getMessage());
+            // geometry needs it: logged and dropped, the product opened and failed later in TC (review 2)
+            throw new IllegalArgumentException("ICEYE: zero-Doppler azimuth time (spotlight): " + e.getMessage(), e);
         }
     }
 
@@ -633,5 +680,7 @@ public abstract class IceyeAMLCPXProductReader extends SARReader {
             int destOffsetX, int destOffsetY,
             int destWidth, int destHeight,
             ProductData destBuffer, ProgressMonitor pm) throws IOException {
+        // was empty: a band without a source image read as zeros
+        throw new IOException("ICEYE: " + destBand.getName() + " is read through its source image");
     }
 }

@@ -91,6 +91,8 @@ public class TestPluginSelection {
                 problems.add(e.getMessage());
             }
         }
+        // with no data it passed having checked nothing
+        org.junit.Assume.assumeTrue("none of the inputs is available", checked > 0);
         assertTrue(problems.size() + " of " + checked + " inputs have the wrong reader selection:\n  "
                 + String.join("\n  ", problems), problems.isEmpty());
     }
@@ -101,9 +103,7 @@ public class TestPluginSelection {
         // the XML of an HDF5 SLC is the sar-io ICEYE reader's; the GDAL COG reader needs the .tif beside it (review X4)
         final File xml = new File(TestData.inputSAR
                 + "Iceye/ICEYE_SLH_SLC_GRD_Example_SAR_Dataset_London_UK_2020/ICEYE_SLC_SLH_30180_20200603T035624.xml");
-        if (!TestData.checkAvailable(xml)) {
-            return;
-        }
+        org.junit.Assume.assumeTrue(xml + " not found", TestData.checkAvailable(xml));
         PluginSelection.assertSelected(xml, "IceyeProductReaderPlugIn");
     }
 }
