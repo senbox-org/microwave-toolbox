@@ -157,9 +157,56 @@ Still open (minor, or needing data or a specification):
 - Sentinel-1 COG: no test asserts that a zip entry is read in place rather than extracted.
 - COSMO GeoTIFF:
   - The new guards have no reader-level test (no GeoTIFF data).
-  - CosmoSkymedCalibrator looks for `Global_Attributes`, which this product does not have (it has `HDF5Attributes`), so calibration refuses these products explicitly.
+  - ~~CosmoSkymedCalibrator refuses these products~~ Wrong (corrected in round 3): second-generation (CSG) GeoTIFFs calibrate through `HDF5Attributes/_ROOT_`. Only first-generation GeoTIFFs are refused (no reference slant range or incidence angle in that path).
 - GDALTileImages:
-  - One direct buffer per tile.
+  - ~~One direct buffer per tile.~~ Fixed in round 3.
   - No pyramid for large images without overviews.
   - No complex or Int8 sample types.
 - ALOSCalibrator: no test of the NO_METADATA rejection (the module's tests cannot run offline here).
+
+## 7. Review round 3 (2026-12-29): findings and fixes
+
+Round 3 reviewed HEAD `ff6abf8af` (rounds 1–2 committed as `6e8e72448`). Five reviewers, one per reader family. Every blocker and major below was checked against the code before it was fixed. Two of them were regressions from round 2 (marked R2).
+
+| Finding | Severity | Fix |
+|---|---|---|
+| ICEYE AML/CPX spotlight: `dopplerRateSpotlight` held the rate polynomial's coefficients and `dopplerCentroidSpotlight` one value per estimate. DemodulateOp reads one of each per range sample, so it indexed past the end, or gave a wrong result when the lengths matched. `AzimuthTimeZdOffset` had its sign flipped. | blocker | The model is fitted through the centroid estimates, as in the sar-io and Open Data readers. One centroid and one rate are written per range sample, with offset = first line − mid-aperture. The code is shared with Open Data (`fitCentroid`, `writeSpotlightCentroidModel`). Only complex spotlight products get it. |
+| EOS-04: the plug-in claims `scene_*/imagery*.tif`, but the reader looked for BAND_META.txt beside the image, so the open failed. | major | Looked for in the product folder above `scene_*`. Test: an imagery file is INTENDED and opens. |
+| EOS-04 plug-in claimed SatIDs containing `RISAT1A` (R2), which the RISAT-1 plug-in also claims. It claimed `EOS` too, so EOS-01 (X-band) would have been stamped C-band. | major | Only `EOS04` (normalised) without `RISAT`. |
+| Risat1Calibrator listed EOS-04 as supported, then `getMission` refused it. EOS-04 GeoTIFFs have no CEOS leader calibration constant. | major (pre-existing) | EOS-04 removed from `SUPPORTED_MISSIONS`, and its test updated. The test cannot run offline here. |
+| BIOMASS L1 / L2 / BioPAL and Umbra GEC / SIDD used the GDAL product reader. For an image over 200 Mpx without overviews, that reader builds overviews next to the user's data. If the build fails (read-only media, `/vsizip/`), it reads the product again, and again, until `StackOverflowError`. | major | All moved to `GDALTileImages`. Each image's map geocoding is set on its band (`getImage(i, geoCoding)`). The Umbra SIDD's NITF header items are kept as `Original_Product_Metadata/NITF`. |
+| BIOMASS L1: a missing ABS/PHASE source, a band-count mismatch or a missing measurement file was logged and skipped, so a product with fewer bands, or none, opened. A `/vsizip/` failure was dropped without a word. | major | All of these raise, with a size check against the annotation. The `/vsizip/` fallback logs a warning. A missing navigation folder or lat/lon LUT logs a warning; it does not raise, because the layouts are unverified without data. |
+| ICEYE AML/CPX: Doppler estimates were required for detected products too, though terrain correction does not need them; checked only against invented fixtures. Missing first/last line times were only logged. | major | Doppler is required for complex products only (AML: warning). Line times are required. A plain-string `polarization` is accepted. Look side is matched case-insensitively. |
+| ICEYE Open Data: orbit errors were logged, malformed state vectors skipped, a non-number read as 0.0, and a missing `proj:transform` gave a product without geocoding. The TIFF stream stayed open for the product's lifetime (a Windows file lock). The raster read returned zeros. | major | All of these raise. The stream is closed and the TIFF reader disposed once the header is read. `readBandRasterDataImpl` throws. A missing polarization gives the band name `Amplitude`, not `Amplitude_null`. `testMissingKeyDoesNotThrow` now expects the refusal. |
+| COSMO GeoTIFF: IMG and its `Rescaling Factor` were required, which refuses every first-generation product (rescaling factor at the root, image attributes on S01). | major | Image attributes are read from IMG, else S01's SBI/MBI. The rescaling factor is read from the image, else the root. |
+| COSMO: `assertLineTimeIntervalFromSceneHeight` would fail on GEC products, whose rows are map rows. | major (test) | For map-projected products, only a positive radar interval is asserted. |
+| Umbra: `UmbraGeoCoding.fromGdal` caught `Throwable` and returned null, so the reader fell back to the GDAL reader's geocoding, which drops the grid's rotation (kilometres off). | major | It raises. It also calls `GDALLoader.ensureGDALInitialised()`: with the GDAL product reader gone, it could have been the first GDAL call. |
+| Umbra plug-in: the METADATA.json of a SICD-only delivery was INTENDED, and the open then failed. | major | INTENDED only when a GEC/MM/CSI GeoTIFF of the collect is beside it; otherwise SUITABLE, as for a zip. |
+| QPS: look side hard-coded "right"; mode and level matched as substrings ("SL" in SLC → spotlight, "GR" in GRD → level 1.2). | major | Matched on the name's tokens. Look side is read from the XML sidecar (an element named like look side / direction), else left unset with a warning. |
+| ALOS-2/4: `map_projection` never set. ALOS-4 wrote a `line_time_interval` for map-projected images. | major / minor | `map_projection` is set from the scene CRS. The line time interval is written only in radar geometry. |
+| GDALTileImages: strip files (ALOS-2 L1.5, one row a strip) got 512×512 tiles, each reading 512 full rows. One direct buffer per tile, freed only by GC. No way to tell "no no-data" from 0. | major (perf) | Strip files get tiles of whole rows (width ≤ 65536, 16–512 rows). Each thread reuses one direct buffer. `hasNoDataValue` added, used by BIOMASS L2 and BioPAL. |
+| Smaller fixes | minor | The BIOMASS L2 date format is a pattern, not a shared `DateFormat`. The FNF mask uses its `_FillValue`. The LUT lookup is null-safe. A netCDF without groups has its root LUTs read. BioPAL no longer claims any name with "height", and closes failed opens. A duplicate BIOMASS measurement closes the replaced image. COSMO: a missing SRGR on a ground range product warns, a missing `Reference UTC` raises, and an `X.attribs.xml` product is no longer named `X.attribs`. |
+
+**Rejected claims:**
+- Leaks on a failed open (Sentinel-1, COSMO, BIOMASS, Umbra, QPS, EOS-04, ALOS). All of these readers extend SARReader, and `readProductNodes` → `openOrClose` closes the reader on any failure.
+
+**Deliberately not done:**
+- The Doppler reference range time in ICEYE AML/CPX and Open Data. It stays 0, so Demodulate's stripmap path still refuses these products. Neither the JSON nor the STAC metadata states the polynomial's reference: the sar-io reader writes 0 too, and only the legacy XML has `dc_reference_pixel_time`. A guess would turn a loud refusal into a silently wrong deramp.
+- QPS line times, orbit, incidence and slant range. There is no QPS sample or format description to read them from.
+- BIOMASS STA primary/coregistered sourcing. It cannot be checked without an STA product.
+
+**Tests added:**
+- ICEYE: the spotlight model on the CPX fixture, no model on AML, the centroid fit, polarization.
+- EOS-04: an imagery file opens; SatID matching.
+- Umbra: a SICD-only delivery is SUITABLE.
+- QPS: name tokens; the sidecar look side.
+- COSMO: first-generation image attributes.
+- GDALTileImages: strip tile sizes; buffer reuse.
+
+Full sar-io-gdal suite: 299 tests, 0 failures, 0 errors, 77 skipped (no data). The ALOS-2, legacy ICEYE GRD, Sentinel-1 tile-reading and Open Data tests ran on real data.
+
+**Still open:**
+- No real data for ICEYE AML/CPX, EOS-04, QPS, BIOMASS, Sentinel-1 COG, COSMO GeoTIFF, ALOS-4 or Umbra, so BIOMASS and Umbra now read through GDALTileImages without having been run on a product.
+- The edge tiles of decimated levels are stretched by up to step − 1 pixels.
+- Samples are copied twice per tile.
+- `TestPluginSelection` and `TestReaderFileRelease` rarely run.

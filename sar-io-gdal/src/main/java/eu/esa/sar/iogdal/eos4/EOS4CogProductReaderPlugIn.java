@@ -95,9 +95,10 @@ public class EOS4CogProductReaderPlugIn implements SARProductReaderPlugIn {
             // Cannot determine — don't claim (let RISAT-1 reader handle as legacy)
             return false;
         }
-        // EOS-04 is RISAT-1A. Any SatID without "RISAT" was claimed, e.g. another ISRO mission's BAND_META.txt
+        // EOS-04 only: "EOS" let in EOS-01 (X-band), which this reader would stamp C-band, and "RISAT1A" is claimed
+        // by the RISAT-1 reader too (any SatID with "RISAT"), which made two readers INTENDED for one product
         final String upper = satId.toUpperCase().replace("-", "").replace("_", "").replace(" ", "");
-        return upper.contains("EOS") || upper.contains("RISAT1A");
+        return upper.contains("EOS04") && !upper.contains("RISAT");
     }
 
     /**

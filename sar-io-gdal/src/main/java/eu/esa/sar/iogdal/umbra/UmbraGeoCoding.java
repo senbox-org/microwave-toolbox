@@ -22,6 +22,7 @@ import org.esa.snap.core.datamodel.MetadataElement;
 import org.esa.snap.core.datamodel.PixelPos;
 import org.esa.snap.core.datamodel.Product;
 import org.esa.snap.core.util.SystemUtils;
+import org.esa.snap.dataio.gdal.GDALLoader;
 import org.esa.snap.dataio.gdal.drivers.Dataset;
 import org.esa.snap.dataio.gdal.drivers.GDAL;
 import org.esa.snap.dataio.gdal.drivers.GDALConst;
@@ -35,6 +36,7 @@ import org.opengis.referencing.crs.CoordinateReferenceSystem;
 import java.awt.Rectangle;
 import java.awt.geom.AffineTransform;
 import java.io.File;
+import java.io.IOException;
 
 /**
  * Geocoding of Umbra GEC / MM / CSI GeoTIFFs and SIDD NITFs.
@@ -51,10 +53,12 @@ final class UmbraGeoCoding {
     }
 
     /** CrsGeoCoding from the raster's full GDAL geotransform, or null if it has no usable georeferencing. */
-    static GeoCoding fromGdal(final File raster, final int width, final int height) {
+    static GeoCoding fromGdal(final File raster, final int width, final int height) throws IOException {
+        // a first GDAL.open before the loader leaves GDAL disabled for the JVM
+        GDALLoader.ensureGDALInitialised();
         try (Dataset ds = GDAL.open(raster.getPath(), GDALConst.gaReadonly())) {
             if (ds == null) {
-                return null;
+                throw new IOException("Umbra: GDAL cannot open " + raster.getName() + ": " + GDAL.getLastErrorMsg());
             }
             final double[] gt = new double[6];
             ds.getGeoTransform(gt);
@@ -66,9 +70,12 @@ final class UmbraGeoCoding {
                 return null;
             }
             return new CrsGeoCoding(crs, new Rectangle(width, height), imageToMap(gt));
-        } catch (Throwable t) {
-            SystemUtils.LOG.warning("Umbra: cannot build geocoding from " + raster.getName() + ": " + t.getMessage());
-            return null;
+        } catch (IOException e) {
+            throw e;
+        } catch (Exception e) {
+            // was any Throwable, logged: the reader fell back to the GDAL reader's geocoding, which dropped the
+            // rotation of the grid and was kilometres off
+            throw new IOException("Umbra: cannot build geocoding from " + raster.getName() + ": " + e.getMessage(), e);
         }
     }
 

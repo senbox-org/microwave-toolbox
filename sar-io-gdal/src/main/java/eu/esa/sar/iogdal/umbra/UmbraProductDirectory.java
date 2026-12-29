@@ -15,6 +15,8 @@
  */
 package eu.esa.sar.iogdal.umbra;
 
+import eu.esa.sar.iogdal.support.GDALTileImages;
+
 import eu.esa.sar.commons.io.JSONProductDirectory;
 import eu.esa.sar.commons.io.SARReader;
 import org.esa.snap.core.dataio.ProductReader;
@@ -53,10 +55,13 @@ import java.util.List;
  */
 public class UmbraProductDirectory extends JSONProductDirectory {
 
-    private static final GTiffDriverProductReaderPlugIn geoTiffPlugIn = new GTiffDriverProductReaderPlugIn();
 
     private final File inputFile;
-    private final List<Product> bandProducts = new ArrayList<>();
+    /**
+     * The GeoTIFF, read tile by tile: the GDAL product reader built overviews of a large image without them next to the
+     * user's data, and called itself until the stack overflowed when it could not.
+     */
+    private GDALTileImages images;
 
     private String productName = "Umbra";
     private String productType = "GEC";
@@ -79,12 +84,14 @@ public class UmbraProductDirectory extends JSONProductDirectory {
 
     @Override
     public void close() throws IOException {
-        for (Product bandProduct : bandProducts) {
-            bandProduct.closeIO();
-            bandProduct.dispose();
+        try {
+            if (images != null) {
+                images.close();
+                images = null;
+            }
+        } finally {
+            super.close(); // closes the zip VirtualDir, which removes any extracted GeoTIFF
         }
-        bandProducts.clear();
-        super.close(); // closes the zip VirtualDir, which removes any extracted GeoTIFF
     }
 
     UmbraMetadata getUmbraMetadata() {
@@ -222,22 +229,15 @@ public class UmbraProductDirectory extends JSONProductDirectory {
         if (!imageFile.isFile() || imageFile.length() == 0) {
             throw new IOException("Umbra GeoTIFF " + imageFile + " is missing or empty");
         }
-        final ProductReader geoTiffReader = geoTiffPlugIn.createReaderInstance();
-        final Product bandProduct = geoTiffReader.readProductNodes(imageFile, null);
-        bandProduct.setName(imageFile.getName());
-        bandProducts.add(bandProduct);
-        geoCoding = UmbraGeoCoding.fromGdal(imageFile, bandProduct.getSceneRasterWidth(), bandProduct.getSceneRasterHeight());
-        if (geoCoding == null) {
-            geoCoding = bandProduct.getSceneGeoCoding();
-        }
+        images = new GDALTileImages(imageFile);
+        geoCoding = UmbraGeoCoding.fromGdal(imageFile, images.getWidth(), images.getHeight());
     }
 
     /** The raster is authoritative: the JSON sizes describe the full GEC and are wrong for subsets such as *_GEC_sm.tif. */
     @Override
     protected Dimension getProductDimensions(final MetadataElement newRoot) {
-        final Product raster = bandProducts.get(0);
-        final int w = raster.getSceneRasterWidth();
-        final int h = raster.getSceneRasterHeight();
+        final int w = images.getWidth();
+        final int h = images.getHeight();
         final MetadataElement absRoot = newRoot.getElement(AbstractMetadata.ABSTRACT_METADATA_ROOT);
         if (meta.numCols != null && meta.numRows != null && (meta.numCols != w || meta.numRows != h)) {
             SystemUtils.LOG.info("Umbra: " + imageName + " is " + w + "x" + h + " while the metadata states " +
@@ -263,28 +263,30 @@ public class UmbraProductDirectory extends JSONProductDirectory {
         final String pol = absRoot.getAttributeString(AbstractMetadata.mds1_tx_rx_polar);
         final int noDataValue = 0;
 
-        for (Product bandProduct : bandProducts) {
-            if ("CSI".equals(productType) && bandProduct.getNumBands() >= 3) {
-                final String[] names = {"r", "g", "b"};
-                for (int i = 0; i < names.length; i++) {
-                    final Band band = ProductUtils.copyBand(bandProduct.getBandAt(i).getName(), bandProduct,
-                            names[i], product, true);
-                    band.setUnit(Unit.AMPLITUDE);
-                    band.setNoDataValueUsed(true);
-                    band.setNoDataValue(noDataValue);
-                }
-                continue;
+        if ("CSI".equals(productType) && images.getNumBands() >= 3) {
+            final String[] names = {"r", "g", "b"};
+            for (int i = 0; i < names.length; i++) {
+                addImageBand(product, images, i, names[i], geoCoding, noDataValue);
             }
-            for (int b = 0; b < bandProduct.getNumBands(); ++b) {
-                final String suffix = bandProduct.getNumBands() == 1 ? pol : pol + "_" + (b + 1);
-                final Band band = ProductUtils.copyBand(bandProduct.getBandAt(b).getName(), bandProduct,
-                        "Amplitude_" + suffix, product, true);
-                band.setUnit(Unit.AMPLITUDE);
-                band.setNoDataValueUsed(true);
-                band.setNoDataValue(noDataValue);
-                SARReader.createVirtualIntensityBand(product, band, '_' + suffix);
-            }
+            return;
         }
+        for (int b = 0; b < images.getNumBands(); ++b) {
+            final String suffix = images.getNumBands() == 1 ? pol : pol + "_" + (b + 1);
+            final Band band = addImageBand(product, images, b, "Amplitude_" + suffix, geoCoding, noDataValue);
+            SARReader.createVirtualIntensityBand(product, band, '_' + suffix);
+        }
+    }
+
+    /** A band of the image, placed in the scene by its geocoding (its pixels were taken for map coordinates without). */
+    static Band addImageBand(final Product product, final GDALTileImages images, final int index, final String name,
+                             final GeoCoding geoCoding, final double noDataValue) {
+        final Band band = new Band(name, images.getDataType(index), images.getWidth(), images.getHeight());
+        band.setSourceImage(images.getImage(index, geoCoding));
+        band.setUnit(Unit.AMPLITUDE);
+        band.setNoDataValueUsed(true);
+        band.setNoDataValue(noDataValue);
+        product.addBand(band);
+        return band;
     }
 
     @Override

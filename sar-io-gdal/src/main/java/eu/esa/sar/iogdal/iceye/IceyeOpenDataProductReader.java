@@ -121,6 +121,7 @@ public abstract class IceyeOpenDataProductReader extends SARReader {
         // ICEYE stores azimuth along the TIFF columns and range along the rows.
         azimuthLines = intField(rootIFD, TIFF_TAG_IMAGE_WIDTH, metadata.getAzimuthLines());
         rangeSamples = intField(rootIFD, TIFF_TAG_IMAGE_LENGTH, metadata.getRangeSamples());
+        closeTiffStream();   // the header is read; holding the stream locked the file while the product was open
         metadata.setRasterSize(rangeSamples, azimuthLines);
         lookLeft = metadata.isLookLeft();
         if (rangeSamples <= 0 || azimuthLines <= 0) {
@@ -168,12 +169,16 @@ public abstract class IceyeOpenDataProductReader extends SARReader {
             final ImageReader reader = readers.next();
             if (reader instanceof TIFFImageReader) {
                 final TIFFImageReader tiffReader = (TIFFImageReader) reader;
-                tiffReader.setInput(inputStream, false);
-                final TIFFImageMetadata tiffMetadata = (TIFFImageMetadata) tiffReader.getImageMetadata(0);
-                if (tiffMetadata == null) {
-                    throw new IOException("No TIFF header in " + inputFile.getName());
+                try {
+                    tiffReader.setInput(inputStream, false);
+                    final TIFFImageMetadata tiffMetadata = (TIFFImageMetadata) tiffReader.getImageMetadata(0);
+                    if (tiffMetadata == null) {
+                        throw new IOException("No TIFF header in " + inputFile.getName());
+                    }
+                    return tiffMetadata;
+                } finally {
+                    tiffReader.dispose();
                 }
-                return tiffMetadata;
             }
         }
         throw new IOException("No TIFF reader available for " + inputFile.getName());
@@ -323,7 +328,7 @@ public abstract class IceyeOpenDataProductReader extends SARReader {
         final String polarization = metadata.getPolarization();
         final String suffix = polarization == null ? "" : '_' + polarization;
 
-        addTransposedBand(product, IceyeConstants.amplitude_band_prefix + polarization,
+        addTransposedBand(product, polarization == null ? "Amplitude" : IceyeConstants.amplitude_band_prefix + polarization,
                 IceyeConstants.AMPLITUDE_BAND_INDEX, Unit.AMPLITUDE);
 
         addProductSpecificBands(product, polarization, suffix);
@@ -390,9 +395,8 @@ public abstract class IceyeOpenDataProductReader extends SARReader {
      * rotation as the raster.
      */
     private void addGeoCodingToProduct(final Product product) {
-        if (metadata.getGeoTransform().length < 6) {
-            SystemUtils.LOG.warning("ICEYE: no proj:transform, product will have no geocoding");
-            return;
+        if (metadata.getGeoTransform().length < 6) {   // was a warning and a product without geocoding
+            throw new IllegalArgumentException("ICEYE: no proj:transform, the product cannot be geocoded");
         }
         ReaderUtils.addGeoCoding(product,
                 metadata.getCornerLatitudes(rangeSamples, azimuthLines),
@@ -436,11 +440,16 @@ public abstract class IceyeOpenDataProductReader extends SARReader {
             tileImages.close();
             tileImages = null;
         }
-        if (inputStream != null) {
-            inputStream.close();
-            inputStream = null;
-        }
+        closeTiffStream();
         super.close();
+    }
+
+    private void closeTiffStream() throws IOException {
+        if (inputStream != null) {
+            final ImageInputStream stream = inputStream;
+            inputStream = null;
+            stream.close();
+        }
     }
 
     /** Band data is served by the source images set above. */
@@ -450,6 +459,8 @@ public abstract class IceyeOpenDataProductReader extends SARReader {
                                           int sourceStepX, int sourceStepY,
                                           Band destBand, int destOffsetX, int destOffsetY,
                                           int destWidth, int destHeight,
-                                          ProductData destBuffer, ProgressMonitor pm) {
+                                          ProductData destBuffer, ProgressMonitor pm) throws IOException {
+        // was empty: a band without a source image read as zeros
+        throw new IOException("ICEYE: " + destBand.getName() + " is read through its source image");
     }
 }

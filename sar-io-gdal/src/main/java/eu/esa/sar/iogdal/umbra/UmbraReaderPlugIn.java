@@ -60,7 +60,21 @@ public class UmbraReaderPlugIn implements SARProductReaderPlugIn {
         if (ZipUtils.isZip(file)) {
             return getZipQualification(file);
         }
-        return findMetadataFile(file) != null ? DecodeQualification.INTENDED : DecodeQualification.UNABLE;
+        final File metadataFile = findMetadataFile(file);
+        if (metadataFile == null) {
+            return DecodeQualification.UNABLE;
+        }
+        // INTENDED only with a detected GeoTIFF of the collect to read: the METADATA.json of a SICD-only delivery was
+        // claimed too, and the open failed with "no GEC / MM / CSI GeoTIFF". SUITABLE keeps that explanation, as for
+        // a zip, and lets the SICD reader take the delivery.
+        if (isImageName(file.getName())) {
+            return DecodeQualification.INTENDED;
+        }
+        final File folder = metadataFile.getAbsoluteFile().getParentFile();
+        final String[] names = folder == null ? null : folder.list();
+        final boolean hasImage = names != null && selectImage(java.util.Arrays.asList(names),
+                collectPrefix(metadataFile.getName())) != null;   // as UmbraProductDirectory selects it
+        return hasImage ? DecodeQualification.INTENDED : DecodeQualification.SUITABLE;
     }
 
     /**

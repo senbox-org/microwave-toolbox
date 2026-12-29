@@ -340,4 +340,27 @@ public class TestGDALTileImages {
             }
         }
     }
+
+    /** Whole rows for a strip-organised file: a 512 x 512 tile of a 27000-pixel-wide image read 50 times its size. */
+    @Test
+    public void stripFilesGetTilesOfWholeRows() {
+        assertEquals(new java.awt.Dimension(256, 256), GDALTileImages.tileSize(256, 256, 30000));
+        assertEquals(new java.awt.Dimension(27233, 16), GDALTileImages.tileSize(27233, 1, 27233));
+        assertEquals(new java.awt.Dimension(2048, 128), GDALTileImages.tileSize(2048, 1, 2048));
+        assertEquals("narrow strips keep square tiles", new java.awt.Dimension(512, 512),
+                GDALTileImages.tileSize(300, 1, 300));
+        assertEquals("too wide for a row tile", new java.awt.Dimension(512, 512),
+                GDALTileImages.tileSize(100000, 1, 100000));
+    }
+
+    @Test
+    public void tileBufferIsReusedPerThread() {
+        final java.nio.ByteBuffer a = GDALTileImages.tileBuffer(1000);
+        assertEquals(1000, a.limit());
+        final java.nio.ByteBuffer b = GDALTileImages.tileBuffer(500);
+        assertTrue(a == b);
+        assertEquals(500, b.limit());
+        assertEquals(0, b.position());
+        assertTrue(GDALTileImages.tileBuffer(5000).capacity() >= 5000);
+    }
 }

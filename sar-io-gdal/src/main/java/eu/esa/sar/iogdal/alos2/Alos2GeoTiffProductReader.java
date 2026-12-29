@@ -166,6 +166,11 @@ public class Alos2GeoTiffProductReader extends SARReader {
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.PRODUCT, getProductName());
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.PRODUCT_TYPE, getProductType());
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.MISSION, "ALOS2");
+        // the map projection the image is on: never set, whichever way its CRS was parsed
+        if (product.getSceneGeoCoding() != null && product.getSceneGeoCoding().getMapCRS() != null) {
+            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.map_projection,
+                    product.getSceneGeoCoding().getMapCRS().getName().getCode());
+        }
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.SPH_DESCRIPTOR, "STANDARD GEOCODED IMAGE");
         if (isTerrainCorrectedLevel(metadataSummary.get("Lbi_ProcessLevel"))) {
             AbstractMetadata.setAttribute(absRoot, AbstractMetadata.is_terrain_corrected, 1);

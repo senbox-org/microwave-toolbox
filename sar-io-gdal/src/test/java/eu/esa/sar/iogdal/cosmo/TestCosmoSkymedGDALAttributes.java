@@ -110,4 +110,20 @@ public class TestCosmoSkymedGDALAttributes {
         assertEquals(1, srgr.length);
         org.junit.Assert.assertArrayEquals(new double[]{800010, 0.5 / 2.5, 0.25 / 6.25}, srgr[0].coefficients, 1e-12);
     }
+
+    /** First-generation products have no IMG: S01's image holds the image attributes, as in the HDF5 reader. */
+    @Test
+    public void firstGenerationImageAttributesAreOnS01() {
+        final org.esa.snap.core.datamodel.MetadataElement hdf5 = new org.esa.snap.core.datamodel.MetadataElement("HDF5Attributes");
+        final org.esa.snap.core.datamodel.MetadataElement s01 = new org.esa.snap.core.datamodel.MetadataElement("S01");
+        final org.esa.snap.core.datamodel.MetadataElement sbi = new org.esa.snap.core.datamodel.MetadataElement("SBI");
+        s01.addElement(sbi);
+        hdf5.addElement(s01);
+        org.junit.Assert.assertSame(sbi, CosmoSkymedGDALProductDirectory.imageAttributes(hdf5, s01));
+        final org.esa.snap.core.datamodel.MetadataElement img = new org.esa.snap.core.datamodel.MetadataElement("IMG");
+        hdf5.addElement(img);
+        org.junit.Assert.assertSame("second generation", img, CosmoSkymedGDALProductDirectory.imageAttributes(hdf5, s01));
+        org.junit.Assert.assertNull(CosmoSkymedGDALProductDirectory.imageAttributes(
+                new org.esa.snap.core.datamodel.MetadataElement("HDF5Attributes"), null));
+    }
 }

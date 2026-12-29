@@ -248,7 +248,7 @@ public abstract class IceyeAMLCPXProductReader extends SARReader {
         addMetaLong(absRoot, AbstractMetadata.data_take_id, IceyeConstants.data_take_id);
 
         addMetaString(absRoot, AbstractMetadata.antenna_pointing, IceyeConstants.antenna_pointing);
-        lookLeft = absRoot.getAttributeString(AbstractMetadata.antenna_pointing).equals(IceyeConstants.left);
+        lookLeft = absRoot.getAttributeString(AbstractMetadata.antenna_pointing).equalsIgnoreCase(IceyeConstants.left);
 
         addMetaString(absRoot, AbstractMetadata.PASS, IceyeConstants.PASS);
         addMetaUTC(absRoot, AbstractMetadata.PROC_TIME, IceyeConstants.PROC_TIME);
@@ -256,10 +256,13 @@ public abstract class IceyeAMLCPXProductReader extends SARReader {
         addMetaDouble(absRoot, AbstractMetadata.incidence_near, IceyeConstants.incidence_near);
         addMetaDouble(absRoot, AbstractMetadata.incidence_far, IceyeConstants.incidence_far);
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.geo_ref_system, IceyeConstants.geo_ref_system_default);
-        addMetaUTC(absRoot, AbstractMetadata.first_line_time, IceyeConstants.first_line_time);
-        addMetaUTC(absRoot, AbstractMetadata.last_line_time, IceyeConstants.last_line_time);
+        // required: the geometry is timed by them (they were logged and left unset)
+        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.first_line_time,
+                requiredUTC(IceyeConstants.first_line_time));
+        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.last_line_time,
+                requiredUTC(IceyeConstants.last_line_time));
 
-        String polarization = (String) ((JSONArray) getFromJSON(IceyeConstants.polarization)).get(0);
+        final String polarization = polarization(getFromJSON(IceyeConstants.polarization));
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.mds1_tx_rx_polar, polarization);
 
         addMetaLong(absRoot, AbstractMetadata.azimuth_looks, IceyeConstants.azimuth_looks);
@@ -388,6 +391,24 @@ public abstract class IceyeAMLCPXProductReader extends SARReader {
             // geometry needs it: logged and dropped, the product opened and failed later in TC (review 2)
             throw new IllegalArgumentException("ICEYE: orbit state vectors: " + e.getMessage(), e);
         }
+    }
+
+    private UTC requiredUTC(final String keyString) {
+        final UTC time = parseUTC(getString(keyString));
+        if (time == null) {
+            throw new IllegalArgumentException("ICEYE: no " + keyString + " in the metadata");
+        }
+        return time;
+    }
+
+    /** ["VV"] or "VV": a plain string was a bare ClassCastException. */
+    static String polarization(final Object value) {
+        final Object pol = value instanceof JSONArray && !((JSONArray) value).isEmpty() ? ((JSONArray) value).get(0)
+                : value;
+        if (!(pol instanceof String) || ((String) pol).isBlank()) {
+            throw new IllegalArgumentException("ICEYE: no polarization in the metadata");
+        }
+        return (String) pol;
     }
 
     private void addMetaUTC(MetadataElement meta, String tag, String keyString) {
@@ -594,82 +615,73 @@ public abstract class IceyeAMLCPXProductReader extends SARReader {
         return sum;
     }
 
+    /**
+     * The Doppler centroid estimates: required for a complex product (Demodulate, InSAR), optional for a detected one,
+     * which terrain correction does not need them for. Spotlight products get the centroid model Demodulate reads.
+     */
     private void addDopplerCentroidCoefficients(Product product) {
-        try {
-            JSONArray centroid_estimates = (JSONArray) getFromJSON(IceyeConstants.centroid_estimates);
-            int size = centroid_estimates.size();
-
-            DopplerCentroidCoefficientList[] dopList = new DopplerCentroidCoefficientList[size];
-            for (int i = 0; i < size; i++) {
-                DopplerCentroidCoefficientList dop = new DopplerCentroidCoefficientList();
-                dopList[i] = dop;
-                JSONObject estimate = (JSONObject) centroid_estimates.get(i);
-                dop.time = parseUTC((String) estimate.get(IceyeConstants.time));
-                dop.coefficients = getDoublesFromJSON(estimate, IceyeConstants.coeffs);
+        final MetadataElement absRoot = AbstractMetadata.getAbstractedMetadata(product);
+        final boolean complex = IceyeConstants.COMPLEX.equals(absRoot.getAttributeString(AbstractMetadata.SAMPLE_TYPE));
+        final JSONArray centroidEstimates = (JSONArray) getFromJSON(IceyeConstants.centroid_estimates);
+        if (centroidEstimates == null || centroidEstimates.isEmpty()) {
+            if (complex) {
+                throw new IllegalArgumentException("ICEYE: no Doppler centroid estimates in the metadata");
             }
-
-            MetadataElement absRoot = AbstractMetadata.getAbstractedMetadata(product);
-
-            AbstractMetadata.setDopplerCentroidCoefficients(absRoot, dopList);
-
-            if (absRoot.getAttributeString(AbstractMetadata.ACQUISITION_MODE)
-                    .equalsIgnoreCase(IceyeConstants.spotlight)) {
-                final MetadataElement dopplerSpotlightElem = new MetadataElement("dopplerSpotlight");
-                absRoot.addElement(dopplerSpotlightElem);
-                addDopplerRateAndCentroidSpotlight(dopplerSpotlightElem, dopList);
-                addAzimuthTimeZpSpotlight(absRoot, dopplerSpotlightElem);
+            SystemUtils.LOG.warning("ICEYE: no Doppler centroid estimates in the metadata");
+            return;
+        }
+        final DopplerCentroidCoefficientList[] dopList = new DopplerCentroidCoefficientList[centroidEstimates.size()];
+        for (int i = 0; i < dopList.length; i++) {
+            final DopplerCentroidCoefficientList dop = new DopplerCentroidCoefficientList();
+            dopList[i] = dop;
+            final JSONObject estimate = (JSONObject) centroidEstimates.get(i);
+            dop.time = parseUTC((String) estimate.get(IceyeConstants.time));
+            if (dop.time == null) {
+                throw new IllegalArgumentException("ICEYE: Doppler centroid estimate " + i + " has no time");
             }
-        } catch (Exception e) {
-            // geometry needs it: logged and dropped, the product opened and failed later in TC (review 2)
-            throw new IllegalArgumentException("ICEYE: Doppler centroid coefficients: " + e.getMessage(), e);
+            dop.timeMJD = dop.time.getMJD();
+            dop.coefficients = getDoublesFromJSON(estimate, IceyeConstants.coeffs);
+        }
+        AbstractMetadata.setDopplerCentroidCoefficients(absRoot, dopList);
+
+        if (complex && IceyeConstants.spotlight.equalsIgnoreCase(
+                absRoot.getAttributeString(AbstractMetadata.ACQUISITION_MODE))) {
+            addSpotlightCentroidModel(absRoot, dopList);
         }
     }
 
-    private void addDopplerRateAndCentroidSpotlight(MetadataElement elem, DopplerCentroidCoefficientList[] dopList) {
-        try {
-            double[] dopplerRateCoeffs = getDoublesFromJSON(IceyeConstants.doppler_rate_coffs);
-            String dopplerRateSpotlightStr = Arrays.toString(dopplerRateCoeffs).replace("]", "").replace("[", "");
-
-            AbstractMetadata.addAbstractedAttribute(elem, "dopplerRateSpotlight",
-                    ProductData.TYPE_ASCII, "", "Doppler Rate Spotlight");
-            AbstractMetadata.setAttribute(elem, "dopplerRateSpotlight", dopplerRateSpotlightStr);
-        } catch (Exception e) {
-            // geometry needs it: logged and dropped, the product opened and failed later in TC (review 2)
-            throw new IllegalArgumentException("ICEYE: Doppler rate (spotlight): " + e.getMessage(), e);
+    /**
+     * As Demodulate reads it: the centroid at mid-aperture and its rate, one value per range sample, and the first
+     * line's time from mid-aperture (negative). It wrote the Doppler rate polynomial's coefficients as the rate and one
+     * centroid per estimate: Demodulate indexed one by the other's length, and the offset had its sign flipped.
+     * The rate is the slope of the centroid estimates, as in the sar-io and Open Data readers: doppler_rate_coeffs is
+     * a target's rate, whose sign differs between processor versions. With one (placeholder) estimate, that and half
+     * the line rate stand in, as in the sar-io reader.
+     */
+    private void addSpotlightCentroidModel(final MetadataElement absRoot, final DopplerCentroidCoefficientList[] dops) {
+        final UTC first = absRoot.getAttributeUTC(AbstractMetadata.first_line_time, null);
+        final UTC last = absRoot.getAttributeUTC(AbstractMetadata.last_line_time, null);
+        if (first == null || last == null) {
+            throw new IllegalArgumentException("ICEYE spotlight: no first or last line time");
         }
-        try {
-            String dopStr = "";
-            for (DopplerCentroidCoefficientList dop : dopList)
-                dopStr += dop.coefficients[0] + ",";
-
-            dopStr = dopStr.substring(0, dopStr.length() - 1);
-
-            AbstractMetadata.addAbstractedAttribute(elem, "dopplerCentroidSpotlight",
-                    ProductData.TYPE_ASCII, "", "Doppler Centroid Spotlight");
-            AbstractMetadata.setAttribute(elem, "dopplerCentroidSpotlight", dopStr);
-        } catch (Exception e) {
-            // geometry needs it: logged and dropped, the product opened and failed later in TC (review 2)
-            throw new IllegalArgumentException("ICEYE: Doppler centroid (spotlight): " + e.getMessage(), e);
+        final double midAperture = 0.5 * (first.getMJD() + last.getMJD());
+        final double[] seconds = new double[dops.length];
+        final double[] centroids = new double[dops.length];
+        for (int i = 0; i < dops.length; i++) {
+            seconds[i] = (dops[i].timeMJD - midAperture) * Constants.secondsInDay;
+            centroids[i] = dops[i].coefficients[0];
         }
-    }
-
-    private void addAzimuthTimeZpSpotlight(MetadataElement absRoot, MetadataElement elem) {
-        try {
-            // Compute azimuth time
-            final double flt = absRoot.getAttributeUTC(AbstractMetadata.first_line_time).getMJD() * 24.0 * 3600.0;
-            final double llt = absRoot.getAttributeUTC(AbstractMetadata.last_line_time).getMJD() * 24.0 * 3600.0;
-            final double AzimuthTimeZdOffset = 0.5 * (llt - flt);
-
-            // Save in metadata
-            final MetadataElement azimuthTimeZd = new MetadataElement("azimuthTimeZdSpotlight");
-            elem.addElement(azimuthTimeZd);
-            AbstractMetadata.addAbstractedAttribute(azimuthTimeZd, "AzimuthTimeZdOffset",
-                    ProductData.TYPE_FLOAT64, "s", "Azimuth Time Zero Doppler Offset");
-            AbstractMetadata.setAttribute(azimuthTimeZd, "AzimuthTimeZdOffset", AzimuthTimeZdOffset);
-        } catch (Exception e) {
-            // geometry needs it: logged and dropped, the product opened and failed later in TC (review 2)
-            throw new IllegalArgumentException("ICEYE: zero-Doppler azimuth time (spotlight): " + e.getMessage(), e);
+        double[] model = IceyeOpenDataMetadata.fitCentroid(seconds, centroids);
+        if (model == null) {
+            final double[] rate = getDoublesFromJSON(IceyeConstants.doppler_rate_coffs);
+            final double lineTimeInterval = absRoot.getAttributeDouble(AbstractMetadata.line_time_interval, 0);
+            if (rate.length == 0 || !(lineTimeInterval > 0)) {
+                throw new IllegalArgumentException("ICEYE spotlight: no Doppler centroid model");
+            }
+            model = new double[]{0.5 / lineTimeInterval, rate[0]};
         }
+        IceyeOpenDataMetadata.writeSpotlightCentroidModel(absRoot, model[0], model[1], imageWidth,
+                (first.getMJD() - midAperture) * Constants.secondsInDay);
     }
 
     @Override

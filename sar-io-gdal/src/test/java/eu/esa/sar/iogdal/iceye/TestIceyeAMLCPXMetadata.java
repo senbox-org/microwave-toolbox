@@ -48,4 +48,24 @@ public class TestIceyeAMLCPXMetadata {
         assertEquals("1 / PRF without the times", 2e-4,
                 IceyeAMLCPXProductReader.lineTimeInterval(null, last, 10, 5000.0), 1e-12);
     }
+
+    @Test
+    public void polarizationIsAnArrayOrAString() throws Exception {
+        assertEquals("VV", IceyeAMLCPXProductReader.polarization(new JSONParser().parse("[\"VV\"]")));
+        assertEquals("a plain string was a ClassCastException", "HH", IceyeAMLCPXProductReader.polarization("HH"));
+        try {
+            IceyeAMLCPXProductReader.polarization(null);
+            org.junit.Assert.fail("no polarization was accepted");
+        } catch (IllegalArgumentException expected) {
+            // raised
+        }
+    }
+
+    @Test
+    public void centroidFitNeedsTwoEstimates() {
+        final double[] model = IceyeOpenDataMetadata.fitCentroid(new double[]{-1, 0, 1}, new double[]{10, 20, 30});
+        assertEquals(20.0, model[0], 1e-9);
+        assertEquals(10.0, model[1], 1e-9);
+        assertNull(IceyeOpenDataMetadata.fitCentroid(new double[]{0}, new double[]{5}));
+    }
 }

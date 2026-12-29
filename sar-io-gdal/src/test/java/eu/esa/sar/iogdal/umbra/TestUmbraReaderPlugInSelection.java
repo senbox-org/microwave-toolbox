@@ -169,4 +169,14 @@ public class TestUmbraReaderPlugInSelection {
         assertEquals("2023-08-04-23-21-35_UMBRA-05", UmbraReaderPlugIn.collectPrefix("2023-08-04-23-21-35_UMBRA-05.json"));
         assertNull(UmbraReaderPlugIn.collectPrefix("readme.txt"));
     }
+
+    /** The METADATA.json of a SICD-only delivery was INTENDED here, and the open failed for want of a GeoTIFF. */
+    @Test
+    public void sicdOnlyDeliveryIsOnlySuitable() throws IOException {
+        final File dir = delivery(C + "_METADATA.json", C + "_SICD.nitf");
+        assertEquals(DecodeQualification.SUITABLE, plugin.getDecodeQualification(new File(dir, C + "_METADATA.json")));
+        assertEquals(DecodeQualification.SUITABLE, plugin.getDecodeQualification(dir));
+        final File gec = delivery(C + "_METADATA.json", C + "_GEC.tif");
+        assertEquals(DecodeQualification.INTENDED, plugin.getDecodeQualification(new File(gec, C + "_METADATA.json")));
+    }
 }

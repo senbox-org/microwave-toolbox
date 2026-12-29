@@ -31,6 +31,7 @@ import java.nio.file.Paths;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 
 /**
  * Pins the raster orientation of the ICEYE AML/CPX reader.
@@ -216,5 +217,36 @@ public class TestIceyeAMLCPXOrientation extends ReaderTest {
         final double expected = 1.0e-4 * firstLineColumn - 77.0;
         final GeoPos geoPos = product.getSceneGeoCoding().getGeoPos(new PixelPos(0.5, 0.5), null);
         assertEquals(fixture, expected, geoPos.getLon(), 2.0e-4);
+    }
+
+    /**
+     * The spotlight centroid model as Demodulate reads it (DemodulateOp.getDopplerMetadataSpotlight): one centroid and
+     * rate per range sample, and the first line's time from mid-aperture. The rate polynomial's coefficients and one
+     * centroid per estimate were written: Demodulate indexed past the end of the rates. The fixture's estimates, at
+     * 0, 1 and 2 s of a 4 s aperture, rise 100 Hz a second from -1851.83 Hz.
+     */
+    @Test
+    public void testSpotlightCentroidModelIsPerRangeSample() throws Exception {
+        final Product product = testReader(fixture("ICEYE_SYNTHETIC_LOOKLEFT_CPX.tif").toPath());
+        final org.esa.snap.core.datamodel.MetadataElement abs =
+                org.esa.snap.engine_utilities.datamodel.AbstractMetadata.getAbstractedMetadata(product);
+        final org.esa.snap.core.datamodel.MetadataElement doppler = abs.getElement("dopplerSpotlight");
+        assertNotNull(doppler);
+        final String[] centroids = doppler.getAttributeString("dopplerCentroidSpotlight").split(",");
+        final String[] rates = doppler.getAttributeString("dopplerRateSpotlight").split(",");
+        assertEquals(RANGE_SAMPLES, centroids.length);
+        assertEquals(RANGE_SAMPLES, rates.length);
+        assertEquals(-1651.83, Double.parseDouble(centroids[0]), 1e-4);   // times in MJD: ~1e-6 s
+        assertEquals(100.0, Double.parseDouble(rates[RANGE_SAMPLES - 1]), 1e-6);
+        assertEquals("first line from mid-aperture", -2.0,
+                doppler.getElement("azimuthTimeZdSpotlight").getAttributeDouble("AzimuthTimeZdOffset"), 1e-6);
+    }
+
+    /** A detected product gets no spotlight model: Demodulate is for complex data. */
+    @Test
+    public void testAmlHasNoSpotlightModel() throws Exception {
+        final Product product = testReader(fixture("ICEYE_SYNTHETIC_LOOKLEFT_AML.tif").toPath());
+        assertNull(org.esa.snap.engine_utilities.datamodel.AbstractMetadata.getAbstractedMetadata(product)
+                .getElement("dopplerSpotlight"));
     }
 }

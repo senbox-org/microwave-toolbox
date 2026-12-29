@@ -129,4 +129,27 @@ public class TestQPSSARProductReader {
         assertEquals(DecodeQualification.UNABLE, new QPSSARProductReaderPlugIn()
                 .getDecodeQualification(tmp.newFile("QPSSAR2")));
     }
+
+    /** Name tokens, not substrings: every SLC was a spotlight ("SL") and every GRD level 1.2 ("GR"). */
+    @Test
+    public void productInfoFromNameTokens() {
+        final QPSSARProductReader.ProductInfo slc = QPSSARProductReader.parseProductInfo("QPS-SAR-6_SM_SLC_20240101.tif");
+        assertEquals("SLC", slc.productType);
+        assertEquals("Stripmap", slc.mode);
+        assertEquals("1.1", slc.level);
+        final QPSSARProductReader.ProductInfo spot = QPSSARProductReader.parseProductInfo("QPS-SAR-2_SL_GRD_20240101.tif");
+        assertEquals("Spotlight", spot.mode);
+        assertEquals("GRD", spot.productType);
+        assertEquals("1.2", spot.level);
+    }
+
+    @Test
+    public void lookSideFromTheSidecar() {
+        final org.jdom2.Element root = new org.jdom2.Element("product");
+        final org.jdom2.Element acquisition = new org.jdom2.Element("acquisition");
+        acquisition.addContent(new org.jdom2.Element("LookDirection").setText("LEFT"));
+        root.addContent(acquisition);
+        assertEquals("left", QPSSARProductReader.findLookSide(root));
+        assertEquals(null, QPSSARProductReader.findLookSide(new org.jdom2.Element("product")));
+    }
 }

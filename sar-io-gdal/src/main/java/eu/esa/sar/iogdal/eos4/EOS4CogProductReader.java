@@ -77,7 +77,14 @@ public class EOS4CogProductReader extends SARReader {
             } else if (inputFile.getName().equals(EOS4CogProductReaderPlugIn.BAND_HEADER_NAME)) {
                 metadataFile = inputFile;
             } else {
-                metadataFile = new File(inputFile.getParentFile(), EOS4CogProductReaderPlugIn.BAND_HEADER_NAME);
+                // an imagery file in scene_<pol>/, as the plug-in claims it: BAND_META.txt is in the product folder
+                // above (it was looked for beside the image, and the open failed)
+                File folder = inputFile.getParentFile();
+                if (folder != null && folder.getName().startsWith("scene_")
+                        && !new File(folder, EOS4CogProductReaderPlugIn.BAND_HEADER_NAME).isFile()) {
+                    folder = folder.getParentFile();
+                }
+                metadataFile = new File(folder, EOS4CogProductReaderPlugIn.BAND_HEADER_NAME);
             }
 
             if (!metadataFile.exists()) {

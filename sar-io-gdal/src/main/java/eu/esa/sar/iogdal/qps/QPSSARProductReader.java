@@ -147,7 +147,7 @@ public class QPSSARProductReader extends SARReader {
     /**
      * Parse product information from the filename.
      */
-    private ProductInfo parseProductInfo(String fileName) {
+    static ProductInfo parseProductInfo(String fileName) {
         ProductInfo info = new ProductInfo();
         String upper = fileName.toUpperCase();
 
@@ -169,34 +169,32 @@ public class QPSSARProductReader extends SARReader {
             info.satellite = "QPS-SAR";
         }
 
-        // Determine product type
-        if (upper.contains("SLC")) {
+        // matched on the name's tokens: substrings took every SLC for a spotlight ("SL") and every GRD for level 1.2
+        // ("GR"), whatever the name said
+        final java.util.Set<String> tokens = new java.util.HashSet<>(java.util.Arrays.asList(
+                upper.substring(0, Math.max(0, upper.lastIndexOf('.') < 0 ? upper.length() : upper.lastIndexOf('.')))
+                        .split("[_\\-\\s]+")));
+
+        if (tokens.contains("SLC")) {
             info.productType = "SLC";
             info.isComplex = true;
-        } else if (upper.contains("SLA")) {
+        } else if (tokens.contains("SLA")) {
             info.productType = "SLA";
-        } else if (upper.contains("MLA")) {
+        } else if (tokens.contains("MLA")) {
             info.productType = "MLA";
-        } else if (upper.contains("GRD")) {
-            info.productType = "GRD";
         } else {
-            // Default to detected
             info.productType = "GRD";
         }
 
-        // Determine processing level
-        if (upper.contains("L1.3") || upper.contains("L13") || upper.contains("ORTHO")) {
+        if (tokens.contains("L1.3") || tokens.contains("L13") || tokens.contains("ORTHO")) {
             info.level = "1.3";
-        } else if (upper.contains("L1.2") || upper.contains("L12") || upper.contains("GR")) {
+        } else if (tokens.contains("L1.2") || tokens.contains("L12") || tokens.contains("GRD")) {
             info.level = "1.2";
         } else {
             info.level = "1.1";
         }
 
-        // Determine imaging mode
-        if (upper.contains("SM") || upper.contains("STRIP")) {
-            info.mode = "Stripmap";
-        } else if (upper.contains("SL") || upper.contains("SPOT")) {
+        if (tokens.contains("SL") || tokens.contains("SPOT") || tokens.contains("SPOTLIGHT")) {
             info.mode = "Spotlight";
         } else {
             info.mode = "Stripmap";
@@ -235,7 +233,7 @@ public class QPSSARProductReader extends SARReader {
 
         // Polarization — QPS-SAR is VV only
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.mds1_tx_rx_polar, "VV");
-        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.antenna_pointing, "right");
+        // the look side is not in the file name and was set to "right" whatever it was: only a sidecar can say
 
         // SRGR flag
         if (info.level.equals("1.1") && !info.isComplex) {
@@ -268,12 +266,40 @@ public class QPSSARProductReader extends SARReader {
                 final org.jdom2.Element rootElement = xmlDoc.getRootElement();
                 org.esa.snap.engine_utilities.datamodel.metadata.AbstractMetadataIO.AddXMLMetadata(rootElement, origProdRoot);
                 SystemUtils.LOG.info("QPS-SAR: Loaded XML metadata from " + xmlFile.getName());
+                final String lookSide = findLookSide(rootElement);
+                if (lookSide != null) {
+                    AbstractMetadata.setAttribute(absRoot, AbstractMetadata.antenna_pointing, lookSide);
+                }
             } catch (Exception e) {
                 SystemUtils.LOG.fine("Unable to read XML sidecar: " + e.getMessage());
             }
         }
 
         // JSON sidecar metadata could be added here when format is confirmed
+        if (AbstractMetadata.NO_METADATA_STRING.equals(absRoot.getAttributeString(AbstractMetadata.antenna_pointing,
+                AbstractMetadata.NO_METADATA_STRING))) {
+            SystemUtils.LOG.warning("QPS-SAR: no look side in the metadata of " + tiffFile.getName());
+        }
+    }
+
+    /** "left" / "right" from an element whose name says look side or direction, anywhere in the sidecar. */
+    static String findLookSide(final org.jdom2.Element element) {
+        final String name = element.getName().toLowerCase().replace("_", "");
+        if (name.contains("lookside") || name.contains("lookdirection") || name.contains("antennapointing")) {
+            final String value = element.getTextTrim().toLowerCase();
+            if (value.startsWith("l")) {
+                return "left";
+            } else if (value.startsWith("r")) {
+                return "right";
+            }
+        }
+        for (org.jdom2.Element child : element.getChildren()) {
+            final String side = findLookSide(child);
+            if (side != null) {
+                return side;
+            }
+        }
+        return null;
     }
 
     private void addBands(Product product, GDALTileImages gdalImages, ProductInfo info, GeoCoding mapGeoCoding)

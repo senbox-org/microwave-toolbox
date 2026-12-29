@@ -12,8 +12,10 @@
  */
 package eu.esa.sar.iogdal.biomass;
 
+import eu.esa.sar.iogdal.support.GDALTileImages;
+import org.esa.snap.core.datamodel.GeoCoding;
+
 import eu.esa.sar.commons.io.XMLProductDirectory;
-import org.esa.snap.core.dataio.ProductReader;
 import org.esa.snap.core.datamodel.Band;
 import org.esa.snap.core.datamodel.CrsGeoCoding;
 import org.esa.snap.core.datamodel.MetadataAttribute;
@@ -23,7 +25,6 @@ import org.esa.snap.core.datamodel.ProductData;
 import org.esa.snap.core.dataop.downloadable.XMLSupport;
 import org.esa.snap.core.util.ProductUtils;
 import org.esa.snap.core.util.SystemUtils;
-import org.esa.snap.dataio.gdal.reader.plugins.GTiffDriverProductReaderPlugIn;
 import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import org.esa.snap.engine_utilities.datamodel.Unit;
 import org.esa.snap.engine_utilities.datamodel.metadata.AbstractMetadataIO;
@@ -38,7 +39,6 @@ import ucar.nc2.Variable;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
-import java.text.DateFormat;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -88,8 +88,6 @@ public class BiomassL2ProductDirectory extends XMLProductDirectory {
     /** Pol-channel names for the 3-band Ground Notch COG, in band order. */
     private static final String[] GN_POL_ORDER = {"HH", "VH", "VV"};
 
-    private static final GTiffDriverProductReaderPlugIn READER_PLUGIN = new GTiffDriverProductReaderPlugIn();
-
     /** Loaded band-source products keyed by suffix ("fh", "agb", ...). */
     private final Map<String, ReaderData> bandProductMap = new TreeMap<>();
 
@@ -107,9 +105,13 @@ public class BiomassL2ProductDirectory extends XMLProductDirectory {
         return dataType == org.esa.snap.core.datamodel.ProductData.TYPE_UINT8 ? NO_DATA_BYTE : NO_DATA_FLOAT;
     }
 
-    public static class ReaderData {
-        ProductReader reader;
-        Product bandProduct;
+    /**
+     * A measurement COG, read tile by tile (the GDAL product reader could build overviews next to the user's data, or
+     * call itself until the stack overflowed when it could not), with its map geocoding.
+     */
+    static final class ReaderData {
+        GDALTileImages images;
+        GeoCoding geoCoding;
         String suffix;
     }
 
@@ -119,10 +121,22 @@ public class BiomassL2ProductDirectory extends XMLProductDirectory {
 
     @Override
     public void close() throws IOException {
-        super.close();
+        IOException error = null;
         for (final ReaderData data : bandProductMap.values()) {
-            if (data.bandProduct != null) data.bandProduct.dispose();
-            if (data.reader != null) data.reader.close();
+            try {
+                data.images.close();
+            } catch (IOException e) {
+                if (error == null) error = e; else error.addSuppressed(e);
+            }
+        }
+        bandProductMap.clear();
+        try {
+            super.close();
+        } catch (IOException e) {
+            if (error == null) error = e; else error.addSuppressed(e);
+        }
+        if (error != null) {
+            throw error;
         }
     }
 
@@ -178,34 +192,32 @@ public class BiomassL2ProductDirectory extends XMLProductDirectory {
             SystemUtils.LOG.fine("BIOMASS L2: unrecognised measurement file '" + fileName + "' — skipping.");
             return;
         }
+        final ReaderData data = new ReaderData();
+        data.suffix = suffix;
+        if (isCompressed()) {
+            final String zipPath = getBaseDir().getAbsolutePath().replace("\\", "/");
+            String entryPath = imgPath.startsWith(zipPath) ? imgPath.substring(zipPath.length()) : imgPath;
+            if (entryPath.startsWith("/")) entryPath = entryPath.substring(1);
+            try {
+                data.images = new GDALTileImages("/vsizip/" + zipPath + "/" + entryPath, new File(imgPath));
+            } catch (IOException | RuntimeException e) {   // was dropped without a word
+                SystemUtils.LOG.warning("BIOMASS L2: cannot read " + entryPath + " in the zip in place ("
+                        + e.getMessage() + "), extracting it");
+                data.images = new GDALTileImages(productDir.getFile(imgPath));
+            }
+        } else {
+            data.images = new GDALTileImages(productDir.getFile(imgPath));
+        }
         try {
-            final ReaderData data = new ReaderData();
-            data.reader = READER_PLUGIN.createReaderInstance();
-            data.suffix = suffix;
-
-            if (isCompressed()) {
-                final String zipPath = getBaseDir().getAbsolutePath().replace("\\", "/");
-                String entryPath = imgPath.startsWith(zipPath) ? imgPath.substring(zipPath.length()) : imgPath;
-                if (entryPath.startsWith("/")) entryPath = entryPath.substring(1);
-                final String vsizipPath = "/vsizip/" + zipPath + "/" + entryPath;
-                try {
-                    data.bandProduct = data.reader.readProductNodes(vsizipPath, null);
-                } catch (Exception ignore) {
-                    // Fallback: extract to temp file
-                    data.bandProduct = data.reader.readProductNodes(productDir.getFile(imgPath), null);
-                }
-            } else {
-                data.bandProduct = data.reader.readProductNodes(productDir.getFile(imgPath), null);
-            }
-
-            if (data.bandProduct != null) {
-                bandProductMap.put(suffix, data);
-            } else {
-                SystemUtils.LOG.warning("BIOMASS L2: failed to load measurement '" + imgPath +
-                        "' — band will be missing from the product.");
-            }
-        } catch (Exception e) {
-            throw new IOException(imgPath + " failed to open: " + e.getMessage(), e);
+            data.geoCoding = data.images.getMapGeoCoding();
+        } catch (IOException | RuntimeException e) {
+            data.images.close();
+            throw e;
+        }
+        final ReaderData replaced = bandProductMap.put(suffix, data);
+        if (replaced != null) {
+            SystemUtils.LOG.warning("BIOMASS L2: more than one '" + suffix + "' measurement, using " + fileName);
+            replaced.images.close();
         }
     }
 
@@ -214,51 +226,39 @@ public class BiomassL2ProductDirectory extends XMLProductDirectory {
         for (final Map.Entry<String, ReaderData> entry : bandProductMap.entrySet()) {
             final String suffix = entry.getKey();
             final ReaderData data = entry.getValue();
-            if (data.bandProduct == null || data.bandProduct.getNumBands() == 0) continue;
+            if (data.images.getNumBands() == 0) continue;
 
             if ("gn".equals(suffix)) {
                 // Ground Notch is a 3-band COG (HH, VH, VV); name each plane explicitly.
-                final int n = Math.min(GN_POL_ORDER.length, data.bandProduct.getNumBands());
+                final int n = Math.min(GN_POL_ORDER.length, data.images.getNumBands());
                 for (int i = 0; i < n; i++) {
-                    addBandFromCog(product, data.bandProduct.getBandAt(i),
-                            "Ground_Notch_" + GN_POL_ORDER[i], "");
+                    addBandFromCog(product, data, i, "Ground_Notch_" + GN_POL_ORDER[i], "");
                 }
                 continue;
             }
 
             final String[] meta = L2_BAND_MAP.get(suffix);
             if (meta == null) continue;
-            addBandFromCog(product, data.bandProduct.getBandAt(0), meta[0], meta[1]);
+            addBandFromCog(product, data, 0, meta[0], meta[1]);
         }
     }
 
-    private void addBandFromCog(final Product product, final Band srcBand,
+    private void addBandFromCog(final Product product, final ReaderData data, final int index,
                                 final String name, final String unit) {
-        final Band band = new Band(name,
-                srcBand.getDataType(),
-                srcBand.getRasterWidth(),
-                srcBand.getRasterHeight());
+        final GDALTileImages images = data.images;
+        final Band band = new Band(name, images.getDataType(index), images.getWidth(), images.getHeight());
         band.setUnit(unit);
-        band.setSourceImage(srcBand.getSourceImage());
+        // the COG's own CrsGeoCoding, per band: FD's cfm/fd/probability planes can differ in resolution and extent
+        band.setSourceImage(images.getImage(index, data.geoCoding));
 
-        // L2 no-data: uint8 mask bands use 255; every other band -9999.0 (spec 5.1).
-        // Inherit from the source band if it has one declared; otherwise infer from data type.
-        if (srcBand.isNoDataValueUsed()) {
-            band.setNoDataValueUsed(true);
-            band.setNoDataValue(srcBand.getNoDataValue());
-        } else {
-            band.setNoDataValueUsed(true);
-            band.setNoDataValue(defaultNoDataValue(srcBand.getDataType()));
-        }
+        // L2 no-data: the COG's own when it declares one; else 255 for uint8 masks and -9999.0 otherwise (spec 5.1)
+        band.setNoDataValueUsed(true);
+        band.setNoDataValue(images.hasNoDataValue(index) ? images.getNoDataValue(index)
+                : defaultNoDataValue(images.getDataType(index)));
 
         product.addBand(band);
-
-        // The COG carries its own CrsGeoCoding (EPSG:4326 + geotransform). setSourceImage does
-        // NOT transfer it, so copy it explicitly onto the new band. Doing it per band (not just
-        // once at scene level) keeps geocoding correct for FD, whose cfm/fd/probability planes
-        // can have different resolutions/extents.
-        if (srcBand.getGeoCoding() != null) {
-            ProductUtils.copyGeoCoding(srcBand, band);
+        if (data.geoCoding != null) {
+            band.setGeoCoding(data.geoCoding);
         }
     }
 
@@ -337,7 +337,7 @@ public class BiomassL2ProductDirectory extends XMLProductDirectory {
         // TODO Phase 2/3: expose annotation/*_lut.nc layers (e.g. /FNF Forest-Non-Forest mask) as bands.
     }
 
-    private static final DateFormat L2_DATE_FORMAT = ProductData.UTC.createDateFormat("yyyy-MM-dd_HH:mm:ss");
+    private static final String L2_DATE_PATTERN = "yyyy-MM-dd_HH:mm:ss";   // a shared DateFormat is not thread-safe
 
     /**
      * Read the per-product {@code annotation/*_annot.xml} ({@code mainAnnotation}), attach it under
@@ -519,7 +519,8 @@ public class BiomassL2ProductDirectory extends XMLProductDirectory {
             return AbstractMetadata.NO_METADATA_UTC;
         }
         try {
-            final ProductData.UTC utc = AbstractMetadata.parseUTC(s.replace("UTC=", "").replace("T", "_"), L2_DATE_FORMAT);
+            final ProductData.UTC utc = AbstractMetadata.parseUTC(s.replace("UTC=", "").replace("T", "_"),
+                    ProductData.UTC.createDateFormat(L2_DATE_PATTERN));
             return utc == null ? AbstractMetadata.NO_METADATA_UTC : utc;
         } catch (Exception e) {
             return AbstractMetadata.NO_METADATA_UTC;
@@ -534,11 +535,9 @@ public class BiomassL2ProductDirectory extends XMLProductDirectory {
         // Prefer copying the scene geocoding straight from a source COG whose raster matches
         // the product scene (the band used to size the product is guaranteed to match).
         for (final ReaderData data : bandProductMap.values()) {
-            final Product bp = data.bandProduct;
-            if (bp != null && bp.getSceneGeoCoding() != null
-                    && bp.getSceneRasterWidth() == product.getSceneRasterWidth()
-                    && bp.getSceneRasterHeight() == product.getSceneRasterHeight()) {
-                ProductUtils.copyGeoCoding(bp, product);
+            if (data.geoCoding != null && data.images.getWidth() == product.getSceneRasterWidth()
+                    && data.images.getHeight() == product.getSceneRasterHeight()) {
+                product.setSceneGeoCoding(data.geoCoding);
                 break;
             }
         }
@@ -578,11 +577,9 @@ public class BiomassL2ProductDirectory extends XMLProductDirectory {
         // to the raster, so the COG (not the annotation) is the authoritative size source.
         int sceneWidth = 0, sceneHeight = 0;
         for (final ReaderData data : bandProductMap.values()) {
-            if (data.bandProduct != null) {
-                sceneWidth = data.bandProduct.getSceneRasterWidth();
-                sceneHeight = data.bandProduct.getSceneRasterHeight();
-                break;
-            }
+            sceneWidth = data.images.getWidth();
+            sceneHeight = data.images.getHeight();
+            break;
         }
         if (sceneWidth == 0 || sceneHeight == 0) {
             throw new IOException("BIOMASS L2: no measurement bands found in product '" + getProductName() + "'.");
@@ -663,7 +660,9 @@ public class BiomassL2ProductDirectory extends XMLProductDirectory {
                     ? descAttr.getStringValue()
                     : "Forest/Non-Forest mask (external C3S land-cover aggregate)");
             fnf.setUnit("flag");
-            fnf.setNoDataValue(255);
+            final ucar.nc2.Attribute fill = fnfVar.findAttribute("_FillValue");   // 255 was assumed
+            fnf.setNoDataValue(fill != null && fill.getNumericValue() != null
+                    ? fill.getNumericValue().intValue() & 0xFF : 255);
             fnf.setNoDataValueUsed(true);
             fnf.setRasterData(ProductData.createUnsignedInstance(dest));
 

@@ -223,6 +223,11 @@ public class TestCosmoSkymedGDALReader extends ReaderTest {
         final double first = abs.getAttributeUTC(org.esa.snap.engine_utilities.datamodel.AbstractMetadata.first_line_time).getMJD() * 86400.0;
         final double last = abs.getAttributeUTC(org.esa.snap.engine_utilities.datamodel.AbstractMetadata.last_line_time).getMJD() * 86400.0;
         final double lti = abs.getAttributeDouble(org.esa.snap.engine_utilities.datamodel.AbstractMetadata.line_time_interval);
+        if (InputProductValidator.isMapProjected(prod)) {
+            // a GEC keeps IMG's Line Time Interval, the radar's; its rows are map rows, not lines
+            org.junit.Assert.assertTrue("line_time_interval " + lti, lti > 0 && lti < 1);
+            return;
+        }
         org.junit.Assert.assertEquals((last - first) / (prod.getSceneRasterHeight() - 1), lti, Math.abs(lti) * 1e-6);
     }
 }

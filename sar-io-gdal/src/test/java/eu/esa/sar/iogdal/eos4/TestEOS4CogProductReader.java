@@ -103,6 +103,22 @@ public class TestEOS4CogProductReader {
         }
     }
 
+    /** The plug-in claims an imagery file in scene_<pol>/: its BAND_META.txt was looked for beside it. */
+    @Test
+    public void anImageryFileOpensTheProduct() throws Exception {
+        final File header = product("GROUND_RANGE", 1, 20, 10, 20, 10);
+        final File imagery = new File(header.getParentFile(), "scene_HH/imagery_HH.tif");
+        assertEquals(org.esa.snap.core.dataio.DecodeQualification.INTENDED,
+                new EOS4CogProductReaderPlugIn().getDecodeQualification(imagery));
+        final Product product = read(imagery);
+        try {
+            org.junit.Assert.assertNotNull(product.getBand("Amplitude_HH"));
+            org.junit.Assert.assertNotNull(product.getBand("Amplitude_HV"));
+        } finally {
+            product.dispose();
+        }
+    }
+
     @Test
     public void slcOfOneBandRaises() throws Exception {
         try {
@@ -126,7 +142,9 @@ public class TestEOS4CogProductReader {
     @Test
     public void onlyEos04SatIds() {
         assertTrue(EOS4CogProductReaderPlugIn.isEOS04SatId("EOS-04"));
-        assertTrue(EOS4CogProductReaderPlugIn.isEOS04SatId("RISAT-1A"));
+        assertTrue(EOS4CogProductReaderPlugIn.isEOS04SatId("EOS04"));
+        assertFalse("claimed by the RISAT-1 reader too", EOS4CogProductReaderPlugIn.isEOS04SatId("RISAT-1A"));
+        assertFalse("X-band", EOS4CogProductReaderPlugIn.isEOS04SatId("EOS-01"));
         assertFalse(EOS4CogProductReaderPlugIn.isEOS04SatId("RISAT-1"));
         assertFalse("another ISRO mission", EOS4CogProductReaderPlugIn.isEOS04SatId("OCEANSAT-3"));
         assertFalse(EOS4CogProductReaderPlugIn.isEOS04SatId(null));

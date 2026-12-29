@@ -252,10 +252,11 @@ public class CosmoSkymedGDALProductDirectory extends XMLProductDirectory {
             throw new IOException("Cannot find root metadata element in COSMO-SkyMed product");
         }
         final MetadataElement s01 = hdf5Attributes.getElement("S01");
-        final MetadataElement img = hdf5Attributes.getElement("IMG");
+        // the image's attributes (pixel spacings, zero-Doppler times): IMG in second-generation products; the first
+        // generation keeps them on the image of S01 (SBI or MBI), as the HDF5 reader reads them
+        final MetadataElement img = imageAttributes(hdf5Attributes, s01);
         if (img == null) {
-            // holds the pixel spacings and the rescaling factor: without it they were silently left unset
-            throw new IOException("COSMO-SkyMed: no IMG attributes in " + productInputFile.getName());
+            throw new IOException("COSMO-SkyMed: no IMG or S01 image attributes in " + productInputFile.getName());
         }
         final MetadataElement lrhm = hdf5Attributes.getElement("LRHM");
 
@@ -264,7 +265,11 @@ public class CosmoSkymedGDALProductDirectory extends XMLProductDirectory {
         if (img != null) convert(img);
         if (lrhm != null) convert(lrhm);
 
-        productName = productInputFile.getName().substring(0, productInputFile.getName().lastIndexOf('.'));
+        // X.attribs.xml was named X.attribs
+        final String fileName = productInputFile.getName();
+        productName = fileName.toLowerCase().endsWith(".attribs.xml")
+                ? fileName.substring(0, fileName.length() - ".attribs.xml".length())
+                : fileName.substring(0, fileName.lastIndexOf('.'));
         productType = rootElem.getAttributeString("Product Type");
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.PRODUCT, productName);
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.SPH_DESCRIPTOR, rootElem.getAttributeString("Product Type"));
@@ -326,8 +331,11 @@ public class CosmoSkymedGDALProductDirectory extends XMLProductDirectory {
         else
             AbstractMetadata.setAttribute(absRoot, AbstractMetadata.ant_elev_corr_flag, 1);
 
+        // on the image in second-generation products, at the root in first-generation ones (CosmoSkymedNetCDFReader
+        // addRescalingFactorOfImages): IMG alone refused every first-generation product
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.rescaling_factor,
-                getRequiredDouble(img, "Rescaling Factor"));
+                img.containsAttribute("Rescaling Factor") ? getDouble(img, "Rescaling Factor")
+                        : getRequiredDouble(rootElem, "Rescaling Factor"));
         // the calibration references, as the HDF5 reader sets them: never set, so calibration could not use them
         if (rootElem.containsAttribute("Reference Slant Range")) {
             AbstractMetadata.setAttribute(absRoot, AbstractMetadata.ref_slant_range,
@@ -428,6 +436,11 @@ public class CosmoSkymedGDALProductDirectory extends XMLProductDirectory {
         if (rootElem.getAttribute("Ground to Slant Polynomial") == null
                 || rootElem.getAttribute("Ground Projection Polynomial Reference Range") == null
                 || !(rangeSpacing > 0) || rangeSpacing == AbstractMetadata.NO_METADATA) {
+            // a ground range product then opened with srgr_flag set and no coefficients, failing later in TC
+            if (absRoot.getAttributeInt(AbstractMetadata.srgr_flag, 0) == 1) {
+                SystemUtils.LOG.warning("COSMO-SkyMed: no ground to slant range polynomial, reference range or range "
+                        + "spacing: the ground range product has no SRGR coefficients");
+            }
             return;
         }
         final double referenceRange = getDouble(rootElem, "Ground Projection Polynomial Reference Range");
@@ -512,6 +525,20 @@ public class CosmoSkymedGDALProductDirectory extends XMLProductDirectory {
     }
 
     /** Calibration/geometry-critical attribute: missing or malformed raises instead of becoming NO_METADATA. */
+    static MetadataElement imageAttributes(final MetadataElement hdf5Attributes, final MetadataElement s01) {
+        final MetadataElement img = hdf5Attributes.getElement("IMG");
+        if (img != null || s01 == null) {
+            return img;
+        }
+        for (String name : new String[]{"SBI", "MBI", "IMG"}) {
+            final MetadataElement image = s01.getElement(name);
+            if (image != null) {
+                return image;
+            }
+        }
+        return s01.containsAttribute("Line Time Interval") ? s01 : null;
+    }
+
     static double getRequiredDouble(MetadataElement elem, String tag) throws IOException {
         final double value = getDouble(elem, tag);
         if (value == AbstractMetadata.NO_METADATA) {
@@ -606,6 +633,9 @@ public class CosmoSkymedGDALProductDirectory extends XMLProductDirectory {
     private void addOrbitStateVectors(final MetadataElement absRoot, final MetadataElement globalElem) {
 
         final MetadataElement orbitVectorListElem = absRoot.getElement(AbstractMetadata.orbit_state_vectors);
+        if (!globalElem.containsAttribute("Reference UTC")) {   // parsed to NO_METADATA: every state vector misdated
+            throw new IllegalArgumentException("COSMO-SkyMed: no Reference UTC for the state vector times");
+        }
         final ProductData.UTC referenceUTC = getTime(globalElem, "Reference UTC");
 
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.STATE_VECTOR_TIME, referenceUTC);

@@ -77,6 +77,8 @@ import java.util.List;
 public class GDALTileImages implements Closeable {
 
     private static final int DEFAULT_TILE_SIZE = 512;
+    /** Wider strip-organised files keep square tiles: a tile of whole rows would be too large. */
+    private static final int MAX_STRIP_TILE_WIDTH = 65536;
     /** What GDAL returns for a file without a geotransform. */
     private static final double[] NO_GEO_TRANSFORM = {0, 1, 0, 0, 0, 1};
 
@@ -98,7 +100,7 @@ public class GDALTileImages implements Closeable {
     /** Parallel reads of one file; one lock serialized every tile of every band. */
     static final int MAX_DATASETS = Math.max(1, Math.min(4, Runtime.getRuntime().availableProcessors()));
 
-    private record BandInfo(int dataType, int gdalType, double noDataValue, int numLevels, Dimension tileSize) {
+    private record BandInfo(int dataType, int gdalType, Double noDataValue, int numLevels, Dimension tileSize) {
     }
 
     public GDALTileImages(final File file) throws IOException {
@@ -221,9 +223,7 @@ public class GDALTileImages implements Closeable {
 
         final int blockWidth = band.getBlockXSize();
         final int blockHeight = band.getBlockYSize();
-        final boolean tiled = blockWidth >= 128 && blockWidth <= 2048 && blockHeight >= 128 && blockHeight <= 2048;
-        return new BandInfo(dataType, gdalType, noDataValue[0] == null ? 0.0 : noDataValue[0], numLevels,
-                tiled ? new Dimension(blockWidth, blockHeight) : new Dimension(DEFAULT_TILE_SIZE, DEFAULT_TILE_SIZE));
+        return new BandInfo(dataType, gdalType, noDataValue[0], numLevels, tileSize(blockWidth, blockHeight, width));
     }
 
     public int getNumBands() {
@@ -357,8 +357,31 @@ public class GDALTileImages implements Closeable {
         return bands.get(bandIndex).dataType();
     }
 
+    /** @return the band's no-data value, or 0 when it has none (see {@link #hasNoDataValue}) */
     public double getNoDataValue(final int bandIndex) {
-        return bands.get(bandIndex).noDataValue();
+        final Double value = bands.get(bandIndex).noDataValue();
+        return value == null ? 0.0 : value;
+    }
+
+    public boolean hasNoDataValue(final int bandIndex) {
+        return bands.get(bandIndex).noDataValue() != null;
+    }
+
+    /**
+     * The file's blocks when tiled. A strip-organised file (blocks of whole rows, e.g. an ALOS-2 L1.5 GeoTIFF of one row
+     * a strip) gets tiles of whole rows: a 512 x 512 tile read 512 full rows, 50 times its own size on a 27000-pixel-wide
+     * image, and each tile column read them again.
+     */
+    static Dimension tileSize(final int blockWidth, final int blockHeight, final int imageWidth) {
+        if (blockWidth >= 128 && blockWidth <= 2048 && blockHeight >= 128 && blockHeight <= 2048) {
+            return new Dimension(blockWidth, blockHeight);
+        }
+        if (blockWidth >= imageWidth && imageWidth > DEFAULT_TILE_SIZE && imageWidth <= MAX_STRIP_TILE_WIDTH) {
+            final int rows = Math.max(16, Math.min(DEFAULT_TILE_SIZE,
+                    DEFAULT_TILE_SIZE * DEFAULT_TILE_SIZE / imageWidth));
+            return new Dimension(imageWidth, rows);
+        }
+        return new Dimension(DEFAULT_TILE_SIZE, DEFAULT_TILE_SIZE);
     }
 
     public MultiLevelImage getImage(final int bandIndex) {
@@ -379,6 +402,22 @@ public class GDALTileImages implements Closeable {
                 return new TileImage(bandIndex, info, ResolutionLevel.create(model, level));
             }
         });
+    }
+
+    /**
+     * A direct buffer per thread, reused from tile to tile: one allocated per tile was freed only by the garbage
+     * collector, and under GPF load direct memory ran out ("Direct buffer memory") or forced System.gc() calls.
+     */
+    private static final ThreadLocal<ByteBuffer> TILE_BUFFER = new ThreadLocal<>();
+
+    static ByteBuffer tileBuffer(final int bytes) {
+        ByteBuffer buffer = TILE_BUFFER.get();
+        if (buffer == null || buffer.capacity() < bytes) {
+            buffer = ByteBuffer.allocateDirect(bytes).order(ByteOrder.nativeOrder());
+            TILE_BUFFER.set(buffer);
+        }
+        buffer.clear().limit(bytes);
+        return buffer;
     }
 
     private void read(final int bandIndex, final Rectangle source, final int width, final int height,
@@ -449,8 +488,7 @@ public class GDALTileImages implements Closeable {
                     Math.min(rect.width * step, GDALTileImages.this.width - x), Math.min(rect.height * step, GDALTileImages.this.height - y));
 
             final int numPixels = rect.width * rect.height;
-            final ByteBuffer buffer = ByteBuffer.allocateDirect(numPixels * ProductData.getElemSize(dataType))
-                    .order(ByteOrder.nativeOrder());
+            final ByteBuffer buffer = tileBuffer(numPixels * ProductData.getElemSize(dataType));
             try {
                 read(bandIndex, source, rect.width, rect.height, gdalType, buffer);
             } catch (IOException e) {

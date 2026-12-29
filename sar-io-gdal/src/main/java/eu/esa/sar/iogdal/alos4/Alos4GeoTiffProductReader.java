@@ -180,6 +180,11 @@ public class Alos4GeoTiffProductReader extends SARReader {
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.PRODUCT, getProductName());
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.PRODUCT_TYPE, getProductType());
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.MISSION, "ALOS4");
+        // the map projection the image is on: never set, whichever way its CRS was parsed
+        if (product.getSceneGeoCoding() != null && product.getSceneGeoCoding().getMapCRS() != null) {
+            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.map_projection,
+                    product.getSceneGeoCoding().getMapCRS().getName().getCode());
+        }
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.ACQUISITION_MODE, getAcquisitionMode());
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.SPH_DESCRIPTOR, "STANDARD GEOCODED IMAGE");
         if (isTerrainCorrectedLevel(metadataSummary.get("Lbi_ProcessLevel"))) {
@@ -226,7 +231,9 @@ public class Alos4GeoTiffProductReader extends SARReader {
         }
 
         // Line time interval
-        if (startTime != null && endTime != null && numLines != null) {
+        // only in radar geometry: the rows of a map-projected image are map rows, not lines in time
+        if (startTime != null && endTime != null && numLines != null
+                && absRoot.getAttributeInt(AbstractMetadata.is_terrain_corrected, 0) != 1) {
             int lines = Integer.parseInt(numLines);
             double durationSecs = (endTime.getMJD() - startTime.getMJD()) * 24 * 3600;
             if (lines > 1) {
