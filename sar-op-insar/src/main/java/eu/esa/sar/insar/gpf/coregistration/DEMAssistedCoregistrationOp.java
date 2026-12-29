@@ -94,7 +94,8 @@ public final class DEMAssistedCoregistrationOp extends Operator {
             label = "Resampling Type")
     private String resamplingType = ResamplingFactory.BISINC_5_POINT_INTERPOLATION_NAME;
 
-    @Parameter(label = "Tile Extension [%]", description = "Margin around each tile for the triangulation of the DEM, in percent of the tile size.", interval = "[0, *)",
+    @Parameter(label = "Tile Extension [%]", description = "Margin around each tile for the triangulation of the DEM, in percent of the tile size. "
+            + "It is at least five cells of the DEM.", interval = "[0, *)",
             defaultValue = "50")
     private int tileExtensionPercent = 50;
 
