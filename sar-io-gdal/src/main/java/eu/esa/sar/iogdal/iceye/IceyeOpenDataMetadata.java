@@ -56,7 +56,7 @@ import java.util.List;
  */
 public class IceyeOpenDataMetadata {
 
-    private static final DateFormat dateFormat = UTC.createDateFormat("yyyy-MM-dd'T'HH:mm:ss");
+    private static final String DATE_PATTERN = "yyyy-MM-dd'T'HH:mm:ss";
     private static final int MAX_FRACTION_DIGITS = 6;
 
     private final JSONObject properties;
@@ -135,7 +135,10 @@ public class IceyeOpenDataMetadata {
         final double[] values = new double[array.size()];
         for (int i = 0; i < values.length; ++i) {
             final Object element = array.get(i);
-            values[i] = element instanceof Number ? ((Number) element).doubleValue() : 0.0;
+            if (!(element instanceof Number)) {   // was read as 0.0
+                throw new IllegalArgumentException("ICEYE: not a number in " + array.toJSONString());
+            }
+            values[i] = ((Number) element).doubleValue();
         }
         return values;
     }
@@ -155,7 +158,7 @@ public class IceyeOpenDataMetadata {
             value = value.substring(0, dot + 1 + MAX_FRACTION_DIGITS);
         }
         try {
-            return UTC.parse(value, dateFormat);
+            return UTC.parse(value, UTC.createDateFormat(DATE_PATTERN));   // a shared SimpleDateFormat is not thread safe
         } catch (Exception e) {
             SystemUtils.LOG.warning("ICEYE: unable to parse timestamp '" + text + '\'');
             return null;
@@ -421,14 +424,14 @@ public class IceyeOpenDataMetadata {
         final List<OrbitStateVector> vectors = new ArrayList<>(array.size());
         for (Object element : array) {
             if (!(element instanceof JSONObject)) {
-                continue;
+                throw new IllegalArgumentException("ICEYE: malformed orbit state vector " + element);
             }
             final JSONObject state = (JSONObject) element;
             final UTC time = parseUTC(String.valueOf(state.get(IceyeOpenDataConstants.orbit_state_time)));
             final double[] position = toDoubles(state.get(IceyeOpenDataConstants.orbit_state_position));
             final double[] velocity = toDoubles(state.get(IceyeOpenDataConstants.orbit_state_velocity));
-            if (time == null || position.length < 3 || velocity.length < 3) {
-                continue;
+            if (time == null || position.length < 3 || velocity.length < 3) {   // was skipped
+                throw new IllegalArgumentException("ICEYE: malformed orbit state vector " + state.toJSONString());
             }
             vectors.add(new OrbitStateVector(time, position[0], position[1], position[2],
                     velocity[0], velocity[1], velocity[2]));
@@ -618,42 +621,70 @@ public class IceyeOpenDataMetadata {
         }
         final AbstractMetadata.DopplerCentroidCoefficientList[] estimates = getDopplerCentroidCoefficients();
         final double midAperture = 0.5 * (first.getMJD() + last.getMJD());
-        double sumT = 0, sumC = 0, sumTT = 0, sumTC = 0;
         for (AbstractMetadata.DopplerCentroidCoefficientList estimate : estimates) {
             if (estimate.time == null || estimate.coefficients == null || estimate.coefficients.length == 0) {
                 return;
             }
-            final double t = (estimate.timeMJD - midAperture) * Constants.secondsInDay;
-            sumT += t;
-            sumC += estimate.coefficients[0];
-            sumTT += t * t;
-            sumTC += t * estimate.coefficients[0];
         }
-        final int n = estimates.length;
-        final double rate = (n * sumTC - sumT * sumC) / (n * sumTT - sumT * sumT);
-        final double centroid = (sumC - rate * sumT) / n;
-        if (!Double.isFinite(centroid)) {   // also for fewer than two estimates
+        final double[] model = fitCentroid(seconds(estimates, midAperture), centroids(estimates));
+        if (model == null) {   // fewer than two estimates
             return;
         }
+        writeSpotlightCentroidModel(absRoot, model[0], model[1], getRangeSamples(),
+                (first.getMJD() - midAperture) * Constants.secondsInDay);
+    }
 
+    private static double[] seconds(final AbstractMetadata.DopplerCentroidCoefficientList[] estimates,
+                                    final double midAperture) {
+        final double[] t = new double[estimates.length];
+        for (int i = 0; i < t.length; i++) {
+            t[i] = (estimates[i].timeMJD - midAperture) * Constants.secondsInDay;
+        }
+        return t;
+    }
+
+    private static double[] centroids(final AbstractMetadata.DopplerCentroidCoefficientList[] estimates) {
+        final double[] c = new double[estimates.length];
+        for (int i = 0; i < c.length; i++) {
+            c[i] = estimates[i].coefficients[0];
+        }
+        return c;
+    }
+
+    /** {centroid at t = 0, rate}: the least-squares line through the estimates; null for fewer than two. */
+    static double[] fitCentroid(final double[] seconds, final double[] centroids) {
+        final int n = seconds.length;
+        double sumT = 0, sumC = 0, sumTT = 0, sumTC = 0;
+        for (int i = 0; i < n; i++) {
+            sumT += seconds[i];
+            sumC += centroids[i];
+            sumTT += seconds[i] * seconds[i];
+            sumTC += seconds[i] * centroids[i];
+        }
+        final double rate = (n * sumTC - sumT * sumC) / (n * sumTT - sumT * sumT);
+        final double centroid = (sumC - rate * sumT) / n;
+        return n >= 2 && Double.isFinite(rate) && Double.isFinite(centroid) ? new double[]{centroid, rate} : null;
+    }
+
+    /** The model Demodulate reads: one centroid and rate per range sample, and the first line from mid-aperture. */
+    static void writeSpotlightCentroidModel(final MetadataElement absRoot, final double centroid, final double rate,
+                                            final int rangeSamples, final double firstLineFromMidAperture) {
         final MetadataElement doppler = new MetadataElement("dopplerSpotlight");
         absRoot.addElement(doppler);
-        // one value per range sample
         AbstractMetadata.addAbstractedAttribute(doppler, "dopplerRateSpotlight",
                 ProductData.TYPE_ASCII, "", "Doppler Rate Spotlight");
         AbstractMetadata.setAttribute(doppler, "dopplerRateSpotlight",
-                String.join(",", Collections.nCopies(getRangeSamples(), String.valueOf(rate))));
+                String.join(",", Collections.nCopies(rangeSamples, String.valueOf(rate))));
         AbstractMetadata.addAbstractedAttribute(doppler, "dopplerCentroidSpotlight",
                 ProductData.TYPE_ASCII, "", "Doppler Centroid Spotlight");
         AbstractMetadata.setAttribute(doppler, "dopplerCentroidSpotlight",
-                String.join(",", Collections.nCopies(getRangeSamples(), String.valueOf(centroid))));
+                String.join(",", Collections.nCopies(rangeSamples, String.valueOf(centroid))));
 
         final MetadataElement azimuthTime = new MetadataElement("azimuthTimeZdSpotlight");
         doppler.addElement(azimuthTime);
         AbstractMetadata.addAbstractedAttribute(azimuthTime, "AzimuthTimeZdOffset",
                 ProductData.TYPE_FLOAT64, "s", "Azimuth Time Zero Doppler Offset");
-        AbstractMetadata.setAttribute(azimuthTime, "AzimuthTimeZdOffset",
-                (first.getMJD() - midAperture) * Constants.secondsInDay);
+        AbstractMetadata.setAttribute(azimuthTime, "AzimuthTimeZdOffset", firstLineFromMidAperture);
     }
 
     private static boolean gt1(final Integer looks) {
@@ -672,16 +703,17 @@ public class IceyeOpenDataMetadata {
     }
 
     private void addOrbitStateVectors(final MetadataElement absRoot) {
+        // the geometry needs them: a product without them opened and failed later in terrain correction
         final OrbitStateVector[] vectors = getOrbitStateVectors();
         if (vectors.length == 0) {
-            return;
+            throw new IllegalArgumentException("ICEYE: no orbit state vectors in the metadata");
         }
         try {
             AbstractMetadata.setOrbitStateVectors(absRoot, vectors);
-            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.STATE_VECTOR_TIME, vectors[0].time);
-        } catch (Exception e) {
-            SystemUtils.LOG.severe("ICEYE: unable to add orbit state vectors: " + e.getMessage());
+        } catch (Exception e) {   // was logged, and the product opened without an orbit
+            throw new IllegalArgumentException("ICEYE: unable to add orbit state vectors: " + e.getMessage(), e);
         }
+        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.STATE_VECTOR_TIME, vectors[0].time);
     }
 
     /**

@@ -290,12 +290,14 @@ public class TestIceyeOpenDataMetadata {
         assertEquals(0, sparse.getOrbitStateVectors().length);
         assertEquals(0, sparse.getDopplerCentroidCoefficients().length);
 
-        // a header built from almost nothing must still be a valid header
+        // the getters read what there is; a product without an orbit is refused (it opened, and failed in TC)
         final MetadataElement absRoot = AbstractMetadata.addAbstractedMetadataHeader(new MetadataElement("root"));
-        sparse.populateAbstractedMetadata(absRoot);
-        assertEquals("GRD-COG", absRoot.getAttributeString(AbstractMetadata.PRODUCT_TYPE));
-        assertEquals(AbstractMetadata.NO_METADATA,
-                absRoot.getAttributeInt(AbstractMetadata.REL_ORBIT, AbstractMetadata.NO_METADATA));
+        try {
+            sparse.populateAbstractedMetadata(absRoot);
+            org.junit.Assert.fail("a product without orbit state vectors was accepted");
+        } catch (IllegalArgumentException expected) {
+            org.junit.Assert.assertTrue(expected.getMessage(), expected.getMessage().contains("orbit"));
+        }
     }
 
     @Test

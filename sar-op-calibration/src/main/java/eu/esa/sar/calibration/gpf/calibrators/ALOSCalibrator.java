@@ -116,6 +116,11 @@ public class ALOSCalibrator extends BaseCalibrator implements Calibrator {
     private void getCalibrationFactor() {
 
         calibrationFactor = absRoot.getAttributeDouble(AbstractMetadata.calibration_factor);
+        // the default, 99999 dB, made every calibrated pixel Infinity without an error
+        if (calibrationFactor == AbstractMetadata.NO_METADATA || !Double.isFinite(calibrationFactor)) {
+            throw new OperatorException("The product has no calibration factor: "
+                    + absRoot.getAttributeString(AbstractMetadata.PRODUCT, "") + " cannot be calibrated");
+        }
 
         if (isComplex) {
             calibrationFactor -= 32.0; // calibration factor offset is 32 dB

@@ -15,9 +15,10 @@
  */
 package eu.esa.sar.iogdal.biomass;
 
+import eu.esa.sar.iogdal.support.GDALTileImages;
+
 import eu.esa.sar.commons.io.SARReader;
 import eu.esa.sar.commons.io.XMLProductDirectory;
-import org.esa.snap.core.dataio.ProductReader;
 import org.esa.snap.core.datamodel.Band;
 import org.esa.snap.core.datamodel.MetadataAttribute;
 import org.esa.snap.core.datamodel.MetadataElement;
@@ -28,7 +29,6 @@ import org.esa.snap.core.datamodel.TiePointGrid;
 import org.esa.snap.core.datamodel.VirtualBand;
 import org.esa.snap.core.dataop.downloadable.XMLSupport;
 import org.esa.snap.core.util.SystemUtils;
-import org.esa.snap.dataio.gdal.reader.plugins.GTiffDriverProductReaderPlugIn;
 import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import org.esa.snap.engine_utilities.datamodel.Unit;
 import org.esa.snap.engine_utilities.datamodel.metadata.AbstractMetadataIO;
@@ -66,8 +66,12 @@ import static org.esa.snap.engine_utilities.datamodel.AbstractMetadata.NO_METADA
  */
 public class BiomassProductDirectory extends XMLProductDirectory {
 
-    private static final GTiffDriverProductReaderPlugIn readerPlugin = new GTiffDriverProductReaderPlugIn();
-    private final Map<String, ReaderData> bandProductMap = new TreeMap<>();
+    /**
+     * The measurement images, read tile by tile. The GDAL product reader built overviews of any image over 200 Mpx
+     * without them, next to the user's data, and read the product again whatever the result: on read-only media or in
+     * a zip it called itself until the stack overflowed.
+     */
+    private final Map<String, GDALTileImages> bandProductMap = new TreeMap<>();
 
     // LinkedHashMap (not TreeMap): bands are assigned to source-image planes positionally by
     // iteration order, so that order must match the GeoTIFF band order. The product's declared
@@ -88,19 +92,25 @@ public class BiomassProductDirectory extends XMLProductDirectory {
     private final static String ABS = "ABS";
     private final static String PHASE = "PHASE";
 
-    public static class ReaderData {
-        ProductReader reader;
-        Product bandProduct;
-    }
-
     @Override
     public void close() throws IOException {
-        super.close();
-        for (ReaderData data : bandProductMap.values()) {
-            if (data.bandProduct != null) {
-                data.bandProduct.dispose();
+        // every image is closed even when one fails, and the directory after them
+        IOException error = null;
+        for (GDALTileImages images : bandProductMap.values()) {
+            try {
+                images.close();
+            } catch (IOException e) {
+                if (error == null) error = e; else error.addSuppressed(e);
             }
-            data.reader.close();
+        }
+        bandProductMap.clear();
+        try {
+            super.close();
+        } catch (IOException e) {
+            if (error == null) error = e; else error.addSuppressed(e);
+        }
+        if (error != null) {
+            throw error;
         }
     }
 
@@ -150,59 +160,42 @@ public class BiomassProductDirectory extends XMLProductDirectory {
     protected void addImageFile(final String imgPath, final MetadataElement newRoot) throws IOException {
         final String name = getBandFileNameFromImage(imgPath);
         if ((name.endsWith("tiff"))) {
-            try {
-                ReaderData data = new ReaderData();
-                data.reader = readerPlugin.createReaderInstance();
-
-                if (isCompressed()) {
-                    String zipPath = getBaseDir().getAbsolutePath().replace("\\", "/");
-                    String entryPath = imgPath;
-                    if (entryPath.startsWith(zipPath)) {
-                        entryPath = entryPath.substring(zipPath.length());
-                    }
-                    if (entryPath.startsWith("/")) {
-                        entryPath = entryPath.substring(1);
-                    }
-                    // Use GDAL's virtual file system for zip files
-                    String vsizipPath = "/vsizip/" + zipPath + "/" + entryPath;
-
-                    boolean success = false;
-                    try {
-                        // Try streaming with VSI
-                        data.bandProduct = data.reader.readProductNodes(vsizipPath, null);
-                        success = true;
-                    } catch (Exception e) {
-                        // Fallback if VSI fails (e.g. on Windows due to path validation in Java wrapper)
-                    }
-
-                    if (!success) {
-                        // Extract to temp file
-                        data.bandProduct = data.reader.readProductNodes(productDir.getFile(imgPath), null);
-                    }
-                } else {
-                    // Don't gate on InputStream.available(): it is allowed to return 0 for a
-                    // perfectly valid file, which would silently drop the band (and the stream
-                    // was leaked on the success path). Check the file directly instead.
-                    final File imgFile = productDir.getFile(imgPath);
-                    if (imgFile == null || !imgFile.exists() || imgFile.length() <= 0) {
-                        SystemUtils.LOG.warning("BIOMASS: measurement file missing or empty, skipping: " + imgPath);
-                        return;
-                    }
-                    data.bandProduct = data.reader.readProductNodes(imgFile, null);
+            final String key = name.endsWith("phase.tiff") ? PHASE : ABS;
+            final GDALTileImages images;
+            if (isCompressed()) {
+                images = openInZip(imgPath);
+            } else {
+                // a missing or empty measurement file was warned about and skipped: the product opened without it
+                final File imgFile = productDir.getFile(imgPath);
+                if (imgFile == null || !imgFile.isFile() || imgFile.length() <= 0) {
+                    throw new IOException("BIOMASS: measurement file missing or empty: " + imgPath);
                 }
-
-                if (data.bandProduct != null) {
-                    bandProductMap.put(name.endsWith("phase.tiff") ? PHASE : ABS, data);
-                } else {
-                    // Both /vsizip and temp-extract paths failed to yield a product.
-                    // Without this warning, the user gets a Product with no bands and no clue.
-                    SystemUtils.LOG.warning("BIOMASS: failed to load measurement file '" + imgPath +
-                            "' — band will be missing from the product.");
-                }
-
-            } catch (Exception e) {
-                throw new IOException(imgPath + " failed to open: " + e.getMessage(), e);
+                images = new GDALTileImages(imgFile);
             }
+            final GDALTileImages replaced = bandProductMap.put(key, images);
+            if (replaced != null) {   // the last one is used, as before; the other was left open
+                SystemUtils.LOG.warning("BIOMASS: more than one " + key + " measurement file, using " + imgPath);
+                replaced.close();
+            }
+        }
+    }
+
+    /** Read in place through /vsizip/; extracted only when GDAL cannot (the failure was dropped without a word). */
+    private GDALTileImages openInZip(final String imgPath) throws IOException {
+        final String zipPath = getBaseDir().getAbsolutePath().replace("\\", "/");
+        String entryPath = imgPath;
+        if (entryPath.startsWith(zipPath)) {
+            entryPath = entryPath.substring(zipPath.length());
+        }
+        if (entryPath.startsWith("/")) {
+            entryPath = entryPath.substring(1);
+        }
+        try {
+            return new GDALTileImages("/vsizip/" + zipPath + "/" + entryPath, new File(imgPath));
+        } catch (IOException | RuntimeException e) {
+            SystemUtils.LOG.warning("BIOMASS: cannot read " + entryPath + " in the zip in place (" + e.getMessage()
+                    + "), extracting it");
+            return new GDALTileImages(productDir.getFile(imgPath));
         }
     }
 
@@ -222,40 +215,26 @@ public class BiomassProductDirectory extends XMLProductDirectory {
             String bandName;
 
             if (isSLC()) {
-                ReaderData absReaderData = bandProductMap.get(ABS);
-                ReaderData phaseReaderData = bandProductMap.get(PHASE);
-                if (absReaderData == null || phaseReaderData == null) {
-                    SystemUtils.LOG.warning("BIOMASS: SLC product missing ABS or PHASE source; " +
-                            "skipping band for '" + bandMetaName + "'.");
-                    continue;
-                }
-                if (absReaderData.bandProduct.getNumBands() <= cnt ||
-                        phaseReaderData.bandProduct.getNumBands() <= cnt) {
-                    SystemUtils.LOG.warning("BIOMASS: ABS / PHASE band counts disagree at index " + cnt +
-                            " (abs=" + absReaderData.bandProduct.getNumBands() +
-                            ", phase=" + phaseReaderData.bandProduct.getNumBands() +
-                            "); skipping '" + bandMetaName + "'.");
-                    continue;
-                }
-                Band absBand = absReaderData.bandProduct.getBandAt(cnt);
-                Band phaseBand = phaseReaderData.bandProduct.getBandAt(cnt);
+                // a missing source or band was logged and skipped: the product opened with fewer bands, or none
+                final GDALTileImages abs = requiredImages(ABS, cnt, bandMetaName, width, height);
+                final GDALTileImages phase = requiredImages(PHASE, cnt, bandMetaName, width, height);
 
                 bandName = "Amplitude" + '_' + suffix;
-                final Band newAbsBand = new Band(bandName, absBand.getDataType(), width, height);
+                final Band newAbsBand = new Band(bandName, abs.getDataType(cnt), width, height);
                 newAbsBand.setUnit(Unit.AMPLITUDE);
                 newAbsBand.setNoDataValueUsed(true);
                 newAbsBand.setNoDataValue(NoDataValue);
-                newAbsBand.setSourceImage(absBand.getSourceImage());
+                newAbsBand.setSourceImage(abs.getImage(cnt));
 
                 product.addBand(newAbsBand);
                 AbstractMetadata.addBandToBandMap(bandMetadata, bandName);
 
                 bandName = "Phase" + '_' + suffix;
-                final Band newPhaseBand = new Band(bandName, phaseBand.getDataType(), width, height);
+                final Band newPhaseBand = new Band(bandName, phase.getDataType(cnt), width, height);
                 newPhaseBand.setUnit(Unit.PHASE);
                 newPhaseBand.setNoDataValueUsed(true);
                 newPhaseBand.setNoDataValue(NoDataValue);
-                newPhaseBand.setSourceImage(phaseBand.getSourceImage());
+                newPhaseBand.setSourceImage(phase.getImage(cnt));
 
                 product.addBand(newPhaseBand);
                 AbstractMetadata.addBandToBandMap(bandMetadata, bandName);
@@ -266,25 +245,13 @@ public class BiomassProductDirectory extends XMLProductDirectory {
 
             } else {
 
-                ReaderData absReaderData = bandProductMap.get(ABS);
-                if (absReaderData == null) {
-                    SystemUtils.LOG.warning("BIOMASS: DGM product missing ABS source; " +
-                            "skipping band for '" + bandMetaName + "'.");
-                    continue;
-                }
-                if (absReaderData.bandProduct.getNumBands() <= cnt) {
-                    SystemUtils.LOG.warning("BIOMASS: ABS band count (" +
-                            absReaderData.bandProduct.getNumBands() + ") is fewer than the number of " +
-                            "polarisation metadata entries; skipping '" + bandMetaName + "' at index " + cnt + ".");
-                    continue;
-                }
-                Band absBand = absReaderData.bandProduct.getBandAt(cnt);
+                final GDALTileImages abs = requiredImages(ABS, cnt, bandMetaName, width, height);
                 bandName = "Amplitude" + '_' + suffix;
-                final Band newAbsBand = new Band(bandName, absBand.getDataType(), width, height);
+                final Band newAbsBand = new Band(bandName, abs.getDataType(cnt), width, height);
                 newAbsBand.setUnit(Unit.AMPLITUDE);
                 newAbsBand.setNoDataValueUsed(true);
                 newAbsBand.setNoDataValue(NoDataValue);
-                newAbsBand.setSourceImage(absBand.getSourceImage());
+                newAbsBand.setSourceImage(abs.getImage(cnt));
                 product.addBand(newAbsBand);
                 AbstractMetadata.addBandToBandMap(bandMetadata, bandName);
 
@@ -292,6 +259,26 @@ public class BiomassProductDirectory extends XMLProductDirectory {
             }
             ++cnt;
         }
+        if (product.getNumBands() == 0) {   // the product opened without bands
+            throw new IllegalArgumentException("BIOMASS: no measurement bands in " + product.getName());
+        }
+    }
+
+    private GDALTileImages requiredImages(final String key, final int index, final String bandMetaName,
+                                          final int width, final int height) {
+        final GDALTileImages images = bandProductMap.get(key);
+        if (images == null) {
+            throw new IllegalArgumentException("BIOMASS: no " + key + " measurement file for " + bandMetaName);
+        }
+        if (images.getNumBands() <= index) {
+            throw new IllegalArgumentException("BIOMASS: the " + key + " measurement has " + images.getNumBands()
+                    + " bands, fewer than the polarisations annotated");
+        }
+        if (images.getWidth() != width || images.getHeight() != height) {
+            throw new IllegalArgumentException("BIOMASS: the " + key + " measurement is " + images.getWidth() + " x "
+                    + images.getHeight() + ", the annotation says " + width + " x " + height);
+        }
+        return images;
     }
 
     public static Band createVirtualIBand(final Product product, final Band newAbsBand, final Band newPhaseBand, final String suffix) {
@@ -403,6 +390,11 @@ public class BiomassProductDirectory extends XMLProductDirectory {
         }
     }
 
+    static boolean isAtOrUnder(final String file, final String path) {
+        final String folder = path.endsWith("/") ? path : path + '/';
+        return file.equals(path) || file.startsWith(folder);
+    }
+
     @Override
     public boolean exists(final String path) {
         boolean found = getProductDir().exists(path);
@@ -410,7 +402,8 @@ public class BiomassProductDirectory extends XMLProductDirectory {
             try {
                 String[] files = productDir.listAllFiles();
                 for (String file : files) {
-                    if (file.startsWith(path)) {
+                    // a folder: "annotation" matched "annotation_primary/..." too, so STA never read its primary
+                    if (isAtOrUnder(file, path)) {
                         found = true;
                         break;
                     }
@@ -786,6 +779,9 @@ public class BiomassProductDirectory extends XMLProductDirectory {
     }
 
     private File findNetCDFLUTFile(final String[] filenames, final String annotFolder) throws IOException {
+        if (filenames == null) {   // a folder that cannot be listed: was a NullPointerException
+            return null;
+        }
         for (String metadataFile : filenames) {
             if (metadataFile.endsWith(".nc")) { // netcdf annotations
                 return getFile(annotFolder + '/' + metadataFile);
@@ -798,7 +794,12 @@ public class BiomassProductDirectory extends XMLProductDirectory {
         final List<Variable> rasters = new ArrayList<>();
         if (netcdfFile != null) {
 
-            List<Group> groups = netcdfFile.getRootGroup().getGroups();
+            // the LUTs are in first-level groups; a file without groups has them at the root, where they were dropped
+            // silently (both are not read: a grid in both would collide by name)
+            final List<Group> groups = new ArrayList<>(netcdfFile.getRootGroup().getGroups());
+            if (groups.isEmpty()) {
+                groups.add(netcdfFile.getRootGroup());
+            }
             for(Group group : groups) {
                 final List<Variable> variables = group.getVariables();
                 for (Variable variable : variables) {
@@ -822,7 +823,9 @@ public class BiomassProductDirectory extends XMLProductDirectory {
             }
         }
         if (!exists(navFolder)) {
-            // Nothing to read; product had no navigation/ directory in any expected layout.
+            // the product opens, but without an orbit terrain correction and InSAR cannot use it: say so
+            SystemUtils.LOG.warning("BIOMASS: no navigation folder in " + getRootFolder()
+                    + ", the product has no orbit state vectors");
             return;
         }
 
@@ -1182,6 +1185,9 @@ public class BiomassProductDirectory extends XMLProductDirectory {
         if (latGrid != null && lonGrid != null) {
             final TiePointGeoCoding tpGeoCoding = new TiePointGeoCoding(latGrid, lonGrid);
             product.setSceneGeoCoding(tpGeoCoding);
+        } else {
+            SystemUtils.LOG.warning("BIOMASS: no latitude/longitude LUT, " + product.getName()
+                    + " has no geocoding");
         }
     }
 
@@ -1217,6 +1223,9 @@ public class BiomassProductDirectory extends XMLProductDirectory {
                         final boolean isLatLon = name.equals(OperatorUtils.TPG_LATITUDE)
                                 || name.equals(OperatorUtils.TPG_LONGITUDE);
                         if (!isLatLon) {
+                            // NaN and the variable's own fill were interpolated into valid pixels: only -9999 was
+                            // masked. Packed values are unpacked, as netCDF's scale_factor / add_offset ask.
+                            floatData = unpack(variable, floatData, NoDataValue.floatValue());
                             floatData = fillNoDataNodes(floatData, gridWidth, gridHeight, NoDataValue);
                         }
 
@@ -1236,9 +1245,15 @@ public class BiomassProductDirectory extends XMLProductDirectory {
                             subSamplingX = registration.subSamplingX;
                             subSamplingY = registration.subSamplingY;
                             floatData = registered;
-                        } else {
-                            SystemUtils.LOG.warning("BIOMASS: LUT " + name + " has no usable time/range axes; "
+                        } else if (registration != null && LutRegistration.isOnLutAxes(variable)) {
+                            // spread evenly over the image the LUT was seconds (~14 km) off: review B8, silently
+                            throw new IOException("LUT " + name + " has no usable time / range axes");
+                        } else if (registration != null) {
+                            SystemUtils.LOG.warning("BIOMASS: " + name + " is not on the LUT time / range axes; "
                                     + "its nodes are spread evenly over the image");
+                        } else {
+                            SystemUtils.LOG.warning("BIOMASS: no reference azimuth time or line timing to place the "
+                                    + "LUTs with; LUT " + name + " is spread evenly over the image");
                         }
 
                         if(name.equals(OperatorUtils.TPG_LATITUDE)) {
@@ -1276,7 +1291,12 @@ public class BiomassProductDirectory extends XMLProductDirectory {
                                 name = OperatorUtils.TPG_ELEVATION_ANGLE;
                             } else if(name.equalsIgnoreCase("terrainslope")) {
                                 name = "terrain_slope";
-                            } else if(name.equalsIgnoreCase("height")) {
+                            }
+                            final String unit = getTiePointGridUnit(name);   // before a group prefix hides the name
+                            if (product.getTiePointGrid(name) != null) {
+                                // the same name in two groups: addTiePointGrid threw, and the open failed
+                                name = variable.getParentGroup().getShortName() + '_' + name;
+                            } else if(name.equalsIgnoreCase("height")) {   // the first height grid only
                                 double sum = 0;
                                 for(float val : floatData) {
                                     sum += val;
@@ -1285,9 +1305,12 @@ public class BiomassProductDirectory extends XMLProductDirectory {
                                 MetadataElement absRoot = AbstractMetadata.getAbstractedMetadata(product);
                                 AbstractMetadata.setAttribute(absRoot, AbstractMetadata.avg_scene_height, avgHeight);
                             }
+                            if (product.getTiePointGrid(name) != null) {
+                                throw new IOException("two LUTs named " + name);
+                            }
                             final TiePointGrid tpg = new TiePointGrid(name,
                                     gridWidth, gridHeight, offset, offset, subSamplingX, subSamplingY, floatData);
-                            tpg.setUnit(getTiePointGridUnit(name));
+                            tpg.setUnit(unit);
                             product.addTiePointGrid(tpg);
                         }
                     } catch (Exception e) {
@@ -1325,6 +1348,31 @@ public class BiomassProductDirectory extends XMLProductDirectory {
         }
         // incidence / elevation / terrain-slope and other geometry grids are angles
         return Unit.DEGREES;
+    }
+
+    /** NaN and the variable's _FillValue / missing_value become noData; scale_factor and add_offset are applied. */
+    static float[] unpack(final Variable variable, final float[] data, final float noData) {
+        final float fill = attributeValue(variable, "_FillValue", attributeValue(variable, "missing_value", Float.NaN));
+        final float scale = attributeValue(variable, "scale_factor", 1f);
+        final float offset = attributeValue(variable, "add_offset", 0f);
+        final float[] out = data.clone();
+        for (int k = 0; k < out.length; k++) {
+            final float v = out[k];
+            if (Float.isNaN(v) || v == fill || v == noData) {
+                out[k] = noData;
+            } else {
+                out[k] = v * scale + offset;
+            }
+        }
+        return out;
+    }
+
+    private static float attributeValue(final Variable variable, final String name, final float defaultValue) {
+        final ucar.nc2.Attribute attribute = variable.findAttribute(name);
+        if (attribute == null || attribute.getNumericValue() == null) {
+            return defaultValue;
+        }
+        return attribute.getNumericValue().floatValue();
     }
 
     /**

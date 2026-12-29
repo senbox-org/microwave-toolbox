@@ -15,6 +15,8 @@
  */
 package eu.esa.sar.iogdal.umbra;
 
+import eu.esa.sar.iogdal.support.GDALTileImages;
+
 import eu.esa.sar.commons.io.JSONProductDirectory;
 import eu.esa.sar.commons.io.SARReader;
 import org.esa.snap.core.dataio.ProductReader;
@@ -24,7 +26,6 @@ import org.esa.snap.core.datamodel.MetadataElement;
 import org.esa.snap.core.datamodel.Product;
 import org.esa.snap.core.util.ProductUtils;
 import org.esa.snap.core.util.SystemUtils;
-import org.esa.snap.dataio.gdal.reader.plugins.NITFDriverProductReaderPlugIn;
 import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import org.esa.snap.engine_utilities.datamodel.Unit;
 import org.json.simple.JSONObject;
@@ -38,6 +39,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 /**
  * An Umbra SIDD or CSI-SIDD NITF (read with the GDAL NITF driver) and the metadata of its delivery.
@@ -49,8 +51,8 @@ public class UmbraSICDProductDirectory extends JSONProductDirectory {
     private String productType = "SIDD";
     private String productDescription = "";
 
-    private static final NITFDriverProductReaderPlugIn nitfPlugin = new NITFDriverProductReaderPlugIn();
-    private final List<Product> bandProducts = new ArrayList<>();
+    /** The SIDD, read tile by tile (see UmbraProductDirectory: the GDAL product reader could recurse without end). */
+    private GDALTileImages images;
     private final File nitfFile;
 
     private JSONObject stacJson;
@@ -68,11 +70,10 @@ public class UmbraSICDProductDirectory extends JSONProductDirectory {
 
     @Override
     public void close() throws IOException {
-        for (Product bandProduct : bandProducts) {
-            bandProduct.closeIO();
-            bandProduct.dispose();
+        if (images != null) {
+            images.close();
+            images = null;
         }
-        bandProducts.clear();
         super.close();
     }
 
@@ -120,19 +121,16 @@ public class UmbraSICDProductDirectory extends JSONProductDirectory {
     @Override
     protected void addImageFile(final String imgPath, final MetadataElement newRoot) throws IOException {
         if (nitfFile.exists() && nitfFile.length() > 0) {
-            final ProductReader nitfReader = nitfPlugin.createReaderInstance();
-            final Product bandProduct = nitfReader.readProductNodes(nitfFile, null);
-            bandProduct.setName(nitfFile.getName());
-            bandProducts.add(bandProduct);
-
-            ProductUtils.copyMetadata(bandProduct.getMetadataRoot(),
-                    newRoot.getElement(AbstractMetadata.ORIGINAL_PRODUCT_METADATA));
-
-            // GDAL's NITF geotransform is rotated; SNAP's GDAL reader drops the rotation (see UmbraGeoCoding)
-            geoCoding = UmbraGeoCoding.fromGdal(nitfFile, bandProduct.getSceneRasterWidth(), bandProduct.getSceneRasterHeight());
-            if (geoCoding == null) {
-                geoCoding = bandProduct.getSceneGeoCoding();
+            images = new GDALTileImages(nitfFile);
+            // the NITF header items, as the GDAL product reader listed them
+            final MetadataElement nitf = new MetadataElement("NITF");
+            for (Map.Entry<String, String> item : images.getMetadata("").entrySet()) {
+                nitf.setAttributeString(item.getKey(), item.getValue());
             }
+            newRoot.getElement(AbstractMetadata.ORIGINAL_PRODUCT_METADATA).addElement(nitf);
+
+            // GDAL's NITF geotransform is rotated; SNAP's GDAL reader dropped the rotation (see UmbraGeoCoding)
+            geoCoding = UmbraGeoCoding.fromGdal(nitfFile, images.getWidth(), images.getHeight());
         } else {
             throw new IOException("Umbra NITF " + nitfFile + " is missing or empty");
         }
@@ -141,8 +139,8 @@ public class UmbraSICDProductDirectory extends JSONProductDirectory {
     /** The raster is authoritative: the JSON describes the SICD / GEC, whose sizes differ from the SIDD's. */
     @Override
     protected Dimension getProductDimensions(final MetadataElement newRoot) {
-        final int w = bandProducts.get(0).getSceneRasterWidth();
-        final int h = bandProducts.get(0).getSceneRasterHeight();
+        final int w = images.getWidth();
+        final int h = images.getHeight();
         UmbraProductDirectory.setDimensions(newRoot.getElement(AbstractMetadata.ABSTRACT_METADATA_ROOT), meta, w, h);
         return new Dimension(w, h);
     }
@@ -153,27 +151,17 @@ public class UmbraSICDProductDirectory extends JSONProductDirectory {
         final String pol = absRoot.getAttributeString(AbstractMetadata.mds1_tx_rx_polar);
         final int noDataValue = 0;
 
-        for (Product bandProduct : bandProducts) {
-            if ("CSI-SIDD".equals(productType) && bandProduct.getNumBands() >= 3) {
-                final String[] names = {"r", "g", "b"};
-                for (int i = 0; i < names.length; i++) {
-                    final Band band = ProductUtils.copyBand(bandProduct.getBandAt(i).getName(), bandProduct,
-                            names[i], product, true);
-                    band.setUnit(Unit.AMPLITUDE);
-                    band.setNoDataValueUsed(true);
-                    band.setNoDataValue(noDataValue);
-                }
-                continue;
+        if ("CSI-SIDD".equals(productType) && images.getNumBands() >= 3) {
+            final String[] names = {"r", "g", "b"};
+            for (int i = 0; i < names.length; i++) {
+                UmbraProductDirectory.addImageBand(product, images, i, names[i], geoCoding, noDataValue);
             }
-            for (int b = 0; b < bandProduct.getNumBands(); ++b) {
-                final String suffix = bandProduct.getNumBands() == 1 ? pol : pol + "_" + (b + 1);
-                final Band band = ProductUtils.copyBand(bandProduct.getBandAt(b).getName(), bandProduct,
-                        "Amplitude_" + suffix, product, true);
-                band.setUnit(Unit.AMPLITUDE);
-                band.setNoDataValueUsed(true);
-                band.setNoDataValue(noDataValue);
-                SARReader.createVirtualIntensityBand(product, band, '_' + suffix);
-            }
+            return;
+        }
+        for (int b = 0; b < images.getNumBands(); ++b) {
+            final String suffix = images.getNumBands() == 1 ? pol : pol + "_" + (b + 1);
+            final Band band = UmbraProductDirectory.addImageBand(product, images, b, "Amplitude_" + suffix, geoCoding, noDataValue);
+            SARReader.createVirtualIntensityBand(product, band, '_' + suffix);
         }
     }
 

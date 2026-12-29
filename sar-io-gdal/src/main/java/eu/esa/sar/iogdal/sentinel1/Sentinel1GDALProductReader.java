@@ -115,6 +115,8 @@ public class Sentinel1GDALProductReader extends SARReader {
     protected void readBandRasterDataImpl(int sourceOffsetX, int sourceOffsetY, int sourceWidth, int sourceHeight,
                                           int sourceStepX, int sourceStepY, Band destBand, int destOffsetX,
                                           int destOffsetY, int destWidth, int destHeight, ProductData destBuffer,
-                                          ProgressMonitor pm) {
+                                          ProgressMonitor pm) throws IOException {
+        // was empty: a band without a source image read as zeros
+        throw new IOException("Sentinel-1 COG: " + destBand.getName() + " is read through its source image");
     }
 }

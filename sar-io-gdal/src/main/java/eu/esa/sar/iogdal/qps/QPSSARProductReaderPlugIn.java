@@ -49,7 +49,7 @@ public class QPSSARProductReaderPlugIn implements SARProductReaderPlugIn {
         final String fileName = path.getFileName().toString().toUpperCase();
 
         // Detect by filename pattern: QPS-SAR*, QPSSAR*, QPS_SAR*
-        if (isQPSSAR(fileName)) {
+        if (isQPSSAR(fileName) && fileName.lastIndexOf('.') > 0) {   // a name without one threw
             final String ext = fileName.substring(fileName.lastIndexOf('.'));
             if (ext.equalsIgnoreCase(".TIF") || ext.equalsIgnoreCase(".TIFF") ||
                     ext.equalsIgnoreCase(".XML") || ext.equalsIgnoreCase(".JSON")) {

@@ -85,7 +85,7 @@ public class CosmoSkymedGDALReader extends SARReader {
                                           int sourceStepX, int sourceStepY, Band destBand, int destOffsetX,
                                           int destOffsetY, int destWidth, int destHeight, ProductData destBuffer,
                                           ProgressMonitor pm) throws IOException {
-        // band source images are wired directly via ProductUtils.copyBand(..., copyImage=true);
-        // raster reads are served by the underlying GDAL band products.
+        // was empty: a band without a source image read as zeros
+        throw new IOException("COSMO-SkyMed: " + destBand.getName() + " is read through its source image");
     }
 }

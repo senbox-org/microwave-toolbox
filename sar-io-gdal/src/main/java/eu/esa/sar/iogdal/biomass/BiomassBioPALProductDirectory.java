@@ -12,14 +12,15 @@
  */
 package eu.esa.sar.iogdal.biomass;
 
+import eu.esa.sar.iogdal.support.GDALTileImages;
+import org.esa.snap.core.datamodel.GeoCoding;
+
 import eu.esa.sar.commons.io.XMLProductDirectory;
-import org.esa.snap.core.dataio.ProductReader;
 import org.esa.snap.core.datamodel.Band;
 import org.esa.snap.core.datamodel.MetadataElement;
 import org.esa.snap.core.datamodel.Product;
 import org.esa.snap.core.util.ProductUtils;
 import org.esa.snap.core.util.SystemUtils;
-import org.esa.snap.dataio.gdal.reader.plugins.GTiffDriverProductReaderPlugIn;
 import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import org.esa.snap.engine_utilities.datamodel.Unit;
 
@@ -64,8 +65,6 @@ import java.util.Set;
  */
 public class BiomassBioPALProductDirectory extends XMLProductDirectory {
 
-    private static final GTiffDriverProductReaderPlugIn READER_PLUGIN = new GTiffDriverProductReaderPlugIn();
-
     /** Safety cap so a tiled (many-Equi7-tile) run cannot explode into thousands of bands. */
     private static final int MAX_BANDS = 50;
 
@@ -73,9 +72,10 @@ public class BiomassBioPALProductDirectory extends XMLProductDirectory {
 
     private final List<ReaderData> bandProducts = new ArrayList<>();
 
+    /** A GeoTIFF read tile by tile (the GDAL product reader could write overviews or recurse without end). */
     private static final class ReaderData {
-        ProductReader reader;
-        Product bandProduct;
+        GDALTileImages images;
+        GeoCoding geoCoding;
         String bandName;
         String unit;
     }
@@ -100,7 +100,8 @@ public class BiomassBioPALProductDirectory extends XMLProductDirectory {
         if (n.contains("agb")) {
             return new String[]{"AGB", "t/ha"};
         }
-        if (n.contains("forest_height") || n.contains("_fh") || n.contains("fh_") || n.contains("height")) {
+        // any name with "height" was claimed, e.g. a DEM or scene-height file
+        if (n.contains("forest_height") || n.contains("_fh") || n.contains("fh_")) {
             return new String[]{"Forest_Height", Unit.METERS};
         }
         if (n.contains("forest_disturbance") || n.contains("disturbance") || n.contains("_fd") || n.contains("fd_")) {
@@ -131,10 +132,22 @@ public class BiomassBioPALProductDirectory extends XMLProductDirectory {
 
     @Override
     public void close() throws IOException {
-        super.close();
+        IOException error = null;
         for (final ReaderData d : bandProducts) {
-            if (d.bandProduct != null) d.bandProduct.dispose();
-            if (d.reader != null) d.reader.close();
+            try {
+                d.images.close();
+            } catch (IOException e) {
+                if (error == null) error = e; else error.addSuppressed(e);
+            }
+        }
+        bandProducts.clear();
+        try {
+            super.close();
+        } catch (IOException e) {
+            if (error == null) error = e; else error.addSuppressed(e);
+        }
+        if (error != null) {
+            throw error;
         }
     }
 
@@ -151,14 +164,14 @@ public class BiomassBioPALProductDirectory extends XMLProductDirectory {
         // Use the largest raster as the product scene; other layers attach with their own geocoding.
         ReaderData scene = bandProducts.get(0);
         for (final ReaderData d : bandProducts) {
-            if ((long) d.bandProduct.getSceneRasterWidth() * d.bandProduct.getSceneRasterHeight()
-                    > (long) scene.bandProduct.getSceneRasterWidth() * scene.bandProduct.getSceneRasterHeight()) {
+            if ((long) d.images.getWidth() * d.images.getHeight()
+                    > (long) scene.images.getWidth() * scene.images.getHeight()) {
                 scene = d;
             }
         }
 
         final Product product = new Product(getProductName(), getProductType(),
-                scene.bandProduct.getSceneRasterWidth(), scene.bandProduct.getSceneRasterHeight());
+                scene.images.getWidth(), scene.images.getHeight());
 
         final MetadataElement newRoot = buildMetadata();
         updateProduct(product, newRoot);
@@ -166,10 +179,8 @@ public class BiomassBioPALProductDirectory extends XMLProductDirectory {
         addBands(product);
 
         // Scene geocoding from the scene COG (Equi7 or whatever GDAL parsed).
-        if (product.getSceneGeoCoding() == null && scene.bandProduct.getSceneGeoCoding() != null
-                && scene.bandProduct.getSceneRasterWidth() == product.getSceneRasterWidth()
-                && scene.bandProduct.getSceneRasterHeight() == product.getSceneRasterHeight()) {
-            ProductUtils.copyGeoCoding(scene.bandProduct, product);
+        if (product.getSceneGeoCoding() == null && scene.geoCoding != null) {
+            product.setSceneGeoCoding(scene.geoCoding);
         }
         if (product.getSceneGeoCoding() == null && product.getNumBands() > 0
                 && product.getBandAt(0).getGeoCoding() != null) {
@@ -218,19 +229,27 @@ public class BiomassBioPALProductDirectory extends XMLProductDirectory {
             if (meta == null) {
                 continue;
             }
+            final ReaderData d = new ReaderData();
             try {
-                final ReaderData d = new ReaderData();
-                d.reader = READER_PLUGIN.createReaderInstance();
-                d.bandProduct = d.reader.readProductNodes(getFile(relPath), null);
-                if (d.bandProduct == null || d.bandProduct.getNumBands() == 0) {
-                    SystemUtils.LOG.warning("BIOMASS BioPAL: could not open '" + relPath + "' — skipping.");
+                d.images = new GDALTileImages(getFile(relPath));
+                if (d.images.getNumBands() == 0) {
+                    SystemUtils.LOG.warning("BIOMASS BioPAL: no bands in '" + relPath + "' — skipping.");
+                    d.images.close();   // was left open
                     continue;
                 }
+                d.geoCoding = d.images.getMapGeoCoding();
                 d.bandName = meta[0];
                 d.unit = meta[1];
                 bandProducts.add(d);
             } catch (Exception e) {
                 SystemUtils.LOG.warning("BIOMASS BioPAL: failed to open '" + relPath + "': " + e.getMessage());
+                if (d.images != null) {
+                    try {
+                        d.images.close();
+                    } catch (IOException ignored) {
+                        // already failing
+                    }
+                }
             }
         }
     }
@@ -252,21 +271,18 @@ public class BiomassBioPALProductDirectory extends XMLProductDirectory {
     protected void addBands(final Product product) {
         final Set<String> usedNames = new LinkedHashSet<>();
         for (final ReaderData d : bandProducts) {
-            final Band srcBand = d.bandProduct.getBandAt(0);
             final String bandName = uniqueName(usedNames, d.bandName);
 
-            final Band band = new Band(bandName, srcBand.getDataType(),
-                    srcBand.getRasterWidth(), srcBand.getRasterHeight());
+            final Band band = new Band(bandName, d.images.getDataType(0), d.images.getWidth(), d.images.getHeight());
             band.setUnit(d.unit);
-            band.setSourceImage(srcBand.getSourceImage());
-            if (srcBand.isNoDataValueUsed()) {
+            band.setSourceImage(d.images.getImage(0, d.geoCoding));
+            if (d.images.hasNoDataValue(0)) {
                 band.setNoDataValueUsed(true);
-                band.setNoDataValue(srcBand.getNoDataValue());
+                band.setNoDataValue(d.images.getNoDataValue(0));
             }
             product.addBand(band);
-
-            if (srcBand.getGeoCoding() != null) {
-                ProductUtils.copyGeoCoding(srcBand, band);
+            if (d.geoCoding != null) {
+                band.setGeoCoding(d.geoCoding);
             }
         }
     }

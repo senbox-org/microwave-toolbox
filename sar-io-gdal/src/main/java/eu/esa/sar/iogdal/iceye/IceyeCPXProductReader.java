@@ -23,6 +23,12 @@ public class IceyeCPXProductReader extends IceyeAMLCPXProductReader {
     }
 
     void addProductSpecificBands(Product product, String polarization) {
+        // any ICEYE COG with METADATA_JSON not named *AML.tif is sent here: take it only if it holds amplitude and phase
+        if (tileImages.getNumBands() != 2
+                || !ProductData.isFloatingPointType(tileImages.getDataType(IceyeConstants.PHASE_BAND_INDEX))) {
+            throw new IllegalArgumentException("ICEYE CPX: expected an amplitude and a floating point phase band, found "
+                    + tileImages.getNumBands() + " band(s)");
+        }
         final Band phaseBand = new Band(IceyeConstants.phase_band_prefix + polarization,
                 tileImages.getDataType(IceyeConstants.PHASE_BAND_INDEX), imageWidth, imageHeight);
         phaseBand.setUnit(Unit.PHASE);
@@ -58,8 +64,8 @@ public class IceyeCPXProductReader extends IceyeAMLCPXProductReader {
 
     float[] getSlantRangeTimeList(int gridWidth, int gridHeight, int subSamplingX) {
         float[] slantRangeTimeList = new float[gridWidth * gridHeight];
-        double slantRangeToFirstPixel = (double) getFromJSON(IceyeConstants.slant_range_to_first_pixel);
-        double rangeSpacing = (double) getFromJSON(IceyeConstants.range_spacing);
+        double slantRangeToFirstPixel = requiredDouble(IceyeConstants.slant_range_to_first_pixel);
+        double rangeSpacing = requiredDouble(IceyeConstants.range_spacing);
         for (int i = 0; i < gridHeight; i++) {
             for (int j = 0; j < gridWidth; j++) {
                 double slantRangeDist = slantRangeToFirstPixel + rangeSpacing * subSamplingX * j;

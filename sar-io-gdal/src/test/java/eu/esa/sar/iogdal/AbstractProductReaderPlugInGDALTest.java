@@ -38,6 +38,22 @@ public abstract class AbstractProductReaderPlugInGDALTest {
 
     protected SARProductReaderPlugIn plugin;
 
+    /** inputs isValidDecodeQualification checked, and skipped for want of data, in the running test */
+    private int checkedInputs, missingInputs;
+
+    @org.junit.Before
+    public void resetInputCounts() {
+        checkedInputs = 0;
+        missingInputs = 0;
+    }
+
+    /** A test whose every input was missing checked nothing: it is reported skipped, not passed. */
+    @org.junit.After
+    public void skipIfNothingWasChecked() {
+        org.junit.Assume.assumeTrue("none of the " + missingInputs + " inputs is available",
+                missingInputs == 0 || checkedInputs > 0);
+    }
+
     protected AbstractProductReaderPlugInGDALTest(final SARProductReaderPlugIn plugin) {
         this.plugin = plugin;
     }
@@ -64,8 +80,10 @@ public abstract class AbstractProductReaderPlugInGDALTest {
     protected void isValidDecodeQualification(final File file) {
         if(!TestData.checkAvailable(file)) {
             SystemUtils.LOG.warning(plugin +": isValidDecodeQualification file " + file + " not found");
+            missingInputs++;
             return;
         }
+        checkedInputs++;
         DecodeQualification decodeQualification = plugin.getDecodeQualification(file);
         assertEquals(file.getPath() + " DecodeQualification="+decodeQualification,
                 DecodeQualification.INTENDED, decodeQualification);

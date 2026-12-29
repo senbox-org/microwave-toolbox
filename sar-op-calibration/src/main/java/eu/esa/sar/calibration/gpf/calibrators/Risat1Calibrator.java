@@ -38,7 +38,9 @@ import java.util.HashMap;
 
 public class Risat1Calibrator extends BaseCalibrator implements Calibrator {
 
-    private static final String[] SUPPORTED_MISSIONS = new String[] {"RISAT1", "EOS-04"};
+    // EOS-04 was listed, but getMission refused it and its GeoTIFF products have no CEOS leader with the calibration
+    // constant this calibrator reads: listing it only hid the "not supported" message behind a misleading one
+    private static final String[] SUPPORTED_MISSIONS = new String[] {"RISAT1"};
 
     private final HashMap<String, Double> calibrationFactor = new HashMap<>(2);
     private TiePointGrid incidenceAngle = null;

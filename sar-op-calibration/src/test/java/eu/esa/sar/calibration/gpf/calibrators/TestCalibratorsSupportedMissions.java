@@ -91,7 +91,8 @@ public class TestCalibratorsSupportedMissions {
 
     @Test
     public void testRisat1SupportedMissions() {
-        assertMissions(new Risat1Calibrator(), "RISAT1", "EOS-04");
+        // EOS-04 has no CEOS leader calibration constant: it was listed, and refused by getMission
+        assertMissions(new Risat1Calibrator(), "RISAT1");
     }
 
     @Test
