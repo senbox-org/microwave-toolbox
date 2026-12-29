@@ -16,7 +16,7 @@
       <masterBands/>
       <sourceBands/>
       <resamplingType>NONE</resamplingType>
-      <initialOffsetMethod>ORBIT</initialOffsetMethod>
+      <initialOffsetMethod>Orbit</initialOffsetMethod>
       <extent>Master</extent>
     </parameters>
   </node>
@@ -49,7 +49,7 @@
       <sourceProduct refid="Cross-Correlation"/>
     </sources>
     <parameters class="com.bc.ceres.binding.dom.XppDomElement">
-      <rmsThreshold>0.2</rmsThreshold>
+      <rmsThreshold>0.1</rmsThreshold>
       <warpPolynomialOrder>1</warpPolynomialOrder>
       <interpolationMethod>Bilinear interpolation</interpolationMethod>
       <openResidualsFile>false</openResidualsFile>
@@ -85,7 +85,6 @@
     <parameters class="com.bc.ceres.binding.dom.XppDomElement">
       <orbitDegree>3</orbitDegree>
       <demName>Copernicus 30m Global DEM</demName>
-      <topoPhaseBandName>topo_phase</topoPhaseBandName>
     </parameters>
   </node>
   <node id="8-GoldsteinPhaseFiltering">

@@ -64,6 +64,10 @@ The RMS rule needs more GCPs than the polynomial has coefficients (3, 6 and 10 f
 also after it has removed GCPs: a fit through exactly as many GCPs passes through all of them, so its zero
 residuals would say nothing about the warp. Otherwise the order is lowered for that Secondary until the
 remaining GCPs over-determine it.
+A fit that keeps two thirds of the GCPs or fewer must also keep twice as many as the polynomial has coefficients,
+because a few false matches always agree with some polynomial by chance. This also holds for the GCPs that the
+CPM test selects. For products that are not complex, a fit that fails with the given threshold is tried again
+with 0.5 pixels.
 With 3 GCPs or fewer no warp is possible, and Warp fails, naming the Secondary bands and their GCP counts
 (a Secondary without a warp is not written as zeros in a coregistered product).<br>
 Each warped band records in its <code>WarpData</code> metadata element how it was warped:

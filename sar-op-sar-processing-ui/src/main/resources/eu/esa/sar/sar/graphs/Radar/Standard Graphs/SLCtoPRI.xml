@@ -13,7 +13,7 @@
       <sourceProduct refid="Read"/>
     </sources>
     <parameters>
-      <sourceBands>Intensity</sourceBands>
+      <sourceBands/>
       <externalAuxFile/>
 	  <outputImageInComplex>false</outputImageInComplex>
       <outputImageScaleInDb>false</outputImageScaleInDb>
@@ -27,8 +27,7 @@
       <sourceProduct refid="Calibration"/>
     </sources>
     <parameters>
-      <sourceBands>
-      </sourceBands>
+      <sourceBands/>
       <warpPolynomialOrder>4</warpPolynomialOrder>
 	  <interpolationMethod>Linear interpolation</interpolationMethod>
     </parameters>
@@ -39,8 +38,7 @@
       <sourceProduct refid="SRGR"/>
     </sources>
     <parameters>
-	  <sourceBands>
-      </sourceBands>
+	  <sourceBands/>
       <nRgLooks>1</nRgLooks>
       <nAzLooks>1</nAzLooks>
       <outputIntensity>true</outputIntensity>

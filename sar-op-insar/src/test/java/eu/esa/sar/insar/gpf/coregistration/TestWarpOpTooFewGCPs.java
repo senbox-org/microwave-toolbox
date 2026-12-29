@@ -320,4 +320,101 @@ public class TestWarpOpTooFewGCPs {
     public void testThreeGcpsGiveNoWarp() throws Exception {
         assertWarpFails(warp(detectedStack(3)), "Amplitude_VV_sec1_13Jan2020");
     }
+
+    /**
+     * 130 false matches, spread over +-20 pixels: the RMS rule drops them one by one until a handful is left that
+     * a polynomial happens to fit. That is chance, not a warp, and must not be written as one.
+     */
+    @Test
+    public void testFalseMatchesGiveNoWarp() throws Exception {
+        for (int seed = 1; seed <= 20; seed++) {
+            GCPManager.instance().removeAllGcpGroups();
+            assertWarpFails(warp(scatteredStack(130, 0, seed)), SEC_I);
+        }
+    }
+
+    /** The CPM drops GCPs too, and from a few false matches it also ends with a handful that agree by chance. */
+    @Test
+    public void testFewFalseMatchesGiveNoWarp() throws Exception {
+        final StringBuilder accepted = new StringBuilder();
+        int count = 0;
+        for (int numGcps = 9; numGcps <= 30; numGcps += 3) {
+            for (int seed = 1; seed <= 10; seed++) {
+                GCPManager.instance().removeAllGcpGroups();
+                final Product target = warp(scatteredStack(numGcps, 0, seed));
+                if (isWarped(target, SEC_I)) {
+                    count++;
+                    accepted.append(' ').append(numGcps).append(" GCPs: ").append(warpMethod(target, SEC_I))
+                            .append(" keeps ").append(warpData(target, SEC_I).getNumElements()).append(';');
+                }
+            }
+        }
+        assertEquals(accepted.toString(), 0, count);
+    }
+
+    /**
+     * GCPs of a detected pair are good to a tenth or two of a pixel. The default threshold, 0.05, drops most
+     * of them; that must not leave the pair without a warp.
+     */
+    @Test
+    public void testFewNoisyGcpsOfADetectedPairGiveAWarp() throws Exception {
+        final String band = "Amplitude_VV_sec1_13Jan2020";
+        int warped = 0;
+        for (int seed = 1; seed <= 20; seed++) {
+            GCPManager.instance().removeAllGcpGroups();
+            final Product source = detectedStack(0);
+            scatterGcps(source.getBandAt(0), source.getBand(band), 20, 20, 0.15, seed);
+            final Product target = warp(source);
+            if (isWarped(target, band)) {
+                warped++;
+                final float[] out = new float[W * H];
+                target.getBand(band).readPixels(0, 0, W, H, out);
+                assertEquals("seed " + seed, 100 + 32 + 2 * 32, out[32 * W + 32], 0.6);
+            }
+        }
+        assertEquals(20, warped);
+    }
+
+    private static boolean isWarped(final Product target, final String band) throws Exception {
+        try {
+            target.getBand(band).readPixels(0, 0, W, H, new float[W * H]);
+            return true;
+        } catch (OperatorException e) {
+            assertTrue(e.getMessage(), e.getMessage().contains("not enough valid GCPs"));
+            return false;
+        }
+    }
+
+    /** A quarter of false matches among true ones is dropped, and the warp is right. */
+    @Test
+    public void testTrueMatchesAmongFalseOnesGiveAWarp() throws Exception {
+        for (int seed = 1; seed <= 10; seed++) {
+            GCPManager.instance().removeAllGcpGroups();
+            assertWarpedOntoReference(warp(scatteredStack(130, 100, seed)), SEC_I);
+        }
+    }
+
+    /** The first numTrue GCPs are right, the others up to 20 pixels off in each direction. */
+    private static Product scatteredStack(final int numGcps, final int numTrue, final long seed) {
+        final Product p = stack(0);
+        scatterGcps(p.getBand(REF_I), p.getBand(SEC_I), numGcps, numTrue, 0, seed);
+        return p;
+    }
+
+    private static void scatterGcps(final Band ref, final Band sec, final int numGcps, final int numTrue,
+                                    final double noise, final long seed) {
+        final ProductNodeGroup<Placemark> refGcps = GCPManager.instance().getGcpGroup(ref);
+        final ProductNodeGroup<Placemark> secGcps = GCPManager.instance().getGcpGroup(sec);
+        final java.util.Random random = new java.util.Random(seed);
+        for (int k = 0; k < numGcps; k++) {
+            final String name = "gcp_" + k;
+            final double x = W * random.nextDouble(), y = H * random.nextDouble();
+            final double spread = k < numTrue ? noise * Math.sqrt(3) : 20;
+            refGcps.add(Placemark.createPointPlacemark(GcpDescriptor.getInstance(), name, name, "",
+                    new PixelPos(x, y), null, null));
+            secGcps.add(Placemark.createPointPlacemark(GcpDescriptor.getInstance(), name, name, "",
+                    new PixelPos(x + DX + spread * (2 * random.nextDouble() - 1),
+                            y + DY + spread * (2 * random.nextDouble() - 1)), null, null));
+        }
+    }
 }

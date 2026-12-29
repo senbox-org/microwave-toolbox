@@ -45,6 +45,13 @@ public class IceyeOpenDataFixtures {
     public static final int SLC_RANGE_SAMPLES = 512;
     public static final int SLC_AZIMUTH_LINES = 512;
 
+    /**
+     * Integer phase, amplitude stored to the power 0.25 and {@code proj:shape} written as
+     * [rows, columns]: 192 (azimuth) x 128 (range) in TIFF orientation.
+     */
+    public static final int MAPPED_SLC_RANGE_SAMPLES = 128;
+    public static final int MAPPED_SLC_AZIMUTH_LINES = 192;
+
     /** Full-size products, if they have been synced to the shared test tree. */
     private static final String OPEN_DATA_DIR = TestData.inputSAR + "Iceye/OpenData/";
     private static final String FULL_BASE = "ICEYE_6Q31WW_20251110T182058Z_7010715_X56_SLEDF_";
@@ -63,6 +70,10 @@ public class IceyeOpenDataFixtures {
 
     public static File slcStacItem() {
         return resource(BASE + "SLC.json");
+    }
+
+    public static File mappedSlcCog() {
+        return resource("ICEYE_D59J8T_20231225T040435Z_3175275_X31_SLEDF_crop_SLC.tif");
     }
 
     public static File fullGrdCog() {

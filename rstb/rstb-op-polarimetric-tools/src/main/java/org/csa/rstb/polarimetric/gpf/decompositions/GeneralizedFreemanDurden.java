@@ -173,7 +173,11 @@ public class GeneralizedFreemanDurden extends DecompositionBase implements Decom
     }
 
     /**
-     * Compute Perform Generalized Freeman-Durden decomposition for given covariance matrix C3
+     * Perform Generalized Freeman-Durden decomposition for given coherency matrix T3.
+     * <p>
+     * Surface and double bounce are the two orthogonal eigenvectors of the co-pol block of T3 after the volume
+     * 2 mv, mv is removed from its diagonal. Their alpha angles add up to 90 degrees, and the surface is the one
+     * below 45 degrees. That is the stronger one only where the remaining T11 is at least the remaining T22.
      *
      * @param Tr Real part of the coherency matrix
      * @param Ti Imaginary part of the coherency matrix
@@ -185,8 +189,11 @@ public class GeneralizedFreemanDurden extends DecompositionBase implements Decom
         final double tmp1 = Tr[0][0] + Tr[1][1] - 3 * Tr[2][2];
         final double tmp2 = Tr[0][0] - Tr[1][1] - Tr[2][2];
         final double tmp3 = Math.sqrt(tmp2 * tmp2 + 4.0 * (Tr[0][1] * Tr[0][1] + Ti[0][1] * Ti[0][1]));
-        final double ms = 0.5 * (tmp1 + tmp3); // Note md and ms calculation is different from the given in the book.
-        final double md = 0.5 * (tmp1 - tmp3);
+        final double stronger = 0.5 * (tmp1 + tmp3); // Note md and ms calculation is different from the given in the book.
+        final double weaker = 0.5 * (tmp1 - tmp3);
+        final boolean surfaceDominates = tmp2 >= 0; // tmp2 = (T11 - 2 mv) - (T22 - mv)
+        final double ms = surfaceDominates ? stronger : weaker;
+        final double md = surfaceDominates ? weaker : stronger;
 
         /*final double alpha_d = Math.acos(Math.pow(1 + (Tr[0][1]*Tr[0][1] +
                 Ti[0][1]*Ti[0][1])/Math.pow((Tr[1][1] - Tr[2][2] - md),2), -0.5));

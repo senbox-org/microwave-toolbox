@@ -48,7 +48,6 @@ public class Cameron extends DecompositionBase implements Decomposition, QuadPol
     private final static String I_VV = "i_VV";
     private final static String Q_VV = "q_VV";
 
-    private final static double eps = 1e-10;
 
     public Cameron(final PolBandUtils.PolSourceBand[] srcBandList, final MATRIX sourceProductType,
                     final int windowSize, final int srcImageWidth, final int srcImageHeight) {
@@ -194,26 +193,9 @@ public class Cameron extends DecompositionBase implements Decomposition, QuadPol
         // Compute |beta|^2 - |gamma|^2
         final double tmp2 = betaR * betaR + betaI * betaI - gammaR * gammaR - gammaI * gammaI;
 
-        // Compute sqrt(tmp1^2 + tmp2^2)
-        final double tmp3 = Math.sqrt(tmp1 * tmp1 + tmp2 * tmp2);
-
-        // Compute angle Chi as in Eq. 36, 37 and 38
-        double chi = 0.0;
-        if (Math.abs(tmp1) < eps || Math.abs(tmp2) < eps) {
-            chi = 0.0;
-        } else {
-            final double sinChi = tmp1 / tmp3;
-            final double cosChi = tmp2 / tmp3;
-            if (cosChi > 0.0) {
-                chi = Math.asin(sinChi);
-            } else {
-                if (sinChi > 0.0) {
-                    chi = Math.PI - Math.asin(sinChi);
-                } else {
-                    chi = -Math.PI - Math.asin(sinChi);
-                }
-            }
-        }
+        // Compute angle Chi as in Eq. 36, 37 and 38. Where both terms are 0 (sphere, helix) every angle is
+        // equally good and atan2 gives 0.
+        final double chi = Math.atan2(tmp1, tmp2);
 
         // Compute epsilon
         final double halfChi = chi / 2.0;

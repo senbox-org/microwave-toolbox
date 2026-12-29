@@ -70,8 +70,15 @@ The major processing steps are listed as the follows:
 
 <ol>
 
-  <li>For a given reference GCP, find initial secondary GCP using geographical
-position information of GCP.</li>
+  <li>For a given reference GCP, find the initial secondary GCP. This is the same
+position in the stack, unless the orbits of the two products put it further
+away than one eighth of the coarse window; then it is the position given by the
+orbits. Spotlight products of one place often differ in line interval, so
+their offset can change by hundreds of lines over the scene. The orbits are used
+for slant-range stacks that CreateStack made with the initial offset method
+"Orbit", when "Estimate Initial Coarse Offset" is off. This is decided for each
+secondary. The orbits are not used when the stack was cut after CreateStack, or
+when it is already warped.</li>
   <li>Determine the imagettes surrounding the reference and secondary GCPs
 using user selected coarse registration window size. </li>
   <li>Compute new secondary GCP position by performing cross-correlation of

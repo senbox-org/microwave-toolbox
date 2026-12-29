@@ -168,8 +168,7 @@ public class CP_HAlpha extends HAlphaC2 implements CompactPolProcessor {
 
         EigenDecomposition.eigenDecomposition(2, Cr, Ci, EigenVectRe, EigenVectIm, EigenVal);
 
-        final double sum = EigenVal[0] + EigenVal[1];
-        final double[] p = {EigenVal[0] / sum, EigenVal[1] / sum};
+        final double[] p = getProbabilities(EigenVal);
         data.entropy = -(p[0] * Math.log(p[0] + Constants.EPS) + p[1] * Math.log(p[1] + Constants.EPS)) / Math.log(2);
         data.anisotropy = (p[0] - p[1]) / (p[0] + p[1] + Constants.EPS);
 

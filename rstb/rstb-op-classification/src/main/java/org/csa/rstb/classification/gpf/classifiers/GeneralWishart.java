@@ -416,7 +416,7 @@ public class GeneralWishart extends PolClassifierBase implements PolClassifier, 
         }
     }
 
-    private double[] getDecompositionPower(
+    double[] getDecompositionPower(
             final int x, final int y, final TileIndex srcIndex, final Tile[] sourceTiles, final ProductData[] dataBuffers) {
 
         final double[][] Mr = new double[3][3];
@@ -450,8 +450,8 @@ public class GeneralWishart extends PolClassifierBase implements PolClassifier, 
 
             case PolarimetricDecompositionOp.GENERALIZED_FREEMAN_DURDEN_DECOMPOSITION:
 
-                getMeanCovarianceMatrix(x, y, halfWindowSizeX, halfWindowSizeY,
-                        sourceProductType, sourceTiles, dataBuffers, Mr, Mi);
+                getMeanCoherencyMatrix(x, y, halfWindowSizeX, halfWindowSizeY, srcWidth,
+                        srcHeight, sourceProductType, srcIndex, dataBuffers, Mr, Mi);
 
                 final GeneralizedFreemanDurden.FDD gfdd =
                         GeneralizedFreemanDurden.getGeneralizedFreemanDurdenDecomposition(Mr, Mi);

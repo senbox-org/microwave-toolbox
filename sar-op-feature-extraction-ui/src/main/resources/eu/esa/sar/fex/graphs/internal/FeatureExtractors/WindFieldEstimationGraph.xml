@@ -46,7 +46,7 @@
       <sourceProduct refid="Calibration"/>
     </sources>
     <parameters class="com.bc.ceres.binding.dom.XppDomElement">
-      <sourceBands></sourceBands>
+      <sourceBands/>
       <windowSizeInKm>20.0</windowSizeInKm>
     </parameters>
   </node>

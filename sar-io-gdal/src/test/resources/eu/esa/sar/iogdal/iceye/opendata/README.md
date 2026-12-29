@@ -12,6 +12,13 @@ reader tests. They are carved out of a real delivery from the
 
 Each is accompanied by its side-car STAC item, exactly as ICEYE delivers it.
 
+`ICEYE_D59J8T_20231225T040435Z_3175275_X31_SLEDF_crop_SLC.tif` is a 192 x 128
+window (TIFF column 40000, row 6000) of another open data scene, ICEYE-X31,
+spotlight extended, CC BY 4.0. It was cut separately, not with the script below.
+Its amplitude is stored to the power 0.25 (`amplitude_mapping` in the JSON) and
+its phase as `ui16` with a GDAL SCALE and OFFSET, which the scene above does not
+have.
+
 ## How they were made
 
 `make_opendata_fixtures.py` carves a tile-aligned window out of the full frame.

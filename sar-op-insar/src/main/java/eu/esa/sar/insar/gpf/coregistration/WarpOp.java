@@ -656,10 +656,10 @@ public class WarpOp extends Operator {
         }
     }
 
-    // On a complex stack the threshold parameter is a w-test significance level (0.001 to 0.1). A Secondary that
-    // falls back to the RMS rule reads it as a cut in pixels. It falls back when the CPM failed, typically on GCPs
-    // with several tenths of a pixel of noise, and a cut below this removes good GCPs until no over-determined fit
-    // is left (0.05 px gave no warp for most such Secondaries).
+    // The RMS rule reads the threshold parameter as a cut in pixels. GCPs are often good to a few tenths of a pixel
+    // only, and a cut below this removes good ones until no over-determined fit is left (0.05 px gave no warp for
+    // most detected pairs with 20 GCPs). On a complex stack the parameter is a w-test significance level (0.001 to
+    // 0.1) that means nothing in pixels, so the cut is never lower; on others this is the second try.
     static final float MIN_FALLBACK_RMS_PIXELS = 0.5f;
 
     private static final class PlainWarp {
@@ -679,6 +679,15 @@ public class WarpOp extends Operator {
     }
 
     /**
+     * The RMS rule and the CPM drop GCPs until the rest agree. From false matches they often end with a few more
+     * than the polynomial has coefficients, whatever these say. A fit that dropped at least a third of its GCPs
+     * needs twice as many GCPs as coefficients to count.
+     */
+    static boolean isChanceFit(final int numGcps, final int numKept, final int degree) {
+        return 3 * numKept <= 2 * numGcps && numKept < 2 * numCoefficients(degree);
+    }
+
+    /**
      * Plain polynomial fit of a Secondary's GCPs with the RMS rule. The degree is lowered until the GCPs
      * over-determine it (more GCPs than coefficients): an exactly determined fit passes through every GCP, so its
      * zero residuals would mark a possibly wrong warp as perfect. Without enough GCPs even for degree 1 the band
@@ -687,30 +696,48 @@ public class WarpOp extends Operator {
     private PlainWarp fitPlainWarp(final Band srcBand, final ProductNodeGroup<Placemark> slaveGCPGroup,
                                    final ProductNodeGroup<Placemark> masterGCPGroup, final boolean appendResiduals) {
         final int nodeCount = slaveGCPGroup.getNodeCount();
-        final float threshold = inSAROptimized ? Math.max(rmsThreshold, MIN_FALLBACK_RMS_PIXELS) : rmsThreshold;
+        final float largest = Math.max(rmsThreshold, MIN_FALLBACK_RMS_PIXELS);
+        final float[] thresholds = inSAROptimized || largest == rmsThreshold ?
+                new float[]{largest} : new float[]{rmsThreshold, largest};
         boolean written = false;
+        boolean chance = false;
         for (int degree = warpPolynomialOrder; degree >= 1; degree--) {
             if (nodeCount <= numCoefficients(degree)) {
                 continue;
             }
-            final WarpData warpData = new WarpData(slaveGCPGroup);
-            warpData.computeWARPPolynomialFromGCPs(sourceProduct, srcBand, degree, masterGCPGroup,
-                    maxIterations, threshold, appendResiduals || written);
-            written = true;
-            // The RMS rule removes GCPs as it goes: the final fit must still have more GCPs than coefficients,
-            // or it passes through all of them and its zero residuals hide a wrong warp.
-            if (warpData.isValid() && warpData.getNumValidGCPs() > numCoefficients(degree)) {
-                if (degree < warpPolynomialOrder) {
-                    SystemUtils.LOG.warning("WarpOp: " + srcBand.getName() + " warped with a degree " + degree +
-                            " polynomial: too few GCPs for degree " + warpPolynomialOrder);
+            for (float threshold : thresholds) {
+                final WarpData warpData = new WarpData(slaveGCPGroup);
+                warpData.computeWARPPolynomialFromGCPs(sourceProduct, srcBand, degree, masterGCPGroup,
+                        maxIterations, threshold, appendResiduals || written);
+                written = true;
+                // The RMS rule removes GCPs as it goes: the final fit must still have more GCPs than coefficients,
+                // or it passes through all of them and its zero residuals hide a wrong warp.
+                if (warpData.isValid() && isChanceFit(nodeCount, warpData.getNumValidGCPs(), degree)) {
+                    chance = true;
+                    warnChanceFit(srcBand, nodeCount, warpData.getNumValidGCPs(), degree);
+                } else if (warpData.isValid() && warpData.getNumValidGCPs() > numCoefficients(degree)) {
+                    if (degree < warpPolynomialOrder) {
+                        SystemUtils.LOG.warning("WarpOp: " + srcBand.getName() + " warped with a degree " + degree +
+                                " polynomial: too few matching GCPs for degree " + warpPolynomialOrder);
+                    }
+                    if (threshold != rmsThreshold && !inSAROptimized) {
+                        SystemUtils.LOG.warning("WarpOp: too few GCPs of " + srcBand.getName() + " agree within " +
+                                rmsThreshold + " pixels; warped with those within " + threshold);
+                    }
+                    return new PlainWarp(warpData, new WarpMethod(WARP_METHOD_POLYNOMIAL, degree, false), true);
                 }
-                return new PlainWarp(warpData, new WarpMethod(WARP_METHOD_POLYNOMIAL, degree, false), true);
             }
         }
-        SystemUtils.LOG.warning("WarpOp: " + nodeCount + " GCPs are too few to warp " + srcBand.getName());
+        SystemUtils.LOG.warning("WarpOp: the " + nodeCount + " GCPs of " + srcBand.getName() + (chance ?
+                " do not agree on a warp" : " are too few for a warp"));
         final WarpData none = new WarpData(slaveGCPGroup);
         none.setInValid();
         return new PlainWarp(none, new WarpMethod(WARP_METHOD_NONE, 0, false), written);
+    }
+
+    private static void warnChanceFit(final Band srcBand, final int numGcps, final int numKept, final int degree) {
+        SystemUtils.LOG.warning("WarpOp: only " + numKept + " of " + numGcps + " GCPs of " + srcBand.getName() +
+                " agree on a degree " + degree + " polynomial, as many as false matches do by chance; not using it");
     }
 
     private void setUpCPMDemRefinement(final CPM cpm, final Band srcBand,
@@ -800,12 +827,16 @@ public class WarpOp extends Operator {
                         cpm.computeCPM();
                         cpm.computeEstimationStats();
                         cpm.wrapJaiWarpPolynomial();
-                        warpDataMap.put(srcBand, cpm);
-                        warpMethodMap.put(srcBand, new WarpMethod(WARP_METHOD_CPM, warpPolynomialOrder, demRefinement));
-                        continue;
+                        if (!isChanceFit(slaveGCPGroup.getNodeCount(), cpm.getNumObservations(), warpPolynomialOrder)) {
+                            warpDataMap.put(srcBand, cpm);
+                            warpMethodMap.put(srcBand, new WarpMethod(WARP_METHOD_CPM, warpPolynomialOrder, demRefinement));
+                            continue;
+                        }
+                        warnChanceFit(srcBand, slaveGCPGroup.getNodeCount(), cpm.getNumObservations(), warpPolynomialOrder);
+                    } else {
+                        SystemUtils.LOG.warning("WarpOp: " + slaveGCPGroup.getNodeCount() + " GCPs leave no redundancy " +
+                                "for the CPM of " + srcBand.getName() + "; using a plain polynomial fit for this band");
                     }
-                    SystemUtils.LOG.warning("WarpOp: " + slaveGCPGroup.getNodeCount() + " GCPs leave no redundancy " +
-                            "for the CPM of " + srcBand.getName() + "; using a plain polynomial fit for this band");
                 } catch (Exception e) {
                     DemReadException.rethrow(e);
                     // only this Secondary falls back: the others keep their CPM
@@ -965,7 +996,8 @@ public class WarpOp extends Operator {
         }
         if (msg.length() > 0) {
             throw new OperatorException("Warp: not enough valid GCPs to compute a warp model for\n" + msg +
-                    "Cross-Correlation found too few matching GCPs, or too many were rejected as outliers. " +
+                    "Cross-Correlation found too few matching GCPs, or too few of them agree: they are false matches, " +
+                    "or the images are further apart than the search window. " +
                     "For temporally decorrelated SLC pairs, lower the Cross-Correlation coherence threshold or " +
                     "switch off 'Apply Fine Registration' to coregister on amplitude only; otherwise increase " +
                     "the number of GCPs or the registration window size.");

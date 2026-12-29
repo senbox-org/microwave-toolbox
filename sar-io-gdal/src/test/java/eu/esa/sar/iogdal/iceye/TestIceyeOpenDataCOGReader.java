@@ -21,6 +21,7 @@ import eu.esa.sar.commons.test.ProductValidator;
 import eu.esa.sar.commons.test.ReaderTest;
 import org.esa.snap.core.datamodel.Band;
 import org.esa.snap.core.datamodel.GeoPos;
+import org.esa.snap.core.datamodel.MetadataElement;
 import org.esa.snap.core.datamodel.PixelPos;
 import org.esa.snap.core.datamodel.Product;
 import org.esa.snap.core.datamodel.ProductData;
@@ -33,6 +34,7 @@ import java.io.IOException;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
@@ -324,6 +326,59 @@ public class TestIceyeOpenDataCOGReader extends ReaderTest {
     public void testNonIceyeFileIsNotClaimed() {
         assertEquals(org.esa.snap.core.dataio.DecodeQualification.UNABLE,
                 new IceyeCOGReaderPlugIn().getDecodeQualification(new java.io.File("SomethingElse_GRD.tif")));
+    }
+
+    /**
+     * The expected values come from the delivered file, read without SNAP:
+     * amplitude = (DN * SCALE)^(1 / 0.25), phase = DN * SCALE + OFFSET.
+     */
+    @Test
+    public void testIntegerPhaseAndPowerMappedAmplitude() throws Exception {
+        final Product product = testReader(IceyeOpenDataFixtures.mappedSlcCog().toPath());
+
+        final double[][] expected = {    // x, y, amplitude, i, q, phase
+                {0, 0, 129.206949, -19.617264, -127.709039, -1.723214},
+                {1, 0, 208.517828, -9.048401, -208.321413, -1.614204},
+                {0, 1, 72.660799, -59.824148, -41.239095, -2.538058},
+                {100, 50, 48.326508, 16.282040, -45.501062, -1.227155},
+                {127, 191, 174.678690, -59.222686, 164.332950, 1.916690}};
+        for (double[] e : expected) {
+            final int x = (int) e[0], y = (int) e[1];
+            final String at = "at x=" + x + " y=" + y;
+            assertEquals(at, e[2], sample(product.getBand("Amplitude_VV"), x, y), 1e-3);
+            assertEquals(at, e[5], sample(product.getBand("Phase_VV"), x, y), 1e-5);
+            assertEquals(at, e[3], sample(product.getBand("i_VV"), x, y), 2e-3);
+            assertEquals(at, e[4], sample(product.getBand("q_VV"), x, y), 2e-3);
+            assertEquals(at, e[2] * e[2], sample(product.getBand("Intensity_VV"), x, y), 0.5);
+        }
+    }
+
+    /** Every 16-bit count is a valid phase, so none of them may stand for no-data. */
+    @Test
+    public void testIntegerPhaseHasNoNoDataValue() throws Exception {
+        final Product product = testReader(IceyeOpenDataFixtures.mappedSlcCog().toPath());
+        assertFalse(product.getBand("Phase_VV").isNoDataValueUsed());
+    }
+
+    /**
+     * {@code proj:shape} is [rows, columns] in some deliveries and [columns, rows] in others, so
+     * the line time interval has to come from the raster.
+     */
+    @Test
+    public void testLineTimeIntervalFollowsTheRasterNotProjShape() throws Exception {
+        final Product product = testReader(IceyeOpenDataFixtures.mappedSlcCog().toPath());
+        assertEquals(IceyeOpenDataFixtures.MAPPED_SLC_RANGE_SAMPLES, product.getSceneRasterWidth());
+        assertEquals(IceyeOpenDataFixtures.MAPPED_SLC_AZIMUTH_LINES, product.getSceneRasterHeight());
+
+        final MetadataElement absRoot = AbstractMetadata.getAbstractedMetadata(product);
+        // zero-Doppler start 04:04:42.885081, end 04:04:43.588858
+        assertEquals(0.703777 / (IceyeOpenDataFixtures.MAPPED_SLC_AZIMUTH_LINES - 1),
+                absRoot.getAttributeDouble(AbstractMetadata.line_time_interval), 1e-8);
+
+        // the corner metadata agrees with the geocoding of the raster's last pixel
+        final GeoPos last = product.getSceneGeoCoding().getGeoPos(new PixelPos(127.5, 191.5), null);
+        assertEquals(last.lat, absRoot.getAttributeDouble(AbstractMetadata.last_far_lat), 2e-5);
+        assertEquals(last.lon, absRoot.getAttributeDouble(AbstractMetadata.last_far_long), 2e-5);
     }
 
     /** Bands are backed by a source image, so their raster data is not loaded up front. */
