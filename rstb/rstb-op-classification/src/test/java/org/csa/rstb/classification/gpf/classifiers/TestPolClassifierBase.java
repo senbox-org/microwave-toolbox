@@ -165,6 +165,36 @@ public class TestPolClassifierBase {
     // ---------- ClusterInfo ----------
 
     @Test
+    public void testClusterLogDetIsInvariantToCorrelationPhase() {
+        // Both matrices have eigenvalues 1, 1 + 0.8 and 1 - 0.8.
+        final PolClassifierBase.ClusterInfo center = new PolClassifierBase.ClusterInfo();
+        final double[][] real = {{1, 0, 0.8}, {0, 1, 0}, {0.8, 0, 1}};
+        final double[][] imag = new double[3][3];
+        center.setClusterCenter(1, real, imag, 1);
+        assertEquals(Math.log(0.36), center.logDet, 1e-12);
+
+        real[0][2] = real[2][0] = 0;
+        imag[0][2] = 0.8;
+        imag[2][0] = -0.8;
+        center.setClusterCenter(1, real, imag, 1);
+        assertEquals(Math.log(0.36), center.logDet, 1e-12);
+    }
+
+    @Test
+    public void testWishartPrefersMatchingComplexCenterOverIdentity() {
+        final double[][] real = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
+        final double[][] imag = {{0, 0, 0.8}, {0, 0, 0}, {-0.8, 0, 0}};
+        final PolClassifierBase.ClusterInfo matching = new PolClassifierBase.ClusterInfo();
+        final PolClassifierBase.ClusterInfo identity = new PolClassifierBase.ClusterInfo();
+        matching.setClusterCenter(1, real, imag, 1);
+        identity.setClusterCenter(2, real, new double[3][3], 1);
+
+        // Both trace terms are 3. Only the matching center has a negative log determinant.
+        assertEquals(1, HAlphaWishart.findZoneIndex(real, imag,
+                new PolClassifierBase.ClusterInfo[]{matching, identity}));
+    }
+
+    @Test
     public void testClusterInfoSetClusterCenter3x3RecordsZoneAndSize() {
         final PolClassifierBase.ClusterInfo info = new PolClassifierBase.ClusterInfo();
         final double[][] mr = {
@@ -222,6 +252,16 @@ public class TestPolClassifierBase {
     }
 
     // ---------- getSourceRectangle via instance probe ----------
+
+    @Test
+    public void testInstanceSourceRectangleClampsRightAndBottomEdges() {
+        // A 5x5 window adds a two-pixel halo within the 50x50 source.
+        final ProbeBase probe = new ProbeBase(Collections.emptyMap());
+        assertEquals(new Rectangle(47, 8, 3, 8), probe.sourceRect(49, 10, 1, 4));
+        assertEquals(new Rectangle(8, 47, 8, 3), probe.sourceRect(10, 49, 4, 1));
+        assertEquals(new Rectangle(47, 47, 3, 3), probe.sourceRect(49, 49, 1, 1));
+        assertEquals(new Rectangle(0, 0, 50, 50), probe.sourceRect(0, 0, 50, 50));
+    }
 
     @Test
     public void testInstanceGetSourceRectangleReachable() {

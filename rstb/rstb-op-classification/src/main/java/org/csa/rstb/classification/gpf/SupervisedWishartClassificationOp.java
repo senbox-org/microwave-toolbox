@@ -214,12 +214,20 @@ public final class SupervisedWishartClassificationOp extends Operator implements
             Tr[0][0] = Double.parseDouble(clusterCenterProperties.getProperty(cluster + "_T11"));
             Tr[0][1] = Double.parseDouble(clusterCenterProperties.getProperty(cluster + "_T12_real"));
             Ti[0][1] = Double.parseDouble(clusterCenterProperties.getProperty(cluster + "_T12_imag"));
-            Tr[1][2] = Double.parseDouble(clusterCenterProperties.getProperty(cluster + "_T13_real"));
-            Ti[1][2] = Double.parseDouble(clusterCenterProperties.getProperty(cluster + "_T13_imag"));
+            Tr[0][2] = Double.parseDouble(clusterCenterProperties.getProperty(cluster + "_T13_real"));
+            Ti[0][2] = Double.parseDouble(clusterCenterProperties.getProperty(cluster + "_T13_imag"));
             Tr[1][1] = Double.parseDouble(clusterCenterProperties.getProperty(cluster + "_T22"));
             Tr[1][2] = Double.parseDouble(clusterCenterProperties.getProperty(cluster + "_T23_real"));
             Ti[1][2] = Double.parseDouble(clusterCenterProperties.getProperty(cluster + "_T23_imag"));
             Tr[2][2] = Double.parseDouble(clusterCenterProperties.getProperty(cluster + "_T33"));
+
+            // the file holds the upper half of the Hermitian matrix, the inverse and determinant need all of it
+            for (int i = 0; i < 2; i++) {
+                for (int j = i + 1; j < 3; j++) {
+                    Tr[j][i] = Tr[i][j];
+                    Ti[j][i] = -Ti[i][j];
+                }
+            }
 
             clusterCenters[c] = new PolClassifierBase.ClusterInfo();
             clusterCenters[c].setClusterCenter(c, Tr, Ti, 0);
@@ -355,14 +363,8 @@ public final class SupervisedWishartClassificationOp extends Operator implements
      * @return The source tile rectangle.
      */
     private Rectangle getSourceRectangle(final int tx0, final int ty0, final int tw, final int th) {
-
-        final int x0 = Math.max(0, tx0 - halfWindowSize);
-        final int y0 = Math.max(0, ty0 - halfWindowSize);
-        final int xMax = Math.min(tx0 + tw - 1 + halfWindowSize, sourceImageWidth);
-        final int yMax = Math.min(ty0 + th - 1 + halfWindowSize, sourceImageHeight);
-        final int w = xMax - x0 + 1;
-        final int h = yMax - y0 + 1;
-        return new Rectangle(x0, y0, w, h);
+        return PolClassifierBase.getSourceRectangle(
+                tx0, ty0, tw, th, windowSize, windowSize, sourceImageWidth, sourceImageHeight);
     }
 
 

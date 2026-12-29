@@ -19,6 +19,7 @@ import org.csa.rstb.classification.gpf.PolarimetricClassificationOp;
 import eu.esa.sar.commons.polsar.PolBandUtils;
 import org.esa.snap.core.datamodel.Band;
 import org.esa.snap.core.datamodel.IndexCoding;
+import org.esa.snap.core.gpf.OperatorException;
 import org.esa.snap.engine_utilities.eo.Constants;
 
 import java.awt.*;
@@ -30,6 +31,7 @@ import java.util.Map;
 public abstract class PolClassifierBase {
 
     public final static int NODATACLASS = 0;
+    protected final static int NO_CLUSTER = -1;
     protected final PolBandUtils.MATRIX sourceProductType;
     protected final int srcWidth;
     protected final int srcHeight;
@@ -76,14 +78,7 @@ public abstract class PolClassifierBase {
      * @return The source tile rectangle.
      */
     protected Rectangle getSourceRectangle(final int tx0, final int ty0, final int tw, final int th) {
-
-        final int x0 = Math.max(0, tx0 - halfWindowSizeX);
-        final int y0 = Math.max(0, ty0 - halfWindowSizeY);
-        final int xMax = Math.min(tx0 + tw - 1 + halfWindowSizeX, srcWidth);
-        final int yMax = Math.min(ty0 + th - 1 + halfWindowSizeY, srcHeight);
-        final int w = xMax - x0 + 1;
-        final int h = yMax - y0 + 1;
-        return new Rectangle(x0, y0, w, h);
+        return getSourceRectangle(tx0, ty0, tw, th, windowSizeX, windowSizeY, srcWidth, srcHeight);
     }
 
     public static Rectangle getSourceRectangle(final int tx0, final int ty0, final int tw, final int th,
@@ -99,6 +94,16 @@ public abstract class PolClassifierBase {
         final int w = xMax - x0 + 1;
         final int h = yMax - y0 + 1;
         return new Rectangle(x0, y0, w, h);
+    }
+
+    /**
+     * The classifiers that start from the dominant scattering mechanism need at least one pixel that has one.
+     */
+    protected static void checkHasClusters(final boolean hasClusters) {
+        if (!hasClusters) {
+            throw new OperatorException("No pixel has a dominant scattering mechanism. " +
+                    "Check that the image has valid pixels, or lower the 'Threshold for Mixed Category'.");
+        }
     }
 
     protected static void computeSummationOfC2(final int zoneIdx, final double[][] Cr, final double[][] Ci,
@@ -158,7 +163,7 @@ public abstract class PolClassifierBase {
         final double cof02I = Tr[1][0] * Ti[2][1] + Ti[1][0] * Tr[2][1] - Tr[1][1] * Ti[2][0] - Ti[1][1] * Tr[2][0];
 
         final double detR = Tr[0][0] * cof00R - Ti[0][0] * cof00I - Tr[0][1] * cof01R +
-                Ti[0][1] * cof01I + Tr[0][2] * cof02R + Ti[0][2] * cof02I;
+                Ti[0][1] * cof01I + Tr[0][2] * cof02R - Ti[0][2] * cof02I;
 
         final double detI = Tr[0][0] * cof00I + Ti[0][0] * cof00R - Tr[0][1] * cof01I -
                 Ti[0][1] * cof01R + Tr[0][2] * cof02I + Ti[0][2] * cof02R;
