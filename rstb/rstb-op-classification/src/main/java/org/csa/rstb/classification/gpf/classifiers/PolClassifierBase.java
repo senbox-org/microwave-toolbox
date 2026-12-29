@@ -19,6 +19,7 @@ import org.csa.rstb.classification.gpf.PolarimetricClassificationOp;
 import eu.esa.sar.commons.polsar.PolBandUtils;
 import org.esa.snap.core.datamodel.Band;
 import org.esa.snap.core.datamodel.IndexCoding;
+import org.esa.snap.core.gpf.OperatorException;
 import org.esa.snap.engine_utilities.eo.Constants;
 
 import java.awt.*;
@@ -30,6 +31,7 @@ import java.util.Map;
 public abstract class PolClassifierBase {
 
     public final static int NODATACLASS = 0;
+    protected final static int NO_CLUSTER = -1;
     protected final PolBandUtils.MATRIX sourceProductType;
     protected final int srcWidth;
     protected final int srcHeight;
@@ -92,6 +94,16 @@ public abstract class PolClassifierBase {
         final int w = xMax - x0 + 1;
         final int h = yMax - y0 + 1;
         return new Rectangle(x0, y0, w, h);
+    }
+
+    /**
+     * The classifiers that start from the dominant scattering mechanism need at least one pixel that has one.
+     */
+    protected static void checkHasClusters(final boolean hasClusters) {
+        if (!hasClusters) {
+            throw new OperatorException("No pixel has a dominant scattering mechanism. " +
+                    "Check that the image has valid pixels, or lower the 'Threshold for Mixed Category'.");
+        }
     }
 
     protected static void computeSummationOfC2(final int zoneIdx, final double[][] Cr, final double[][] Ci,
