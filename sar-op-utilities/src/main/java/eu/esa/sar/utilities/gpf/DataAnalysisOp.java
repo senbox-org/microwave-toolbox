@@ -17,6 +17,8 @@ package eu.esa.sar.utilities.gpf;
 
 import com.bc.ceres.core.ProgressMonitor;
 import org.esa.snap.core.datamodel.Band;
+import org.esa.snap.core.datamodel.MetadataAttribute;
+import org.esa.snap.core.datamodel.MetadataElement;
 import org.esa.snap.core.datamodel.Product;
 import org.esa.snap.core.datamodel.ProductData;
 import org.esa.snap.core.gpf.Operator;
@@ -24,34 +26,35 @@ import org.esa.snap.core.gpf.OperatorException;
 import org.esa.snap.core.gpf.OperatorSpi;
 import org.esa.snap.core.gpf.Tile;
 import org.esa.snap.core.gpf.annotations.OperatorMetadata;
+import org.esa.snap.core.gpf.annotations.Parameter;
 import org.esa.snap.core.gpf.annotations.SourceProduct;
 import org.esa.snap.core.gpf.annotations.TargetProduct;
 import org.esa.snap.core.util.ProductUtils;
+import org.esa.snap.engine_utilities.datamodel.Unit;
 import org.esa.snap.engine_utilities.gpf.OperatorUtils;
 import org.esa.snap.engine_utilities.util.ResourceUtils;
 
-import java.awt.*;
+import java.awt.Rectangle;
 import java.io.File;
-import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.PrintStream;
-import java.util.HashMap;
+import java.nio.charset.StandardCharsets;
+import java.util.Locale;
+import java.util.stream.IntStream;
 
 /**
- * The operator evaluates the following local statistics for the user selected area of the image, and produces
- * an image file of the result:
- *
- * 1. Mean
- * 2. Standard deviation
- * 3. Coefficient of variation
- * 4. Equivalent number of looks
- *
- * @todo the computed statistics should be outout to file
- */
-
-/**
- * The sample operator implementation for an algorithm
- * that can compute bands independently of each other.
+ * Computes, for every band of the source product, the statistics of its valid pixels (no-data, the valid-pixel
+ * expression and NaN excluded), in geophysical values:
+ * <ol>
+ * <li>minimum and maximum</li>
+ * <li>mean and standard deviation (of the population)</li>
+ * <li>coefficient of variation, standard deviation / mean</li>
+ * <li>equivalent number of looks: mean^2 / variance of the intensity; for an amplitude band of its square. It is not
+ * defined (NaN) for dB, phase and complex (real/imaginary) bands.</li>
+ * </ol>
+ * The bands are passed through. The statistics are computed once, when the operator is executed (in gpt and in graphs,
+ * before any tile is written), and put in the target's metadata, element "Statistics", and in a text file of the SNAP
+ * report folder.
  */
 @OperatorMetadata(alias = "Data-Analysis",
         category = "Raster",
@@ -67,24 +70,13 @@ public class DataAnalysisOp extends Operator {
     @TargetProduct
     private Product targetProduct;
 
-    private final boolean writeToFile = true;
+    @Parameter(description = "Write the statistics to a text file in the SNAP report folder", defaultValue = "true")
+    private boolean writeToFile = true;
 
-    private boolean statsCalculated = false;
-    private boolean sampleTypeIsComplex;
-    private int numOfBands;
-    private int numOfPixels; // total number of pixel values
-    private double[] min;    // min of all pixel values for each band
-    private double[] max;    // max of all pixel values for each band
-    private double[] sum;    // summation of all pixel values for each band
-    private double[] sum2;   // summation of all pixel value squares for each band
-    private double[] sum4;   // summation of all pixel value to the power of 4 for each band
-    private double[] mean;   // mean for each band
-    private double[] coefVar;// coefficient of variation for each band
-    private double[] std;    // standard deviation for each band
-    private double[] enl;    // equivalent number of looks for each band
+    static final String STATISTICS = "Statistics";
 
-    private final HashMap<String, Integer> statisticsBandIndex = new HashMap<>();
-
+    private Band[] bands;
+    private Stats[] stats;
 
     /**
      * Default constructor. The graph processing framework
@@ -93,29 +85,23 @@ public class DataAnalysisOp extends Operator {
     public DataAnalysisOp() {
     }
 
-    /**
-     * Initializes this operator and sets the one and only target product.
-     * <p>The target product can be either defined by a field of type {@link Product} annotated with the
-     * {@link TargetProduct TargetProduct} annotation or
-     * by calling {@link #setTargetProduct} method.</p>
-     * <p>The framework calls this method after it has created this operator.
-     * Any client code that must be performed before computation of tile data
-     * should be placed here.</p>
-     *
-     * @throws OperatorException If an error occurs during operator initialisation.
-     * @see #getTargetProduct()
-     */
     @Override
     public void initialize() throws OperatorException {
         try {
-            //final MetadataElement abs = OperatorUtils.getAbstractedMetadata(sourceProduct);
-            //sampleTypeIsComplex = abs.getAttributeString("sample_type").contains("COMPLEX");
+            bands = sourceProduct.getBands();
+            stats = null; // initialize runs again on update: the statistics of the old source are stale
 
-            getNumOfBandsForStatistics();
+            targetProduct = new Product(sourceProduct.getName(),
+                    sourceProduct.getProductType(),
+                    sourceProduct.getSceneRasterWidth(),
+                    sourceProduct.getSceneRasterHeight());
 
-            setInitialValues();
-
-            createTargetProduct();
+            for (Band band : bands) {
+                if (!targetProduct.containsBand(band.getName())) {
+                    ProductUtils.copyBand(band.getName(), sourceProduct, targetProduct, true);
+                }
+            }
+            ProductUtils.copyProductNodes(sourceProduct, targetProduct);
 
         } catch (Throwable e) {
             OperatorUtils.catchOperatorException(getId(), e);
@@ -123,233 +109,266 @@ public class DataAnalysisOp extends Operator {
     }
 
     /**
-     * Get the number of bands for which statistics are computed.
-     */
-    void getNumOfBandsForStatistics() {
-
-        numOfBands = 0;
-        for (Band band : sourceProduct.getBands()) {
-            statisticsBandIndex.put(band.getName(), numOfBands);
-            numOfBands++;
-        }
-    }
-
-    /**
-     * Set initial values to some internal variables.
-     */
-    void setInitialValues() {
-
-        min = new double[numOfBands];
-        max = new double[numOfBands];
-        mean = new double[numOfBands];
-        coefVar = new double[numOfBands];
-        std = new double[numOfBands];
-        enl = new double[numOfBands];
-        sum = new double[numOfBands];
-        sum2 = new double[numOfBands];
-        sum4 = new double[numOfBands];
-        for (int i = 0; i < numOfBands; i++) {
-            min[i] = Double.MAX_VALUE;
-            max[i] = 0.0;
-            sum[i] = 0.0;
-            sum2[i] = 0.0;
-            sum4[i] = 0.0;
-        }
-
-        numOfPixels = sourceProduct.getSceneRasterWidth() * sourceProduct.getSceneRasterHeight();
-    }
-
-    /**
-     * Create target product.
-     */
-    void createTargetProduct() {
-
-        targetProduct = new Product(sourceProduct.getName(),
-                sourceProduct.getProductType(),
-                sourceProduct.getSceneRasterWidth(),
-                sourceProduct.getSceneRasterHeight());
-
-        ProductUtils.copyProductNodes(sourceProduct, targetProduct);
-
-        for (Band band : sourceProduct.getBands()) {
-            ProductUtils.copyBand(band.getName(), sourceProduct, targetProduct, false);
-        }
-    }
-
-    /**
-     * Called by the framework in order to compute a tile for the given target band.
-     * <p>The default implementation throws a runtime exception with the message "not implemented".</p>
-     *
-     * @param targetBand The target band.
-     * @param targetTile The current tile associated with the target band to be computed.
-     * @param pm         A progress monitor which should be used to determine computation cancelation requests.
-     * @throws OperatorException If an error occurs during computation of the target raster.
+     * Reads every tile of every band once and completes the statistics. The framework runs this once, before any
+     * tile is computed; it used to be left to dispose(), which gpt does not call for a single operator, and to tiles
+     * computed in parallel, which updated the same sums without a lock.
+     * <p>
+     * The statistics are complete before the target is written, so the operators before this one compute their
+     * tiles here, and again when the target is written unless the tile cache holds them. Cancelling stops between
+     * rows of tiles and leaves no statistics.
      */
     @Override
-    public void computeTile(Band targetBand, Tile targetTile, ProgressMonitor pm) throws OperatorException {
-
-        computeStatistics(targetBand, targetTile, targetTile.getRectangle());
-    }
-
-    /**
-     * Compute statistics for given source tile.
-     *
-     * @param targetBand
-     * @param targetTile
-     * @param targetTileRectangle
-     */
-    void computeStatistics(Band targetBand, Tile targetTile, Rectangle targetTileRectangle) {
-
-        final Band sourceBand1 = sourceProduct.getBand(targetBand.getName());
-        final Tile sourceRaster1 = getSourceTile(sourceBand1, targetTileRectangle);
-        final ProductData rawSamples1 = sourceRaster1.getRawSamples();
-
-        final int idx = statisticsBandIndex.get(targetBand.getName());
-        final int n = rawSamples1.getNumElems();
-        double v, v2;
-        for (int i = 0; i < n; i++) {
-
-            if (sampleTypeIsComplex) {
-                // todo
-            }
-            v = rawSamples1.getElemDoubleAt(i);
-            if (v > max[idx])
-                max[idx] = v;
-            if (v < min[idx])
-                min[idx] = v;
-            v2 = v * v;
-            sum[idx] += v;
-            sum2[idx] += v2;
-            sum4[idx] += v2 * v2;
-        }
-
-        // copy source data to target
-        targetTile.setRawSamples(rawSamples1);
-
-        statsCalculated = true;
-    }
-
-    /**
-     * Compute statistics for the whole image.
-     */
-    @Override
-    public void dispose() {
-
-        if (!statsCalculated) {
+    public void doExecute(ProgressMonitor pm) throws OperatorException {
+        if (stats != null) {
             return;
         }
-
-        completeStatistics();
-
-        if (writeToFile)
+        final Stats[] result = new Stats[bands.length];
+        int rows = 0;
+        for (Band band : bands) {
+            rows += tileRows(band);
+        }
+        pm.beginTask("Computing statistics", rows);
+        try {
+            for (int b = 0; b < bands.length; b++) {
+                result[b] = compute(bands[b], pm);
+                if (result[b] == null) {
+                    getLogger().info("Data-Analysis of " + sourceProduct.getName() + " cancelled");
+                    return;
+                }
+            }
+        } finally {
+            pm.done();
+        }
+        stats = result;
+        addToMetadata();
+        if (writeToFile) {
             writeStatsToFile();
+        }
     }
 
-    private void completeStatistics() {
-        for (String bandName : statisticsBandIndex.keySet()) {
+    private static int tileRows(final Band band) {
+        final int tileHeight = band.getSourceImage().getTileHeight();
+        return (band.getRasterHeight() + tileHeight - 1) / tileHeight;
+    }
 
-            final int bandIdx = statisticsBandIndex.get(bandName);
-            final double m = sum[bandIdx] / numOfPixels;
-            final double m2 = sum2[bandIdx] / numOfPixels;
-            final double m4 = sum4[bandIdx] / numOfPixels;
-
-            mean[bandIdx] = m;
-            std[bandIdx] = Math.sqrt(m2 - m * m);
-            coefVar[bandIdx] = Math.sqrt(m4 - m2 * m2) / m2;
-            enl[bandIdx] = m2 * m2 / (m4 - m2 * m2);
+    /**
+     * The statistics of a band, the tiles of a row of tiles in parallel and merged in order, so that the result
+     * does not depend on the threads. Null when cancelled.
+     * <p>
+     * The samples are compared with the no-data value directly: Tile.isSampleValid fetched a tile of the valid mask
+     * per pixel, minutes a band, and with the mask's tiles out of the cache recomputed them per pixel.
+     */
+    private Stats compute(final Band band, final ProgressMonitor pm) {
+        final Stats total = new Stats(Unit.getUnitType(band), band.getUnit() == null || band.getUnit().trim().isEmpty());
+        final int tileWidth = band.getSourceImage().getTileWidth(), tileHeight = band.getSourceImage().getTileHeight();
+        final int w = band.getRasterWidth(), h = band.getRasterHeight();
+        final int columns = (w + tileWidth - 1) / tileWidth;
+        for (int y0 = 0; y0 < h; y0 += tileHeight) {
+            if (pm.isCanceled()) {
+                return null;
+            }
+            final int y = y0;
+            final Stats[] parts = IntStream.range(0, columns).parallel().mapToObj(c -> {
+                final int x0 = c * tileWidth;
+                final Rectangle rect = new Rectangle(x0, y, Math.min(tileWidth, w - x0), Math.min(tileHeight, h - y));
+                final Samples samples = Samples.read(getSourceTile(band, rect), band, true);
+                final Stats part = new Stats(total.unit, total.unitless);
+                for (int i = 0; i < samples.values.length; i++) {
+                    if (samples.valid[i]) {
+                        part.add(samples.values[i]);
+                    }
+                }
+                return part;
+            }).toArray(Stats[]::new);
+            for (Stats part : parts) {
+                total.merge(part);
+            }
+            pm.worked(1);
         }
+        return total;
+    }
+
+    /** The statistics, computed now if the framework has not executed the operator. */
+    private Stats stats(final int bandIdx) {
+        if (stats == null) {
+            final boolean write = writeToFile;
+            writeToFile = false;
+            try {
+                doExecute(ProgressMonitor.NULL);
+            } finally {
+                writeToFile = write;
+            }
+        }
+        return stats[bandIdx];
+    }
+
+    private void addToMetadata() {
+        final MetadataElement root = targetProduct.getMetadataRoot();
+        final MetadataElement old = root.getElement(STATISTICS);
+        if (old != null) {
+            root.removeElement(old);
+        }
+        final MetadataElement elem = new MetadataElement(STATISTICS);
+        for (int b = 0; b < bands.length; b++) {
+            final MetadataElement band = new MetadataElement(bands[b].getName());
+            final Stats s = stats[b];
+            if (bands[b].getUnit() != null && !bands[b].getUnit().isEmpty()) {
+                band.setAttributeString("unit", bands[b].getUnit());
+            }
+            band.addAttribute(new MetadataAttribute("valid_pixels", ProductData.createInstance(new long[]{s.count}), true));
+            band.setAttributeDouble("min", s.min());
+            band.setAttributeDouble("max", s.max());
+            band.setAttributeDouble("mean", s.mean());
+            band.setAttributeDouble("std", s.std());
+            band.setAttributeDouble("coefficient_of_variation", s.coefficientOfVariation());
+            band.setAttributeDouble("enl", s.enl());
+            elem.addElement(band);
+        }
+        root.addElement(elem);
     }
 
     private void writeStatsToFile() {
-        String fileName = sourceProduct.getName() + "_statistics.txt";
-        try {
-            fileName = ResourceUtils.getReportFolder().toString() + File.separator + fileName;
-            final FileOutputStream out = new FileOutputStream(fileName);
-
-            // Connect print stream to the output stream
-            final PrintStream p = new PrintStream(out);
-
-            p.println();
-            for (String bandName : statisticsBandIndex.keySet()) {
-
-                int bandIdx = statisticsBandIndex.get(bandName);
-
+        // a new file for each run, as the report folder is shared: products of one name overwrote each other's
+        final File folder = ResourceUtils.getReportFolder();
+        File file = new File(folder, sourceProduct.getName() + "_statistics.txt");
+        for (int n = 2; file.exists(); n++) {
+            file = new File(folder, sourceProduct.getName() + "_statistics_" + n + ".txt");
+        }
+        try (PrintStream p = new PrintStream(file, StandardCharsets.UTF_8)) {
+            for (int b = 0; b < bands.length; b++) {
+                final Stats s = stats[b];
                 p.println();
-                p.println("Band: " + bandName);
-                p.format("Total pixels = %d", numOfPixels);
-                p.println();
-                p.format("Min = %8.3f", min[bandIdx]);
-                p.println();
-                p.format("Max = %15.3f", max[bandIdx]);
-                p.println();
-                //p.format("Sum = %15.3f", sum[bandIdx]);
-                //p.println();
-                p.format("Mean = %8.3f", mean[bandIdx]);
-                p.println();
-                p.format("Standard deviation = %8.3f", std[bandIdx]);
-                p.println();
-                p.format("Coefficient of variation = %8.3f", coefVar[bandIdx]);
-                p.println();
-                p.format("Equivalent number of looks = %8.3f", enl[bandIdx]);
-                p.println();
+                p.println("Band: " + bands[b].getName());
+                p.format(Locale.ROOT, "Valid pixels = %d%n", s.count);
+                p.format(Locale.ROOT, "Min = %.6g%n", s.min());
+                p.format(Locale.ROOT, "Max = %.6g%n", s.max());
+                p.format(Locale.ROOT, "Mean = %.6g%n", s.mean());
+                p.format(Locale.ROOT, "Standard deviation = %.6g%n", s.std());
+                p.format(Locale.ROOT, "Coefficient of variation = %.6g%n", s.coefficientOfVariation());
+                p.format(Locale.ROOT, "Equivalent number of looks = %.6g%n", s.enl());
             }
-
-            p.close();
-
-        } catch (IOException exc) {
-            throw new OperatorException(exc);
+            if (p.checkError()) {
+                throw new IOException("Unable to write " + file);
+            }
+        } catch (IOException e) {
+            throw new OperatorException("Unable to write the statistics to " + file + ": " + e.getMessage(), e);
         }
+        getLogger().info("Statistics of " + sourceProduct.getName() + " written to " + file);
+        targetProduct.getMetadataRoot().getElement(STATISTICS).setAttributeString("report_file", file.getPath());
     }
 
-    private void writeStatsToStdOut() {
-        /*
-        for (String bandName : statisticsBandIndex.keySet())  {
+    /**
+     * Count, mean and sum of squared deviations of the values and of their squares, merged by Chan's formula: the
+     * sums of x, x^2 and x^4 lost the variance to cancellation over large images.
+     */
+    static final class Stats {
+        final Unit.UnitType unit;
+        final boolean unitless; // no unit: taken as intensity for the looks
+        long count;
+        private double min = Double.POSITIVE_INFINITY, max = Double.NEGATIVE_INFINITY;
+        private double mean, m2;   // of x
+        private double meanSq, m2Sq; // of x^2, for the looks of an amplitude band
 
-            int bandIdx = statisticsBandIndex.get(bandName);
-
-            System.out.println();
-            System.out.println("Band: " + bandName);
-            System.out.println("Total pixels = " + numOfPixels);
-            System.out.println("min[" + bandIdx + "] = " + min[bandIdx]);
-            System.out.println("max[" + bandIdx + "] = " + max[bandIdx]);
-            System.out.println("sum[" + bandIdx + "] = " + sum[bandIdx]);
-            System.out.println("mean[" + bandIdx + "] = " + mean[bandIdx]);
-            System.out.println("std[" + bandIdx + "] = " + std[bandIdx]);
-            System.out.println("coefVar[" + bandIdx + "] = " + coefVar[bandIdx]);
-            System.out.println("enl[" + bandIdx + "] = " + enl[bandIdx]);
-            System.out.println();
+        Stats(final Unit.UnitType unit, final boolean unitless) {
+            this.unit = unit;
+            this.unitless = unitless;
         }
-        */
-    }
 
+        void add(final double v) {
+            if (!Double.isFinite(v)) {
+                return; // an infinity makes every moment NaN
+            }
+            count++;
+            min = Math.min(min, v);
+            max = Math.max(max, v);
+            final double d = v - mean;
+            mean += d / count;
+            m2 += d * (v - mean);
+            final double v2 = v * v, d2 = v2 - meanSq;
+            meanSq += d2 / count;
+            m2Sq += d2 * (v2 - meanSq);
+        }
+
+        void merge(final Stats o) {
+            if (o.count == 0) {
+                return;
+            }
+            if (count == 0) {
+                count = o.count; min = o.min; max = o.max;
+                mean = o.mean; m2 = o.m2; meanSq = o.meanSq; m2Sq = o.m2Sq;
+                return;
+            }
+            final long n = count + o.count;
+            final double d = o.mean - mean, dSq = o.meanSq - meanSq;
+            final double fa = (double) count / n, fb = (double) o.count / n;
+            m2 += o.m2 + d * d * count * fb;
+            m2Sq += o.m2Sq + dSq * dSq * count * fb;
+            mean = mean * fa + o.mean * fb;
+            meanSq = meanSq * fa + o.meanSq * fb;
+            count = n;
+            min = Math.min(min, o.min);
+            max = Math.max(max, o.max);
+        }
+
+        double min() { return count == 0 ? Double.NaN : min; }
+
+        double max() { return count == 0 ? Double.NaN : max; }
+
+        double mean() { return count == 0 ? Double.NaN : mean; }
+
+        double std() { return count == 0 ? Double.NaN : Math.sqrt(m2 / count); }
+
+        double coefficientOfVariation() { return std() / mean(); }
+
+        /** mean^2 / variance of the intensity: of the values, or of their squares for amplitude. */
+        double enl() {
+            if (count == 0) {
+                return Double.NaN;
+            }
+            switch (unit) {
+                case AMPLITUDE:
+                    return meanSq * meanSq / (m2Sq / count);
+                case INTENSITY:
+                    return mean * mean / (m2 / count);
+                case UNKNOWN: // no unit is taken as intensity; metres, kelvin, degrees ... have no looks
+                    return unitless ? mean * mean / (m2 / count) : Double.NaN;
+                default: // dB, phase, real, imaginary: not intensities
+                    return Double.NaN;
+            }
+        }
+    }
 
     // The following functions are for unit test only.
     public int getNumOfBands() {
-        return numOfBands;
+        return bands.length;
+    }
+
+    public long getNumOfValidPixels(int bandIdx) {
+        return stats(bandIdx).count;
     }
 
     public double getMin(int bandIdx) {
-        return min[bandIdx];
+        return stats(bandIdx).min();
     }
 
     public double getMax(int bandIdx) {
-        return max[bandIdx];
+        return stats(bandIdx).max();
     }
 
     public double getMean(int bandIdx) {
-        return mean[bandIdx];
+        return stats(bandIdx).mean();
     }
 
     public double getStd(int bandIdx) {
-        return std[bandIdx];
+        return stats(bandIdx).std();
     }
 
     public double getVarCoef(int bandIdx) {
-        return coefVar[bandIdx];
+        return stats(bandIdx).coefficientOfVariation();
     }
 
     public double getENL(int bandIdx) {
-        return enl[bandIdx];
+        return stats(bandIdx).enl();
     }
 
     /**

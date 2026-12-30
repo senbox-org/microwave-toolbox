@@ -26,15 +26,18 @@
 <ul>
     <li>The <b>first</b> source product is the reference. The output takes its name, product type, size, metadata,
         tie-point grids and geocoding.</li>
-    <li>Every band of every source product is copied into the output, the reference's bands first. The pixel values
-        are not resampled or changed.</li>
+    <li>Every band of every source product is copied into the output, the reference's bands first, unless bands are
+        selected (see below). The pixel values are not resampled or changed.</li>
     <li>When a band name already exists in the output, the copy gets the suffix <code>_2</code>, then
         <code>_3</code>, and so on.</li>
     <li>The masks of every source are copied, and their band-grouping patterns are added to the output's.</li>
 </ul>
-<p>The <code>sourceBands</code> parameter and the <i>Source Bands</i> list in the dialog have no effect: the operator
-    always copies all bands. To keep only some bands, add a
-    <a href="BandSelectOp.html">Band Select</a> node before or after Band Merge.</p>
+<p>The <code>sourceBands</code> parameter and the <i>Source Bands</i> list select the bands to merge, as
+    <code>band</code> (of any product) or <code>band::product</code>. A selected band brings the bands its
+    valid-pixel expression or virtual-band expression reads in its own product. A mask of a product other than the
+    reference is merged only when every band it reads is merged. The reference's flag bands are kept only when
+    selected or read. Selections by product name only work for products of those names, which matters in batch
+    processing.</p>
 
 <h2>Compatibility check</h2>
 <p>Every source product must match the reference, or the operator stops with "Product [...] is not compatible to
@@ -49,12 +52,22 @@
     <a href="nbdocs://org.esa.snap.snap.collocation.ui/org/esa/snap/collocation/docs/collocation/CollocationTool.html">Collocation</a>
     or, for SAR images, coregistration.</p>
 
+<h4>Behaviour (updated 2026-12-29)</h4>
+<ul>
+    <li>Bands may be selected as <code>band</code> or <code>band::product</code>.</li>
+    <li>A band whose name is taken gets a unique name; expressions, valid-pixel expressions and masks of its
+        product are rewritten to the new name. Flag and index codings that differ are renamed too.</li>
+    <li>The masks of every product are kept, as above, and bands keep their own geocoding when it differs from the
+        scene's; a geocoding that cannot be copied is an error.</li>
+    <li>Products whose codings are equal share one coding.</li>
+</ul>
+
 <!-- params:begin op="BandMerge" -->
 <h3>Processing parameters (reference)</h3>
 <p>GPT operator: <code>BandMerge</code>. Generated from the operator source; parameter names are those used in GPT and graph XML.</p>
 <table border="1" cellpadding="3" cellspacing="0">
 <tr><th>Parameter</th><th>Type</th><th>Default</th><th>Allowed values</th><th>Unit</th><th>Description</th></tr>
-<tr><td><code>sourceBands</code></td><td>String[]</td><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td><td>The list of source bands.</td></tr>
+<tr><td><code>sourceBands</code></td><td>String[]</td><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td><td>The bands to merge, of any of the products; all bands when none are given.</td></tr>
 <tr><td><code>geographicError</code></td><td>float</td><td>1.0E-5f</td><td>&nbsp;</td><td>&nbsp;</td><td>Defines the maximum lat/lon error in degree between the products.</td></tr>
 </table>
 <!-- params:end -->

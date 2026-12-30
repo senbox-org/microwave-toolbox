@@ -17,6 +17,7 @@ package eu.esa.sar.utilities.gpf;
 
 import org.esa.snap.core.datamodel.Band;
 import org.esa.snap.core.datamodel.Product;
+import org.esa.snap.core.datamodel.ProductData;
 import org.esa.snap.core.datamodel.VirtualBand;
 import org.esa.snap.core.gpf.Operator;
 import org.esa.snap.core.gpf.OperatorException;
@@ -46,20 +47,20 @@ public final class SetNoDataValueOp extends Operator {
     @TargetProduct
     private Product targetProduct;
 
-    @Parameter(label = "No Data Value Used", defaultValue = "true")
-    private Boolean noDataValueUsed = true;
+    @Parameter(description = "The bands to set the no-data value of; when none are given, all bands without a flag "
+            + "or index coding",
+            alias = "sourceBands", rasterDataNodeType = Band.class, label = "Source Bands")
+    private String[] sourceBandNames;
 
-    @Parameter(label = "No Data Value", defaultValue = "0.0")
+    @Parameter(label = "No Data Value Used", defaultValue = "true")
+    private boolean noDataValueUsed = true;
+
+    @Parameter(label = "No Data Value", defaultValue = "0.0",
+            description = "The raw value, before any scaling of the band, that marks pixels without data")
     private double noDataValue = 0.0;
 
     /**
      * Initializes this operator and sets the one and only target product.
-     * <p>The target product can be either defined by a field of type {@link Product} annotated with the
-     * {@link TargetProduct TargetProduct} annotation or
-     * by calling {@link #setTargetProduct} method.</p>
-     * <p>The framework calls this method after it has created this operator.
-     * Any client code that must be performed before computation of tile data
-     * should be placed here.</p>
      *
      * @throws OperatorException If an error occurs during operator initialisation.
      * @see #getTargetProduct()
@@ -73,25 +74,73 @@ public final class SetNoDataValueOp extends Operator {
                     sourceProduct.getSceneRasterWidth(),
                     sourceProduct.getSceneRasterHeight());
 
-            ProductUtils.copyProductNodes(sourceProduct, targetProduct);
-
+            // the bands first: copyProductNodes then transfers their geocodings and the masks on them, and does not
+            // copy the flag bands (or the lat/lon bands of a pixel geocoding) a second time
             for (Band srcBand : sourceProduct.getBands()) {
                 if (srcBand instanceof VirtualBand) {
-                    ProductUtils.copyVirtualBand(targetProduct, (VirtualBand) srcBand, srcBand.getName());
+                    ProductUtils.copyVirtualBandWithStatistics(targetProduct, (VirtualBand) srcBand, srcBand.getName(), false);
                 } else {
                     ProductUtils.copyBand(srcBand.getName(), sourceProduct, targetProduct, true);
                 }
             }
+            ProductUtils.copyProductNodes(sourceProduct, targetProduct);
+            if (sourceProduct.getFlagCodingGroup().getNodeCount() == 0) {
+                ProductUtils.copyOverlayMasks(sourceProduct, targetProduct); // copyFlagBands did, with flag codings
+            }
 
-            for (Band tgtBand : targetProduct.getBands()) {
+            for (Band tgtBand : selectedBands()) {
                 tgtBand.setNoDataValueUsed(noDataValueUsed);
                 if (noDataValueUsed) {
+                    checkRepresentable(tgtBand, noDataValue);
                     tgtBand.setNoDataValue(noDataValue);
                 }
             }
 
         } catch (Throwable e) {
             OperatorUtils.catchOperatorException(getId(), e);
+        }
+    }
+
+    /**
+     * The named bands, or all bands but those of flags or classes when none are named: 0 is a flag value or a class
+     * there, not missing data.
+     */
+    private Band[] selectedBands() {
+        if (sourceBandNames != null && sourceBandNames.length > 0) {
+            final Band[] bands = new Band[sourceBandNames.length];
+            for (int i = 0; i < bands.length; i++) {
+                bands[i] = targetProduct.getBand(sourceBandNames[i]);
+                if (bands[i] == null) {
+                    throw new OperatorException("Source product does not contain a band named '" + sourceBandNames[i] + "'.");
+                }
+            }
+            return bands;
+        }
+        return java.util.Arrays.stream(targetProduct.getBands())
+                .filter(band -> band.getSampleCoding() == null)
+                .toArray(Band[]::new);
+    }
+
+    /** An integer band stores the no-data value rounded and wrapped to its type: NaN became 0, -9999 in uint16 55537. */
+    static void checkRepresentable(final Band band, final double value) {
+        final int type = band.getDataType();
+        if (!ProductData.isIntType(type)) {
+            return;
+        }
+        final double min, max;
+        switch (type) {
+            case ProductData.TYPE_INT8: min = Byte.MIN_VALUE; max = Byte.MAX_VALUE; break;
+            case ProductData.TYPE_UINT8: min = 0; max = 255; break;
+            case ProductData.TYPE_INT16: min = Short.MIN_VALUE; max = Short.MAX_VALUE; break;
+            case ProductData.TYPE_UINT16: min = 0; max = 65535; break;
+            case ProductData.TYPE_INT32: min = Integer.MIN_VALUE; max = Integer.MAX_VALUE; break;
+            case ProductData.TYPE_UINT32: min = 0; max = 4294967295.0; break;
+            default: min = Long.MIN_VALUE; max = Long.MAX_VALUE; break;
+        }
+        if (Double.isNaN(value) || value != Math.rint(value) || value < min || value > max) {
+            throw new OperatorException("No-data value " + value + " cannot be stored in band " + band.getName() + " of type "
+                    + ProductData.getTypeString(type) + "; choose the bands to set it on, or a whole value in ["
+                    + (long) min + ", " + (long) max + "]");
         }
     }
 

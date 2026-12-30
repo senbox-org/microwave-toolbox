@@ -15,8 +15,8 @@
 <h3>Set No-Data Value Operator</h3>
 
 <p class="MsoNormal">
-    Sets the no-data value and the <i>NoDataValueUsed</i> flag on every band of the
-    source product. Useful when an upstream operator has produced bands whose
+    Sets the no-data value and the <i>NoDataValueUsed</i> flag on the selected bands of the
+    source product, or, with none selected, on every band without a flag or index coding. Useful when an upstream operator has produced bands whose
     sentinel-value flag is missing or wrong, causing downstream operators
     (statistics, masking, terrain correction) to treat the sentinel as a valid
     measurement.
@@ -27,8 +27,8 @@
 
 <h4>Output</h4>
 <p class="MsoNormal">
-    A new product mirroring the source structure. Every band is copied through with
-    its no-data value and no-data-used flag set to the user-specified values. Pixel
+    A new product mirroring the source structure. Every band is copied through; the selected ones get
+    the no-data value and no-data-used flag set to the user-specified values. Pixel
     samples are not modified.
 </p>
 
@@ -36,9 +36,13 @@
 <ul>
     <li><b>No Data Value Used</b> &mdash; whether the no-data value should be honoured by
         downstream operators. Default: <i>true</i>.</li>
-    <li><b>No Data Value</b> &mdash; the sentinel value treated as no-data. Default: <i>0.0</i>.
-        Common alternatives: <i>NaN</i> for floating-point bands, <i>-9999</i> for
-        integer-typed elevation / classification rasters.</li>
+    <li><b>Source Bands</b> &mdash; the bands to set; none selected is every band without a flag or index
+        coding.</li>
+    <li><b>No Data Value</b> &mdash; the sentinel value treated as no-data, as a raw value before any scaling.
+        Default: <i>0.0</i>. The value must fit every band it is set on: <i>NaN</i> only fits floating-point bands,
+        <i>-9999</i> only signed integer bands of 16 bits or more, negative values no unsigned band. A value that
+        does not fit is an error, so on a product with integer and floating-point bands select the bands
+        (<code>sourceBands</code>) and use two Set No-Data Value nodes when they need different values.</li>
 </ul>
 
 <h4>Notes</h4>
@@ -50,13 +54,23 @@
         <code>NaN</code>; SNAP recognises the literal.</li>
 </ul>
 
+<h4>Behaviour (updated 2026-12-29)</h4>
+<ul>
+    <li>The no-data value is a raw value, before scaling.</li>
+    <li>Without selected bands, the value is set on every band without a flag or index coding. A band named
+        that the product does not have is an error.</li>
+    <li>A value that an integer band cannot hold (a fraction, NaN, or out of range) is an error.</li>
+    <li>Masks of the source product are kept.</li>
+</ul>
+
 <!-- params:begin op="SetNoDataValue" -->
 <h3>Processing parameters (reference)</h3>
 <p>GPT operator: <code>SetNoDataValue</code>. Generated from the operator source; parameter names are those used in GPT and graph XML.</p>
 <table border="1" cellpadding="3" cellspacing="0">
 <tr><th>Parameter</th><th>Type</th><th>Default</th><th>Allowed values</th><th>Unit</th><th>Description</th></tr>
-<tr><td><code>noDataValueUsed</code></td><td>Boolean</td><td>true</td><td>&nbsp;</td><td>&nbsp;</td><td>No Data Value Used</td></tr>
-<tr><td><code>noDataValue</code></td><td>double</td><td>0.0</td><td>&nbsp;</td><td>&nbsp;</td><td>No Data Value</td></tr>
+<tr><td><code>sourceBands</code></td><td>String[]</td><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td><td>The bands to set the no-data value of; when none are given, all bands without a flag or index coding</td></tr>
+<tr><td><code>noDataValueUsed</code></td><td>boolean</td><td>true</td><td>&nbsp;</td><td>&nbsp;</td><td>No Data Value Used</td></tr>
+<tr><td><code>noDataValue</code></td><td>double</td><td>0.0</td><td>&nbsp;</td><td>&nbsp;</td><td>The raw value, before any scaling of the band, that marks pixels without data</td></tr>
 </table>
 <!-- params:end -->
 <!-- footer:begin -->

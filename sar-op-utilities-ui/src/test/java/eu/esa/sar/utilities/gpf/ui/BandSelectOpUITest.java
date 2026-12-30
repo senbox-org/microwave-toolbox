@@ -47,4 +47,12 @@ public class BandSelectOpUITest {
 
         assertArrayEquals(expectedPolarizations, actualPolarizations);
     }
+
+    /** A band of two polarisations is of none of them; it used to throw, as it did in the operator. */
+    @Test
+    public void aBandOfTwoPolarisationsHasNone() {
+        String[] bandNames = {"Sigma0_VV", "Sigma0_VV_VH_ratio"};
+
+        assertArrayEquals(new String[]{"VV"}, bandSelectOpUI.getPolarizations(bandNames));
+    }
 }

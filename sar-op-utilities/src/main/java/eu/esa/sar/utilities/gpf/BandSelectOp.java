@@ -26,6 +26,7 @@ import org.esa.snap.core.gpf.annotations.SourceProduct;
 import org.esa.snap.core.gpf.annotations.TargetProduct;
 import org.esa.snap.core.jexp.ParseException;
 import org.esa.snap.core.jexp.Term;
+import eu.esa.sar.commons.io.SARReader;
 import org.esa.snap.core.util.ProductUtils;
 import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import org.esa.snap.engine_utilities.gpf.OperatorUtils;
@@ -33,9 +34,8 @@ import org.esa.snap.engine_utilities.gpf.OperatorUtils;
 import java.awt.*;
 import java.util.*;
 import java.util.List;
-import java.util.logging.Level;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.regex.PatternSyntaxException;
 
 /**
  * Creates a new product with only selected bands
@@ -105,38 +105,43 @@ public final class BandSelectOp extends Operator {
             targetProduct = new Product(sourceProduct.getName() + SUFFIX,
                     sourceProduct.getProductType(), dimension.width, dimension.height);
 
+            // the bands and masks the selected ones read, collected from what was selected however it was selected
+            final Set<String> refBands = new LinkedHashSet<>();
+            final Set<String> refMasks = new LinkedHashSet<>();
+            if (includeReferences) {
+                for (Band band : selectedBands) {
+                    collectNotIncludedReferences(band.getName(), refBands, refMasks);
+                }
+                if (masksNamed()) {
+                    for (String name : sourceMaskNames) {
+                        collectNotIncludedReferences(name, refBands, refMasks);
+                    }
+                }
+                for (Band band : selectedBands) {
+                    refBands.remove(band.getName());
+                }
+            }
+
             // copy bands first so band geocodings can be copied
             addSelectedBands(selectedBands);
 
             ProductUtils.copyProductNodes(sourceProduct, targetProduct);
-            useSelectedBandsGeoCodingAsScene(selectedBands);
+            final boolean ownScene = useSelectedBandsGeoCodingAsScene(selectedBands);
 
-            if (sourceMaskNames != null) {
-                Set<String> keep = new HashSet<>(Arrays.asList(sourceMaskNames));
-                ProductNodeGroup<Mask> maskGroup = targetProduct.getMaskGroup();
-                String[] targetMasks = maskGroup.getNodeNames();
-                for (String m : targetMasks) {
-                    if (!keep.contains(m)) {
-                        maskGroup.remove(maskGroup.get(m));
-                    }
+            // the referenced bands after copyProductNodes, which would otherwise copy the masks they make possible
+            for (String name : refBands) {
+                final Band srcBand = sourceProduct.getBand(name);
+                final Band added = addBand(srcBand);
+                // a band of another grid is not on the scene's; neither is a band of the source scene when the target
+                // scene is the selected bands' grid
+                if (added != null && srcBand.getGeoCoding() != null
+                        && (ownScene || srcBand.getGeoCoding() != sourceProduct.getSceneGeoCoding())) {
+                    ProductUtils.copyGeoCoding(srcBand, added);
                 }
             }
 
-            if (includeReferences) {
-                ProductUtils.copyFlagBandsWithoutMasks(sourceProduct, targetProduct, true);
-                ArrayList<String> refBands = new ArrayList<>();
-                ArrayList<String>  refMasks = new ArrayList<>();
-                if (sourceBandNames != null){
-                    for (String name : sourceBandNames) {
-                        collectNotIncludedReferences(name, refBands, refMasks);
-                    }
-                    refBands.removeAll(Arrays.asList(sourceBandNames));
-                }
-                refMasks.removeAll(sourceMaskNames != null
-                        ? Arrays.asList(sourceMaskNames) : Collections.emptyList());
-                refBands.forEach(b -> ProductUtils.copyBand(b, sourceProduct, targetProduct, true));
-                refMasks.forEach(m -> ProductUtils.copyMasks(sourceProduct, targetProduct, new String[]{m}, true));
-            }
+            addMasks(refMasks);
+            dropUnresolvedValidExpressions();
 
             String[] subImages = getSubImages(targetProduct.getBandNames());
 
@@ -146,6 +151,55 @@ public final class BandSelectOp extends Operator {
 
         } catch (Throwable e) {
             OperatorUtils.catchOperatorException(getId(), e);
+        }
+    }
+
+    /**
+     * copyProductNodes copied the masks whose bands were there. With source masks named, only those and the ones
+     * they or the selected bands read are kept, and those that copyProductNodes could not copy are added.
+     */
+    private void addMasks(final Set<String> refMasks) {
+        final Set<String> wanted = new LinkedHashSet<>();
+        if (masksNamed()) {
+            wanted.addAll(Arrays.asList(sourceMaskNames));
+            wanted.addAll(refMasks);
+            final ProductNodeGroup<Mask> maskGroup = targetProduct.getMaskGroup();
+            for (String m : maskGroup.getNodeNames()) {
+                if (!wanted.contains(m)) {
+                    maskGroup.remove(maskGroup.get(m));
+                }
+            }
+        } else {
+            wanted.addAll(refMasks);
+        }
+        for (String m : wanted) {
+            if (sourceProduct.getMaskGroup().get(m) == null) {
+                throw new OperatorException(String.format("Source product does not contain a mask named '%s'.", m));
+            }
+            if (!targetProduct.containsRasterDataNode(m)) {
+                ProductUtils.copyMasks(sourceProduct, targetProduct, new String[]{m}, true);
+            }
+        }
+    }
+
+    /** Masks named: an empty list is no masks (SNAP-3984); without the parameter, all masks. */
+    private boolean masksNamed() {
+        return sourceMaskNames != null;
+    }
+
+    /**
+     * Without references (includeReferences=false), a valid-pixel expression may read a band or mask that is not
+     * in the target: its valid mask would fail to build. It is dropped, with a warning.
+     */
+    private void dropUnresolvedValidExpressions() {
+        for (Band band : targetProduct.getBands()) {
+            final String expression = band.getValidPixelExpression();
+            if (expression != null && !expression.trim().isEmpty()
+                    && !targetProduct.isCompatibleBandArithmeticExpression(expression)) {
+                getLogger().warning("BandSelect: the valid-pixel expression '" + expression + "' of " + band.getName()
+                        + " reads rasters that are not selected; it is dropped");
+                band.setValidPixelExpression(null);
+            }
         }
     }
 
@@ -173,13 +227,34 @@ public final class BandSelectOp extends Operator {
     private Band[] getSelectedBands() throws OperatorException {
 
         final List<Band> selectedBands = new ArrayList<>();
+        if (sourceBandNames != null) {
+            for (String name : sourceBandNames) {
+                if (sourceProduct.getBand(name) == null) {
+                    throw new OperatorException(String.format("Source product does not contain a band named '%s'.", name));
+                }
+            }
+        }
         final Band[] sourceBands = OperatorUtils.getSourceBands(sourceProduct, sourceBandNames, true);
+        Pattern pattern = null;
+        if (bandNamePattern != null && !bandNamePattern.isEmpty()) {
+            try {
+                pattern = Pattern.compile(bandNamePattern);
+            } catch (PatternSyntaxException e) {
+                throw new OperatorException("Band name pattern '" + bandNamePattern + "' is not a valid regular expression: "
+                        + e.getDescription(), e);
+            }
+        }
 
         for (Band srcBand : sourceBands) {
             // check first if polarisation is found
             if (selectedPolarisations != null && selectedPolarisations.length > 0) {
                 boolean foundPol = false;
-                String pol = OperatorUtils.getPolarizationFromBandName(srcBand.getName());
+                String pol;
+                try {
+                    pol = OperatorUtils.getPolarizationFromBandName(srcBand.getName());
+                } catch (RuntimeException e) {
+                    pol = null; // a band of two polarisations (Sigma0_VV_VH_ratio) is of none of them
+                }
                 if(pol == null) {
                     continue;
                 }
@@ -209,13 +284,9 @@ public final class BandSelectOp extends Operator {
                 }
             }
 
-            // check regular expression such as contain mst "^.*mst.*$"
-            if (bandNamePattern != null && !bandNamePattern.isEmpty()) {
-                Pattern pattern = Pattern.compile(bandNamePattern);
-                Matcher matcher = pattern.matcher(srcBand.getName());
-                if (!matcher.matches()) {
-                    continue;
-                }
+            // the whole name must match, such as "^.*mst.*$" for the names that contain mst
+            if (pattern != null && !pattern.matcher(srcBand.getName()).matches()) {
+                continue;
             }
 
             selectedBands.add(srcBand);
@@ -226,35 +297,69 @@ public final class BandSelectOp extends Operator {
 
     /**
      * copyProductNodes gives the target the source's scene geocoding. When every selected band is on one
-     * other grid with its own geocoding (for example NISAR frequency B), the target is that grid, and its
-     * scene geocoding must be that grid's.
+     * other grid with its own geocoding (for example NISAR frequency B, or one Sentinel-1 swath), the target is that
+     * grid, and its scene geocoding, corner coordinates, spacings, tie-point grids and swath times must be that grid's.
+     * Grids are compared by where their pixels are, not by geocoding instance: a Subset before gives every band its
+     * own copy of the same geocoding.
      */
-    private void useSelectedBandsGeoCodingAsScene(final Band[] selectedBands) {
+    private boolean useSelectedBandsGeoCodingAsScene(final Band[] selectedBands) {
         final GeoCoding sourceScene = sourceProduct.getSceneGeoCoding();
+        final int w = targetProduct.getSceneRasterWidth(), h = targetProduct.getSceneRasterHeight();
         GeoCoding common = null;
         for (Band band : selectedBands) {
             final GeoCoding geoCoding = band.getGeoCoding();
-            if (geoCoding == null || geoCoding == sourceScene || (common != null && geoCoding != common)
-                    || band.getRasterWidth() != targetProduct.getSceneRasterWidth()
-                    || band.getRasterHeight() != targetProduct.getSceneRasterHeight()) {
-                return;
+            if (geoCoding == null || band.getRasterWidth() != w || band.getRasterHeight() != h
+                    || isOnSourceScene(band, sourceScene)
+                    || (common != null && geoCoding != common && !samePixels(geoCoding, common, w, h))) {
+                return false;
             }
             common = geoCoding;
         }
         if (common != null) {
             ProductUtils.copyGeoCoding(selectedBands[0], targetProduct);
+            SARReader.describeBandGridAsScene(sourceProduct, targetProduct, selectedBands[0]);
+            return true;
         }
+        return false;
+    }
+
+    private boolean isOnSourceScene(final Band band, final GeoCoding sourceScene) {
+        if (band.getGeoCoding() == sourceScene) {
+            return true;
+        }
+        return sourceScene != null && band.getRasterWidth() == sourceProduct.getSceneRasterWidth()
+                && band.getRasterHeight() == sourceProduct.getSceneRasterHeight()
+                && samePixels(band.getGeoCoding(), sourceScene, band.getRasterWidth(), band.getRasterHeight());
+    }
+
+    /** True when two geocodings put the corners and the centre of a w x h raster at the same places. */
+    static boolean samePixels(final GeoCoding a, final GeoCoding b, final int w, final int h) {
+        final double[][] at = {{0.5, 0.5}, {w - 0.5, 0.5}, {0.5, h - 0.5}, {w - 0.5, h - 0.5}, {w / 2.0, h / 2.0}};
+        for (double[] p : at) {
+            final GeoPos ga = a.getGeoPos(new PixelPos(p[0], p[1]), null);
+            final GeoPos gb = b.getGeoPos(new PixelPos(p[0], p[1]), null);
+            if (!ga.isValid() || !gb.isValid() || Math.abs(ga.lat - gb.lat) > 1e-7 || Math.abs(ga.lon - gb.lon) > 1e-7) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private void addSelectedBands(Band[] selectedBands) {
-
         for (Band srcBand : selectedBands) {
-            if (srcBand instanceof VirtualBand) {
-                ProductUtils.copyVirtualBand(targetProduct, (VirtualBand) srcBand, srcBand.getName());
-            } else {
-                ProductUtils.copyBand(srcBand.getName(), sourceProduct, targetProduct, true);
-            }
+            addBand(srcBand);
         }
+    }
+
+    /** A virtual band stays virtual, with its valid-pixel expression, scaling and sample coding. */
+    private Band addBand(final Band srcBand) {
+        if (srcBand == null || targetProduct.containsRasterDataNode(srcBand.getName())) {
+            return null; // copyProductNodes copies the flag bands and the lat/lon bands of a pixel geocoding
+        }
+        if (srcBand instanceof VirtualBand) {
+            return ProductUtils.copyVirtualBandWithStatistics(targetProduct, (VirtualBand) srcBand, srcBand.getName(), false);
+        }
+        return ProductUtils.copyBand(srcBand.getName(), sourceProduct, targetProduct, true);
     }
 
     private static void updateTiePointGrids(final Product targetProduct, String[] subImages) {
@@ -287,7 +392,7 @@ public final class BandSelectOp extends Operator {
                 if(name.contains(subImagePrefix)) {
                     int start = name.indexOf(subImagePrefix);
                     int end = name.indexOf('_', start + subImagePrefix.length());
-                    String subImageName = name.substring(start, end);
+                    String subImageName = name.substring(start, end < 0 ? name.length() : end);
                     subImages.add(subImageName);
                     break;
                 }
@@ -298,7 +403,9 @@ public final class BandSelectOp extends Operator {
 
     private void updateMetadata(Product targetProduct, String[] subImages) {
         MetadataElement absRoot = AbstractMetadata.getAbstractedMetadata(targetProduct);
-        if (absRoot != null) {
+        // only Sentinel-1 wave mode imagettes select among the band metadata: elsewhere the Band_ elements describe
+        // swaths and polarisations that calibration, deburst and slice assembly read
+        if (absRoot != null && subImages.length > 0) {
             MetadataElement[] bandMetadata = AbstractMetadata.getBandAbsMetadataList(absRoot);
             for(MetadataElement bandMeta : bandMetadata) {
                 if(!isSubImage(bandMeta.getName(), subImages)) {
@@ -340,7 +447,7 @@ public final class BandSelectOp extends Operator {
         return false;
     }
 
-    private void collectNotIncludedReferences(String nodeName, ArrayList<String> referencedBandNames, ArrayList<String> referencedMaskNames) {
+    private void collectNotIncludedReferences(String nodeName, Set<String> referencedBandNames, Set<String> referencedMaskNames) {
         RasterDataNode rasterDataNode = sourceProduct.getRasterDataNode(nodeName);
         if (rasterDataNode == null) {
             throw new OperatorException(String.format("Source product does not contain a raster named '%s'.", nodeName));
@@ -371,7 +478,7 @@ public final class BandSelectOp extends Operator {
         return strExpression;
     }
 
-    private void collectReferencedRastersInExpression(String expression, ArrayList<String> referencedBandNames, ArrayList<String> referencedMaskNames) {
+    private void collectReferencedRastersInExpression(String expression, Set<String> referencedBandNames, Set<String> referencedMaskNames) {
         if (expression == null || expression.trim().isEmpty()) {
             return;
         }
@@ -381,25 +488,21 @@ public final class BandSelectOp extends Operator {
             for (RasterDataNode refRaster : refRasters) {
                 final String refNodeName = refRaster.getName();
                 Band bandNode =  sourceProduct.getBand(refNodeName) ;
-                if ( bandNode!= null){
-                    if (!referencedBandNames.contains(refNodeName)) {
-                        referencedBandNames.add(refNodeName);
-                    }
+                if (bandNode != null && referencedBandNames.add(refNodeName)) {
+                    collectReferencedRastersInExpression(bandNode.getValidPixelExpression(), referencedBandNames, referencedMaskNames);
                     final String bandExpression = getRasterDataNodeExpression (bandNode);
                     collectReferencedRastersInExpression(bandExpression, referencedBandNames, referencedMaskNames);
                 }
 
                 Mask maskNode =  sourceProduct.getMaskGroup().get(refNodeName) ;
-                if (maskNode != null){
-                    if (!referencedMaskNames.contains(refNodeName)) {
-                        referencedMaskNames.add(refNodeName);
-                    }
+                if (maskNode != null && referencedMaskNames.add(refNodeName)) {
                     final String maskExpression = getRasterDataNodeExpression (maskNode);
                     collectReferencedRastersInExpression(maskExpression, referencedBandNames, referencedMaskNames);
                 }
             }
         } catch (ParseException e) {
-            getLogger().log(Level.WARNING, e.getMessage(), e);
+            // an expression the source cannot parse reads nothing that could be copied; it fails where it is used
+            getLogger().warning("Unable to find the rasters that '" + expression + "' reads: " + e.getMessage());
         }
     }
 

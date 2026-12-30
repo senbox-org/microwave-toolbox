@@ -26,7 +26,7 @@ import java.awt.*;
 import java.util.Map;
 
 /**
- * User interface for CreateLandMaskOp
+ * User interface for BandMergeOp
  */
 public class BandMergeOpUI extends BaseOperatorUI {
 
@@ -45,7 +45,11 @@ public class BandMergeOpUI extends BaseOperatorUI {
     @Override
     public void initParameters() {
 
-        OperatorUIUtils.initParamList(bandList, getBandNames());
+        Object selected = paramMap.get(OperatorUIUtils.SOURCE_BAND_NAMES);
+        if (selected == null) {
+            selected = paramMap.get("sourceBands"); // the alias, as a graph may have it
+        }
+        OperatorUIUtils.initParamList(bandList, getBandNames(), (Object[]) selected);
 
     }
 
@@ -58,9 +62,9 @@ public class BandMergeOpUI extends BaseOperatorUI {
     @Override
     public void updateParameters() {
 
-        //OperatorUIUtils.updateParamList(bandList, paramMap, OperatorUIUtils.SOURCE_BAND_NAMES);
-
-        paramMap.put(OperatorUIUtils.SOURCE_BAND_NAMES, null);
+        // no band selected merges all bands
+        OperatorUIUtils.updateParamList(bandList, paramMap, OperatorUIUtils.SOURCE_BAND_NAMES, true);
+        paramMap.remove("sourceBands");
     }
 
     private JComponent createPanel() {

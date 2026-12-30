@@ -42,9 +42,10 @@
     used by the operator:
 </p>
 <ol>
-    <li> Source Bands: All bands (real or virtual) of the source product. User can
+    <li> Source Bands: All bands of the source product. User can
         select one or more bands for producing upsampled images. If no bands are
-        selected, then by default all bands are selected.
+        selected, then by default all real (not virtual) bands are selected. A band named that the product does not
+        have is an error. I and Q bands are paired by name (i_VV with q_VV, T12_real with T12_imag).
     </li>
     <li>Output Image By: The method for determining upsampled image dimension.</li>
     <li> Output Image Rows: The row size of the upsampled image.</li>
@@ -68,9 +69,10 @@
 </p>
 
 <ol>
-    <li> Source Bands: All bands (real or virtual) of the source product. User can
+    <li> Source Bands: All bands of the source product. User can
         select one or more bands for producing upsampled images. If no bands are
-        selected, then by default all bands are selected.
+        selected, then by default all real (not virtual) bands are selected. A band named that the product does not
+        have is an error. I and Q bands are paired by name (i_VV with q_VV, T12_real with T12_imag).
     </li>
     <li>Output Image By: The method for determining upsampled image dimension.</li>
     <li> Width Ratio: The ratio of the upsampled image width and the source image width.</li>
@@ -97,9 +99,10 @@
 </p>
 
 <ol>
-    <li> Source Bands: All bands (real or virtual) of the source product. User can
+    <li> Source Bands: All bands of the source product. User can
         select one or more bands for producing upsampled images. If no bands are
-        selected, then by default all bands are selected.
+        selected, then by default all real (not virtual) bands are selected. A band named that the product does not
+        have is an error. I and Q bands are paired by name (i_VV with q_VV, T12_real with T12_imag).
     </li>
     <li>Output Image By: The method for determining upsampled image dimension.</li>
     <li> Range Spacing: The range pixel spacing of the upsampled image.</li>
@@ -115,6 +118,34 @@
 </ol>
 
 <br><img style="width: 500px; height: 500px;" alt="" src="images/over_sample_dlg_3.jpg">&nbsp;<br>
+
+<h4>Behaviour (updated 2026-12-29)</h4>
+<ul>
+    <li>Each axis is oversampled by a ratio of small whole numbers q / p (p at most 64): the output size is the
+        source size times q / p, rounded up, and every q-th output sample is a source sample, unchanged. A ratio
+        must be within [1, 16]; by <i>Image Size</i> the size is that of the nearest such ratio.</li>
+    <li>The image is transformed in blocks fixed on the output grid, about 256 output samples each, with a margin
+        of at least 64 source samples mirrored at the image edges. The result does not depend on the tiling; near the
+        edges of the blocks the interpolation is approximate.</li>
+    <li>The interpolation is band-limited (sinc): around sharp edges it rings, and detected (intensity, amplitude)
+        bands can get small negative values there.</li>
+    <li>A complex SLC pair is oversampled in azimuth around its Doppler centroid, for each range pixel, from the
+        abstracted Doppler centroid coefficients (the estimate nearest in time); a reference range time of 0 is the
+        first range sample. Without coefficients the centroid is taken as zero, with a warning. The azimuth sampling
+        rate is 1 / line time interval, or the PRF. PolSAR matrix elements and interferograms are base band and are
+        oversampled around zero.</li>
+    <li>A complex sample is no-data only when both its parts are.</li>
+    <li>TOPS (Sentinel-1 IW/EW, TOPSAR modes), spotlight and ScanSAR SLC are refused when oversampled in azimuth:
+        their Doppler centroid moves along azimuth. They may be oversampled in range only (height ratio 1).</li>
+    <li>Real bands keep the real part of the result (they used to be written as a magnitude); dB bands are
+        oversampled as linear values. Phase, class, flag, index and unitless integer bands take the nearest source
+        sample, in their own integer type.</li>
+    <li><i>Use PRF Tile Size</i> makes tiles of a PRF's lines across the width, at most about 8 million output
+        pixels each; without a known PRF the default tiles are used. Memory grows with the square of the ratio.</li>
+    <li>An output sample whose nearest source sample is no-data is no-data.</li>
+    <li>The spacings, line time interval and range sampling rate follow the ratio; the last line time, the
+        corner coordinates and the tie-point grids are updated for the new pixel positions.</li>
+</ul>
 
 <!-- params:begin op="Oversample" -->
 <h3>Processing parameters (reference)</h3>

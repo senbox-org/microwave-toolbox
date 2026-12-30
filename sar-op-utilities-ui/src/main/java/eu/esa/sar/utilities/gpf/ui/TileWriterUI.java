@@ -18,6 +18,7 @@ package eu.esa.sar.utilities.gpf.ui;
 import com.bc.ceres.swing.TableLayout;
 import org.esa.snap.core.gpf.ui.TargetProductSelector;
 import org.esa.snap.core.util.SystemUtils;
+import org.esa.snap.core.util.io.FileUtils;
 import org.esa.snap.graphbuilder.gpf.ui.BaseOperatorUI;
 import org.esa.snap.graphbuilder.gpf.ui.UIValidation;
 import org.esa.snap.graphbuilder.rcp.utils.DialogUtils;
@@ -44,9 +45,11 @@ public class TileWriterUI extends BaseOperatorUI {
     private final JComboBox numberOfTiles = new JComboBox(
             new String[]{"2", "4", "9", "16", "36", "64", "100", "256"});
 
-    private final JLabel pixelSizeLabel = new JLabel("Pixel Size:     ");
+    private final JLabel pixelSizeXLabel = new JLabel("Pixel Width:     ");
+    private final JLabel pixelSizeYLabel = new JLabel("Pixel Height:     ");
     private final JTextField pixelSizeX = new JTextField("");
     private final JTextField pixelSizeY = new JTextField("");
+    private final JTextField overlap = new JTextField("");
 
     private final TargetProductSelector targetProductSelector = new TargetProductSelector();
     private static final String FILE_PARAMETER = "file";
@@ -77,7 +80,6 @@ public class TileWriterUI extends BaseOperatorUI {
             saveDir = new File(savePath);
         }
         targetProductSelector.getModel().setProductDir(saveDir);
-        targetProductSelector.getOpenInAppCheckBox().setText("Open in " + appContext.getApplicationName());
 
         return panel;
     }
@@ -94,9 +96,12 @@ public class TileWriterUI extends BaseOperatorUI {
         DialogUtils.addComponent(optionsPane, gbc, divisionByLabel, divisionBy);
         gbc.gridy++;
         DialogUtils.addComponent(optionsPane, gbc, numberOfTilesLabel, numberOfTiles);
-        DialogUtils.addComponent(optionsPane, gbc, pixelSizeLabel, pixelSizeX);
         gbc.gridy++;
-        DialogUtils.addComponent(optionsPane, gbc, pixelSizeLabel, pixelSizeY);
+        DialogUtils.addComponent(optionsPane, gbc, pixelSizeXLabel, pixelSizeX);
+        gbc.gridy++;
+        DialogUtils.addComponent(optionsPane, gbc, pixelSizeYLabel, pixelSizeY);
+        gbc.gridy++;
+        DialogUtils.addComponent(optionsPane, gbc, "Overlap (pixels):     ", overlap);
 
         contentPane.add(optionsPane, BorderLayout.CENTER);
 
@@ -104,8 +109,9 @@ public class TileWriterUI extends BaseOperatorUI {
         subPanel1.add(targetProductSelector.getProductNameLabel(), BorderLayout.NORTH);
         subPanel1.add(targetProductSelector.getProductNameTextField(), BorderLayout.CENTER);
 
+        // the pieces are always written, and never opened: no save or open check boxes
         final JPanel subPanel2 = new JPanel(new FlowLayout(FlowLayout.LEADING, 0, 0));
-        subPanel2.add(targetProductSelector.getSaveToFileCheckBox());
+        subPanel2.add(new JLabel("Save as: "));
         subPanel2.add(targetProductSelector.getFormatNameComboBox());
 
         final JPanel subPanel3 = new JPanel(new BorderLayout(3, 3));
@@ -130,7 +136,6 @@ public class TileWriterUI extends BaseOperatorUI {
         targetPanel.add(subPanel1);
         targetPanel.add(subPanel2);
         targetPanel.add(subPanel3);
-        targetPanel.add(targetProductSelector.getOpenInAppCheckBox());
         contentPane.add(targetPanel, BorderLayout.SOUTH);
 
         updateDivisionBy();
@@ -142,30 +147,64 @@ public class TileWriterUI extends BaseOperatorUI {
     public void initParameters() {
         assert (paramMap != null);
 
-        divisionBy.setSelectedItem(paramMap.get("divisionBy"));
+        final Object division = paramMap.get("divisionBy");
+        divisionBy.setSelectedItem(division == null ? "Tiles" : division);
 
         String numTiles = (String) paramMap.get("numberOfTiles");
         if (numTiles == null || numTiles.isEmpty())
             numTiles = "4";
         numberOfTiles.setSelectedItem(numTiles);
 
-        pixelSizeX.setText(String.valueOf(paramMap.get("pixelSizeX")));
-        pixelSizeY.setText(String.valueOf(paramMap.get("pixelSizeY")));
+        pixelSizeX.setText(text(paramMap.get("pixelSizeX"), "200"));
+        pixelSizeY.setText(text(paramMap.get("pixelSizeY"), "200"));
+        overlap.setText(text(paramMap.get("overlap"), "0"));
 
         String fileName = "target";
         final Object value = paramMap.get(FILE_PARAMETER);
         if (value != null) {
-            final File file = (File) value;
-            fileName = file.getName();
+            // the name without the extension: the selector adds the format's, out.dim gave out.dim.dim
+            fileName = FileUtils.getFilenameWithoutExtension((File) value);
         } else if (sourceProducts != null && sourceProducts.length > 0) {
             fileName = sourceProducts[0].getName();
         }
         targetProductSelector.getProductNameTextField().setText(fileName);
         targetProductSelector.getModel().setProductName(fileName);
+
+        // the loaded format: updateParameters wrote the selector's default back over it
+        final Object format = paramMap.get("formatName");
+        if (format != null && !format.toString().isEmpty()) {
+            targetProductSelector.getModel().setFormatName(format.toString());
+        }
+    }
+
+    /** A loaded value, or the default where a graph has none: String.valueOf gave "null", which did not parse. */
+    private static String text(final Object value, final String defaultValue) {
+        return value == null ? defaultValue : String.valueOf(value);
+    }
+
+    /** The whole number in a field, or null when it is not one or below the minimum. */
+    private static Integer number(final JTextField field, final int min) {
+        try {
+            final int value = Integer.parseInt(field.getText().trim());
+            return value < min ? null : value;
+        } catch (NumberFormatException e) {
+            return null;
+        }
     }
 
     @Override
     public UIValidation validateParameters() {
+        if ("Pixels".equals(divisionBy.getSelectedItem())
+                && (number(pixelSizeX, 1) == null || number(pixelSizeY, 1) == null)) {
+            return new UIValidation(UIValidation.State.ERROR, "The pixel width and height must be whole numbers above 0");
+        }
+        if (number(overlap, 0) == null) {
+            return new UIValidation(UIValidation.State.ERROR, "The overlap must be a whole number, 0 or more");
+        }
+        final String name = targetProductSelector.getModel().getProductName();
+        if (name == null || name.trim().isEmpty()) {
+            return new UIValidation(UIValidation.State.ERROR, "The target product needs a name");
+        }
 
         final String productDir = targetProductSelector.getModel().getProductDir().getAbsolutePath();
         SnapApp.getDefault().getPreferences().put(SaveProductAsAction.PREFERENCES_KEY_LAST_PRODUCT_DIR, productDir);
@@ -179,8 +218,17 @@ public class TileWriterUI extends BaseOperatorUI {
         if (targetProductSelector.getModel().getProductName() != null) {
             paramMap.put("divisionBy", divisionBy.getSelectedItem());
             paramMap.put("numberOfTiles", numberOfTiles.getSelectedItem());
-            paramMap.put("pixelSizeX", Integer.parseInt(pixelSizeX.getText()));
-            paramMap.put("pixelSizeY", Integer.parseInt(pixelSizeY.getText()));
+            // a field that does not hold a number keeps the value it had; validateParameters reports it
+            final Integer x = number(pixelSizeX, 1), y = number(pixelSizeY, 1), o = number(overlap, 0);
+            if (x != null) {
+                paramMap.put("pixelSizeX", x);
+            }
+            if (y != null) {
+                paramMap.put("pixelSizeY", y);
+            }
+            if (o != null) {
+                paramMap.put("overlap", o);
+            }
 
             paramMap.put("file", targetProductSelector.getModel().getProductFile());
             paramMap.put("formatName", targetProductSelector.getModel().getFormatName());
@@ -190,18 +238,20 @@ public class TileWriterUI extends BaseOperatorUI {
     private void updateDivisionBy() {
 
         final String item = (String) divisionBy.getSelectedItem();
-        if (item.equals("Pixels")) {
+        if ("Pixels".equals(item)) {
             numberOfTiles.setVisible(false);
             numberOfTilesLabel.setVisible(false);
             pixelSizeX.setVisible(true);
             pixelSizeY.setVisible(true);
-            pixelSizeLabel.setVisible(true);
+            pixelSizeXLabel.setVisible(true);
+            pixelSizeYLabel.setVisible(true);
         } else {
             numberOfTiles.setVisible(true);
             numberOfTilesLabel.setVisible(true);
             pixelSizeX.setVisible(false);
             pixelSizeY.setVisible(false);
-            pixelSizeLabel.setVisible(false);
+            pixelSizeXLabel.setVisible(false);
+            pixelSizeYLabel.setVisible(false);
         }
     }
 }

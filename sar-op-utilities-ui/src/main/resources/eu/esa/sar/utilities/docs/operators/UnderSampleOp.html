@@ -30,10 +30,11 @@
         the image are downsampled separately, and the downsampled image is still a complex
         image.
     </li>
-    <li>Lowpass-filtering method: The image is downsampled with a pre-defined low-pass kernel moving across
-        the image with a step-size determined by the size of the required output image.&nbsp;For complex
+    <li>Lowpass-filtering method: Each output pixel is the mean of the source pixels under a box window
+        centred on it, the output pixels spaced evenly by the size of the required output image.&nbsp;For complex
         image, intensity image is computed from the i and q bands before lowpass filtering is
-        applied. The downsampled image is always a real image.
+        applied, and the downsampled image is a real image. PolSAR products (compact or quad pol) keep their i and
+        q bands, each filtered on its own. Linear amplitude bands are averaged as amplitudes.
     </li>
 </ul>
 <h4>Undersampled Image Size</h4>
@@ -48,17 +49,18 @@
 </ul>
 <h4>Low-Pass Kernel</h4>
 <ul>
-    <li>The pre-defined low-pass kernel has three dimensions: 3x3, 5x5 and 7x7.</li>
-    <li>The elements of the low-pass kernel are all 1's.</li>
+    <li>The low-pass window has three sizes: 3x3, 5x5 and 7x7, or the step when that is larger.</li>
+    <li>It is a box: every pixel under it counts the same, those at its edges by the part covered.</li>
 </ul>
 <h4>Parameters Used</h4>
 
 <p>If the sub-sampling method is selected for the downsampling, then the following
     parameters are used by the operator:</p>
 <ol>
-    <li> Source Band: All bands (real or virtual) of the source product. User can
+    <li> Source Band: All bands of the source product. User can
         select one or more bands for producing downsampled images. If no bands are
-        selected, then by default all bands are selected.
+        selected, then by default all bands are selected: with the Sub-Sampling method real and virtual bands, with
+        the Lowpass Filtering method only real bands; select virtual bands (such as dB bands) to filter them.
     </li>
     <li> Under-Sampling Method: Sub-Sampling method.</li>
     <li> Sub-Sampling in X: User provided sub-sampling rate in range.</li>
@@ -75,9 +77,10 @@
     image is output by image size, then the following parameters are used by the operator:
 </p>
 <ol>
-    <li> Source Band: All bands (real or virtual) of the source product. User can
+    <li> Source Band: All bands of the source product. User can
         select one or more bands for producing downsampled images. If no bands are
-        selected, then by default all bands are selected.
+        selected, then by default all bands are selected: with the Sub-Sampling method real and virtual bands, with
+        the Lowpass Filtering method only real bands; select virtual bands (such as dB bands) to filter them.
     </li>
     <li> Under-Sampling Method: LowPass Filtering method.</li>
     <li>Filter Size: The lowpass filter size.
@@ -101,9 +104,10 @@
     the operator:
 </p>
 <ol>
-    <li> Source Band: All bands (real or virtual) of the source product. User can
+    <li> Source Band: All bands of the source product. User can
         select one or more bands for producing downsampled images. If no bands are
-        selected, then by default all bands are selected.
+        selected, then by default all bands are selected: with the Sub-Sampling method real and virtual bands, with
+        the Lowpass Filtering method only real bands; select virtual bands (such as dB bands) to filter them.
     </li>
     <li> Under-Sampling Method: LowPass Filtering method.</li>
     <li>Filter Size: The lowpass filter size.
@@ -126,9 +130,10 @@
     image is output by pixel spacing, then the following parameters are used by the operator:
 </p>
 <ol>
-    <li> Source Band: All bands (real or virtual) of the source product. User can
+    <li> Source Band: All bands of the source product. User can
         select one or more bands for producing downsampled images. If no bands are
-        selected, then by default all bands are selected.
+        selected, then by default all bands are selected: with the Sub-Sampling method real and virtual bands, with
+        the Lowpass Filtering method only real bands; select virtual bands (such as dB bands) to filter them.
     </li>
     <li> Under-Sampling Method: Lowpass Filtering method.</li>
     <li>Filter Size: The lowpass filter size.
@@ -142,6 +147,34 @@
 </ol>
 <br><img style="width: 450px; height: 450px;" alt="" src="images/under_sample_dlg_4.jpg">&nbsp;<br>
 
+<h4>Behaviour (updated 2026-12-29)</h4>
+<ul>
+    <li><b>Low pass filtering</b> is a box filter: each output pixel is the mean of the source pixels under a window
+        centred on it. The output pixels are spaced evenly, step = source size / output size, also when the sizes do
+        not divide; the window is the filter size, or the step when that is larger, so that every source pixel
+        counts. Pixels at the window's edges count by the part of them the window covers.</li>
+    <li>No-data and NaN pixels are left out of the mean; a window with none valid gives no-data (the source's
+        no-data value, or NaN).</li>
+    <li>dB bands are averaged as linear values, phase bands by their circular mean; class, flag and index bands
+        take the pixel at the centre and keep their coding.</li>
+    <li>A complex pair becomes one intensity band (i&sup2; + q&sup2;); a complex sample is no-data only when both its
+        parts are.</li>
+    <li>Masks and vector data are kept; tie-point grids are resampled, also for map projected products. A band with
+        its own geocoding takes the target's. Products with bands of different sizes are refused: resample them
+        first or use sub-sampling.</li>
+    <li>By <i>Image Size</i> the output must be no larger than the source and smaller in one direction.</li>
+    <li>Tiles are kept small enough that one reads at most about 2048 x 2048 source pixels, also for strong
+        reductions.</li>
+    <li>By <i>Pixel Spacing</i>, the width follows the range spacing and the height the azimuth spacing; the
+        source spacing must be known. By <i>Ratio</i>, the ratios must be within (0, 1].</li>
+    <li>The spacings and line time interval are the source's times the step. The first line time, the near range
+        and the SRGR origin move to the centre of the first output pixel; the last line time and the corner
+        coordinates are updated. Map projected products keep their projection, scaled. The number of looks is not
+        changed.</li>
+    <li><b>Sub-sampling</b> keeps the geocoding and tie-point grids of the subset, and updates the spacings, line
+        time interval and last line time.</li>
+</ul>
+
 <!-- params:begin op="Undersample" -->
 <h3>Processing parameters (reference)</h3>
 <p>GPT operator: <code>Undersample</code>. Generated from the operator source; parameter names are those used in GPT and graph XML.</p>
@@ -149,9 +182,9 @@
 <tr><th>Parameter</th><th>Type</th><th>Default</th><th>Allowed values</th><th>Unit</th><th>Description</th></tr>
 <tr><td><code>sourceBands</code></td><td>String[]</td><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td><td>The list of source bands.</td></tr>
 <tr><td><code>method</code></td><td>String</td><td>LowPass Filtering</td><td>Sub-Sampling, LowPass Filtering</td><td>&nbsp;</td><td>Under-Sampling Method</td></tr>
-<tr><td><code>filterSize</code></td><td>String</td><td>3x3</td><td>3x3, 5x5, 7x7</td><td>&nbsp;</td><td>Filter Size</td></tr>
-<tr><td><code>subSamplingX</code></td><td>int</td><td>2</td><td>&nbsp;</td><td>&nbsp;</td><td>Sub-Sampling in X</td></tr>
-<tr><td><code>subSamplingY</code></td><td>int</td><td>2</td><td>&nbsp;</td><td>&nbsp;</td><td>Sub-Sampling in Y</td></tr>
+<tr><td><code>filterSize</code></td><td>String</td><td>3x3</td><td>3x3, 5x5, 7x7</td><td>&nbsp;</td><td>The smallest window of the low pass filter; it is at least the step</td></tr>
+<tr><td><code>subSamplingX</code></td><td>int</td><td>2</td><td>[1, *)</td><td>&nbsp;</td><td>Sub-Sampling in X</td></tr>
+<tr><td><code>subSamplingY</code></td><td>int</td><td>2</td><td>[1, *)</td><td>&nbsp;</td><td>Sub-Sampling in Y</td></tr>
 <tr><td><code>outputImageBy</code></td><td>String</td><td>Ratio</td><td>Image Size, Ratio, Pixel Spacing</td><td>&nbsp;</td><td>Output Image By:</td></tr>
 <tr><td><code>targetImageHeight</code></td><td>int</td><td>1000</td><td>&nbsp;</td><td>&nbsp;</td><td>The row dimension of the output image</td></tr>
 <tr><td><code>targetImageWidth</code></td><td>int</td><td>1000</td><td>&nbsp;</td><td>&nbsp;</td><td>The col dimension of the output image</td></tr>
