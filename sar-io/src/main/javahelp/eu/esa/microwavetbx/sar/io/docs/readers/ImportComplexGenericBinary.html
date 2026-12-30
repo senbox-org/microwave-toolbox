@@ -24,8 +24,8 @@ layout yourself.</p>
 
 <h2>Supported data</h2>
 <ul>
-    <li>Complex data types: <code>int16</code>, <code>int32</code> or <code>float32</code> per
-        component.</li>
+    <li>Complex data types: <code>int16</code>, <code>int32</code>, <code>float32</code> or
+        <code>float64</code> per component.</li>
     <li>Byte order: big endian or little endian.</li>
     <li>One complex image per file. Interleave: BSQ only.</li>
 </ul>
@@ -36,25 +36,28 @@ layout yourself.</p>
         file filter suggests <code>.bin</code>, <code>.raw</code>, <code>.cpx</code>, <code>.cr4</code>
         and <code>.ci2</code>, but any file can be selected.</li>
     <li>In the second dialog, enter <b>Width</b>, <b>Height</b>, <b>Complex Data Type</b>,
-        <b>Header Bytes</b> (bytes to skip at the start of the file) and <b>Byte Order</b>.</li>
+        <b>Header Bytes</b> (bytes to skip at the start of the file) and <b>Byte Order</b> (little endian by
+        default). The values are checked against the size of the file, and kept for the next import.</li>
 </ol>
+<p>Outside SNAP Desktop, describe the layout in <code>&lt;file&gt;.properties</code> beside the data, as for
+<a href="ImportGenericBinary.html">Generic Binary</a> (<code>bands</code> is ignored).</p>
 <p style="text-align: left;"><img style="width: 221px; height: 232px;" alt="" src="images/generic_reader.jpg"></p>
-<p>This reader is not used by <i>File &gt; Open Product</i>; use the import menu.</p>
+<p><i>File &gt; Open Product</i> does not pick this reader by itself; it is used when its file filter is chosen there, or through the import menu. A subset (a region, sub-sampling or a band subset, from the advanced options or a Read node) is read from the full image; a geographic region needs a geocoding, which the image has only from its XML metadata.</p>
 
 <h2>What you get</h2>
 <ul>
     <li>Bands <code>i</code> and <code>q</code> (units real and imaginary) and a virtual
-        <code>Intensity</code> band. The product type is <code>Complex</code>.</li>
+        <code>Intensity</code> band. The product type is <code>Complex</code> and the sample type
+        <code>COMPLEX</code>.</li>
     <li>No geocoding and no SAR metadata, unless an XML metadata file is found: a file with the same
-        name and the extension <code>.xml</code>, or <code>metadata.xml</code> in the same folder. Such a
-        file (as written by SNAP) is loaded into the
+        name and the extension <code>.xml</code>. Such a file (as written by SNAP) is loaded into the
         <a href="nbdocs://eu.esa.microwavetbx.microwavetbx.rcp/eu/esa/microwave/dat/docs/general/AbstractedMetadata.html">Abstracted Metadata</a>,
         including any tie-point grids it holds.</li>
 </ul>
 
 <h2>Known limitations</h2>
 <ul>
-    <li>The <b>Number Of Bands</b> field is ignored: only one i/q pair is read.</li>
+    <li>One i/q pair is read per file.</li>
     <li>Only BSQ layout is offered.</li>
     <li>Without a metadata file, operators that need orbit, timing or geocoding information (terrain
         correction, coregistration, interferometry) cannot run.</li>

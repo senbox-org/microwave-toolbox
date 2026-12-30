@@ -25,8 +25,6 @@ import com.bc.ceres.grender.Rendering;
 import eu.esa.microwave.dat.layers.LayerSelection;
 import eu.esa.microwave.dat.layers.ScreenPixelConverter;
 import eu.esa.microwave.dat.layers.maptools.components.*;
-import org.esa.snap.core.datamodel.GeoCoding;
-import org.esa.snap.core.datamodel.Product;
 import org.esa.snap.core.datamodel.RasterDataNode;
 import org.esa.snap.rcp.SnapApp;
 
@@ -34,6 +32,11 @@ import java.awt.*;
 import java.awt.geom.Rectangle2D;
 import java.beans.PropertyChangeEvent;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.logging.Level;
+import javax.swing.SwingUtilities;
+import org.esa.snap.core.util.SystemUtils;
 
 /**
 
@@ -42,23 +45,29 @@ public class MapToolsLayer extends Layer implements LayerSelection {
 
     public final static String PREFERENCE_KEY_MAP_TOOLS_LAYER_SHOWN = "layers.maptoolslayer.shown";
 
-    private final Product product;
     private final RasterDataNode raster;
-    private MapToolsOptions options;
+    private final MapToolsOptions options;
 
-    private final ArrayList<MapToolsComponent> components = new ArrayList<>(5);
-    private final LayerListener layerLisenter = new LayerListener();
+    /** Replaced whole, never changed: the view may draw while an option is changed. */
+    private volatile List<MapToolsComponent> components = Collections.emptyList();
+    private final LayerListener layerListener = new LayerListener();
+    private Layer listenedParent = null;
 
     public MapToolsLayer(LayerType layerType, PropertySet configuration) {
         super(layerType, configuration);
         setName("Mapping Tools");
         raster = (RasterDataNode) configuration.getValue("raster");
-        options = (MapToolsOptions) configuration.getValue("options");
-        if(options == null) {
-            options = new MapToolsOptions();
+        if (raster == null) {
+            throw new IllegalArgumentException("The map tools layer needs a raster");
         }
+        options = MapToolsOptions.from(configuration);
         options.setLayer(this);
-        product = raster.getProduct();
+        regenerate();
+    }
+
+    /** An option changed: it is stored in the configuration (saved with the session) and the layer redrawn. */
+    void optionsChanged() {
+        options.writeTo(getConfiguration());
         regenerate();
     }
 
@@ -68,36 +77,47 @@ public class MapToolsLayer extends Layer implements LayerSelection {
      */
     @Override
     public void regenerate() {
-        components.clear();
+        final List<MapToolsComponent> list = new ArrayList<>(5);
         if (options.showNorthArrow()) {
-            components.add(new NorthArrowComponent(raster));
-        }
-        if (options.showLatLonGrid()) {
-            components.add(new LatLonGridComponent(raster));
+            add(list, "north arrow", () -> new NorthArrowComponent(raster));
         }
         if (options.showLookDirection()) {
-            components.add(new LookDirectionComponent(raster));
-        }
-        if (options.showMapOverview()) {
-
+            add(list, "look direction", () -> new LookDirectionComponent(raster));
         }
         if (options.showInfo()) {
-            components.add(new InfoComponent(raster));
+            add(list, "product info", () -> new InfoComponent(raster));
         }
         if (options.showScale()) {
-            components.add(new ScaleComponent(raster));
+            add(list, "scale", () -> new ScaleComponent(raster));
         }
         if (options.showLogo()) {
-            components.add(new LogoComponent(raster));
+            add(list, "logo", () -> new LogoComponent(raster));
         }
+        components = Collections.unmodifiableList(list);
+        // the view was not told, and a changed option showed at the next pan or zoom only
+        fireLayerDataChanged(null);
+    }
+
+    /** One component; a failing one is left out: an exception stopped the view from opening. */
+    private void add(final List<MapToolsComponent> list, final String what,
+                     final java.util.function.Supplier<MapToolsComponent> factory) {
+        try {
+            list.add(factory.get());
+        } catch (RuntimeException e) {
+            SystemUtils.LOG.log(Level.WARNING, "Map tools: no " + what + " for " + raster.getName(), e);
+        }
+    }
+
+    /** For tests: the components drawn. */
+    List<MapToolsComponent> getComponents() {
+        return components;
     }
 
     @Override
     protected void renderLayer(final Rendering rendering) {
 
-        final GeoCoding geoCoding = product.getSceneGeoCoding();
-        if (geoCoding == null) return;
-
+        // the logo needs no geocoding; the other components check the raster's own (a band of a multi-size
+        // product can have another than the scene)
         final ScreenPixelConverter screenPixel = new ScreenPixelConverter(rendering.getViewport(), raster);
         if (!screenPixel.withInBounds()) {
             return;
@@ -132,15 +152,25 @@ public class MapToolsLayer extends Layer implements LayerSelection {
     @Override
     public void setVisible(boolean visible) {
         super.setVisible(visible);
-        if(visible) {
-            getParent().addListener(layerLisenter);
-            SnapApp.getDefault().getPreferences().putBoolean(PREFERENCE_KEY_MAP_TOOLS_LAYER_SHOWN, true);
-        } else {
-            SnapApp.getDefault().getPreferences().putBoolean(PREFERENCE_KEY_MAP_TOOLS_LAYER_SHOWN, false);
+        final Layer parent = getParent();
+        if (visible && parent != null && parent != listenedParent) {
+            // once per parent: each show added another listener
+            if (listenedParent != null) {
+                listenedParent.removeListener(layerListener);
+            }
+            parent.addListener(layerListener);
+            listenedParent = parent;
+        }
+        rememberShown(visible);
+    }
+
+    private static void rememberShown(final boolean shown) {
+        if (SnapApp.getDefault() != null) {
+            SnapApp.getDefault().getPreferences().putBoolean(PREFERENCE_KEY_MAP_TOOLS_LAYER_SHOWN, shown);
         }
     }
 
-    private static class LayerListener extends AbstractLayerListener {
+    private class LayerListener extends AbstractLayerListener {
 
         @Override
         public void handleLayerPropertyChanged(Layer layer, PropertyChangeEvent event) {
@@ -156,7 +186,23 @@ public class MapToolsLayer extends Layer implements LayerSelection {
 
         @Override
         public void handleLayersRemoved(Layer parentLayer, Layer[] childLayers) {
-            SnapApp.getDefault().getPreferences().putBoolean(PREFERENCE_KEY_MAP_TOOLS_LAYER_SHOWN, false);
+            // only its own removal: any layer removed from the view switched the map tools off for new views
+            for (Layer child : childLayers) {
+                if (child == MapToolsLayer.this) {
+                    // Move Up/Down remove the layer and add it again: it is gone only when it is still out after
+                    // the event
+                    SwingUtilities.invokeLater(() -> {
+                        if (getParent() == null) {
+                            rememberShown(false);
+                            parentLayer.removeListener(this);
+                            if (listenedParent == parentLayer) {
+                                listenedParent = null;
+                            }
+                        }
+                    });
+                    return;
+                }
+            }
         }
     }
 }

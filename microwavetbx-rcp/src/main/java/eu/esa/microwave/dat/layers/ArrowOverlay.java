@@ -55,7 +55,8 @@ public class ArrowOverlay {
         double d2 = Math.sqrt(d * d + d1 * d1);
         final double d3;
         final double size = 2.0;
-        final int headSize = Math.max(25, (int)((xx-x)*0.1));
+        // from the length: from the x extent the head was 25 pixels for every arrow pointing left
+        final int headSize = Math.max(25, (int) (d2 * 0.1));
         //final int headSize = Math.max(3, (int) size);
         if (d2 > (3.0 * headSize))
             d3 = headSize;
@@ -81,10 +82,13 @@ public class ArrowOverlay {
     public void drawArrow(final Graphics2D g, final ScreenPixelConverter screenPixel) {
 
         screenPixel.pixelToScreen(ipts, vpts);
-        headPoint = new Point((int) vpts[0], (int) vpts[1]);
-        tailPoint = new Point((int) vpts[2], (int) vpts[3]);
+        // (x, y) is the tail and (xx, yy) the head: the two were swapped
+        tailPoint = new Point((int) vpts[0], (int) vpts[1]);
+        headPoint = new Point((int) vpts[2], (int) vpts[3]);
         textPoint = new Point((int) vpts[8], (int) vpts[9]);
 
+        final Color oldColor = g.getColor();
+        final Stroke oldStroke = g.getStroke();
         g.setColor(outlineColour);
         g.setStroke(thickStroke);
         paintTriangleArrowHead(g);
@@ -98,6 +102,8 @@ public class ArrowOverlay {
         if (text != null) {
             paintText(g);
         }
+        g.setColor(oldColor); // the layers drawn after it got yellow and a thin stroke
+        g.setStroke(oldStroke);
     }
 
     /*

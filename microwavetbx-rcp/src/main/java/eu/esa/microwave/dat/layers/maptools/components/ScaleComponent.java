@@ -54,6 +54,10 @@ public class ScaleComponent implements MapToolsComponent {
         final PixelPos endPix = new PixelPos(margin + length, rasterHeight - margin);
         final GeoPos startGeo = geoCoding.getGeoPos(startPix, null);
         final GeoPos endGeo = geoCoding.getGeoPos(endPix, null);
+        if (!isValid(startGeo) || !isValid(endGeo)) { // the corner is outside the geocoding: no scale
+            pts = vpts = null;
+            return;
+        }
 
         // get heading in x direction
         GeoUtils.DistanceHeading heading = GeoUtils.vincenty_inverse(startGeo, endGeo);
@@ -74,15 +78,20 @@ public class ScaleComponent implements MapToolsComponent {
         final PixelPos pix50K = geoCoding.getPixelPos(new GeoPos(LatLon.lat, LatLon.lon), null);
         LatLon = GeoUtils.vincenty_direct(startGeo, 100000, heading.heading1);
         final PixelPos pix100K = geoCoding.getPixelPos(new GeoPos(LatLon.lat, LatLon.lon), null);
-        LatLon = GeoUtils.vincenty_direct(startGeo, 200000, heading.heading1);
+        // 500 km: 200 km were measured and labelled 500km
+        LatLon = GeoUtils.vincenty_direct(startGeo, 500000, heading.heading1);
         final PixelPos pix500K = geoCoding.getPixelPos(new GeoPos(LatLon.lat, LatLon.lon), null);
 
-        use500k = (pix500K.getX() < thirdWidth);
-        use100k = (pix100K.getX() < thirdWidth);
-        use50k = (pix50K.getX() < thirdWidth);
-        use10k = (pix10K.getX() < thirdWidth);
-        use5k = (pix5K.getX() < rasterWidth / 2);
-        use1k = (pix1K.getX() < rasterWidth);
+        // a mark is shown when it falls in the image (a NaN position, off the geocoding, is not)
+        final boolean upTo5k = isValid(pix1K) && isValid(pix2K) && isValid(pix3K) && isValid(pix4K);
+        // and right of the start: across the antimeridian a mark came back at negative x
+        final double x0 = startPix.getX();
+        use1k = upTo(pix1K, x0, rasterWidth);
+        use5k = upTo5k && use1k && upTo(pix5K, x0, rasterWidth / 2.0);
+        use10k = use5k && upTo(pix10K, x0, thirdWidth);
+        use50k = use10k && upTo(pix50K, x0, thirdWidth);
+        use100k = use50k && upTo(pix100K, x0, thirdWidth);
+        use500k = use100k && upTo(pix500K, x0, thirdWidth);
 
         pts = new double[]{startPix.getX(), startPix.getY(),
                 pix1K.getX(), pix1K.getY(), pix2K.getX(), pix2K.getY(), pix3K.getX(), pix3K.getY(),
@@ -92,9 +101,48 @@ public class ScaleComponent implements MapToolsComponent {
         vpts = new double[pts.length];
     }
 
+    private static boolean upTo(final PixelPos p, final double start, final double limit) {
+        return isValid(p) && p.getX() > start && p.getX() < limit;
+    }
+
+    private static boolean isValid(final GeoPos p) {
+        return p != null && p.isValid() && !Double.isNaN(p.getLat()) && !Double.isNaN(p.getLon());
+    }
+
+    private static boolean isValid(final PixelPos p) {
+        return p != null && !Double.isNaN(p.getX()) && !Double.isNaN(p.getY());
+    }
+
+    /** The largest distance marked, in km; 0 when there is no scale. */
+    int largestMarkKm() {
+        if (pts == null || !use1k) return 0;
+        if (use500k) return 500;
+        if (use100k) return 100;
+        if (use50k) return 50;
+        if (use10k) return 10;
+        if (use5k) return 5;
+        return 1;
+    }
+
+    /** The image pixel x of the 500 km mark. */
+    double pixelX500km() {
+        return pts == null ? Double.NaN : pts[18];
+    }
+
     public void render(final Graphics2D g, final ScreenPixelConverter screenPixel) {
         if (pts == null || !use1k)
             return;
+        final Color oldColor = g.getColor();
+        final Stroke oldStroke = g.getStroke();
+        try {
+            draw(g, screenPixel);
+        } finally {
+            g.setColor(oldColor);
+            g.setStroke(oldStroke);
+        }
+    }
+
+    private void draw(final Graphics2D g, final ScreenPixelConverter screenPixel) {
 
         screenPixel.pixelToScreen(pts, vpts);
         final Point[] pt = ScreenPixelConverter.arrayToPoints(vpts);

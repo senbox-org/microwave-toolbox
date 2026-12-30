@@ -31,33 +31,41 @@ band after band (band sequential, BSQ). No mission is implied.</p>
 <h2>How to open</h2>
 <ol>
     <li>Choose <i>File &gt; Import &gt; SAR Formats &gt; Generic Binary</i> and select the file. The
-        file filter suggests <code>.bin</code>, <code>.bil</code>, <code>.bsq</code>, <code>.bip</code>,
-        <code>.img</code>, <code>.ras</code> and <code>.dat</code>, but any file can be selected. The
-        extension does not change how the file is read.</li>
+        file filter offers <code>.bin</code>, <code>.bsq</code>, <code>.img</code>, <code>.ras</code> and
+        <code>.dat</code>, and all files. The extension does not change how the file is read.</li>
     <li>In the second dialog, enter <b>Width</b>, <b>Height</b>, <b>Number Of Bands</b>,
         <b>Data Type</b>, <b>Header Bytes</b> (bytes to skip at the start of the file) and
-        <b>Byte Order</b>.</li>
+        <b>Byte Order</b> (little endian by default). The values are checked against the size of the file,
+        and kept for the next import.</li>
 </ol>
+<p>Outside SNAP Desktop (gpt, or a Read node with this format), describe the layout in a text file beside the
+data named after it plus <code>.properties</code>, for example <code>image.bin.properties</code>:</p>
+<pre>width=5000
+height=4000
+bands=1
+dataType=float32
+headerBytes=0
+byteOrder=little</pre>
+<p>The data types are <code>int8</code>, <code>uint8</code>, <code>int16</code>, <code>uint16</code>,
+<code>int32</code>, <code>uint32</code>, <code>float32</code> and <code>float64</code>. When the file exists,
+the dialog is not shown. <code>width</code> and <code>height</code> are required; the others default to <code>bands=1</code>, <code>dataType=int16</code>, <code>headerBytes=0</code> and <code>byteOrder=little</code> (or <code>big</code>). The keys are case sensitive, and an unknown key is an error.</p>
 <p style="text-align: left;"><img style="width: 221px; height: 232px;" alt="" src="images/generic_reader.jpg"></p>
-<p>This reader is not used by <i>File &gt; Open Product</i>; use the import menu.</p>
+<p><i>File &gt; Open Product</i> does not pick this reader by itself; it is used when its file filter is chosen there, or through the import menu. A subset (a region, sub-sampling or a band subset, from the advanced options or a Read node) is read from the full image; a geographic region needs a geocoding, which the image has only from its XML metadata.</p>
 
 <h2>What you get</h2>
 <ul>
     <li>Bands named <code>band1</code>, <code>band2</code>, ... with no unit. The product type is
         <code>Generic</code>.</li>
     <li>No geocoding and no SAR metadata, unless an XML metadata file is found: a file with the same
-        name and the extension <code>.xml</code>, or <code>metadata.xml</code> in the same folder. Such a
-        file (as written by SNAP) is loaded into the
+        name and the extension <code>.xml</code> (a <code>metadata.xml</code> of the folder is no longer
+        taken: it could belong to another product). Such a file (as written by SNAP) is loaded into the
         <a href="nbdocs://eu.esa.microwavetbx.microwavetbx.rcp/eu/esa/microwave/dat/docs/general/AbstractedMetadata.html">Abstracted Metadata</a>,
         including any tie-point grids it holds.</li>
 </ul>
 
 <h2>Known limitations</h2>
 <ul>
-    <li>Only single-band files are read correctly. With <b>Number Of Bands</b> greater than 1, every
-        band currently shows the data of the first band.</li>
-    <li>Multi-band BIL and BIP layouts are not supported, even though the file filter lists their
-        extensions.</li>
+    <li>Multi-band files must be band sequential (BSQ): BIL and BIP layouts are not supported.</li>
     <li>Without a metadata file, SAR operators that need orbit, timing or geocoding information cannot
         run.</li>
 </ul>

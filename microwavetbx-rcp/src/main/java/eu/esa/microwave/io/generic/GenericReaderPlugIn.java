@@ -29,9 +29,9 @@ import java.util.Locale;
 public class GenericReaderPlugIn implements ProductReaderPlugIn {
 
     private final static String[] FORMAT_NAMES = {"Generic Binary"};
-    private final static String[] FORMAT_FILE_EXTENSIONS = {"bin", "bil", "bsq", "bip", "img", "ras", "dat"};
+    private final static String[] FORMAT_FILE_EXTENSIONS = {"bin", "bsq", "img", "ras", "dat"}; // BSQ only: bil and bip were offered
     private final static String PLUGIN_DESCRIPTION = "Generic Binary";
-    private final Class[] VALID_INPUT_TYPES = new Class[]{File.class, String.class};
+    private final Class[] VALID_INPUT_TYPES = new Class[]{File.class, String.class, java.nio.file.Path.class};
 
     /**
      * Checks whether the given object is an acceptable input for this product reader and if so, the method checks if it
