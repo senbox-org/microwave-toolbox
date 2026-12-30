@@ -35,6 +35,7 @@ import org.openide.util.*;
 
 import javax.swing.*;
 import java.awt.event.ActionEvent;
+import java.awt.Point;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -140,112 +141,153 @@ public class S1CalibrationTPGAction extends AbstractSnapAction implements Contex
         }
     }
 
+    private interface Values<V> {
+        float[] of(V vector);
+    }
+
     private void addCalibrationTiePointGrids(final Product product, final Sentinel1Calibrator.CalibrationInfo[] calInfoList,
                                              final int numSubswaths,
                                              boolean doSigma0, boolean doGamma, boolean doBeta0, boolean doDN) {
-
+        final MetadataElement absRoot = AbstractMetadata.getAbstractedMetadata(product);
         for (Sentinel1Calibrator.CalibrationInfo calInfo : calInfoList) {
             final Band referenceBand = findBand(product, numSubswaths, calInfo.subSwath, calInfo.polarization);
-            final int gridWidth = calInfo.calibrationVectorList[0].pixels.length;
-            final int gridHeight = calInfo.calibrationVectorList.length;
-            final int gridSize = gridWidth * gridHeight;
+            if (referenceBand == null) {
+                continue; // that swath or polarisation is not in the product (a subset)
+            }
             final String suffix = '_' + calInfo.subSwath + '_' + calInfo.polarization;
-
+            final Point offset = Sentinel1Utils.getSubsetOffset(absRoot, calInfo.subSwath, calInfo.polarization);
+            final Sentinel1Utils.CalibrationVector[] vectors = calInfo.calibrationVectorList;
+            final int[] lines = new int[vectors.length];
+            final int[][] pixels = new int[vectors.length][];
+            for (int k = 0; k < vectors.length; k++) {
+                lines[k] = vectors[k].line;
+                pixels[k] = vectors[k].pixels;
+            }
             if (doSigma0) {
-                final String name = CALIBRATION_VECTOR_TPG + '_' + "Sigma0LUT" + suffix;
-                final float[] data = new float[gridSize];
-
-                int i = 0;
-                for (Sentinel1Utils.CalibrationVector calVec : calInfo.calibrationVectorList) {
-                    for (float value : calVec.sigmaNought) {
-                        data[i++] = value;
-                    }
-                }
-                addTPG(product, gridWidth, gridHeight, referenceBand, name, data);
+                addGrid(product, referenceBand, CALIBRATION_VECTOR_TPG + "_Sigma0LUT" + suffix, offset, lines, pixels,
+                        values(vectors, v -> v.sigmaNought), "sigma0 calibration amplitude gain");
             }
             if (doGamma) {
-                final String name = CALIBRATION_VECTOR_TPG + '_' + "GammaLUT" + suffix;
-                final float[] data = new float[gridSize];
-
-                int i = 0;
-                for (Sentinel1Utils.CalibrationVector calVec : calInfo.calibrationVectorList) {
-                    for (float value : calVec.gamma) {
-                        data[i++] = value;
-                    }
-                }
-                addTPG(product, gridWidth, gridHeight, referenceBand, name, data);
+                addGrid(product, referenceBand, CALIBRATION_VECTOR_TPG + "_GammaLUT" + suffix, offset, lines, pixels,
+                        values(vectors, v -> v.gamma), "gamma0 calibration amplitude gain");
             }
             if (doBeta0) {
-                final String name = CALIBRATION_VECTOR_TPG + '_' + "Beta0LUT" + suffix;
-                final float[] data = new float[gridSize];
-
-                int i = 0;
-                for (Sentinel1Utils.CalibrationVector calVec : calInfo.calibrationVectorList) {
-                    for (float value : calVec.betaNought) {
-                        data[i++] = value;
-                    }
-                }
-                addTPG(product, gridWidth, gridHeight, referenceBand, name, data);
+                addGrid(product, referenceBand, CALIBRATION_VECTOR_TPG + "_Beta0LUT" + suffix, offset, lines, pixels,
+                        values(vectors, v -> v.betaNought), "beta0 calibration amplitude gain");
             }
             if (doDN) {
-                final String name = CALIBRATION_VECTOR_TPG + '_' + "DNLUT" + suffix;
-                final float[] data = new float[gridSize];
-
-                int i = 0;
-                for (Sentinel1Utils.CalibrationVector calVec : calInfo.calibrationVectorList) {
-                    for (float value : calVec.dn) {
-                        data[i++] = value;
-                    }
-                }
-                addTPG(product, gridWidth, gridHeight, referenceBand, name, data);
+                addGrid(product, referenceBand, CALIBRATION_VECTOR_TPG + "_DNLUT" + suffix, offset, lines, pixels,
+                        values(vectors, v -> v.dn), "DN calibration amplitude gain");
             }
         }
     }
 
-    private void addTPG(final Product product, final int gridWidth, final int gridHeight,
-                        final Band referenceBand,
-                        final String name, final float[] data) {
-
-        final int sceneRasterWidth = referenceBand.getRasterWidth();
-        final int sceneRasterHeight = referenceBand.getRasterHeight();
-        final double subSamplingX = (double) sceneRasterWidth / (gridWidth - 1);
-        final double subSamplingY = (double) sceneRasterHeight / (gridHeight - 1);
-
-        if (product.getTiePointGrid(name) == null) {
-            final TiePointGrid tpg = new TiePointGrid(name,
-                    gridWidth, gridHeight, 0.5f, 0.5f, subSamplingX, subSamplingY, data);
-            tpg.setUnit(Unit.INTENSITY);
-            product.addTiePointGrid(tpg);
+    private static <V> float[][] values(final V[] vectors, final Values<V> values) {
+        final float[][] result = new float[vectors.length][];
+        for (int k = 0; k < vectors.length; k++) {
+            result[k] = values.of(vectors[k]);
         }
+        return result;
+    }
+
+    /** Grid nodes across the band: as many as the longest vector has samples, at most one per pixel. */
+    private static final int MAX_GRID_ROWS = 2000;
+
+    private void addGrid(final Product product, final Band referenceBand, final String name, final Point offset,
+                         final int[] lines, final int[][] pixels, final float[][] values, final String description) {
+        if (product.getTiePointGrid(name) != null) {
+            return;
+        }
+        final int width = referenceBand.getRasterWidth(), height = referenceBand.getRasterHeight();
+        int columns = 2;
+        for (int[] p : pixels) {
+            columns = Math.max(columns, p.length);
+        }
+        columns = Math.min(columns, Math.max(2, width));
+        final int rows = Math.min(Math.max(2, lines.length), Math.min(MAX_GRID_ROWS, Math.max(2, height)));
+        final float[] data = regularGrid(lines, pixels, values, offset.x, offset.y, width, height, columns, rows);
+        final TiePointGrid tpg = new TiePointGrid(name, columns, rows, 0.5, 0.5,
+                (double) (width - 1) / (columns - 1), (double) (height - 1) / (rows - 1), data);
+        tpg.setDescription(description);
+        product.addTiePointGrid(tpg);
+    }
+
+    /**
+     * The vectors resampled to a regular grid of the band: node (c, r) at pixel (c (w-1)/(columns-1), r (h-1)/(rows-1)),
+     * the vectors' pixels and lines counted on the original raster, so a subset's offset is added. Values are
+     * interpolated linearly along each vector, then between the vectors above and below the line, and held beyond
+     * the ends. The vectors were copied one after the other into the grid as if at regular positions; with the
+     * noise vectors one column wider than their values, every row was shifted.
+     */
+    static float[] regularGrid(final int[] lines, final int[][] pixels, final float[][] values,
+                               final int offsetX, final int offsetY, final int width, final int height,
+                               final int columns, final int rows) {
+        final float[] data = new float[columns * rows];
+        final double[] lower = new double[columns], upper = new double[columns];
+        for (int r = 0; r < rows; r++) {
+            final double line = offsetY + (rows == 1 ? 0 : (double) r * (height - 1) / (rows - 1));
+            int k = 0;
+            while (k + 1 < lines.length && lines[k + 1] <= line) {
+                k++;
+            }
+            final int k1 = Math.min(k + 1, lines.length - 1);
+            final double mu = k1 == k || lines[k1] == lines[k] ? 0
+                    : Math.max(0, Math.min(1, (line - lines[k]) / (double) (lines[k1] - lines[k])));
+            for (int c = 0; c < columns; c++) {
+                final double pixel = offsetX + (columns == 1 ? 0 : (double) c * (width - 1) / (columns - 1));
+                lower[c] = along(pixels[k], values[k], pixel);
+                upper[c] = along(pixels[k1], values[k1], pixel);
+                data[r * columns + c] = (float) ((1 - mu) * lower[c] + mu * upper[c]);
+            }
+        }
+        return data;
+    }
+
+    private static double along(final int[] pixels, final float[] values, final double pixel) {
+        final int n = Math.min(pixels.length, values.length);
+        if (n == 0) {
+            return 0;
+        }
+        if (pixel <= pixels[0]) {
+            return values[0];
+        }
+        if (pixel >= pixels[n - 1]) {
+            return values[n - 1];
+        }
+        int i = 0;
+        while (i + 2 < n && pixels[i + 1] <= pixel) {
+            i++;
+        }
+        final int dx = pixels[i + 1] - pixels[i];
+        return dx <= 0 ? values[i] : values[i] + (values[i + 1] - values[i]) * (pixel - pixels[i]) / dx;
     }
 
     private void addNoiseTiePointGrids(final Product product,
                                        final Sentinel1RemoveThermalNoiseOp.ThermalNoiseInfo[] noiseList,
                                        final int numSubswaths) {
-
+        final MetadataElement absRoot = AbstractMetadata.getAbstractedMetadata(product);
         for (Sentinel1RemoveThermalNoiseOp.ThermalNoiseInfo noiseInfo : noiseList) {
             final Band referenceBand = findBand(product, numSubswaths, noiseInfo.subSwath, noiseInfo.polarization);
-            final int gridWidth = noiseInfo.noiseVectorList[0].pixels.length + 1;
-            final int gridHeight = noiseInfo.noiseVectorList.length;
-            final int gridSize = gridWidth * gridHeight;
-            final String suffix = '_' + noiseInfo.subSwath + '_' + noiseInfo.polarization;
-
-            final String name = NOISE_VECTOR_TPG + suffix;
-            final float[] data = new float[gridSize];
-
-            int i = 0;
-            for (Sentinel1Utils.NoiseVector noiseVec : noiseInfo.noiseVectorList) {
-                for (float value : noiseVec.noiseLUT) {
-                    data[i++] = value;
-                }
+            if (referenceBand == null) {
+                continue; // that swath or polarisation is not in the product (a subset)
             }
-            addTPG(product, gridWidth, gridHeight, referenceBand, name, data);
+            final Point offset = Sentinel1Utils.getSubsetOffset(absRoot, noiseInfo.subSwath, noiseInfo.polarization);
+            final Sentinel1Utils.NoiseVector[] vectors = noiseInfo.noiseVectorList;
+            final int[] lines = new int[vectors.length];
+            final int[][] pixels = new int[vectors.length][];
+            for (int k = 0; k < vectors.length; k++) {
+                lines[k] = vectors[k].line;
+                pixels[k] = vectors[k].pixels;
+            }
+            // the range vectors only: from IPF 2.9 the noise is their product with the azimuth vectors
+            addGrid(product, referenceBand, NOISE_VECTOR_TPG + '_' + noiseInfo.subSwath + '_' + noiseInfo.polarization,
+                    offset, lines, pixels, values(vectors, v -> v.noiseLUT), "thermal noise range vectors (power)");
         }
     }
 
     private static Band findBand(final Product product, final int numSubswaths,
                                  final String subSwath, final String polarization) {
-        Band matchingBand = product.getBandAt(0);
+        // band 0 was the fallback: the grids of a swath or polarisation not in the product were put on another's
         for (Band band : product.getBands()) {
             String name = band.getName().toUpperCase();
             if (name.contains(polarization)) {
@@ -256,6 +298,6 @@ public class S1CalibrationTPGAction extends AbstractSnapAction implements Contex
                 }
             }
         }
-        return matchingBand;
+        return null;
     }
 }

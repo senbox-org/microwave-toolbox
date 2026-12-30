@@ -99,4 +99,8 @@ public interface Calibrator {
     default boolean acceptsCalibratedInput() {
         return false;
     }
+
+    /** Releases what the calibrator opened, such as the GIM product of TerraSAR-X, PAZ and Kompsat-5. */
+    default void dispose() {
+    }
 }

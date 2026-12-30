@@ -30,7 +30,7 @@ import java.util.Map;
  */
 public class RemoveAntennaPatternOpUI extends BaseOperatorUI {
 
-    private final JList bandList = new JList();
+    private final JList<String> bandList = new JList<>();
 
     @Override
     public JComponent CreateOpTab(String operatorName, Map<String, Object> parameterMap, AppContext appContext) {
@@ -44,7 +44,8 @@ public class RemoveAntennaPatternOpUI extends BaseOperatorUI {
 
     @Override
     public void initParameters() {
-        OperatorUIUtils.initParamList(bandList, getBandNames());
+        // with the saved selection: a reloaded graph lost it
+        OperatorUIUtils.initParamList(bandList, getBandNames(), (Object[]) paramMap.get("sourceBands"));
     }
 
     @Override

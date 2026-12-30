@@ -15,6 +15,8 @@
  */
 package eu.esa.sar.calibration.gpf;
 
+import eu.esa.sar.calibration.gpf.support.OriginalRaster;
+
 import com.bc.ceres.core.ProgressMonitor;
 import org.esa.snap.core.datamodel.*;
 import org.esa.snap.core.gpf.Operator;
@@ -29,6 +31,7 @@ import org.esa.snap.core.util.ProductUtils;
 import org.esa.snap.core.util.SystemUtils;
 import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import org.esa.snap.engine_utilities.datamodel.Unit;
+import org.esa.snap.engine_utilities.gpf.InputProductValidator;
 import org.esa.snap.engine_utilities.gpf.OperatorUtils;
 import org.esa.snap.engine_utilities.gpf.TileIndex;
 
@@ -107,12 +110,21 @@ public class SaocomRemoveThermalNoiseOp extends Operator {
 
             imageWidth = sourceProduct.getSceneRasterWidth();
 
+            // DI, GEC and GTC products are delivered in sigma0, as the noise vectors are: calibrated input is the
+            // usual input. The vectors are along range: on a map-projected raster the columns are not range
+            if (InputProductValidator.isMapProjected(sourceProduct)) {
+                SystemUtils.LOG.warning(sourceProduct.getName() + ": the product is map projected; the noise vector "
+                        + "along range is applied along its columns");
+            }
+            // the vectors span the full swath: the pixels of a subset were mapped onto all of it
+            OriginalRaster.checkSaocomFullSwath(sourceProduct, "Remove the thermal noise");
+
             final String sampleType = absRoot.getAttributeString(AbstractMetadata.SAMPLE_TYPE);
             isComplex = sampleType.equalsIgnoreCase("COMPLEX");
 
             loadNoiseLuts();
 
-            if (noiseLuts.isEmpty()) {
+            if (noiseLuts.isEmpty()) { // passed through, and not flagged
                 SystemUtils.LOG.warning("No SAOCOM noise LUT data found. Noise removal will not be applied.");
             }
 
@@ -140,11 +152,17 @@ public class SaocomRemoveThermalNoiseOp extends Operator {
                 if (neszVector != null && neszVector.length > 0) {
                     // Interpolate to full image width
                     double[] interpolatedNoise = interpolateToImageWidth(neszVector, imageWidth);
-                    noiseLuts.put(pol.toUpperCase(), interpolatedNoise);
+                    if (noiseLuts.put(pol.toUpperCase(), interpolatedNoise) != null) { // one replaced the other
+                        throw new OperatorException("SAOCOM: several noise LUTs for " + pol
+                                + "; remove the noise of each swath on its own");
+                    }
                     SystemUtils.LOG.info("SAOCOM: Loaded noise LUT for " + pol + " (" + neszVector.length + " samples)");
                 }
-            } catch (Exception e) {
-                SystemUtils.LOG.warning("Error parsing SAOCOM noise LUT: " + noiseLutFile.getName() + " - " + e.getMessage());
+            } catch (OperatorException e) {
+                throw e;
+            } catch (Exception e) { // logged only, and the band went through with its noise
+                throw new OperatorException("SAOCOM: the noise LUT " + noiseLutFile.getName() + " cannot be read: "
+                        + e.getMessage(), e);
             }
         }
     }
@@ -153,27 +171,30 @@ public class SaocomRemoveThermalNoiseOp extends Operator {
      * Parse noise vector from metadata element.
      * Tries multiple XML structures.
      */
-    private float[] parseNoiseVector(MetadataElement elem) {
-        // Try direct attribute names
-        float[] values = tryParseVector(elem, "noiseLut");
-        if (values == null) values = tryParseVector(elem, "NoiseLut");
-        if (values == null) values = tryParseVector(elem, "nesz");
-        if (values == null) values = tryParseVector(elem, "NESZ");
-        if (values == null) values = tryParseVector(elem, "noiseRangeVector");
-        if (values == null) values = tryParseVector(elem, "values");
+    private static final String[] NOISE_VECTOR_NAMES = {"noiseLut", "NoiseLut", "nesz", "NESZ", "noiseRangeVector", "values"};
 
-        // Try nested elements
-        if (values == null) {
-            for (MetadataElement child : elem.getElements()) {
-                values = tryParseVector(child, "noiseLut");
-                if (values == null) values = tryParseVector(child, "NoiseLut");
-                if (values == null) values = tryParseVector(child, "nesz");
-                if (values == null) values = tryParseVector(child, "values");
-                if (values != null) break;
+    private float[] parseNoiseVector(MetadataElement elem) {
+        // the reader puts the file's XML root inside the file element (AbstractMetadataIO.AddXMLMetadata): look at
+        // the element, its children and theirs, with the same names at every level
+        return parseNoiseVector(elem, 3);
+    }
+
+    private float[] parseNoiseVector(MetadataElement elem, int depth) {
+        for (String name : NOISE_VECTOR_NAMES) {
+            final float[] values = tryParseVector(elem, name);
+            if (values != null) {
+                return values;
             }
         }
-
-        return values;
+        if (depth > 1) {
+            for (MetadataElement child : elem.getElements()) {
+                final float[] values = parseNoiseVector(child, depth - 1);
+                if (values != null) {
+                    return values;
+                }
+            }
+        }
+        return null;
     }
 
     private float[] tryParseVector(MetadataElement elem, String attrName) {
@@ -187,19 +208,28 @@ public class SaocomRemoveThermalNoiseOp extends Operator {
         return null;
     }
 
-    private float[] parseFloatString(String str) {
-        if (str == null || str.trim().isEmpty()) return null;
-        try {
-            String[] tokens = str.trim().split("[\\s,;]+");
-            if (tokens.length < 2) return null;
-            float[] values = new float[tokens.length];
-            for (int i = 0; i < tokens.length; i++) {
-                values[i] = Float.parseFloat(tokens[i]);
-            }
-            return values;
-        } catch (NumberFormatException e) {
-            return null;
+    /**
+     * The values of a noise vector, linear power. A value that is not a number, negative or infinite raises: the
+     * file was skipped and the band passed through, and a vector in dB (negative) added the noise.
+     */
+    static float[] parseFloatString(String str) {
+        if (str == null || str.trim().isEmpty()) {
+            throw new OperatorException("SAOCOM: the noise LUT is empty");
         }
+        final String[] tokens = str.trim().split("[\\s,;]+");
+        final float[] values = new float[tokens.length]; // one value is a constant noise
+        for (int i = 0; i < tokens.length; i++) {
+            try {
+                values[i] = Float.parseFloat(tokens[i]);
+            } catch (NumberFormatException e) {
+                throw new OperatorException("SAOCOM: the noise LUT value " + tokens[i] + " is not a number", e);
+            }
+            if (!(values[i] >= 0) || Float.isInfinite(values[i])) {
+                throw new OperatorException("SAOCOM: the noise LUT value " + tokens[i]
+                        + " is not a linear power (negative values are in dB?)");
+            }
+        }
+        return values;
     }
 
     /**
@@ -207,7 +237,7 @@ public class SaocomRemoveThermalNoiseOp extends Operator {
      */
     private double[] interpolateToImageWidth(float[] vector, int width) {
         double[] result = new double[width];
-        if (vector.length == 1) {
+        if (vector.length == 1 || width == 1) { // a width of 1 divided by 0
             java.util.Arrays.fill(result, vector[0]);
             return result;
         }
@@ -254,8 +284,17 @@ public class SaocomRemoveThermalNoiseOp extends Operator {
                 continue;
             }
 
+            if (unit.contains(Unit.DB)) { // passed through with its noise, and flagged as noise-free
+                throw new OperatorException("Band " + srcBand.getName() + " is in dB: remove the noise from "
+                        + "linear bands");
+            }
             if (unit.contains(Unit.REAL) || unit.contains(Unit.IMAGINARY) ||
                     unit.contains(Unit.AMPLITUDE) || unit.contains(Unit.INTENSITY)) {
+                if (!noiseLuts.isEmpty() && (pol == null || !noiseLuts.containsKey(pol.toUpperCase()))) {
+                    // some bands with a LUT and this one without: the product-wide flag said all were noise-free
+                    throw new OperatorException("The SAOCOM product has no noise LUT for band " + srcBand.getName()
+                            + "; select the polarisations that have one");
+                }
 
                 final Band targetBand = ProductUtils.copyBand(srcBand.getName(), sourceProduct, targetProduct, false);
                 targetBand.setSourceImage(null);
@@ -375,7 +414,9 @@ public class SaocomRemoveThermalNoiseOp extends Operator {
                         continue;
                     }
 
-                    if (sample == noDataValue) {
+                    // complex: no-data when i and q both are; i = 0 with q != 0 is a valid sample
+                    if (sample == noDataValue && (!complexComponent || srcData2 == null
+                            || srcData2.getElemDoubleAt(srcIdx) == noDataValue)) {
                         tgtData.setElemDoubleAt(tgtIdx, noDataValue);
                         continue;
                     }
@@ -412,8 +453,10 @@ public class SaocomRemoveThermalNoiseOp extends Operator {
                     }
                 }
             }
+        } catch (OperatorException e) {
+            throw e;
         } catch (Throwable e) {
-            throw new OperatorException(e.getMessage());
+            throw new OperatorException(e.getMessage(), e); // with its cause
         }
     }
 

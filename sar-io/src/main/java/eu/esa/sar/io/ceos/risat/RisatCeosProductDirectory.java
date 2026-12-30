@@ -397,7 +397,7 @@ class RisatCeosProductDirectory extends CEOSProductDirectory {
 
         if (radiometricRec != null) {
             AbstractMetadata.setAttribute(absRoot, AbstractMetadata.calibration_factor,
-                    radiometricRec.getAttributeDouble("Calibration constant"));
+                    radiometricRec.getAttributeDouble("Calibration_constant")); // the risat record names it so
         }
 
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.replica_power_corr_flag, 0);

@@ -21,7 +21,6 @@ import org.esa.snap.core.dataio.ProductReaderPlugIn;
 import org.esa.snap.core.util.io.FileUtils;
 import org.esa.snap.core.util.io.SnapFileFilter;
 import org.esa.snap.engine_utilities.gpf.ReaderUtils;
-import org.esa.snap.engine_utilities.util.ZipUtils;
 
 import java.io.File;
 import java.nio.file.*;
@@ -39,18 +38,23 @@ public class Alos2GeoTiffProductReaderPlugIn implements ProductReaderPlugIn {
             }
             final String extension = FileUtils.getExtension(inputPath.toFile());
 
+            // the reader needs the unzipped folder: it looked for summary.txt beside the zip and failed (as EOS-04's did)
             if (extension != null && extension.toUpperCase().equals(".ZIP")) {
-                return checkZIPFile(inputPath);
+                return DecodeQualification.UNABLE;
             }
             return checkFileName(inputPath.toFile());
 
         } catch (Exception e) {
-            e.printStackTrace();
             return DecodeQualification.UNABLE;
         }
     }
 
     private DecodeQualification checkFileName(File inputFile) {
+        // only the summary or an image: any file in the folder was claimed, a kml or LUT too
+        final String inputName = inputFile.getName().toUpperCase();
+        if (!isSummary(inputName) && !isImage(inputName)) {
+            return DecodeQualification.UNABLE;
+        }
         boolean hasValidImage = false;
         boolean hasMetadata = false;
 
@@ -58,12 +62,10 @@ public class Alos2GeoTiffProductReaderPlugIn implements ProductReaderPlugIn {
         if (files != null) {
             for (File f : files) {
                 String name = f.getName().toUpperCase();
-                if (name.equals("SUMMARY.TXT")) {
+                if (isSummary(name)) {
                     hasMetadata = true;
                 }
-                if (name.contains("ALOS2") && (name.endsWith("TIF") || name.endsWith("TIFF")) &&
-                        (name.contains("IMG-") &&
-                                (name.contains("-HH-") || name.contains("-HV-") || name.contains("-VH-") || name.contains("-VV-")))) {
+                if (isImage(name)) {
                     hasValidImage = true;
                 }
             }
@@ -74,20 +76,14 @@ public class Alos2GeoTiffProductReaderPlugIn implements ProductReaderPlugIn {
         return DecodeQualification.UNABLE;
     }
 
-    private DecodeQualification checkZIPFile(Path imageIOInputPath) {
+    private static boolean isSummary(final String upperName) {
+        return upperName.equals("SUMMARY.TXT");
+    }
 
-        boolean hasValidImage =
-                ZipUtils.findInZip(imageIOInputPath.toFile(), "", ".TIF", "IMG-HH") != null ||
-                ZipUtils.findInZip(imageIOInputPath.toFile(), "", ".TIF", "IMG-HV") != null ||
-                ZipUtils.findInZip(imageIOInputPath.toFile(), "", ".TIF", "IMG-VV") != null ||
-                ZipUtils.findInZip(imageIOInputPath.toFile(), "", ".TIF", "IMG-VH") != null;
-        boolean hasMetadata = ZipUtils.findInZip(imageIOInputPath.toFile(), "", "SUMMARY.TXT", "") != null;
-
-        if (hasMetadata && hasValidImage) {
-            return DecodeQualification.INTENDED;
-        } else {
-            return DecodeQualification.UNABLE;
-        }
+    private static boolean isImage(final String upperName) {
+        return upperName.contains("ALOS2") && (upperName.endsWith("TIF") || upperName.endsWith("TIFF"))
+                && upperName.contains("IMG-") && (upperName.contains("-HH-") || upperName.contains("-HV-")
+                || upperName.contains("-VH-") || upperName.contains("-VV-"));
     }
 
     @Override
@@ -107,7 +103,7 @@ public class Alos2GeoTiffProductReaderPlugIn implements ProductReaderPlugIn {
 
     @Override
     public String[] getDefaultFileExtensions() {
-        return new String[]{"tif", "tiff", "zip"};
+        return new String[]{"txt", "tif", "tiff"};
     }
 
     @Override

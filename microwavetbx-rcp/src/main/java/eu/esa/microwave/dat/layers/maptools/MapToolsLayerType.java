@@ -42,7 +42,9 @@ public class MapToolsLayerType extends LayerType {
         final LayerType type = LayerTypeRegistry.getLayerType(MapToolsLayerType.class);
         final PropertySet template = type.createLayerConfig(null);
         template.setValue("raster", raster);
-        template.setValue("options", options);
+        if (options != null) {
+            options.writeTo(template);
+        }
         return new MapToolsLayer(type, template);
     }
 
@@ -63,7 +65,7 @@ public class MapToolsLayerType extends LayerType {
 
     @Override
     public boolean createWithSceneView(LayerContext ctx) {
-        return SnapApp.getDefault().getPreferences().getBoolean(MapToolsLayer.PREFERENCE_KEY_MAP_TOOLS_LAYER_SHOWN, false);
+        return SnapApp.getDefault() != null && SnapApp.getDefault().getPreferences().getBoolean(MapToolsLayer.PREFERENCE_KEY_MAP_TOOLS_LAYER_SHOWN, false);
     }
 
     @Override
@@ -76,8 +78,15 @@ public class MapToolsLayerType extends LayerType {
         final PropertyContainer propertyContainer = new PropertyContainer();
         propertyContainer.addProperty(new Property(new PropertyDescriptor("raster", RasterDataNode.class),
                 new DefaultPropertyAccessor()));
-        propertyContainer.addProperty(new Property(new PropertyDescriptor("options", MapToolsOptions.class),
-                new DefaultPropertyAccessor()));
+        final MapToolsOptions defaults = new MapToolsOptions();
+        for (String key : MapToolsOptions.KEYS) {
+            final PropertyDescriptor descriptor = new PropertyDescriptor(key, Boolean.class);
+            descriptor.setDefaultValue(defaults.get(key));
+            final Property property = new Property(descriptor, new DefaultPropertyAccessor());
+            property.getDescriptor().setNotNull(false);
+            propertyContainer.addProperty(property);
+            propertyContainer.setValue(key, defaults.get(key));
+        }
         return propertyContainer;
     }
 }

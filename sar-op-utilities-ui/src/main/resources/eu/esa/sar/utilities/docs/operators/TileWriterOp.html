@@ -26,25 +26,30 @@
 <h2>How the grid is built</h2>
 <p>There are two ways to divide the image, set by <i>Division By</i>:</p>
 <ul>
-    <li><b>Tiles:</b> you choose the <i>Number of Tiles</i> N. The grid has &#8730;N rows and &#8730;N columns, and each
-        piece is (image width / &#8730;N) by (image height / &#8730;N) pixels. Choose a square number (4, 9, 16, 36,
-        64, 100 or 256). The list also offers 2, but with 2 the code builds a 1&nbsp;&times;&nbsp;1 grid while
-        reserving two outputs, and the run fails.</li>
-    <li><b>Pixels:</b> you choose the size of one piece, <i>Pixel Size</i> width and height (200 by 200 by default).
-        The grid has (image width / piece width) columns and (image height / piece height) rows.</li>
+    <li><b>Tiles:</b> you choose the <i>Number of Tiles</i> N. The grid is the most square one of N pieces, its
+        longer side across the image's longer side: 2 gives 1&nbsp;&times;&nbsp;2, 4 gives 2&nbsp;&times;&nbsp;2.
+        The image is split as evenly as whole pixels allow; a product with fewer pixels than pieces along a side is
+        an error.</li>
+    <li><b>Pixels:</b> you choose the size of one piece, <i>Pixel width</i> and <i>Pixel height</i> (200 by 200 by
+        default). The pieces at the right and bottom edges are smaller when the image is not a whole multiple. At
+        most 10000 pieces are written: a smaller piece size is an error.</li>
 </ul>
-<p>All divisions are whole-number divisions. When the image size is not an exact multiple of the piece size, the
-    leftover pixels at the right and bottom edges are not written to any piece.</p>
-<p><code>overlap</code> (default 0) enlarges every piece by that many pixels on each side. At the left and top image
-    edges the start is held at pixel 0 but the size is not reduced, so the extra pixels go to the far side. Pieces on
-    the right and bottom edges are not clipped to the image. The dialog does not show <code>overlap</code>; set it in
-    the graph XML or on the GPT command line.</p>
+<p>Every pixel is in a piece. <code>overlap</code> (default 0) enlarges every piece by that many pixels on each side,
+    cut at the image's edges; it must be smaller than the image.</p>
+<p>Products with bands of different sizes cannot be divided: resample them to one size first.</p>
 
 <h2>Output files</h2>
 <p>The pieces are written in the folder of the target file, in the chosen format (BEAM-DIMAP by default). Each file is
     named after the target file with <code>_1</code>, <code>_2</code>, ... added before the extension. Numbering runs
-    along the first row from left to right, then the next row. When the format is BEAM-DIMAP, each header is written
-    again after the last tile, so it is complete.</p>
+    along the first row from left to right, then the next row. An extension of a product format at the end of the
+    name is replaced by the chosen format's; other dots stay (<code>scene.v2</code> gives
+    <code>scene.v2_1.dim</code>). Each piece is a subset of the source with all its bands, tie-point grids, masks,
+    vectors and metadata, written whole, one after the other.</p>
+<p>Existing pieces of the same name are overwritten, with a warning in the log; pieces of an earlier run with more
+    pieces are left as they are. When a piece fails, the pieces before it stay written, and the error says how many.</p>
+<p>In Batch Processing, only the target files of Write nodes are set per product. The file of a Tile Writer node is
+    the same for every product, so each product's pieces replace the previous one's: run Tile Writer on one product at
+    a time.</p>
 <p>The operator passes the source product through unchanged as its own target product. The pieces are only in the
     files it writes.</p>
 
@@ -52,8 +57,18 @@
 <ul>
     <li><b>Division By:</b> <i>Tiles</i> or <i>Pixels</i>.</li>
     <li><b>Number of Tiles:</b> shown for <i>Tiles</i>.</li>
-    <li><b>Pixel Size:</b> two fields, width and height in pixels, shown for <i>Pixels</i>.</li>
-    <li><b>Target Tile Products:</b> the base name, the output format and the folder.</li>
+    <li><b>Pixel width</b> and <b>Pixel height:</b> the size of a piece in pixels, shown for <i>Pixels</i>.</li>
+    <li><b>Overlap (pixels):</b> the pixels each piece reaches into its neighbours.</li>
+    <li><b>Target Tile Products:</b> the base name (it must not be empty), the output format and the folder.</li>
+</ul>
+
+<h4>Behaviour (updated 2026-12-29)</h4>
+<ul>
+    <li>By number of tiles, the product is cut into the most square grid of that many pieces (2 gives 1 x 2);
+        a product too small for the pieces is an error. By pixels, pieces are that size, the last ones smaller.</li>
+    <li>Pieces may overlap by the given number of pixels on each side, clipped at the image edges.</li>
+    <li>Each piece is a subset with all bands, tie-point grids, masks and metadata, written to
+        <code>name_N</code> with the format's extension, one after the other.</li>
 </ul>
 
 <!-- params:begin op="TileWriter" -->
@@ -61,13 +76,13 @@
 <p>GPT operator: <code>TileWriter</code>. Generated from the operator source; parameter names are those used in GPT and graph XML.</p>
 <table border="1" cellpadding="3" cellspacing="0">
 <tr><th>Parameter</th><th>Type</th><th>Default</th><th>Allowed values</th><th>Unit</th><th>Description</th></tr>
-<tr><td><code>file</code></td><td>File</td><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td><td>The output file to which the data product is written.</td></tr>
+<tr><td><code>file</code></td><td>File</td><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td><td>The output file to which the data product is written; the pieces are named after it.</td></tr>
 <tr><td><code>formatName</code></td><td>String</td><td>BEAM-DIMAP</td><td>&nbsp;</td><td>&nbsp;</td><td>The name of the output file format.</td></tr>
 <tr><td><code>divisionBy</code></td><td>String</td><td>Tiles</td><td>Tiles, Pixels</td><td>&nbsp;</td><td>How to divide the tiles</td></tr>
 <tr><td><code>numberOfTiles</code></td><td>String</td><td>4</td><td>2, 4, 9, 16, 36, 64, 100, 256</td><td>&nbsp;</td><td>The number of output tiles</td></tr>
-<tr><td><code>pixelSizeX</code></td><td>int</td><td>200</td><td>&nbsp;</td><td>&nbsp;</td><td>Tile pixel width</td></tr>
-<tr><td><code>pixelSizeY</code></td><td>int</td><td>200</td><td>&nbsp;</td><td>&nbsp;</td><td>Tile pixel height</td></tr>
-<tr><td><code>overlap</code></td><td>int</td><td>0</td><td>&nbsp;</td><td>&nbsp;</td><td>Tile overlap</td></tr>
+<tr><td><code>pixelSizeX</code></td><td>int</td><td>200</td><td>[1, *)</td><td>&nbsp;</td><td>Tile pixel width</td></tr>
+<tr><td><code>pixelSizeY</code></td><td>int</td><td>200</td><td>[1, *)</td><td>&nbsp;</td><td>Tile pixel height</td></tr>
+<tr><td><code>overlap</code></td><td>int</td><td>0</td><td>[0, *)</td><td>&nbsp;</td><td>Pixels each piece reaches into its neighbours</td></tr>
 </table>
 <!-- params:end -->
 <!-- footer:begin -->

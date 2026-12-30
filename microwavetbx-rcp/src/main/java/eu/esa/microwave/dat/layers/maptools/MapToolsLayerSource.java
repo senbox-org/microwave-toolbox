@@ -15,8 +15,10 @@
  */
 package eu.esa.microwave.dat.layers.maptools;
 
+import com.bc.ceres.glayer.LayerContext;
 import org.esa.snap.core.datamodel.RasterDataNode;
 import org.esa.snap.rcp.SnapApp;
+import org.esa.snap.ui.product.ProductSceneImage;
 import org.esa.snap.ui.layer.AbstractLayerSourceAssistantPage;
 import org.esa.snap.ui.layer.LayerSource;
 import org.esa.snap.ui.layer.LayerSourcePageContext;
@@ -50,8 +52,19 @@ public class MapToolsLayerSource implements LayerSource {
     }
 
     public static void createLayer(final LayerSourcePageContext pageContext, final MapToolsOptions options) {
-        final RasterDataNode raster = SnapApp.getDefault().getSelectedProductSceneView().getRaster();
+        // the raster of the wizard's layer context (that of the selected view)
+        final LayerContext layerContext = pageContext.getLayerContext();
+        RasterDataNode raster = null;
+        if (layerContext instanceof ProductSceneImage && ((ProductSceneImage) layerContext).getRasters().length > 0) {
+            raster = ((ProductSceneImage) layerContext).getRasters()[0];
+        } else if (SnapApp.getDefault().getSelectedProductSceneView() != null) {
+            raster = SnapApp.getDefault().getSelectedProductSceneView().getRaster();
+        }
+        if (raster == null) {
+            return;
+        }
         final MapToolsLayer geoLayer = MapToolsLayerType.createLayer(raster, options);
         pageContext.getLayerContext().getRootLayer().getChildren().add(0, geoLayer);
+        geoLayer.setVisible(true); // the removal listener and the "shown" preference, as for a view's own layer
     }
 }

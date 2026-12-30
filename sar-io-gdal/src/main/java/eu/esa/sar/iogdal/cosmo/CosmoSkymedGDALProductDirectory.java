@@ -65,6 +65,8 @@ public class CosmoSkymedGDALProductDirectory extends XMLProductDirectory {
     }
 
     private final List<ImageFile> imageFiles = new ArrayList<>();
+    /** IMG's Line Time Interval: kept rather than recomputed from the scene sensing times */
+    private boolean annotatedLineTimeInterval;
 
     public CosmoSkymedGDALProductDirectory(final File headerFile) {
         super(headerFile);
@@ -72,21 +74,63 @@ public class CosmoSkymedGDALProductDirectory extends XMLProductDirectory {
 
     @Override
     public void close() throws IOException {
+        IOException failure = null;
         for (ImageFile imageFile : imageFiles) {
-            imageFile.images().close();
-        }
-        imageFiles.clear();
-        super.close();
-    }
-
-    protected void addImageFile(final String imgPath, final MetadataElement newRoot) throws IOException {
-        final String name = getBandFileNameFromImage(imgPath).toLowerCase();
-        if ((name.endsWith("tif") || name.endsWith("tiff")) && !name.contains("_browse") && !name.contains(".qlk.")) {
-            final File file = getBaseDir().toPath().resolve(imgPath).toFile();
-            if (file.exists() && file.length() > 0) {
-                imageFiles.add(new ImageFile(name, new GDALTileImages(file)));
+            try {
+                imageFile.images().close();
+            } catch (IOException | RuntimeException e) {   // one image must not keep the others open
+                final IOException io = e instanceof IOException ? (IOException) e : new IOException(e);
+                if (failure == null) failure = io; else failure.addSuppressed(io);
             }
         }
+        imageFiles.clear();
+        try {
+            super.close();
+        } catch (IOException e) {
+            if (failure == null) failure = e; else failure.addSuppressed(e);
+        }
+        if (failure != null) {
+            throw failure;
+        }
+    }
+
+    /**
+     * The product's own image, x.IMG.tif beside x.attribs.xml. Every tif in the folder was opened: a delivery of
+     * several products in one folder (one per polarisation, or a DGM beside its SCS) became one product, its bands
+     * named by the first product's polarisation.
+     */
+    protected void addImageFile(final String imgPath, final MetadataElement newRoot) throws IOException {
+        final String name = getBandFileNameFromImage(imgPath).toLowerCase();
+        if (!isImageOf(name, productInputFile.getName())) {
+            return;
+        }
+        final File file = getBaseDir().toPath().resolve(imgPath).toFile();
+        if (!file.isFile() || file.length() <= 0) {
+            throw new IOException("Product is corrupt or incomplete: " + imgPath + " is missing or empty");
+        }
+        imageFiles.add(new ImageFile(name, new GDALTileImages(file)));
+    }
+
+    /** x.IMG.tif (or .tiff) for the header x.attribs.xml, in any letter case. */
+    static boolean isImageOf(final String imageName, final String headerName) {
+        final String header = headerName.toLowerCase(java.util.Locale.ROOT);
+        final String image = imageName.toLowerCase(java.util.Locale.ROOT);
+        if (!header.endsWith(".attribs.xml")) {
+            return false;
+        }
+        final String base = header.substring(0, header.length() - ".attribs.xml".length());
+        return image.equals(base + ".img.tif") || image.equals(base + ".img.tiff");
+    }
+
+    @Override
+    public Product createProduct() throws Exception {
+        final Product product = super.createProduct();
+        if (imageFiles.isEmpty()) {
+            // findImages runs inside super.createProduct(): a product without its image opened with no bands
+            product.dispose();
+            throw new IOException("Product is corrupt or incomplete: no image for " + productInputFile.getName());
+        }
+        return product;
     }
 
     @Override
@@ -100,7 +144,7 @@ public class CosmoSkymedGDALProductDirectory extends XMLProductDirectory {
             // the header computed it before the height was known, dividing by the NO_METADATA default (99999 lines)
             final ProductData.UTC first = absRoot.getAttributeUTC(AbstractMetadata.first_line_time, null);
             final ProductData.UTC last = absRoot.getAttributeUTC(AbstractMetadata.last_line_time, null);
-            if (first != null && last != null && sceneHeight > 1) {
+            if (first != null && last != null && sceneHeight > 1 && !annotatedLineTimeInterval) {
                 AbstractMetadata.setAttribute(absRoot, AbstractMetadata.line_time_interval,
                         ReaderUtils.getLineTimeInterval(first, last, sceneHeight));
             }
@@ -111,6 +155,14 @@ public class CosmoSkymedGDALProductDirectory extends XMLProductDirectory {
 
     @Override
     protected void addBands(final Product trgProduct) {
+        try {
+            addImageBands(trgProduct);
+        } catch (IOException e) {
+            throw new IllegalStateException(e.getMessage(), e);   // addBands may not throw a checked exception
+        }
+    }
+
+    private void addImageBands(final Product trgProduct) throws IOException {
 
         final MetadataElement absRoot = AbstractMetadata.getAbstractedMetadata(trgProduct);
         final boolean isSLC = absRoot.getAttributeString(AbstractMetadata.SAMPLE_TYPE, "").equalsIgnoreCase("COMPLEX");
@@ -143,7 +195,12 @@ public class CosmoSkymedGDALProductDirectory extends XMLProductDirectory {
             if (pol == null) pol = "VV";
             polIdx++;
 
-            if (isSLC && imageFile.images().getNumBands() >= 2) {
+            if (isSLC && imageFile.images().getNumBands() != 2) {
+                // was read as the amplitude of a detected product, its sample type still COMPLEX
+                throw new IOException("COSMO-SkyMed SCS: " + imageFile.name() + " has "
+                        + imageFile.images().getNumBands() + " bands, not the i and q bands this reader reads");
+            }
+            if (isSLC) {
                 // SLC: create I/Q band pairs
                 final Band trgBandI = addBand(trgProduct, "i_" + pol, imageFile.images(), 0, mapGeoCoding);
                 trgBandI.setUnit(Unit.REAL);
@@ -195,10 +252,11 @@ public class CosmoSkymedGDALProductDirectory extends XMLProductDirectory {
             throw new IOException("Cannot find root metadata element in COSMO-SkyMed product");
         }
         final MetadataElement s01 = hdf5Attributes.getElement("S01");
-        final MetadataElement img = hdf5Attributes.getElement("IMG");
+        // the image's attributes (pixel spacings, zero-Doppler times): IMG in second-generation products; the first
+        // generation keeps them on the image of S01 (SBI or MBI), as the HDF5 reader reads them
+        final MetadataElement img = imageAttributes(hdf5Attributes, s01);
         if (img == null) {
-            // holds the pixel spacings and the rescaling factor: without it they were silently left unset
-            throw new IOException("COSMO-SkyMed: no IMG attributes in " + productInputFile.getName());
+            throw new IOException("COSMO-SkyMed: no IMG or S01 image attributes in " + productInputFile.getName());
         }
         final MetadataElement lrhm = hdf5Attributes.getElement("LRHM");
 
@@ -207,7 +265,11 @@ public class CosmoSkymedGDALProductDirectory extends XMLProductDirectory {
         if (img != null) convert(img);
         if (lrhm != null) convert(lrhm);
 
-        productName = productInputFile.getName().substring(0, productInputFile.getName().lastIndexOf('.'));
+        // X.attribs.xml was named X.attribs
+        final String fileName = productInputFile.getName();
+        productName = fileName.toLowerCase().endsWith(".attribs.xml")
+                ? fileName.substring(0, fileName.length() - ".attribs.xml".length())
+                : fileName.substring(0, fileName.lastIndexOf('.'));
         productType = rootElem.getAttributeString("Product Type");
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.PRODUCT, productName);
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.SPH_DESCRIPTOR, rootElem.getAttributeString("Product Type"));
@@ -269,19 +331,65 @@ public class CosmoSkymedGDALProductDirectory extends XMLProductDirectory {
         else
             AbstractMetadata.setAttribute(absRoot, AbstractMetadata.ant_elev_corr_flag, 1);
 
+        // on the image in second-generation products, at the root in first-generation ones (CosmoSkymedNetCDFReader
+        // addRescalingFactorOfImages): IMG alone refused every first-generation product
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.rescaling_factor,
-                getRequiredDouble(img, "Rescaling Factor"));
+                img.containsAttribute("Rescaling Factor") ? getDouble(img, "Rescaling Factor")
+                        : getRequiredDouble(rootElem, "Rescaling Factor"));
+        // the calibration references, as the HDF5 reader sets them: never set, so calibration could not use them
+        if (rootElem.containsAttribute("Reference Slant Range")) {
+            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.ref_slant_range,
+                    getDouble(rootElem, "Reference Slant Range"));
+        }
+        if (rootElem.containsAttribute("Reference Slant Range Exponent")) {
+            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.ref_slant_range_exp,
+                    getDouble(rootElem, "Reference Slant Range Exponent"));
+        }
+        if (rootElem.containsAttribute("Reference Incidence Angle")) {
+            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.ref_inc_angle,
+                    getDouble(rootElem, "Reference Incidence Angle"));
+        }
 
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.mds1_tx_rx_polar, rootElem.getAttributeString("Polarization"));
 
+        // The zero-Doppler times of the first and last lines, as the HDF5 reader reads them. The scene sensing times
+        // are the acquisition's, wider than the focused image, and misplaced every line in azimuth.
+        final ProductData.UTC referenceUTC = rootElem.containsAttribute("Reference UTC")
+                ? getTime(rootElem, "Reference UTC") : null;
+        final ZeroDopplerTimes zeroDoppler = ZeroDopplerTimes.of(referenceUTC, img);
         ProductData.UTC startTime = getTime(rootElem, "Scene Sensing Start UTC");
         ProductData.UTC stopTime = getTime(rootElem, "Scene Sensing Stop UTC");
+        if (zeroDoppler != null) {
+            startTime = zeroDoppler.first();
+            stopTime = zeroDoppler.last();
+        } else {
+            SystemUtils.LOG.warning("COSMO-SkyMed: no zero-Doppler azimuth times in IMG; using the scene sensing times");
+        }
 
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.first_line_time, startTime);
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.last_line_time, stopTime);
-        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.line_time_interval,
-                ReaderUtils.getLineTimeInterval(startTime, stopTime,
+        final double lineTimeInterval = img.containsAttribute("Line Time Interval")
+                ? getDouble(img, "Line Time Interval") : AbstractMetadata.NO_METADATA;
+        annotatedLineTimeInterval = lineTimeInterval > 0 && lineTimeInterval != AbstractMetadata.NO_METADATA;
+        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.line_time_interval, annotatedLineTimeInterval
+                ? lineTimeInterval
+                : ReaderUtils.getLineTimeInterval(startTime, stopTime,
                         absRoot.getAttributeInt(AbstractMetadata.num_output_lines)));
+
+        // slant range geometry: the range-Doppler operators read it, and it was never set
+        final boolean isComplex = "COMPLEX".equals(getSampleType(productType));
+        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.srgr_flag, isComplex ? 0 : 1);
+        if (img.containsAttribute("Zero Doppler Range First Time")) {
+            final double rangeFirstTime = getDouble(img, "Zero Doppler Range First Time");
+            if (rangeFirstTime != AbstractMetadata.NO_METADATA) {
+                AbstractMetadata.setAttribute(absRoot, AbstractMetadata.slant_range_to_first_pixel,
+                        rangeFirstTime * Constants.halfLightSpeed);
+            }
+        }
+        if (!isComplex && !isMapProjectedProductType(productType)) {
+            addSRGRCoefficients(absRoot, rootElem, startTime,
+                    absRoot.getAttributeDouble(AbstractMetadata.range_spacing, AbstractMetadata.NO_METADATA));
+        }
 
         if (s01 != null) {
             AbstractMetadata.setAttribute(absRoot, AbstractMetadata.pulse_repetition_frequency, getDouble(s01, "PRF"));
@@ -297,6 +405,74 @@ public class CosmoSkymedGDALProductDirectory extends XMLProductDirectory {
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.bistatic_correction_applied, 1);
 
         addOrbitStateVectors(absRoot, rootElem);
+    }
+
+    record ZeroDopplerTimes(ProductData.UTC first, ProductData.UTC last) {
+        /** IMG's Zero Doppler Azimuth First / Last Time, seconds after Reference UTC; null when either is missing */
+        static ZeroDopplerTimes of(final ProductData.UTC referenceUTC, final MetadataElement img) {
+            if (referenceUTC == null || img == null || !img.containsAttribute("Zero Doppler Azimuth First Time")
+                    || !img.containsAttribute("Zero Doppler Azimuth Last Time")) {
+                return null;
+            }
+            final double first = getDouble(img, "Zero Doppler Azimuth First Time");
+            final double last = getDouble(img, "Zero Doppler Azimuth Last Time");
+            if (first == AbstractMetadata.NO_METADATA || last == AbstractMetadata.NO_METADATA || !(last > first)) {
+                return null;
+            }
+            return new ZeroDopplerTimes(
+                    new ProductData.UTC(referenceUTC.getMJD() + first / Constants.secondsInDay),
+                    new ProductData.UTC(referenceUTC.getMJD() + last / Constants.secondsInDay));
+        }
+    }
+
+    /**
+     * Ground range to slant range, as the HDF5 reader builds it: the Ground to Slant Polynomial, in metres of ground
+     * range, with the Ground Projection Polynomial Reference Range added to its constant term and coefficient i
+     * divided by spacing^i. (Not the Reference Slant Range: that is the spreading-loss calibration reference.)
+     * Nothing is set when either attribute is missing.
+     */
+    static void addSRGRCoefficients(final MetadataElement absRoot, final MetadataElement rootElem,
+                                    final ProductData.UTC time, final double rangeSpacing) {
+        if (rootElem.getAttribute("Ground to Slant Polynomial") == null
+                || rootElem.getAttribute("Ground Projection Polynomial Reference Range") == null
+                || !(rangeSpacing > 0) || rangeSpacing == AbstractMetadata.NO_METADATA) {
+            // a ground range product then opened with srgr_flag set and no coefficients, failing later in TC
+            if (absRoot.getAttributeInt(AbstractMetadata.srgr_flag, 0) == 1) {
+                SystemUtils.LOG.warning("COSMO-SkyMed: no ground to slant range polynomial, reference range or range "
+                        + "spacing: the ground range product has no SRGR coefficients");
+            }
+            return;
+        }
+        final double referenceRange = getDouble(rootElem, "Ground Projection Polynomial Reference Range");
+        final String[] terms = rootElem.getAttributeString("Ground to Slant Polynomial").trim().split("[,\\s]+");
+        if (referenceRange == AbstractMetadata.NO_METADATA || terms.length == 0 || terms[0].isEmpty()) {
+            return;
+        }
+        final double[] coefficients = new double[terms.length];
+        try {
+            for (int i = 0; i < terms.length; i++) {
+                coefficients[i] = Double.parseDouble(terms[i]);
+            }
+        } catch (NumberFormatException e) {
+            SystemUtils.LOG.warning("COSMO-SkyMed: Ground to Slant Polynomial is not numeric: " + e.getMessage());
+            return;
+        }
+        final MetadataElement srgrCoefficientsElem = absRoot.getElement(AbstractMetadata.srgr_coefficients);
+        final MetadataElement srgrListElem = new MetadataElement(AbstractMetadata.srgr_coef_list);
+        srgrCoefficientsElem.addElement(srgrListElem);
+        srgrListElem.setAttributeUTC(AbstractMetadata.srgr_coef_time, time);
+        AbstractMetadata.addAbstractedAttribute(srgrListElem, AbstractMetadata.ground_range_origin,
+                ProductData.TYPE_FLOAT64, "m", "Ground Range Origin");
+        AbstractMetadata.setAttribute(srgrListElem, AbstractMetadata.ground_range_origin, 0.0);
+        for (int i = 0; i < coefficients.length; i++) {
+            final double coefficient = i == 0 ? coefficients[0] + referenceRange
+                    : coefficients[i] / Math.pow(rangeSpacing, i);
+            final MetadataElement coefElem = new MetadataElement(AbstractMetadata.coefficient + '.' + (i + 1));
+            srgrListElem.addElement(coefElem);
+            AbstractMetadata.addAbstractedAttribute(coefElem, AbstractMetadata.srgr_coef,
+                    ProductData.TYPE_FLOAT64, "", "SRGR Coefficient");
+            AbstractMetadata.setAttribute(coefElem, AbstractMetadata.srgr_coef, coefficient);
+        }
     }
 
     private static void addDeliveryNote(final MetadataElement origMeta, final File folder) {
@@ -349,6 +525,20 @@ public class CosmoSkymedGDALProductDirectory extends XMLProductDirectory {
     }
 
     /** Calibration/geometry-critical attribute: missing or malformed raises instead of becoming NO_METADATA. */
+    static MetadataElement imageAttributes(final MetadataElement hdf5Attributes, final MetadataElement s01) {
+        final MetadataElement img = hdf5Attributes.getElement("IMG");
+        if (img != null || s01 == null) {
+            return img;
+        }
+        for (String name : new String[]{"SBI", "MBI", "IMG"}) {
+            final MetadataElement image = s01.getElement(name);
+            if (image != null) {
+                return image;
+            }
+        }
+        return s01.containsAttribute("Line Time Interval") ? s01 : null;
+    }
+
     static double getRequiredDouble(MetadataElement elem, String tag) throws IOException {
         final double value = getDouble(elem, tag);
         if (value == AbstractMetadata.NO_METADATA) {
@@ -443,6 +633,9 @@ public class CosmoSkymedGDALProductDirectory extends XMLProductDirectory {
     private void addOrbitStateVectors(final MetadataElement absRoot, final MetadataElement globalElem) {
 
         final MetadataElement orbitVectorListElem = absRoot.getElement(AbstractMetadata.orbit_state_vectors);
+        if (!globalElem.containsAttribute("Reference UTC")) {   // parsed to NO_METADATA: every state vector misdated
+            throw new IllegalArgumentException("COSMO-SkyMed: no Reference UTC for the state vector times");
+        }
         final ProductData.UTC referenceUTC = getTime(globalElem, "Reference UTC");
 
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.STATE_VECTOR_TIME, referenceUTC);

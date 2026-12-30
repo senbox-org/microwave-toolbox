@@ -15,6 +15,17 @@
  */
 package eu.esa.sar.iogdal.support;
 
+import org.esa.snap.dataio.gdal.GDALLoader;
+import org.esa.snap.core.dataop.maptransf.Datum;
+import org.esa.snap.core.datamodel.GcpDescriptor;
+import org.esa.snap.core.datamodel.GcpGeoCoding;
+import org.esa.snap.core.datamodel.GeoPos;
+import org.esa.snap.core.datamodel.PixelPos;
+import org.esa.snap.core.datamodel.Placemark;
+import org.esa.snap.core.datamodel.Product;
+import org.esa.snap.dataio.gdal.drivers.GCP;
+import java.util.ArrayList;
+import java.util.List;
 import com.bc.ceres.multilevel.MultiLevelImage;
 import com.bc.ceres.multilevel.MultiLevelModel;
 import com.bc.ceres.multilevel.support.AbstractMultiLevelSource;
@@ -47,7 +58,10 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Deque;
 import java.util.List;
 
 /**
@@ -57,30 +71,51 @@ import java.util.List;
  * and the mosaic visits every one of them for each tile it computes. An ICEYE SLC has about 7000 tiles per band: opening
  * took 3.6 GB of heap and every tile 8 to 11 s. That reader also writes overviews next to a large file without any.
  * <p>
- * All images share one open dataset, which GDAL does not allow to be read concurrently; {@link #close()} releases it.
+ * A GDAL dataset may not be read by two threads at once, so the images share a small pool of datasets on the file: up
+ * to {@link #MAX_DATASETS} tiles are read in parallel. {@link #close()} waits for reads in progress and releases them.
  */
 public class GDALTileImages implements Closeable {
 
     private static final int DEFAULT_TILE_SIZE = 512;
+    /** Wider strip-organised files keep square tiles: a tile of whole rows would be too large. */
+    private static final int MAX_STRIP_TILE_WIDTH = 65536;
+    /** What GDAL returns for a file without a geotransform. */
+    private static final double[] NO_GEO_TRANSFORM = {0, 1, 0, 0, 0, 1};
 
     /** Pixels above which an image needs pyramid levels to be displayed, as in the GDAL product reader. */
     private static final long LARGE_IMAGE = 200_000_000L;
 
+    /** for messages */
     private final File file;
+    /** as GDAL opens it: a file, or a GDAL virtual path such as /vsizip/archive.zip/entry */
+    private final String gdalPath;
     private final int width;
     private final int height;
     private final List<BandInfo> bands = new ArrayList<>();
-    private Dataset dataset;
+    /** Datasets not being read; all are closed once {@link #closed}. */
+    private final Deque<Dataset> idle = new ArrayDeque<>();
+    private int openDatasets;
+    private boolean closed;
 
-    private record BandInfo(int dataType, int gdalType, double noDataValue, int numLevels, Dimension tileSize) {
+    /** Parallel reads of one file; one lock serialized every tile of every band. */
+    static final int MAX_DATASETS = Math.max(1, Math.min(4, Runtime.getRuntime().availableProcessors()));
+
+    private record BandInfo(int dataType, int gdalType, Double noDataValue, int numLevels, Dimension tileSize) {
     }
 
     public GDALTileImages(final File file) throws IOException {
+        this(file.getPath(), file);
+    }
+
+    /**
+     * @param gdalPath a path GDAL opens, e.g. {@code /vsizip/C:/data/product.zip/measurement/image.tiff}, which reads a
+     *                 zip entry in place instead of extracting it
+     * @param file     what to name in messages
+     */
+    public GDALTileImages(final String gdalPath, final File file) throws IOException {
         this.file = file;
-        this.dataset = GDAL.open(file.getPath(), GDALConst.gaReadonly());
-        if (dataset == null) {
-            throw new IOException("GDAL could not open " + file);
-        }
+        this.gdalPath = gdalPath;
+        final Dataset dataset = openDataset();
         try {
             this.width = dataset.getRasterXSize();
             this.height = dataset.getRasterYSize();
@@ -90,9 +125,69 @@ public class GDALTileImages implements Closeable {
                 }
             }
         } catch (IOException | RuntimeException e) {
-            close();
+            dataset.close();
             throw e;
         }
+        idle.push(dataset);
+        openDatasets = 1;
+    }
+
+    private Dataset openDataset() throws IOException {
+        // GDAL's first call must be this: a first GDAL.open runs GDAL's static initialiser, which starts the loader,
+        // which uses GDAL before that initialiser has set its class: GDAL then stays disabled for the session
+        GDALLoader.ensureGDALInitialised();
+        final Dataset dataset = GDAL.open(gdalPath, GDALConst.gaReadonly());
+        if (dataset == null) {
+            throw new IOException("GDAL could not open " + file + ": " + GDAL.getLastErrorMsg());
+        }
+        return dataset;
+    }
+
+    private Dataset acquire(final String what) throws IOException {
+        synchronized (this) {
+            while (true) {
+                if (closed) {
+                    // not an empty tile: 0 is no-data, so an export would have ended with holes and no error
+                    throw new IOException("Unable to read " + what + " of " + file + ": the product is closed");
+                }
+                if (!idle.isEmpty()) {
+                    return idle.pop();
+                }
+                if (openDatasets < MAX_DATASETS) {
+                    ++openDatasets;
+                    break;
+                }
+                try {
+                    wait();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new IOException("Interrupted reading " + file, e);
+                }
+            }
+        }
+        try {
+            return openDataset();
+        } catch (IOException | RuntimeException e) {
+            synchronized (this) {
+                --openDatasets;
+                notifyAll();
+            }
+            throw e;
+        }
+    }
+
+    private synchronized void release(final Dataset dataset) {
+        if (closed) {
+            try {
+                dataset.close();
+            } catch (IOException e) {
+                SystemUtils.LOG.warning("Unable to close " + file + ": " + e.getMessage());
+            }
+            --openDatasets;
+        } else {
+            idle.push(dataset);
+        }
+        notifyAll();
     }
 
     private BandInfo readInfo(final org.esa.snap.dataio.gdal.drivers.Band band) throws IOException {
@@ -106,6 +201,12 @@ public class GDALTileImages implements Closeable {
             dataType = ProductData.TYPE_INT16;
         } else if (gdalType == GDALConstConstants.gdtByte()) {
             dataType = ProductData.TYPE_UINT8;
+        } else if (gdalType == GDALConstConstants.gdtInt32()) {
+            dataType = ProductData.TYPE_INT32;
+        } else if (gdalType == GDALConstConstants.gdtUint32()) {
+            dataType = ProductData.TYPE_UINT32;
+        } else if (gdalType == GDALConstConstants.gdtFloat64()) {
+            dataType = ProductData.TYPE_FLOAT64;
         } else {
             throw new IOException("Unsupported sample type " + GDAL.getDataTypeName(gdalType) + " in " + file);
         }
@@ -122,9 +223,7 @@ public class GDALTileImages implements Closeable {
 
         final int blockWidth = band.getBlockXSize();
         final int blockHeight = band.getBlockYSize();
-        final boolean tiled = blockWidth >= 128 && blockWidth <= 2048 && blockHeight >= 128 && blockHeight <= 2048;
-        return new BandInfo(dataType, gdalType, noDataValue[0] == null ? 0.0 : noDataValue[0], numLevels,
-                tiled ? new Dimension(blockWidth, blockHeight) : new Dimension(DEFAULT_TILE_SIZE, DEFAULT_TILE_SIZE));
+        return new BandInfo(dataType, gdalType, noDataValue[0], numLevels, tileSize(blockWidth, blockHeight, width));
     }
 
     public int getNumBands() {
@@ -144,25 +243,38 @@ public class GDALTileImages implements Closeable {
      *
      * @return null for a file without a coordinate reference system, or with one that cannot be used
      */
-    public synchronized GeoCoding getMapGeoCoding() throws IOException {
-        if (dataset == null) {
-            throw new IOException(file + " is closed");
+    public GeoCoding getMapGeoCoding() throws IOException {
+        final String wkt;
+        final double[] transform = new double[6];
+        final Dataset dataset = acquire("the geocoding");
+        try {
+            wkt = dataset.getProjectionRef();
+            dataset.getGeoTransform(transform);
+        } finally {
+            release(dataset);
         }
-        final String wkt = dataset.getProjectionRef();
         if (wkt == null || wkt.isBlank()) {
             return null;
         }
-        final double[] transform = new double[6];
-        dataset.getGeoTransform(transform);
         if (transform[2] != 0 || transform[4] != 0) {
             SystemUtils.LOG.warning(file.getName() + ": a rotated map grid is not supported");
+            return null;
+        }
+        if (Arrays.equals(transform, NO_GEO_TRANSFORM)) {
+            SystemUtils.LOG.warning(file.getName() + ": a coordinate reference system but no geotransform");
+            return null;
+        }
+        // abs(transform[5]) took a south-up grid for a north-up one and mirrored it
+        if (!(transform[1] > 0) || !(transform[5] < 0)) {
+            SystemUtils.LOG.warning(file.getName() + ": only a north-up map grid is supported, the pixel size is "
+                    + transform[1] + " x " + transform[5]);
             return null;
         }
         try {
             // easting first, whatever axis order the definition states
             final CoordinateReferenceSystem crs =
                     CRS.parseWKT(wkt.replaceAll(",?(AXIS\\[\"([A-Za-z]*?)\",[A-Z]*?])", ""));
-            return ImageUtils.buildCrsGeoCoding(transform[0], transform[3], transform[1], Math.abs(transform[5]),
+            return ImageUtils.buildCrsGeoCoding(transform[0], transform[3], transform[1], -transform[5],
                     width, height, crs, null);
         } catch (FactoryException | TransformException e) {
             SystemUtils.LOG.warning(file.getName() + ": no geocoding from its coordinate reference system: "
@@ -171,13 +283,105 @@ public class GDALTileImages implements Closeable {
         }
     }
 
+    /**
+     * The geocoding from the file's ground control points, as the GDAL product reader built it (a GcpGeoCoding,
+     * polynomial in pixel and line), or null when there are too few. A radar-geometry GeoTIFF carries its
+     * georeferencing so; the GCPs are added to the product's GCP group when a product is given.
+     */
+    public GeoCoding getGcpGeoCoding(final Product product) throws IOException {
+        final List<Placemark> placemarks = new ArrayList<>();
+        final Dataset dataset = acquire("the ground control points");
+        try {
+            final int count = dataset.getGCPCount();
+            if (count < GcpGeoCoding.Method.POLYNOMIAL1.getTermCountP()) {
+                return null;
+            }
+            if (!isGeographic(dataset.getGCPProjection())) {
+                // GCP x / y were taken as longitude / latitude whatever their CRS: UTM metres became degrees
+                SystemUtils.LOG.warning(file.getName() + ": ground control points not in geographic coordinates "
+                        + "are not supported");
+                return null;
+            }
+            int i = 0;
+            for (Object jni : dataset.getGCPs()) {
+                try (GCP gcp = new GCP(jni)) {
+                    placemarks.add(Placemark.createPointPlacemark(GcpDescriptor.getInstance(), "gcp_" + i,
+                            "GCP_" + i++, "", new PixelPos(gcp.getGCPPixel(), gcp.getGCPLine()),
+                            new GeoPos(gcp.getGCPY(), gcp.getGCPX()), null));
+                }
+            }
+        } finally {
+            release(dataset);
+        }
+        final GcpGeoCoding.Method method = placemarks.size() >= GcpGeoCoding.Method.POLYNOMIAL2.getTermCountP()
+                ? GcpGeoCoding.Method.POLYNOMIAL2 : GcpGeoCoding.Method.POLYNOMIAL1;
+        final Placemark[] gcps = placemarks.toArray(new Placemark[0]);
+        final GcpGeoCoding geoCoding = new GcpGeoCoding(method, gcps, width, height, Datum.WGS_84);
+        if (product != null) {   // once the fit has succeeded: a failed one left them in the product
+            for (Placemark gcp : gcps) {
+                product.getGcpGroup().add(gcp);
+            }
+        }
+        return geoCoding;
+    }
+
+    /** No CRS, as GDAL writes GCPs in WGS 84 by default, or a geographic one. */
+    static boolean isGeographic(final String wkt) {
+        if (wkt == null || wkt.isBlank()) {
+            return true;
+        }
+        try {
+            return CRS.parseWKT(wkt) instanceof org.opengis.referencing.crs.GeographicCRS;
+        } catch (FactoryException e) {
+            return wkt.trim().toUpperCase(java.util.Locale.ROOT).startsWith("GEOG");   // GEOGCS, or WKT2 GEOGCRS
+        }
+    }
+
+    /** The dataset's metadata items in a domain (null or "" for the default one), sorted by name; empty if none. */
+    public java.util.SortedMap<String, String> getMetadata(final String domain) throws IOException {
+        final java.util.SortedMap<String, String> items = new java.util.TreeMap<>();
+        final Dataset dataset = acquire("the metadata");
+        try {
+            final java.util.Hashtable<?, ?> dict = dataset.getMetadataDict(domain == null ? "" : domain);
+            if (dict != null) {
+                dict.forEach((k, v) -> items.put(String.valueOf(k), String.valueOf(v)));
+            }
+        } finally {
+            release(dataset);
+        }
+        return items;
+    }
+
     /** @return the {@link ProductData} type of the zero-based band */
     public int getDataType(final int bandIndex) {
         return bands.get(bandIndex).dataType();
     }
 
+    /** @return the band's no-data value, or 0 when it has none (see {@link #hasNoDataValue}) */
     public double getNoDataValue(final int bandIndex) {
-        return bands.get(bandIndex).noDataValue();
+        final Double value = bands.get(bandIndex).noDataValue();
+        return value == null ? 0.0 : value;
+    }
+
+    public boolean hasNoDataValue(final int bandIndex) {
+        return bands.get(bandIndex).noDataValue() != null;
+    }
+
+    /**
+     * The file's blocks when tiled. A strip-organised file (blocks of whole rows, e.g. an ALOS-2 L1.5 GeoTIFF of one row
+     * a strip) gets tiles of whole rows: a 512 x 512 tile read 512 full rows, 50 times its own size on a 27000-pixel-wide
+     * image, and each tile column read them again.
+     */
+    static Dimension tileSize(final int blockWidth, final int blockHeight, final int imageWidth) {
+        if (blockWidth >= 128 && blockWidth <= 2048 && blockHeight >= 128 && blockHeight <= 2048) {
+            return new Dimension(blockWidth, blockHeight);
+        }
+        if (blockWidth >= imageWidth && imageWidth > DEFAULT_TILE_SIZE && imageWidth <= MAX_STRIP_TILE_WIDTH) {
+            final int rows = Math.max(16, Math.min(DEFAULT_TILE_SIZE,
+                    DEFAULT_TILE_SIZE * DEFAULT_TILE_SIZE / imageWidth));
+            return new Dimension(imageWidth, rows);
+        }
+        return new Dimension(DEFAULT_TILE_SIZE, DEFAULT_TILE_SIZE);
     }
 
     public MultiLevelImage getImage(final int bandIndex) {
@@ -200,12 +404,25 @@ public class GDALTileImages implements Closeable {
         });
     }
 
-    private synchronized void read(final int bandIndex, final Rectangle source, final int width, final int height,
-                                      final int gdalType, final ByteBuffer buffer) throws IOException {
-        if (dataset == null) {
-            // not an empty tile: 0 is no-data, so an export would have ended with holes and no error
-            throw new IOException("Unable to read " + source + " of " + file + ": the product is closed");
+    /**
+     * A direct buffer per thread, reused from tile to tile: one allocated per tile was freed only by the garbage
+     * collector, and under GPF load direct memory ran out ("Direct buffer memory") or forced System.gc() calls.
+     */
+    private static final ThreadLocal<ByteBuffer> TILE_BUFFER = new ThreadLocal<>();
+
+    static ByteBuffer tileBuffer(final int bytes) {
+        ByteBuffer buffer = TILE_BUFFER.get();
+        if (buffer == null || buffer.capacity() < bytes) {
+            buffer = ByteBuffer.allocateDirect(bytes).order(ByteOrder.nativeOrder());
+            TILE_BUFFER.set(buffer);
         }
+        buffer.clear().limit(bytes);
+        return buffer;
+    }
+
+    private void read(final int bandIndex, final Rectangle source, final int width, final int height,
+                      final int gdalType, final ByteBuffer buffer) throws IOException {
+        final Dataset dataset = acquire(source.toString());
         try (org.esa.snap.dataio.gdal.drivers.Band band = dataset.getRasterBand(bandIndex + 1)) {
             // when source is larger than width x height GDAL decimates, from the nearest overview
             final Integer result = band.readRasterDirect(source.x, source.y, source.width, source.height,
@@ -214,14 +431,37 @@ public class GDALTileImages implements Closeable {
                 throw new IOException("Unable to read " + source + " of band " + (bandIndex + 1) + " in " + file
                         + ": " + GDAL.getLastErrorMsg());
             }
+        } finally {
+            release(dataset);
         }
     }
 
+    /** Waits for the reads in progress, then closes every dataset. */
     @Override
     public synchronized void close() throws IOException {
-        if (dataset != null) {
-            dataset.close();
-            dataset = null;
+        closed = true;
+        IOException failure = null;
+        while (!idle.isEmpty()) {
+            // each one: a close that threw left the rest open and the count wrong, and a second close() hung
+            final Dataset dataset = idle.pop();
+            --openDatasets;
+            try {
+                dataset.close();
+            } catch (IOException | RuntimeException e) {
+                final IOException io = e instanceof IOException ? (IOException) e : new IOException(e);
+                if (failure == null) failure = io; else failure.addSuppressed(io);
+            }
+        }
+        while (openDatasets > 0) {
+            try {
+                wait();   // release() closes each dataset still being read
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IOException("Interrupted closing " + file, e);
+            }
+        }
+        if (failure != null) {
+            throw failure;
         }
     }
 
@@ -248,8 +488,7 @@ public class GDALTileImages implements Closeable {
                     Math.min(rect.width * step, GDALTileImages.this.width - x), Math.min(rect.height * step, GDALTileImages.this.height - y));
 
             final int numPixels = rect.width * rect.height;
-            final ByteBuffer buffer = ByteBuffer.allocateDirect(numPixels * ProductData.getElemSize(dataType))
-                    .order(ByteOrder.nativeOrder());
+            final ByteBuffer buffer = tileBuffer(numPixels * ProductData.getElemSize(dataType));
             try {
                 read(bandIndex, source, rect.width, rect.height, gdalType, buffer);
             } catch (IOException e) {
@@ -264,6 +503,14 @@ public class GDALTileImages implements Closeable {
             } else if (dataType == ProductData.TYPE_UINT8) {
                 final byte[] values = new byte[numPixels];
                 buffer.get(values);
+                samples = values;
+            } else if (dataType == ProductData.TYPE_INT32 || dataType == ProductData.TYPE_UINT32) {
+                final int[] values = new int[numPixels];
+                buffer.asIntBuffer().get(values);
+                samples = values;
+            } else if (dataType == ProductData.TYPE_FLOAT64) {
+                final double[] values = new double[numPixels];
+                buffer.asDoubleBuffer().get(values);
                 samples = values;
             } else {
                 final short[] values = new short[numPixels];

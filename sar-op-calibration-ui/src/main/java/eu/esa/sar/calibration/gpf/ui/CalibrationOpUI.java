@@ -16,6 +16,7 @@
 package eu.esa.sar.calibration.gpf.ui;
 
 import eu.esa.sar.calibration.gpf.CalibrationOp;
+import eu.esa.sar.calibration.gpf.support.S1IpfVersion;
 import eu.esa.sar.commons.Sentinel1Utils;
 import org.esa.snap.core.datamodel.MetadataElement;
 import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
@@ -93,13 +94,14 @@ public class CalibrationOpUI extends BaseOperatorUI {
             }
         });
         externalAuxFile.setColumns(20);
-        auxFile.setSelectedItem(parameterMap.get("auxFile"));
-        enableExternalAuxFile(false);
+        enableExternalAuxFile(CalibrationOp.EXTERNAL_AUX.equals(auxFile.getSelectedItem()));
 
         externalAuxFileBrowseButton.addActionListener(new ActionListener() {
             public void actionPerformed(ActionEvent e) {
                 final File file = Dialogs.requestFileForOpen("External Auxiliary File", false, null, "s1tbx.calibration.aux.file");
-                externalAuxFile.setText(file.getAbsolutePath());
+                if (file != null) { // null when the dialog is cancelled
+                    externalAuxFile.setText(file.getAbsolutePath());
+                }
             }
         });
 
@@ -189,84 +191,60 @@ public class CalibrationOpUI extends BaseOperatorUI {
 
         OperatorUIUtils.initParamList(bandList, getBandNames(), (Object[])paramMap.get("sourceBands"));
 
+        // the saved choice, or the operator's default: detected products were set to the product's file, which
+        // the operator and the help do not do
+        final Object savedAux = paramMap.get("auxFile");
+        boolean envisat = false;
         if (sourceProducts != null) {
             final MetadataElement absRoot = AbstractMetadata.getAbstractedMetadata(sourceProducts[0]);
             if (absRoot != null) {
 
-                final String sampleType = absRoot.getAttributeString(AbstractMetadata.SAMPLE_TYPE);
+                final String sampleType = absRoot.getAttributeString(AbstractMetadata.SAMPLE_TYPE, "");
                 if (sampleType.equals("COMPLEX")) {
                     auxFile.removeItem(CalibrationOp.PRODUCT_AUX);
-                    auxFile.setSelectedItem(paramMap.get("auxFile"));
-
-                } else {
-                    if (auxFile.getItemCount() == 2) {
-                        auxFile.addItem(CalibrationOp.PRODUCT_AUX);
-                    }
-                    auxFile.setSelectedItem(CalibrationOp.PRODUCT_AUX);
+                } else if (auxFile.getItemCount() == 2) {
+                    auxFile.insertItemAt(CalibrationOp.PRODUCT_AUX, 1);
                 }
 
-                final String mission = absRoot.getAttributeString(AbstractMetadata.MISSION);
-                if (!mission.equals("ENVISAT")) {
-                    auxFile.setEnabled(false);
-                    auxFileLabel.setEnabled(false);
-                } else {
-                    auxFile.setEnabled(true);
-                    auxFileLabel.setEnabled(true);
-                }
+                final String mission = absRoot.getAttributeString(AbstractMetadata.MISSION, "");
+                envisat = mission.equals("ENVISAT");
 
-                DialogUtils.enableComponents(auxFileLabel, auxFile, true);
-                DialogUtils.enableComponents(bandListLabel, bandListPane, true);
-                saveInComplexCheckBox.setVisible(true);
-                saveInDbCheckBox.setVisible(true);
-                createGamma0VirtualBandCheckBox.setVisible(true);
-                createBeta0VirtualBandCheckBox.setVisible(true);
-
-                DialogUtils.enableComponents(polListLabel, polListPane, false);
-                outputSigmaBandCheckBox.setVisible(false);
-                outputGammaBandCheckBox.setVisible(false);
-                outputBetaBandCheckBox.setVisible(false);
-                outputDNBandCheckBox.setVisible(false);
-
+                final boolean sentinel1 = mission.startsWith("SENTINEL-1");
+                DialogUtils.enableComponents(bandListLabel, bandListPane, !sentinel1);
                 saveInComplexCheckBox.setSelected(false);
+                saveInComplexCheckBox.setEnabled(sampleType.equals("COMPLEX"));
 
-                if (sampleType.equals("COMPLEX")) {
-                    saveInComplexCheckBox.setEnabled(true);
-                } else {
-                    saveInComplexCheckBox.setEnabled(false);
-                }
+                // every calibrator writes beta0 and gamma0 bands of their own since SNAP-4377: the choice was
+                // offered for Sentinel-1 and BIOMASS only; the virtual bands remain for the other missions
+                createGamma0VirtualBandCheckBox.setVisible(!sentinel1);
+                createBeta0VirtualBandCheckBox.setVisible(!sentinel1);
 
-                if (mission.startsWith("SENTINEL-1") || mission.contains("BIOMASS")) {
-
-                    OperatorUIUtils.initParamList(polList, Sentinel1Utils.getProductPolarizations(absRoot),
-                            (String[]) paramMap.get("selectedPolarisations"));
-
-
-                    DialogUtils.enableComponents(bandListLabel, bandListPane, false);
-                    saveInDbCheckBox.setVisible(false);
-                    createGamma0VirtualBandCheckBox.setVisible(false);
-                    createBeta0VirtualBandCheckBox.setVisible(false);
-                    DialogUtils.enableComponents(polListLabel, polListPane, true);
-                    outputSigmaBandCheckBox.setVisible(true);
-                    outputGammaBandCheckBox.setVisible(true);
-                    outputBetaBandCheckBox.setVisible(true);
-                    outputDNBandCheckBox.setVisible(true);
-                }
+                // the product's polarisations, for every mission: a selection kept from another product left
+                // no band to calibrate
+                OperatorUIUtils.initParamList(polList, Sentinel1Utils.getProductPolarizations(absRoot),
+                        (String[]) paramMap.get("selectedPolarisations"));
+                DialogUtils.enableComponents(polListLabel, polListPane, true);
             }
-
         } else {
-
-            auxFile.setSelectedItem(paramMap.get("auxFile"));
+            envisat = true;
+        }
+        if (auxFile.getItemCount() > 0) {
+            auxFile.setSelectedItem(savedAux != null ? savedAux : CalibrationOp.LATEST_AUX);
+        }
+        auxFile.setEnabled(envisat);
+        auxFileLabel.setEnabled(envisat);
+        if (!envisat) {
+            auxFile.setSelectedItem(CalibrationOp.LATEST_AUX);
         }
 
         final File extFile = (File) paramMap.get("externalAuxFile");
-        if (extFile != null) {
-            externalAuxFile.setText(extFile.getAbsolutePath());
-        }
+        externalAuxFile.setText(extFile != null ? extFile.getAbsolutePath() : "");
+        enableExternalAuxFile(CalibrationOp.EXTERNAL_AUX.equals(auxFile.getSelectedItem()));
 
         Boolean paramVal;
         paramVal = (Boolean) paramMap.get("outputImageInComplex");
         if (paramVal != null) {
-            saveInComplex = paramVal;
+            saveInComplex = paramVal && saveInComplexCheckBox.isEnabled();
             saveInComplexCheckBox.setSelected(saveInComplex);
         }
         paramVal = (Boolean) paramMap.get("outputImageScaleInDb");
@@ -312,17 +290,22 @@ public class CalibrationOpUI extends BaseOperatorUI {
         if (sourceProducts != null) {
             final MetadataElement absRoot = AbstractMetadata.getAbstractedMetadata(sourceProducts[0]);
             if (absRoot != null) {
-                final String mission = absRoot.getAttributeString(AbstractMetadata.MISSION);
+                final String mission = absRoot.getAttributeString(AbstractMetadata.MISSION, "");
                 if (mission.startsWith("SENTINEL-1")) {
-                    final String procSysId = absRoot.getAttributeString(AbstractMetadata.ProcessingSystemIdentifier);
-                    final float version = Float.valueOf(procSysId.substring(procSysId.lastIndexOf(" ")));
-                    if (version < 2.34f) {
-                        return new UIValidation(UIValidation.State.WARNING,
-                                "The calibration LUT for this product could be incorrect and " +
-                                        "therefore the calibration result may not be reliable.");
+                    try {
+                        if (S1IpfVersion.get(sourceProducts[0]) < 2.34) {
+                            return new UIValidation(UIValidation.State.WARNING,
+                                    "The calibration LUT for this product could be incorrect and " +
+                                            "therefore the calibration result may not be reliable.");
+                        }
+                    } catch (RuntimeException e) {
+                        // the operator reports a version it cannot read
                     }
                 }
             }
+        }
+        if (CalibrationOp.EXTERNAL_AUX.equals(auxFile.getSelectedItem()) && externalAuxFile.getText().trim().isEmpty()) {
+            return new UIValidation(UIValidation.State.ERROR, "Please select the external auxiliary file");
         }
         return new UIValidation(UIValidation.State.OK, "");
     }
@@ -334,20 +317,27 @@ public class CalibrationOpUI extends BaseOperatorUI {
 
         paramMap.put("auxFile", auxFile.getSelectedItem());
 
-        final String extFileStr = externalAuxFile.getText();
-        if (!extFileStr.isEmpty()) {
+        // a file kept from an ENVISAT product made other missions refuse the run, and could not be removed
+        final String extFileStr = externalAuxFile.getText().trim();
+        if (!extFileStr.isEmpty() && CalibrationOp.EXTERNAL_AUX.equals(auxFile.getSelectedItem())) {
             paramMap.put("externalAuxFile", new File(extFileStr));
+        } else {
+            paramMap.remove("externalAuxFile");
         }
 
         paramMap.put("outputImageInComplex", saveInComplex);
-        paramMap.put("outputImageScaleInDb", saveInDb);
-        paramMap.put("createGammaBand", createGamma0VirtualBand);
-        paramMap.put("createBetaBand", createBeta0VirtualBand);
+        paramMap.put("outputImageScaleInDb", saveInDb && !saveInComplex);
+        // complex output is sigma0 only: Beta0/Gamma0 kept from before were sent with it, and the run refused
+        paramMap.put("createGammaBand", createGamma0VirtualBand && createGamma0VirtualBandCheckBox.isVisible()
+                && !saveInComplex);
+        paramMap.put("createBetaBand", createBeta0VirtualBand && createBeta0VirtualBandCheckBox.isVisible()
+                && !saveInComplex);
 
-        OperatorUIUtils.updateParamList(polList, paramMap, "selectedPolarisations");
-        paramMap.put("outputSigmaBand", outputSigmaBand);
-        paramMap.put("outputGammaBand", outputGammaBand);
-        paramMap.put("outputBetaBand", outputBetaBand);
+        // an empty selection is every polarisation: the previous selection was kept
+        OperatorUIUtils.updateParamList(polList, paramMap, "selectedPolarisations", true);
+        paramMap.put("outputSigmaBand", outputSigmaBand || saveInComplex); // the band complex output holds
+        paramMap.put("outputGammaBand", outputGammaBand && !saveInComplex);
+        paramMap.put("outputBetaBand", outputBetaBand && !saveInComplex);
         paramMap.put("outputDNBand", outputDNBand);
     }
 
@@ -366,31 +356,18 @@ public class CalibrationOpUI extends BaseOperatorUI {
         DialogUtils.addInnerPanel(contentPane, gbc, externalAuxFileLabel, externalAuxFile,
                 externalAuxFileBrowseButton);
 
-        gbc.gridx = 0;
-        gbc.gridy++;
-        contentPane.add(saveInComplexCheckBox, gbc);
-
-        gbc.gridy++;
-        contentPane.add(saveInDbCheckBox, gbc);
-        contentPane.add(outputSigmaBandCheckBox, gbc);
-
-        gbc.gridy++;
-        contentPane.add(createGamma0VirtualBandCheckBox, gbc);
-        contentPane.add(outputGammaBandCheckBox, gbc);
-
-        gbc.gridy++;
-        contentPane.add(createBeta0VirtualBandCheckBox, gbc);
-        contentPane.add(outputBetaBandCheckBox, gbc);
-
-//        gbc.gridy++;
-//        contentPane.add(outputDNBandCheckBox, gbc);
+        // one row each: the dB and sigma0 boxes shared a cell, and only one of them could be shown
+        for (JCheckBox box : new JCheckBox[]{saveInComplexCheckBox, saveInDbCheckBox, outputSigmaBandCheckBox,
+                outputGammaBandCheckBox, outputBetaBandCheckBox, createGamma0VirtualBandCheckBox,
+                createBeta0VirtualBandCheckBox}) {
+            gbc.gridx = 0;
+            gbc.gridy++;
+            contentPane.add(box, gbc);
+        }
 
         DialogUtils.fillPanel(contentPane, gbc);
 
         DialogUtils.enableComponents(polListLabel, polListPane, false);
-        outputSigmaBandCheckBox.setVisible(false);
-        outputGammaBandCheckBox.setVisible(false);
-        outputBetaBandCheckBox.setVisible(false);
         outputDNBandCheckBox.setVisible(false);
 
         return contentPane;

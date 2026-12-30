@@ -37,7 +37,7 @@ final class MicrowaveTBXOptionsPanel extends javax.swing.JPanel {
 
     private void initComponents() {
         useFileCacheCheckBox = new javax.swing.JCheckBox();
-        Mnemonics.setLocalizedText(useFileCacheCheckBox, "Use FileCache in readers to conserve memory"); // NOI18N
+        Mnemonics.setLocalizedText(useFileCacheCheckBox, "Use FileCache in readers to conserve memory (applies after a restart)"); // NOI18N
 
 
         javax.swing.GroupLayout layout = new javax.swing.GroupLayout(this);

@@ -16,7 +16,10 @@
 package eu.esa.sar.io.nisar.subreaders;
 
 import org.esa.snap.core.datamodel.Band;
+import org.esa.snap.core.datamodel.MetadataElement;
+import org.esa.snap.core.datamodel.Product;
 import org.esa.snap.core.datamodel.StxFactory;
+import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import org.esa.snap.engine_utilities.datamodel.Unit;
 import org.esa.snap.engine_utilities.gpf.ReaderUtils;
 import ucar.nc2.Attribute;
@@ -84,9 +87,34 @@ public class NisarRSLCProductReader extends NisarSubReader {
                 Band q = newBand(variable, "q" + pol, "imag", Unit.IMAGINARY, 0);
                 ReaderUtils.createVirtualIntensityBand(product, i, q, pol);
                 ReaderUtils.createVirtualPhaseBand(product, i, q, pol);
+                addBandCalibration(product, polarization, pol, i, q);
             }
         }
     }
+
+    /**
+     * Calibration metadata of a band pair, for the Calibration operator. RSLC pixels are calibrated to beta nought by
+     * the processor: |s|^2 = beta0. The per-channel {@code calibrationInformation/frequencyX/<pol>/scaleFactor} is
+     * documented as "applied to the complex amplitude", and the L2 products record the RSLC input as
+     * {@code inputBackscatterNormalizationConvention = beta0}. So the constant K of beta0 = K |s|^2 is 1.
+     */
+    static void addBandCalibration(final Product product, final String polarization, final String suffix,
+                                   final Band i, final Band q) {
+        final MetadataElement absRoot = AbstractMetadata.getAbstractedMetadata(product);
+        if (absRoot == null) {
+            return;
+        }
+        final MetadataElement bandMeta = AbstractMetadata.addBandAbstractedMetadata(absRoot, "Band" + suffix);
+        bandMeta.setAttributeString(AbstractMetadata.polarization, polarization);
+        bandMeta.setAttributeString(AbstractMetadata.band_names, i.getName() + ' ' + q.getName());
+        bandMeta.setAttributeString(AbstractMetadata.sample_type, "COMPLEX");
+        bandMeta.setAttributeInt(AbstractMetadata.num_output_lines, i.getRasterHeight());
+        bandMeta.setAttributeInt(AbstractMetadata.num_samples_per_line, i.getRasterWidth());
+        bandMeta.setAttributeDouble(AbstractMetadata.calibration_factor, BETA0_PER_DN2);
+    }
+
+    /** beta0 per |s|^2 of an RSLC pixel. */
+    public static final double BETA0_PER_DN2 = 1.0;
 
     private Variable findPolarizationVariable(Group groupFrequency, String polarization) {
         // First try direct variable

@@ -144,8 +144,8 @@ public class CapellaCalibrator extends BaseCalibrator implements Calibrator {
     /**
      * Converts a linear input sample of quantity {@code inputQuantity} to sigma0 at incidence angle theta.
      */
-    private double toSigma0(final double value, final double incidenceAngleDeg) {
-        switch (inputQuantity) {
+    private static double toSigma0(final CalibratedQuantity quantity, final double value, final double incidenceAngleDeg) {
+        switch (quantity) {
             case BETA0:
                 return value * Math.sin(incidenceAngleDeg * Constants.DTOR);
             case GAMMA0:
@@ -153,6 +153,16 @@ public class CapellaCalibrator extends BaseCalibrator implements Calibrator {
             default:
                 return value;
         }
+    }
+
+    /**
+     * The quantity of a source band: the one its name says when the product was calibrated in SNAP (a Gamma0 band
+     * taken for the product's sigma_nought was low by cos), else the product's radiometry.
+     */
+    private CalibratedQuantity inputQuantityOf(final String bandName) {
+        final CalibratedQuantity q = quantityOf(bandName);
+        return q == CalibratedQuantity.BETA0 || q == CalibratedQuantity.GAMMA0 || q == CalibratedQuantity.SIGMA0
+                ? q : inputQuantity;
     }
 
     /**
@@ -223,6 +233,7 @@ public class CapellaCalibrator extends BaseCalibrator implements Calibrator {
 
         double sigma, dn, i, q, phaseTerm = 0.0;
         final CalibratedQuantity quantity = getTargetQuantity(targetBand);
+        final CalibratedQuantity sourceQuantity = inputQuantityOf(srcBandNames[0]);
         int srcIdx, tgtIdx;
 
         for (int y = y0; y < maxY; ++y) {
@@ -258,7 +269,7 @@ public class CapellaCalibrator extends BaseCalibrator implements Calibrator {
                 }
 
                 // same per-pixel angle as sigma0ToTargetQuantity, so a Beta0 target of a beta0 SLC is the input
-                sigma = toSigma0(dn, incidenceAngle != null ? incidenceAngle.getPixelDouble(x, y) : centerIncidenceAngle);
+                sigma = toSigma0(sourceQuantity, dn, incidenceAngle != null ? incidenceAngle.getPixelDouble(x, y) : centerIncidenceAngle);
 
                 if (isComplex && outputImageInComplex) {
                     sigma = Math.sqrt(sigma) * phaseTerm;
@@ -266,12 +277,8 @@ public class CapellaCalibrator extends BaseCalibrator implements Calibrator {
 
                 sigma = sigma0ToTargetQuantity(sigma, quantity, x, y);
 
-                if (outputImageScaleInDb) { // convert calibration result to dB
-                    if (sigma < underFlowFloat) {
-                        sigma = -underFlowFloat;
-                    } else {
-                        sigma = 10.0 * Math.log10(sigma);
-                    }
+                if (outputImageScaleInDb) { // no-data where there is no power: 0 and noise-clipped pixels
+                    sigma = linearToDb(sigma, targetBand.getNoDataValue());
                 }
 
                 trgData.setElemDoubleAt(tgtIdx, sigma);
@@ -298,7 +305,7 @@ public class CapellaCalibrator extends BaseCalibrator implements Calibrator {
         // the angle computeTile takes
         final double ellipsoidAngle = incidenceAngle != null ?
                 incidenceAngle.getPixelDouble(rangeIndex, azimuthIndex) : centerIncidenceAngle;
-        return toProjectedLocalAngle(toSigma0(sigma, ellipsoidAngle), ellipsoidAngle, localIncidenceAngle);
+        return toProjectedLocalAngle(toSigma0(inputQuantity, sigma, ellipsoidAngle), ellipsoidAngle, localIncidenceAngle);
     }
 
     public double applyRetroCalibration(int x, int y, double v, String bandPolar, final Unit.UnitType bandUnit, int[] subSwathIndex) {

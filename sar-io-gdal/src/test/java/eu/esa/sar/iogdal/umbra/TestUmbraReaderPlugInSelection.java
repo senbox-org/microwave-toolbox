@@ -66,6 +66,15 @@ public class TestUmbraReaderPlugInSelection {
         return z;
     }
 
+    /** A renamed SICD without "_": the sidecar lookup threw StringIndexOutOfBounds and the open failed. */
+    @Test
+    public void sicdSidecarOfARenamedFileIsAbsent() throws IOException {
+        assertNull(UmbraSICDReaderPlugIn.findMetadataFile(tmp.newFile("scene.nitf")));
+        final File dir = delivery(C + "_SICD.nitf", C + "_METADATA.json");
+        assertEquals(new File(dir, C + "_METADATA.json"),
+                UmbraSICDReaderPlugIn.findMetadataFile(new File(dir, C + "_SICD.nitf")));
+    }
+
     @Test
     @STTM("SNAP-4345")
     public void fullDeliveryFolder() throws IOException {
@@ -159,5 +168,15 @@ public class TestUmbraReaderPlugInSelection {
         assertEquals(C, UmbraReaderPlugIn.collectPrefix(C + ".stac.v2.json"));
         assertEquals("2023-08-04-23-21-35_UMBRA-05", UmbraReaderPlugIn.collectPrefix("2023-08-04-23-21-35_UMBRA-05.json"));
         assertNull(UmbraReaderPlugIn.collectPrefix("readme.txt"));
+    }
+
+    /** The METADATA.json of a SICD-only delivery was INTENDED here, and the open failed for want of a GeoTIFF. */
+    @Test
+    public void sicdOnlyDeliveryIsOnlySuitable() throws IOException {
+        final File dir = delivery(C + "_METADATA.json", C + "_SICD.nitf");
+        assertEquals(DecodeQualification.SUITABLE, plugin.getDecodeQualification(new File(dir, C + "_METADATA.json")));
+        assertEquals(DecodeQualification.SUITABLE, plugin.getDecodeQualification(dir));
+        final File gec = delivery(C + "_METADATA.json", C + "_GEC.tif");
+        assertEquals(DecodeQualification.INTENDED, plugin.getDecodeQualification(new File(gec, C + "_METADATA.json")));
     }
 }

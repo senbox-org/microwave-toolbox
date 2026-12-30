@@ -195,17 +195,22 @@ class ProjectTree extends JTree implements PopupMenuFactory, ActionListener {
                     if (context != null) {
                         final ProjectSubFolder parentFolder = (ProjectSubFolder) context;
                         final ProjectSubFolder subFolder = (ProjectSubFolder) menuContext;
-                        project.deleteFolder(parentFolder, subFolder);
+                        final String question = subFolder.isPhysical()
+                                ? "Delete the folder " + subFolder.getPath() + " and everything in it from disk?"
+                                : "Remove the folder " + subFolder.getName()
+                                + " and its links from the project? No product is deleted.";
+                        if (Dialogs.requestDecision("Remove Folder", question, false, null) == Dialogs.Answer.YES) {
+                            project.deleteFolder(parentFolder, subFolder);
+                        }
                     }
                 }
                 break;
             case "Rename Folder":
                 if (parentNode != null) {
                     final Object context = parentNode.getUserObject();
-                    if (context != null) {
-                        final ProjectSubFolder subFolder = (ProjectSubFolder) menuContext;
-                        project.renameFolder(subFolder);
-                    }
+                    final ProjectSubFolder subFolder = (ProjectSubFolder) menuContext;
+                    project.renameFolder(context instanceof ProjectSubFolder ? (ProjectSubFolder) context : null,
+                            subFolder);
                 }
                 break;
             case "Remove":
@@ -213,8 +218,13 @@ class ProjectTree extends JTree implements PopupMenuFactory, ActionListener {
                     final ProjectSubFolder parentFolder = (ProjectSubFolder) parentNode.getUserObject();
                     if (parentFolder != null) {
                         final ProjectFile file = (ProjectFile) menuContext;
-                        final Dialogs.Answer status = Dialogs.requestDecision("Delete", "Are you sure you want to delete "
-                                + file.getFile().toString(), true, null);
+                        // the question said delete for links too, whose product was then deleted from disk
+                        final boolean fromDisk = Project.removeDeletesFromDisk(parentFolder);
+                        final String question = fromDisk
+                                ? "Delete " + file.getFile() + " from disk?"
+                                : "Remove the link to " + file.getFile() + " from the project? The product is not deleted.";
+                        final Dialogs.Answer status = Dialogs.requestDecision(fromDisk ? "Delete" : "Remove Link",
+                                question, false, null);
                         if (status == Dialogs.Answer.YES) {
                             project.removeFile(parentFolder, file.getFile());
                         }
@@ -323,9 +333,37 @@ class ProjectTree extends JTree implements PopupMenuFactory, ActionListener {
     }
 
 
+    /**
+     * Shows the new tree, with the folders expanded that were (all of them the first time). Every change expanded
+     * the whole tree again, and the user's collapsed folders were lost every few seconds.
+     */
     public void populateTree(DefaultMutableTreeNode treeNode) {
+        final java.util.Set<Object> expanded = new java.util.HashSet<>();
+        // first: no tree yet, or another project (a Load over an open one kept only its root expanded)
+        final boolean first = getModel() == null || !(getModel().getRoot() instanceof DefaultMutableTreeNode)
+                || ((DefaultMutableTreeNode) getModel().getRoot()).getChildCount() == 0
+                || ((DefaultMutableTreeNode) getModel().getRoot()).getUserObject() != treeNode.getUserObject();
+        if (!first) {
+            final TreePath rootPath = new TreePath(getModel().getRoot());
+            final Enumeration<TreePath> e = getExpandedDescendants(rootPath);
+            if (e != null) {
+                while (e.hasMoreElements()) {
+                    expanded.add(((DefaultMutableTreeNode) e.nextElement().getLastPathComponent()).getUserObject());
+                }
+            }
+        }
         setModel(new DefaultTreeModel(treeNode));
-        expandAll();
+        if (first) {
+            expandAll();
+            return;
+        }
+        final Enumeration<?> nodes = treeNode.breadthFirstEnumeration();
+        while (nodes.hasMoreElements()) {
+            final DefaultMutableTreeNode n = (DefaultMutableTreeNode) nodes.nextElement();
+            if (n == treeNode || expanded.contains(n.getUserObject())) {
+                expandPath(new TreePath(n.getPath()));
+            }
+        }
     }
 
     /**
@@ -407,7 +445,7 @@ class ProjectTree extends JTree implements PopupMenuFactory, ActionListener {
 
             if (value instanceof ProjectFile) {
                 final ProjectFile file = (ProjectFile) value;
-                this.setText(file.getDisplayName());
+                this.setText(file.isMissing() ? file.getDisplayName() + " (missing)" : file.getDisplayName());
                 this.setIcon(productIcon);
                 this.setToolTipText(leaf ? file.getToolTipText() : null);
             } else if (value instanceof ProjectSubFolder) {
@@ -438,6 +476,9 @@ class ProjectTree extends JTree implements PopupMenuFactory, ActionListener {
         protected Transferable createTransferable(JComponent c) {
             final JTree tree = (JTree) c;
             final TreePath path = tree.getSelectionPath();
+            if (path == null) { // nothing selected: a null pointer
+                return null;
+            }
 
             final DefaultMutableTreeNode node = (DefaultMutableTreeNode) path.getLastPathComponent();
             final DefaultMutableTreeNode parentNode = (DefaultMutableTreeNode) node.getParent();
@@ -482,26 +523,27 @@ class ProjectTree extends JTree implements PopupMenuFactory, ActionListener {
                 return false;
             }
 
-            // Wherever there is a newline in the incoming data,
-            // break it into a separate item in the list.
-            final String[] values = data.split("\n");
-
-            // Perform the actual import.
-            for (String value : values) {
-                final TreePath dropPath = tree.getDropLocation().getPath();
-                final DefaultMutableTreeNode node = (DefaultMutableTreeNode) dropPath.getLastPathComponent();
-                final DefaultMutableTreeNode parentNode = (DefaultMutableTreeNode) node.getParent();
-
-                final Object o = node.getUserObject();
-                if (o instanceof ProjectFile) {
-                    final ProjectFile projFile = (ProjectFile) o;
-                    final ProjectSubFolder projSubFolder = (ProjectSubFolder) parentNode.getUserObject();
-                    if (projSubFolder.getFolderType() == ProjectSubFolder.FolderType.PRODUCTSET) {
-                        ProductSet.AddProduct(projFile.getFile(), new File(value));
-                    }
+            // one product per line; a Windows line end left a \r in the path
+            final java.util.List<File> files = new java.util.ArrayList<>();
+            for (String value : data.split("\\r?\\n")) {
+                if (!value.trim().isEmpty()) {
+                    files.add(new File(value.trim()));
                 }
             }
-            return true;
+            final JTree.DropLocation dropLocation = tree.getDropLocation();
+            if (files.isEmpty() || dropLocation == null || dropLocation.getPath() == null) {
+                return false;
+            }
+            final DefaultMutableTreeNode node = (DefaultMutableTreeNode) dropLocation.getPath().getLastPathComponent();
+            final DefaultMutableTreeNode parentNode = (DefaultMutableTreeNode) node.getParent();
+            final Object o = node.getUserObject();
+            if (o instanceof ProjectFile && parentNode != null
+                    && ((ProjectSubFolder) parentNode.getUserObject()).getFolderType()
+                    == ProjectSubFolder.FolderType.PRODUCTSET) {
+                // one dialog for the drop: there was one per line
+                return ProductSet.AddProducts(((ProjectFile) o).getFile(), files);
+            }
+            return false; // nothing was imported: true was returned anyway
         }
     }
 

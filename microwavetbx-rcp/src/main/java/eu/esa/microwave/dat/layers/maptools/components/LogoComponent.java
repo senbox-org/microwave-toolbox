@@ -42,6 +42,7 @@ public class LogoComponent implements MapToolsComponent {
             image = new BufferedImage(logoIcon.getIconWidth(), logoIcon.getIconHeight(), BufferedImage.TYPE_4BYTE_ABGR);
             final Graphics2D g = image.createGraphics();
             g.drawImage(logoIcon.getImage(), null, null);
+            g.dispose();
 
             final int rasterWidth = raster.getRasterWidth();
             final int rasterHeight = raster.getRasterHeight();
@@ -59,6 +60,9 @@ public class LogoComponent implements MapToolsComponent {
     }
 
     public void render(final Graphics2D graphics, final ScreenPixelConverter screenPixel) {
+        if (image == null) { // no icon: drawRenderedImage(null) threw at every repaint
+            return;
+        }
         final AffineTransform transformSave = (AffineTransform)graphics.getTransform().clone();
         try {
             final AffineTransform transform = screenPixel.getImageTransform(graphics.getTransform());
@@ -70,7 +74,8 @@ public class LogoComponent implements MapToolsComponent {
             screenPixel.pixelToScreen(point, vpts);
 
             graphics.translate(vpts[0], vpts[1]);
-            double scale = transform.getScaleX();
+            // the length of the x axis: getScaleX() is the cosine part on a rotated view (0 at 90 degrees)
+            final double scale = Math.hypot(transform.getScaleX(), transform.getShearY());
             graphics.scale(scale, scale);
 
             graphics.drawRenderedImage(image, null);

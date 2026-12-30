@@ -134,6 +134,24 @@ public class TestRemoveGRDBorderNoiseOp extends ProcessorTest {
         }
     }
 
+    /** In a graph, Infinity masked every pixel, and NaN (a negative test) none. */
+    @Test
+    public void aTrimThresholdThatIsNotAFiniteNumberIsRefused() {
+        for (double t : new double[]{Double.POSITIVE_INFINITY, Double.NaN, -1}) {
+            final RemoveGRDBorderNoiseOp op = (RemoveGRDBorderNoiseOp) spi.createOperator();
+            op.setSourceProduct(createGrdWithBorder("Sentinel-1 IPF 002.72"));
+            op.setParameter("borderMethod", "ESA");
+            op.setParameter("borderLimit", 200);
+            op.setParameter("trimThreshold", t);
+            try {
+                op.getTargetProduct();
+                fail("accepted " + t);
+            } catch (OperatorException expected) {
+                assertTrue(expected.getMessage(), expected.getMessage().contains("trim threshold"));
+            }
+        }
+    }
+
     @Test
     public void esaMethodRejectsRecentIpf() throws Exception {
         try {

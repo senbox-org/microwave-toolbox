@@ -239,7 +239,8 @@ public final class S1NoiseLutBuilder {
             int i = 0;
             int sampleIdx = getSampleIndex(firstRangeSample, noiseRangeVector);
             for (int sample = firstRangeSample; sample <= lastRangeSample; sample++) {
-                if (sample > noiseRangeVector.pixels[sampleIdx + 1]
+                // while: a duplicate index left the sample between two equal pixels, and its noise 0
+                while (sample > noiseRangeVector.pixels[sampleIdx + 1]
                         && sampleIdx < noiseRangeVector.pixels.length - 2) {
                     sampleIdx++;
                 }
@@ -263,7 +264,7 @@ public final class S1NoiseLutBuilder {
             int lineIdx = getLineIndex(firstAzimuthLine, noiseAzimuthVector.lines);
             for (int line = firstAzimuthLine; line <= lastAzimuthLine; line++) {
 
-                if (line > noiseAzimuthVector.lines[lineIdx + 1] && lineIdx < noiseAzimuthVector.lines.length - 2) {
+                while (line > noiseAzimuthVector.lines[lineIdx + 1] && lineIdx < noiseAzimuthVector.lines.length - 2) {
                     lineIdx++;
                 }
 
@@ -301,7 +302,7 @@ public final class S1NoiseLutBuilder {
 
                 for (int y = ny0; y <= nyMax; y++) {
                     final double time = firstLineTimeMJD + lineTimeIntervalDays * y;
-                    if (time > noiseRangeVectorAzTime[lineIdx + 1] && lineIdx < noiseRangeVectorAzTime.length - 2) {
+                    while (time > noiseRangeVectorAzTime[lineIdx + 1] && lineIdx < noiseRangeVectorAzTime.length - 2) {
                         lineIdx++;
                     }
 
@@ -314,11 +315,13 @@ public final class S1NoiseLutBuilder {
     }
 
     private double interpol(final int x1, final int x2, final double y1, final double y2, final int x) {
-        if (x1 == x2) { // should never happen
+        if (x1 == x2) { // a duplicate index: the value there, as the legacy path does; 0 was "no noise known"
             warnOnce(warnedDuplicateIndex, "noise vector duplicate indices: x1 == x2  = " + x1);
-            return 0;
+            return x >= x2 ? y2 : y1;
         }
-        return y1 + ((double) (x - x1) / (double) (x2 - x1)) * (y2 - y1);
+        // held beyond the vector's ends: the extrapolated noise could go negative at the edges
+        final double mu = Math.max(0.0, Math.min(1.0, (double) (x - x1) / (double) (x2 - x1)));
+        return y1 + mu * (y2 - y1);
     }
 
     /** Linear in time between two range vectors; beyond them the nearest vector is used (no extrapolation). */
@@ -326,7 +329,7 @@ public final class S1NoiseLutBuilder {
                                          final double t) {
         if (t1 == t2) { // should never happen
             warnOnce(warnedDuplicateIndex, "noise vector duplicate indices: t1 == t2  = " + t1);
-            return 0.0;
+            return t >= t2 ? y2 : y1;
         }
         final double mu = Math.max(0.0, Math.min(1.0, (t - t1) / (t2 - t1)));
         return y1 + mu * (y2 - y1);
@@ -385,8 +388,10 @@ public final class S1NoiseLutBuilder {
 
     private static int getLineIndex(final int line, final int[] lines) {
         //  lines.length is assumed to be >= 2
+        // the first interval whose end is at or past it, as the while loops that advance the index: "<" started
+        // a tile at a duplicate index on the interval after it, and the noise there depended on the tiling
         for (int i = 0; i < lines.length; i++) {
-            if (line < lines[i]) {
+            if (line <= lines[i]) {
                 return (i > 0) ? i - 1 : 0;
             }
         }
@@ -396,7 +401,7 @@ public final class S1NoiseLutBuilder {
     private static int getLineIndexByTime(final double time, final double[] times) {
         //  times.length is assumed to be >= 2
         for (int i = 0; i < times.length; i++) {
-            if (time < times[i]) {
+            if (time <= times[i]) {
                 return (i > 0) ? i - 1 : 0;
             }
         }
@@ -404,8 +409,10 @@ public final class S1NoiseLutBuilder {
     }
 
     private static int getSampleIndex(final int sample, final Sentinel1Utils.NoiseVector noiseRangeVector) {
+        // the first interval whose end is at or past it, as the while loops that advance the index: "<" started
+        // a tile at a duplicate index on the interval after it, and the noise there depended on the tiling
         for (int i = 0; i < noiseRangeVector.pixels.length; i++) {
-            if (sample < noiseRangeVector.pixels[i]) {
+            if (sample <= noiseRangeVector.pixels[i]) {
                 return (i > 0) ? i - 1 : 0;
             }
         }

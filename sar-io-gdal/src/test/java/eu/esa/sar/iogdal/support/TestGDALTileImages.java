@@ -217,4 +217,150 @@ public class TestGDALTileImages {
             assertTrue(trace.toString(), trace.toString().contains("closed"));
         }
     }
+
+    /** A GeoTIFF with this geotransform, or none, on a UTM CRS. */
+    private File mapFile(final String name, final double[] geoTransform) throws Exception {
+        final File file = new File(tmp.getRoot(), name);
+        org.esa.snap.dataio.gdal.GDALLoader.ensureGDALInitialised();   // GDAL's first call (see GDALTileImages)
+        final org.esa.snap.dataio.gdal.drivers.Driver driver = org.esa.snap.dataio.gdal.drivers.GDAL.getDriverByName("GTiff");
+        try (org.esa.snap.dataio.gdal.drivers.Dataset ds = driver.create(file.getPath(), 20, 10, 1,
+                org.esa.snap.dataio.gdal.drivers.GDALConstConstants.gdtInt16())) {
+            ds.setProjection(CRS.decode("EPSG:32633").toWKT());
+            if (geoTransform != null) {
+                ds.setGeoTransform(geoTransform);
+            }
+        }
+        return file;
+    }
+
+    /** abs(transform[5]) mirrored a south-up grid; a CRS without a geotransform gave pixel coordinates as metres. */
+    @Test
+    public void onlyANorthUpMapGridIsGeocoded() throws Exception {
+        try (GDALTileImages images = new GDALTileImages(mapFile("north.tif",
+                new double[]{500_000, 10, 0, 4_600_000, 0, -10}))) {
+            assertTrue(images.getMapGeoCoding() != null);
+        }
+        try (GDALTileImages images = new GDALTileImages(mapFile("south.tif",
+                new double[]{500_000, 10, 0, 4_600_000, 0, 10}))) {
+            org.junit.Assert.assertNull(images.getMapGeoCoding());
+        }
+        try (GDALTileImages images = new GDALTileImages(mapFile("none.tif", null))) {
+            org.junit.Assert.assertNull(images.getMapGeoCoding());
+        }
+    }
+
+    /** A radar-geometry GeoTIFF is georeferenced by its GCPs, as the GDAL product reader read them. */
+    @Test
+    public void gcpGeoCodingFromGroundControlPoints() throws Exception {
+        final File file = new File(tmp.getRoot(), "gcps.tif");
+        org.esa.snap.dataio.gdal.GDALLoader.ensureGDALInitialised();   // GDAL's first call (see GDALTileImages)
+        final org.esa.snap.dataio.gdal.drivers.Driver driver = org.esa.snap.dataio.gdal.drivers.GDAL.getDriverByName("GTiff");
+        try (org.esa.snap.dataio.gdal.drivers.Dataset ds = driver.create(file.getPath(), 20, 10, 1,
+                org.esa.snap.dataio.gdal.drivers.GDALConstConstants.gdtInt16())) {
+            final java.util.List<org.esa.snap.dataio.gdal.drivers.GCP> gcps = new java.util.ArrayList<>();
+            for (int line = 0; line <= 10; line += 5) {
+                for (int pixel = 0; pixel <= 20; pixel += 10) {
+                    // lon 10 + pixel / 100, lat 45 - line / 100
+                    gcps.add(org.esa.snap.dataio.gdal.drivers.GCP.create(pixel, line, 10 + pixel / 100.0,
+                            45 - line / 100.0, 0));
+                }
+            }
+            ds.setGCPs(gcps, CRS.decode("EPSG:4326").toWKT());
+        }
+        try (GDALTileImages images = new GDALTileImages(file)) {
+            org.junit.Assert.assertNull(images.getMapGeoCoding());
+            final org.esa.snap.core.datamodel.Product product = new org.esa.snap.core.datamodel.Product("p", "t", 20, 10);
+            final org.esa.snap.core.datamodel.GeoCoding geoCoding = images.getGcpGeoCoding(product);
+            assertTrue(geoCoding instanceof org.esa.snap.core.datamodel.GcpGeoCoding);
+            assertEquals(9, product.getGcpGroup().getNodeCount());
+            final org.esa.snap.core.datamodel.GeoPos at = geoCoding.getGeoPos(
+                    new org.esa.snap.core.datamodel.PixelPos(10, 5), null);
+            assertEquals(44.95, at.lat, 1e-6);
+            assertEquals(10.10, at.lon, 1e-6);
+        }
+        try (GDALTileImages images = new GDALTileImages(mapFile("plain.tif", null))) {
+            org.junit.Assert.assertNull("no GCPs", images.getGcpGeoCoding(null));
+        }
+    }
+
+    /** A zip entry read in place through GDAL's /vsizip/, as the Sentinel-1 COG reader reads a zipped product. */
+    @Test
+    public void readsAZipEntryInPlace() throws Exception {
+        final File tif = mapFile("inzip.tif", new double[]{500_000, 10, 0, 4_600_000, 0, -10});
+        final File zip = new File(tmp.getRoot(), "product.zip");
+        try (java.util.zip.ZipOutputStream out = new java.util.zip.ZipOutputStream(new java.io.FileOutputStream(zip))) {
+            out.putNextEntry(new java.util.zip.ZipEntry("measurement/inzip.tif"));
+            java.nio.file.Files.copy(tif.toPath(), out);
+            out.closeEntry();
+        }
+        try (GDALTileImages images = new GDALTileImages(
+                "/vsizip/" + zip.getAbsolutePath().replace('\\', '/') + "/measurement/inzip.tif", zip)) {
+            assertEquals(20, images.getWidth());
+            assertEquals(10, images.getHeight());
+            assertTrue(images.getMapGeoCoding() != null);
+        }
+    }
+
+    /** Tiles read by many threads at once, through the pool of datasets, are those read by one. */
+    @Test
+    public void parallelReadsMatchSerialReads() throws Exception {
+        try (GDALTileImages images = new GDALTileImages(IceyeOpenDataFixtures.slcCog())) {
+            final RenderedImage image = images.getImage(0).getImage(0);
+            final double[] serial = image.getData().getSamples(0, 0, image.getWidth(), image.getHeight(), 0,
+                    (double[]) null);
+            for (int round = 0; round < 4; round++) {
+                final RenderedImage fresh = images.getImage(0).getImage(0);   // its own tiles, not cached ones
+                final int tw = 32;
+                final java.util.List<java.util.concurrent.Callable<Void>> reads = new java.util.ArrayList<>();
+                for (int y = 0; y < fresh.getHeight(); y += tw) {
+                    for (int x = 0; x < fresh.getWidth(); x += tw) {
+                        final Rectangle r = new Rectangle(x, y, Math.min(tw, fresh.getWidth() - x),
+                                Math.min(tw, fresh.getHeight() - y));
+                        reads.add(() -> {
+                            final double[] got = fresh.getData(r).getSamples(r.x, r.y, r.width, r.height, 0,
+                                    (double[]) null);
+                            for (int j = 0; j < r.height; j++) {
+                                for (int i = 0; i < r.width; i++) {
+                                    assertEquals(serial[(r.y + j) * fresh.getWidth() + r.x + i],
+                                            got[j * r.width + i], 0.0);
+                                }
+                            }
+                            return null;
+                        });
+                    }
+                }
+                final java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(8);
+                try {
+                    for (java.util.concurrent.Future<Void> f : pool.invokeAll(reads)) {
+                        f.get();
+                    }
+                } finally {
+                    pool.shutdown();
+                }
+            }
+        }
+    }
+
+    /** Whole rows for a strip-organised file: a 512 x 512 tile of a 27000-pixel-wide image read 50 times its size. */
+    @Test
+    public void stripFilesGetTilesOfWholeRows() {
+        assertEquals(new java.awt.Dimension(256, 256), GDALTileImages.tileSize(256, 256, 30000));
+        assertEquals(new java.awt.Dimension(27233, 16), GDALTileImages.tileSize(27233, 1, 27233));
+        assertEquals(new java.awt.Dimension(2048, 128), GDALTileImages.tileSize(2048, 1, 2048));
+        assertEquals("narrow strips keep square tiles", new java.awt.Dimension(512, 512),
+                GDALTileImages.tileSize(300, 1, 300));
+        assertEquals("too wide for a row tile", new java.awt.Dimension(512, 512),
+                GDALTileImages.tileSize(100000, 1, 100000));
+    }
+
+    @Test
+    public void tileBufferIsReusedPerThread() {
+        final java.nio.ByteBuffer a = GDALTileImages.tileBuffer(1000);
+        assertEquals(1000, a.limit());
+        final java.nio.ByteBuffer b = GDALTileImages.tileBuffer(500);
+        assertTrue(a == b);
+        assertEquals(500, b.limit());
+        assertEquals(0, b.position());
+        assertTrue(GDALTileImages.tileBuffer(5000).capacity() >= 5000);
+    }
 }

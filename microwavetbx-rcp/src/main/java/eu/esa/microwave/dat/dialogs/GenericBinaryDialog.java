@@ -15,162 +15,142 @@
  */
 package eu.esa.microwave.dat.dialogs;
 
+import eu.esa.microwave.io.generic.GenericBinaryParameters;
 import org.esa.snap.core.datamodel.ProductData;
 import org.esa.snap.graphbuilder.rcp.utils.DialogUtils;
 import org.esa.snap.ui.ModalDialog;
 
 import javax.swing.*;
 import java.awt.*;
-import java.beans.PropertyChangeEvent;
-import java.beans.PropertyChangeListener;
+import java.io.File;
+import java.io.IOException;
 import java.nio.ByteOrder;
-import java.text.NumberFormat;
 
+/**
+ * The layout of a raw binary file: real (Generic Binary) or complex i/q (Generic Complex) samples.
+ * <p>
+ * The fields are whole numbers only ("1.5" was truncated to 1 and "1,000" read as 1), the values are checked
+ * against the file with a message (they were refused without one), and the byte order and data type are kept
+ * with the other values (the byte order was always reset to big endian).
+ */
 public class GenericBinaryDialog extends ModalDialog {
 
-    private final NumberFormat numFormat = NumberFormat.getNumberInstance();
-    private final ProteryListener propListener = new ProteryListener();
+    private static final String BIG_ENDIAN = "BIG ENDIAN";
+    private static final String LITTLE_ENDIAN = "LITTLE ENDIAN";
 
-    private int rasterWidth = 0;
-    private int rasterHeight = 0;
-    private int numBands = 1;
-    private int dataType = ProductData.TYPE_UINT16;
-    private int headerBytes = 0;
-    private ByteOrder byteOrder = ByteOrder.nativeOrder();
-    private String interleave = BSQ;
+    private final boolean complex;
+    private final File file;
+    private final GenericBinaryParameters params;
 
-    private final JFormattedTextField rasterWidthField = DialogUtils.createFormattedTextField(numFormat, rasterWidth, propListener);
-    private final JFormattedTextField rasterHeightField = DialogUtils.createFormattedTextField(numFormat, rasterHeight, propListener);
-    private final JFormattedTextField numBandsField = DialogUtils.createFormattedTextField(numFormat, numBands, propListener);
-    private final JFormattedTextField headerBytesField = DialogUtils.createFormattedTextField(numFormat, headerBytes, propListener);
+    private final JTextField widthField = integerField();
+    private final JTextField heightField = integerField();
+    private final JTextField bandsField = integerField();
+    private final JTextField headerBytesField = integerField();
+    private final JComboBox<String> dataTypeBox;
+    private final JComboBox<String> byteOrderBox = new JComboBox<>(new String[]{LITTLE_ENDIAN, BIG_ENDIAN});
 
-    private final JComboBox dataTypeBox = new JComboBox(new String[]{ProductData.TYPESTRING_INT8,
-            ProductData.TYPESTRING_UINT8,
-            ProductData.TYPESTRING_INT16,
-            ProductData.TYPESTRING_UINT16,
-            ProductData.TYPESTRING_INT32,
-            ProductData.TYPESTRING_UINT32,
-            ProductData.TYPESTRING_FLOAT32,
-            ProductData.TYPESTRING_FLOAT64});
-
-    private final JComboBox byteOrderBox = new JComboBox(new String[]{"BIG ENDIAN", "LITTLE ENDIAN"});
-
-    private final JComboBox interleaveBox = new JComboBox(new String[]{BSQ});
-    private final static String BSQ = "BSQ";
-    final static String BIP = "BIP";
-    final static String BIL = "BIL";
-
-    public GenericBinaryDialog(Window parent, String helpID) {
-        super(parent, "Generic Binary", ModalDialog.ID_OK_CANCEL_HELP, helpID); /* I18N */
-    }
-
-    @Override
-    public int show() {
-        dataTypeBox.addPropertyChangeListener("value", propListener);
-        dataTypeBox.setSelectedItem(ProductData.getTypeString(dataType));
-
-        rasterWidth = Integer.parseInt(System.getProperty("genericReaderWidth", String.valueOf(rasterWidth)));
-        rasterWidthField.setValue(rasterWidth);
-        rasterHeight = Integer.parseInt(System.getProperty("genericReaderHeight", String.valueOf(rasterHeight)));
-        rasterHeightField.setValue(rasterHeight);
-        numBands = Integer.parseInt(System.getProperty("genericReaderNumBands", String.valueOf(numBands)));
-        numBandsField.setValue(numBands);
-        headerBytes = Integer.parseInt(System.getProperty("genericReaderHeaderBytes", String.valueOf(headerBytes)));
-        headerBytesField.setValue(headerBytes);
-
+    /**
+     * @param file    the file to read, to check the layout against its size; null for no check
+     * @param initial the values to show
+     */
+    public GenericBinaryDialog(final Window parent, final String helpID, final boolean complex, final File file,
+                               final GenericBinaryParameters initial) {
+        super(parent, complex ? "Complex Binary" : "Generic Binary", ModalDialog.ID_OK_CANCEL_HELP, helpID);
+        this.complex = complex;
+        this.file = file;
+        this.params = initial.copy();
+        dataTypeBox = new JComboBox<>(complex
+                ? new String[]{ProductData.TYPESTRING_INT16, ProductData.TYPESTRING_INT32,
+                ProductData.TYPESTRING_FLOAT32, ProductData.TYPESTRING_FLOAT64}
+                : new String[]{ProductData.TYPESTRING_INT8, ProductData.TYPESTRING_UINT8,
+                ProductData.TYPESTRING_INT16, ProductData.TYPESTRING_UINT16, ProductData.TYPESTRING_INT32,
+                ProductData.TYPESTRING_UINT32, ProductData.TYPESTRING_FLOAT32, ProductData.TYPESTRING_FLOAT64});
         createUI();
-        return super.show();
     }
 
-    public int getRasterWidth() {
-        return rasterWidth;
+    private static JTextField integerField() {
+        return new JTextField(10);
     }
 
-    public int getRasterHeight() {
-        return rasterHeight;
+    /**
+     * The whole text as a number in [min, max]. A NumberFormat field committed the part it could parse: "1,000"
+     * was 1, "1.5" 1, and 5000000000 wrapped to 705032704.
+     */
+    public static long parseWhole(final String label, final String text, final long min, final long max) throws IOException {
+        final String t = text == null ? "" : text.trim();
+        final long value;
+        try {
+            value = Long.parseLong(t);
+        } catch (NumberFormatException e) {
+            throw new IOException(label + " must be a whole number, without separators: \"" + t + "\"");
+        }
+        if (value < min || value > max) {
+            throw new IOException(label + " must be from " + min + " to " + max + ": " + value);
+        }
+        return value;
     }
 
-    public int getNumBands() {
-        return numBands;
-    }
-
-    public int getDataType() {
-        return dataType;
-    }
-
-    public int getHeaderBytes() {
-        return headerBytes;
-    }
-
-    public ByteOrder getByteOrder() {
-        return byteOrder;
-    }
-
-    public String getInterleave() {
-        return interleave;
+    /** The values entered, after OK. */
+    public GenericBinaryParameters getParameters() {
+        return params.copy();
     }
 
     private void createUI() {
+        widthField.setText(String.valueOf(params.width));
+        heightField.setText(String.valueOf(params.height));
+        bandsField.setText(String.valueOf(params.numBands));
+        headerBytesField.setText(String.valueOf(params.headerBytes));
+        dataTypeBox.setSelectedItem(ProductData.getTypeString(params.dataType));
+        if (dataTypeBox.getSelectedIndex() < 0) {
+            dataTypeBox.setSelectedItem(complex ? ProductData.TYPESTRING_FLOAT32 : ProductData.TYPESTRING_INT16);
+        }
+        byteOrderBox.setSelectedItem(params.byteOrder == ByteOrder.BIG_ENDIAN ? BIG_ENDIAN : LITTLE_ENDIAN);
 
         final DialogUtils.ComponentListPanel contentPane = new DialogUtils.ComponentListPanel();
-
-        contentPane.addComponent("Width:", rasterWidthField);
-        contentPane.addComponent("Height:", rasterHeightField);
-        contentPane.addComponent("Number Of Bands:", numBandsField);
-        contentPane.addComponent("Data Type:", dataTypeBox);
+        contentPane.addComponent("Width:", widthField);
+        contentPane.addComponent("Height:", heightField);
+        if (!complex) { // one i/q pair is read: the field was shown and ignored
+            contentPane.addComponent("Number Of Bands:", bandsField);
+        }
+        contentPane.addComponent(complex ? "Complex Data Type:" : "Data Type:", dataTypeBox);
         contentPane.addComponent("Header Bytes:", headerBytesField);
         contentPane.addComponent("Byte Order:", byteOrderBox);
-        contentPane.addComponent("Interleave:", interleaveBox);
-
+        contentPane.addComponent("Interleave:", new JLabel("BSQ (band sequential)"));
         setContent(contentPane);
     }
 
     @Override
-    protected void onOK() {
-        super.onOK();
-
-        dataType = ProductData.getType((String) dataTypeBox.getSelectedItem());
-        if (byteOrderBox.getSelectedItem().equals("BIG ENDIAN"))
-            byteOrder = ByteOrder.BIG_ENDIAN;
-        else
-            byteOrder = ByteOrder.LITTLE_ENDIAN;
-
-        interleave = (String) interleaveBox.getSelectedItem();
-
-        System.setProperty("genericReaderWidth", String.valueOf(rasterWidth));
-        System.setProperty("genericReaderHeight", String.valueOf(rasterHeight));
-        System.setProperty("genericReaderNumBands", String.valueOf(numBands));
-        System.setProperty("genericReaderHeaderBytes", String.valueOf(headerBytes));
-        System.setProperty("genericReaderHeight", String.valueOf(rasterHeight));
-    }
-
-    @Override
     protected boolean verifyUserInput() {
-        boolean b = super.verifyUserInput();
-
-        boolean valid = true;
-        if (rasterWidth <= 0 || rasterHeight <= 0 || numBands <= 0)
-            valid = false;
-
-        return b && valid;
-    }
-
-    private class ProteryListener implements PropertyChangeListener {
-        /**
-         * Called when a field's "value" property changes.
-         */
-        public void propertyChange(PropertyChangeEvent e) {
-            final Object source = e.getSource();
-            if (source == rasterWidthField) {
-                rasterWidth = ((Number) rasterWidthField.getValue()).intValue();
-            } else if (source == rasterHeightField) {
-                rasterHeight = ((Number) rasterHeightField.getValue()).intValue();
-            } else if (source == numBandsField) {
-                numBands = ((Number) numBandsField.getValue()).intValue();
-            } else if (source == headerBytesField) {
-                headerBytes = ((Number) headerBytesField.getValue()).intValue();
-            }
+        final GenericBinaryParameters p;
+        try {
+            p = new GenericBinaryParameters(
+                    (int) parseWhole("The width", widthField.getText(), 1, Integer.MAX_VALUE),
+                    (int) parseWhole("The height", heightField.getText(), 1, Integer.MAX_VALUE),
+                    complex ? 1 : (int) parseWhole("The number of bands", bandsField.getText(), 1, Integer.MAX_VALUE),
+                    ProductData.getType((String) dataTypeBox.getSelectedItem()),
+                    parseWhole("The header bytes", headerBytesField.getText(), 0, Long.MAX_VALUE),
+                    BIG_ENDIAN.equals(byteOrderBox.getSelectedItem()) ? ByteOrder.BIG_ENDIAN : ByteOrder.LITTLE_ENDIAN);
+        } catch (IOException e) {
+            showErrorDialog(e.getMessage());
+            return false;
         }
+        try {
+            if (file != null) {
+                p.validate(file, complex);
+            } else if (p.width <= 0 || p.height <= 0 || p.numBands <= 0 || p.headerBytes < 0) {
+                throw new IOException("The width, height and number of bands must be positive, "
+                        + "the header bytes 0 or more");
+            }
+        } catch (IOException e) {
+            showErrorDialog(e.getMessage());
+            return false;
+        }
+        params.width = p.width;
+        params.height = p.height;
+        params.numBands = p.numBands;
+        params.dataType = p.dataType;
+        params.headerBytes = p.headerBytes;
+        params.byteOrder = p.byteOrder;
+        return super.verifyUserInput();
     }
-
 }

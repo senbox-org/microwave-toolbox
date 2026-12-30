@@ -289,12 +289,8 @@ public class Radarsat2Calibrator extends BaseCalibrator implements Calibrator {
 
                 sigma = sigma0ToTargetQuantity(sigma, quantity, x, y);
 
-                if (outputImageScaleInDb) { // convert calibration result to dB
-                    if (sigma < underFlowFloat) {
-                        sigma = -underFlowFloat;
-                    } else {
-                        sigma = 10.0 * Math.log10(sigma);
-                    }
+                if (outputImageScaleInDb) { // no-data, not -underFlowFloat (about 0 dB), where there is no power
+                    sigma = linearToDb(sigma, targetBand.getNoDataValue());
                 }
 
                 trgData.setElemDoubleAt(tgtIdx, sigma);

@@ -33,7 +33,7 @@ public class TestRCMNoiseModel {
 
     @Test
     public void usesBetaReferenceNotSigmaWhenNoBurstMap() throws Exception {
-        RCMNoiseModel m = RCMNoiseModel.parse(load("noiseLevels_HV_small.xml", null),
+        RCMNoiseModel m = RCMNoiseModel.parse(load("noiseLevels_HV_stripmap.xml", null),
                 load("lutBeta_HV_small.xml", "lutBeta_HV"), null, false);
         assertEquals(lin(-20), m.betaNoise(10, 0), 1e-15);
         assertEquals(lin(-20) * 100, m.noiseDN2(10, 0), 1e-12);     // GRD: NE * A
@@ -41,7 +41,7 @@ public class TestRCMNoiseModel {
 
     @Test
     public void slcUsesSquaredGain() throws Exception {
-        RCMNoiseModel m = RCMNoiseModel.parse(load("noiseLevels_HV_small.xml", null),
+        RCMNoiseModel m = RCMNoiseModel.parse(load("noiseLevels_HV_stripmap.xml", null),
                 load("lutBeta_HV_small.xml", "lutBeta_HV"), null, true);
         assertEquals(lin(-20) * 100 * 100, m.noiseDN2(10, 0), 1e-9);
     }
@@ -129,6 +129,35 @@ public class TestRCMNoiseModel {
         }
         for (String detected : new String[]{"GRD", "GCD", "MLC"}) {
             assertFalse(RCMNoiseModel.isComplexProductType("Derived from (" + detected + ")"));
+        }
+    }
+
+    /** A ScanSAR SLC: reference and per-beam vectors, no burst map. The reference alone was used, and flagged. */
+    @Test
+    public void scanSarVectorsWithAReferenceButNoBurstMapAreRefused() throws Exception {
+        try {
+            RCMNoiseModel.parse(load("noiseLevels_HV_small.xml", null), load("lutBeta_HV_small.xml", "lutBeta_HV"),
+                    null, true);
+            org.junit.Assert.fail("ScanSAR vectors without a burst map");
+        } catch (IllegalArgumentException expected) {
+            org.junit.Assert.assertTrue(expected.getMessage(), expected.getMessage().contains("burst map"));
+        }
+    }
+
+    /** Per-beam vectors and no burst map to place them: every pixel had a noise of 0, removed silently. */
+    @Test
+    public void perBeamVectorsWithoutBurstMapAreRefused() throws Exception {
+        final org.esa.snap.core.datamodel.MetadataElement noise = load("noiseLevels_HV_small.xml", null);
+        for (org.esa.snap.core.datamodel.MetadataElement e : noise.getElements()) {
+            if (e.getName().equals("referenceNoiseLevel")) {
+                noise.removeElement(e);
+            }
+        }
+        try {
+            RCMNoiseModel.parse(noise, load("lutBeta_HV_small.xml", "lutBeta_HV"), null, false);
+            org.junit.Assert.fail("per-beam vectors without a burst map");
+        } catch (IllegalArgumentException expected) {
+            org.junit.Assert.assertTrue(expected.getMessage(), expected.getMessage().contains("burst map"));
         }
     }
 }

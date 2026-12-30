@@ -27,6 +27,8 @@ import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import org.esa.snap.engine_utilities.datamodel.Unit;
 import org.esa.snap.engine_utilities.eo.Constants;
 import org.esa.snap.engine_utilities.gpf.OperatorUtils;
+import org.esa.snap.core.util.SystemUtils;
+import org.esa.snap.engine_utilities.gpf.InputProductValidator;
 import org.esa.snap.engine_utilities.gpf.ReaderUtils;
 import org.esa.snap.engine_utilities.gpf.TileIndex;
 import org.esa.snap.engine_utilities.util.Maths;
@@ -61,6 +63,7 @@ public class TerraSARXCalibrator extends BaseCalibrator implements Calibrator {
     private Product sourceGIMProduct = null;
     private boolean noiseCorrectedFlag = false;
     private boolean inputSigma0 = false;
+    private boolean subtractNoise = false;
 
     public final DateFormat dateFormat = ProductData.UTC.createDateFormat("yyyy-MM-dd HH:mm:ss");
 
@@ -132,9 +135,23 @@ public class TerraSARXCalibrator extends BaseCalibrator implements Calibrator {
                 getGIMProduct();
             }
 
-            getNoiseCorrectedFlag();
+            // the noise flag, and the ScanSAR refusal, only where the noise is used: calibrated input is not
+            // denoised again, and a map-projected product skips the noise
+            if (inputSigma0) {
+                noiseCorrectedFlag = true;
+            } else {
+                getNoiseCorrectedFlag();
+            }
 
-            if (!noiseCorrectedFlag) {
+            if (!noiseCorrectedFlag && InputProductValidator.isMapProjected(sourceProduct)) {
+                // the noise records are given per azimuth time and slant range: a geocoded raster has neither
+                SystemUtils.LOG.warning(sourceProduct.getName() + ": the product is map projected; the noise "
+                        + "is not subtracted");
+                subtractNoise = false;
+            } else {
+                subtractNoise = !noiseCorrectedFlag;
+            }
+            if (subtractNoise) {
                 getNoiseRecords();
                 computeNoiseForRangeLines();
             }
@@ -182,7 +199,10 @@ public class TerraSARXCalibrator extends BaseCalibrator implements Calibrator {
      */
     private void getCalibrationFactor() {
         final MetadataElement level1Product = origMetadataRoot.getElement("level1Product");
-        final MetadataElement calibrationElem = level1Product.getElement("calibration");
+        final MetadataElement calibrationElem = level1Product == null ? null : level1Product.getElement("calibration");
+        if (calibrationElem == null) {
+            throw new OperatorException("The product has no level1Product/calibration metadata");
+        }
         final MetadataElement[] subElems = calibrationElem.getElements();
         for (MetadataElement ele : subElems) {
             if (ele.getName().contains("calibrationConstant")) {
@@ -204,13 +224,15 @@ public class TerraSARXCalibrator extends BaseCalibrator implements Calibrator {
     private void getNoiseCorrectedFlag() {
 
         final MetadataElement level1Product = origMetadataRoot.getElement("level1Product");
-        final MetadataElement processingFlagsElem = level1Product.getElement("processing").getElement("processingFlags");
+        final MetadataElement processingElem = level1Product == null ? null : level1Product.getElement("processing");
+        final MetadataElement processingFlagsElem = processingElem == null ? null : processingElem.getElement("processingFlags");
         if (processingFlagsElem == null) {
             throw new OperatorException("Cannot find \"processingFlags\" element in level1Product metadata");
         }
         noiseCorrectedFlag = processingFlagsElem.getAttributeString("noiseCorrectedFlag").contains("true");
 
-        if (acquisitionMode.contains("ScanSAR") && !noiseCorrectedFlag) {
+        if (acquisitionMode.contains("ScanSAR") && !noiseCorrectedFlag
+                && !InputProductValidator.isMapProjected(sourceProduct)) {
             throw new OperatorException("Noise correction for ScanSAR is currently not supported.");
         }
     }
@@ -316,7 +338,22 @@ public class TerraSARXCalibrator extends BaseCalibrator implements Calibrator {
 
             if (sourceGIMFile.exists()) {
                 sourceGIMProduct = ProductIO.readProduct(sourceGIMFile);
-            } else {
+            } else { // the ellipsoid angle was used without a word
+                SystemUtils.LOG.warning(sourceProduct.getName() + ": no " + sourceGIMFile
+                        + "; Beta0 and Gamma0 use the ellipsoid incidence angle");
+            }
+            // of the full product: a subset, or another size, read it at the wrong pixels
+            final boolean subset = absRoot.getAttributeInt(AbstractMetadata.subset_offset_x, 0) != 0
+                    || absRoot.getAttributeInt(AbstractMetadata.subset_offset_y, 0) != 0;
+            if (sourceGIMProduct == null || sourceGIMProduct.getBand("band_1") == null || subset
+                    || sourceGIMProduct.getSceneRasterWidth() != sourceProduct.getSceneRasterWidth()
+                    || sourceGIMProduct.getSceneRasterHeight() != sourceProduct.getSceneRasterHeight()) {
+                if (sourceGIMProduct != null) {
+                    SystemUtils.LOG.warning(sourceProduct.getName() + ": the GIM is not of the product's raster; "
+                            + "the incidence angle grid is used");
+                    sourceGIMProduct.dispose();
+                    sourceGIMProduct = null;
+                }
                 useIncidenceAngleFromGIM = false;
             }
 
@@ -390,13 +427,10 @@ public class TerraSARXCalibrator extends BaseCalibrator implements Calibrator {
         }
 
         final String pol = OperatorUtils.getBandPolarization(srcBandNames[0], absRoot).toUpperCase();
-        double Ks = 0.0;
-        if (pol != null) {
-            Ks = calibrationFactor.get(pol);
-        }
+        final double Ks = calibrationFactor(pol);
 
         double[][] tileNoise = null;
-        if (!noiseCorrectedFlag) {
+        if (subtractNoise) {
             tileNoise = new double[h][w];
             computeTileNoise(pol, x0, y0, w, h, tileNoise);
         }
@@ -410,6 +444,8 @@ public class TerraSARXCalibrator extends BaseCalibrator implements Calibrator {
 
         double sigma, dn, i, q, phaseTerm = 0.0;
         final CalibratedQuantity quantity = getTargetQuantity(targetBand);
+        // a calibrated band holds the quantity its name says: Beta0 or Gamma0 taken for sigma0 was high by 1/sin
+        final CalibratedQuantity sourceQuantity = inputSigma0 ? getQuantity(srcBandNames[0]) : CalibratedQuantity.SIGMA0;
         int srcIdx, tgtIdx;
 
         for (int y = y0; y < maxY; ++y) {
@@ -444,21 +480,27 @@ public class TerraSARXCalibrator extends BaseCalibrator implements Calibrator {
                     throw new OperatorException("TerraSAR-X Calibration: unhandled unit");
                 }
 
+                double gimAngle = Double.NaN; // with the GIM, beta0 and gamma0 are on its angle, as sigma0 is
                 if (inputSigma0) {
-                    sigma = dn;
+                    sigma = calibratedToSigma0(dn, sourceQuantity, x + 0.5, y + 0.5);
                 } else {
                     double inciAng;
                     if (useIncidenceAngleFromGIM) {
-                        final int gim = srcGIMData.getElemIntAt(srcIdx);
+                        final int gim = srcGIMData.getElemIntAt(srcGIMTile.getDataBufferIndex(x, y));
                         inciAng = (gim - (gim % 10)) / 100.0 * Constants.DTOR;
+                        gimAngle = inciAng * Constants.RTOD;
                     } else {
                         inciAng = incidenceAngle.getPixelDouble(x, y) * Constants.DTOR;
                     }
 
-                    if (noiseCorrectedFlag) {
+                    if (!subtractNoise) {
                         sigma = Ks * dn * Math.sin(inciAng);
                     } else {
-                        sigma = Ks * Math.abs(dn - tileNoise[y - y0][x - x0]) * Math.sin(inciAng);
+                        // |dn - noise| turned a no-data 0 into the noise power, and folded noise-dominated
+                        // pixels up: both are 0 now
+                        final double signal = dn - tileNoise[y - y0][x - x0];
+                        sigma = Double.isNaN(dn) ? Double.NaN // NaN stays NaN, not 0
+                                : dn > 0 && signal > 0 ? Ks * signal * Math.sin(inciAng) : 0.0;
                     }
 
                     if (isComplex && outputImageInComplex) {
@@ -466,14 +508,11 @@ public class TerraSARXCalibrator extends BaseCalibrator implements Calibrator {
                     }
                 }
 
-                sigma = sigma0ToTargetQuantity(sigma, quantity, x, y);
+                sigma = Double.isNaN(gimAngle) ? sigma0ToTargetQuantity(sigma, quantity, x, y)
+                        : sigma0To(quantity, sigma, gimAngle);
 
-                if (outputImageScaleInDb) { // convert calibration result to dB
-                    if (sigma < underFlowFloat) {
-                        sigma = -underFlowFloat;
-                    } else {
-                        sigma = 10.0 * Math.log10(sigma);
-                    }
+                if (outputImageScaleInDb) { // no-data where there is no power: 0 and noise-clipped pixels
+                    sigma = linearToDb(sigma, targetBand.getNoDataValue());
                 }
 
                 trgData.setElemDoubleAt(tgtIdx, sigma);
@@ -547,9 +586,40 @@ public class TerraSARXCalibrator extends BaseCalibrator implements Calibrator {
             throw new OperatorException("TerraSARXCalibrator: Unknown band unit");
         }
 
-        final double Ks = calibrationFactor.get(bandPolar.toUpperCase());
-        sigma *= Ks * Math.sin(localIncidenceAngle * Constants.DTOR);
+        final String pol = bandPolar == null ? null : bandPolar.toUpperCase(); // calibrationFactor says which
+        if (subtractNoise) { // as computeTile: terrain correction kept the noise
+            sigma = Math.max(sigma - noiseAt(pol, rangeIndex, azimuthIndex), 0.0);
+        }
+        sigma *= calibrationFactor(pol) * Math.sin(localIncidenceAngle * Constants.DTOR);
         return sigma;
+    }
+
+    private double calibrationFactor(final String pol) {
+        final Double ks = pol == null ? null : calibrationFactor.get(pol);
+        if (ks == null) {
+            throw new OperatorException("The product has no calibration constant for polarisation " + pol);
+        }
+        return ks;
+    }
+
+    /** The noise at a pixel of the source raster, interpolated as for a tile. */
+    private double noiseAt(final String pol, final double x, final double y) {
+        if (!rangeLineIndex.containsKey(pol)) {
+            throw new OperatorException("The product has no noise records for polarisation " + pol);
+        }
+        final int xi = Math.max(0, Math.min(sourceImageWidth - 1, (int) x));
+        final int yi = Math.max(0, (int) y);
+        final double[][] noise = new double[1][1];
+        computeTileNoise(pol, xi, yi, 1, 1, noise);
+        return noise[0][0];
+    }
+
+    @Override
+    public void dispose() {
+        if (sourceGIMProduct != null) {
+            sourceGIMProduct.dispose();
+            sourceGIMProduct = null;
+        }
     }
 
     public double applyRetroCalibration(

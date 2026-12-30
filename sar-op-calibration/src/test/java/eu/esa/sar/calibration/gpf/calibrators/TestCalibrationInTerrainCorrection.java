@@ -43,6 +43,7 @@ import static org.junit.Assert.fail;
 public class TestCalibrationInTerrainCorrection {
 
     private static final double SPACING = 10;
+    private static final double ELLIPSOID = 40;
 
     private static MetadataElement element(final MetadataElement parent, final String name) {
         final MetadataElement element = new MetadataElement(name);
@@ -58,6 +59,10 @@ public class TestCalibrationInTerrainCorrection {
             final Band band = p.addBand(name, ProductData.TYPE_FLOAT32);
             band.setUnit(Unit.INTENSITY);
         }
+        // the ellipsoid angle of the scene, ELLIPSOID: at a local angle of ELLIPSOID, sigma0 on the projected
+        // local angle is sigma0 on the ellipsoid
+        p.addTiePointGrid(new TiePointGrid("incident_angle", 2, 2, 0, 0, 50, 20,
+                new float[]{(float) ELLIPSOID, (float) ELLIPSOID, (float) ELLIPSOID, (float) ELLIPSOID}));
         final MetadataElement abs = AbstractMetadata.addAbstractedMetadataHeader(p.getMetadataRoot());
         abs.setAttributeString(AbstractMetadata.MISSION, mission);
         abs.setAttributeString(AbstractMetadata.PRODUCT_TYPE, type);
@@ -73,8 +78,12 @@ public class TestCalibrationInTerrainCorrection {
         final MetadataElement calibration = element(orig, "calibration"), annotation = element(orig, "annotation");
         int k = 1;
         for (String swath : swaths) {
-            final MetadataElement info = element(element(element(element(annotation,
-                    "s1a-" + swath.toLowerCase() + "-x-vv"), "product"), "imageAnnotation"), "imageInformation");
+            final MetadataElement productElem = element(element(annotation,
+                    "s1a-" + swath.toLowerCase() + "-x-vv"), "product");
+            final MetadataElement info = element(element(productElem, "imageAnnotation"), "imageInformation");
+            if (type.equals("SLC")) { // bursts: a TOPS SLC before deburst
+                element(element(productElem, "swathTiming"), "burstList").setAttributeString("count", "9");
+            }
             info.setAttributeInt("numberOfLines", 1001);
             info.setAttributeDouble("rangePixelSpacing", SPACING);
             info.setAttributeDouble("azimuthPixelSpacing", SPACING);
@@ -104,7 +113,7 @@ public class TestCalibrationInTerrainCorrection {
                                                                          final String band, final double x) {
         calibrator.setUserSelections(source, new String[]{"VV"}, true, false, false, false);
         calibrator.initialize(null, source, source, true, false);
-        return calibrator.applyCalibration(100, x, 5, 0, 0, 0, 40, band, "VV", Unit.UnitType.INTENSITY, new int[1]);
+        return calibrator.applyCalibration(100, x, 5, 0, 0, 0, ELLIPSOID, band, "VV", Unit.UnitType.INTENSITY, new int[1]);
     }
 
     @Test
@@ -117,6 +126,26 @@ public class TestCalibrationInTerrainCorrection {
                 product("SENTINEL-1A", "GRD", 140, iw, "Sigma0_VV"), "Sigma0_VV", 10), 1e-6);
         assertEquals("column 150", 100 / 6.25, sigma0(new SpacetyCalibrator(),
                 product("Spacety", "SLC", 140, iw, "Sigma0_VV"), "Sigma0_VV", 10), 1e-6);
+    }
+
+    /**
+     * Terrain correction asks for sigma0 on the projected local angle, sigma0 sin(local) / sin(ellipsoid): sigma0 on
+     * the ellipsoid was returned whatever the local angle (review 2026-12-29).
+     */
+    @Test
+    @STTM("SNAP-4412")
+    public void theSigma0IsOnTheProjectedLocalAngle() {
+        for (BaseCalibrator c : new BaseCalibrator[]{new Sentinel1Calibrator(), new SpacetyCalibrator()}) {
+            final Product p = product(c instanceof SpacetyCalibrator ? "Spacety" : "SENTINEL-1A",
+                    c instanceof SpacetyCalibrator ? "SLC" : "GRD", 0, new String[]{"IW"}, "Sigma0_VV");
+            c.setUserSelections(p, new String[]{"VV"}, true, false, false, false);
+            final Calibrator calibrator = (Calibrator) c;
+            calibrator.initialize(null, p, p, true, false);
+            final double local = 25;
+            final double expected = 25 * Math.sin(Math.toRadians(local)) / Math.sin(Math.toRadians(ELLIPSOID));
+            assertEquals(c.getClass().getSimpleName(), expected, calibrator.applyCalibration(100, 100, 5, 0, 0, 0,
+                    local, "Sigma0_VV", "VV", Unit.UnitType.INTENSITY, new int[1]), 1e-6);
+        }
     }
 
     /** The metadata describes three swaths after a cut that left IW1 out. */
@@ -263,6 +292,7 @@ public class TestCalibrationInTerrainCorrection {
     public void aCalibratedSaocomBandIsTakenForItsOwnQuantity() {
         final Product p = product("SAOCOM", "SLC", 0, new String[0], "Sigma0_VV", "Beta0_VV", "Gamma0_VV");
         AbstractMetadata.getAbstractedMetadata(p).setAttributeInt(AbstractMetadata.abs_calibration_flag, 1);
+        p.removeTiePointGrid(p.getTiePointGrid("incident_angle"));
         p.addTiePointGrid(new TiePointGrid("incident_angle", 2, 2, 0, 0, 50, 20, new float[]{30, 30, 30, 30}));
         final SaocomCalibrator c = new SaocomCalibrator();
         c.setIncidenceAngleForSigma0("Use projected local incidence angle from DEM");
@@ -300,5 +330,48 @@ public class TestCalibrationInTerrainCorrection {
             assertTrue(band.getName(), !(band instanceof VirtualBand)
                     || !((VirtualBand) band).getExpression().contains("Sigma0_VV2"));
         }
+    }
+
+    private static void assertInitializeRefused(final Product p, final String text) {
+        final Sentinel1Calibrator c = new Sentinel1Calibrator();
+        c.setUserSelections(p, new String[]{"VV"}, true, false, false, false);
+        try {
+            c.initialize(null, p, p, true, false);
+            fail("expected a refusal: " + text);
+        } catch (OperatorException e) {
+            Throwable t = e;
+            boolean found = false;
+            while (t != null && !found) {
+                found = t.getMessage() != null && t.getMessage().contains(text);
+                t = t.getCause();
+            }
+            assertTrue(e.getMessage(), found);
+        }
+    }
+
+    /** A deburst of several swaths names its bands i_VV: the band-name test of TOPS let it through. */
+    @Test
+    public void aMergedDeburstOfAnIwSlcIsRefused() {
+        final Product p = product("SENTINEL-1A", "SLC", 0, new String[]{"IW1"}, "i_VV", "q_VV");
+        p.getBand("i_VV").setUnit(Unit.REAL);
+        p.getBand("q_VV").setUnit(Unit.IMAGINARY);
+        AbstractMetadata.getAbstractedMetadata(p).setAttributeString(AbstractMetadata.SAMPLE_TYPE, "COMPLEX");
+        final MetadataElement annotation = AbstractMetadata.getOriginalProductMetadata(p).getElement("annotation");
+        for (MetadataElement a : annotation.getElements()) { // debursted: no bursts left
+            a.getElement("product").getElement("swathTiming").getElement("burstList").setAttributeString("count", "0");
+        }
+        assertInitializeRefused(p, "before deburst");
+    }
+
+    /** The i/q branch does not undo a calibration: the LUT^2 was divided out a second time. */
+    @Test
+    public void aCalibratedComplexProductIsRefused() {
+        final Product p = product("SENTINEL-1A", "SLC", 0, new String[]{"IW1"}, "i_IW1_VV", "q_IW1_VV");
+        p.getBand("i_IW1_VV").setUnit(Unit.REAL);
+        p.getBand("q_IW1_VV").setUnit(Unit.IMAGINARY);
+        final MetadataElement abs = AbstractMetadata.getAbstractedMetadata(p);
+        abs.setAttributeString(AbstractMetadata.SAMPLE_TYPE, "COMPLEX");
+        abs.setAttributeInt(AbstractMetadata.abs_calibration_flag, 1);
+        assertInitializeRefused(p, "calibrated already");
     }
 }

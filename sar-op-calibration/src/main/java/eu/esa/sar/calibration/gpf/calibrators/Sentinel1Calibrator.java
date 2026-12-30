@@ -15,6 +15,8 @@
  */
 package eu.esa.sar.calibration.gpf.calibrators;
 
+import eu.esa.sar.calibration.gpf.support.S1IpfVersion;
+import org.esa.snap.core.datamodel.TiePointGrid;
 import com.bc.ceres.core.ProgressMonitor;
 import eu.esa.sar.calibration.gpf.support.BaseCalibrator;
 import eu.esa.sar.calibration.gpf.support.Calibrator;
@@ -54,7 +56,10 @@ public final class Sentinel1Calibrator extends BaseCalibrator implements Calibra
     private boolean priorToIPFV234 = false;
     protected final HashMap<String, CalibrationInfo> targetBandToCalInfo = new HashMap<>(2);
 
-    private CALTYPE dataType = null;
+    /** The tables the bands of a calibrated source were calibrated with, by source band. */
+    private final java.util.Set<CALTYPE> sourceTypes = java.util.EnumSet.noneOf(CALTYPE.class);
+    private boolean calibratedSource = false;
+    private TiePointGrid incidenceAngle = null;
 
     public enum CALTYPE {SIGMA0, BETA0, GAMMA, DN}
 
@@ -91,8 +96,17 @@ public final class Sentinel1Calibrator extends BaseCalibrator implements Calibra
         validator.checkIfSentinel1Product();
         validator.checkAcquisitionMode(new String[]{"IW", "EW", "SM", "WV"});
         validator.checkProductType(new String[]{"SLC", "GRD"});
-        // Need to check for isComplex because it is OK to calibrate GRD product which are always debursted.
-        if(validator.isComplex() && validator.isTOPSARProduct() && validator.isDebursted()) {
+        // the tables count the pixels of the radar raster: a terrain-corrected product at 10 m kept the spacing
+        // of a GRDH and passed the spacing check of OriginalRaster
+        validator.checkIfMapProjected(false);
+        // a GRD is debursted by the processor; a debursted SLC, complex or detected, has lost the burst lines
+        final MetadataElement root = AbstractMetadata.getAbstractedMetadata(sourceProduct);
+        final boolean slc = root != null && "SLC".equals(root.getAttributeString(AbstractMetadata.PRODUCT_TYPE, ""));
+        // by the acquisition mode, as the noise removal: a deburst of several swaths names its bands i_VV, and
+        // isTOPSARProduct (band names) let it through, with the vectors' burst lines on the debursted raster
+        final String mode = root == null ? "" : root.getAttributeString(AbstractMetadata.ACQUISITION_MODE, "");
+        if (slc && (mode.contains("IW") || mode.contains("EW") || validator.isTOPSARProduct())
+                && validator.isDebursted()) {
             throw new OperatorException("Calibration should be applied before deburst");
         }
     }
@@ -119,9 +133,21 @@ public final class Sentinel1Calibrator extends BaseCalibrator implements Calibra
             }
 
             getSampleType();
+            incidenceAngle = OperatorUtils.getIncidenceAngle(sourceProduct);
 
-            if (absRoot.getAttribute(AbstractMetadata.abs_calibration_flag).getData().getElemBoolean()) {
-                dataType = getCalibrationType(sourceProduct.getBandAt(0).getName());
+            // each band was calibrated with the table its name says: band 0's was taken for all of them
+            calibratedSource = absRoot.getAttribute(AbstractMetadata.abs_calibration_flag).getData().getElemBoolean();
+            if (calibratedSource && isComplex) {
+                // the i/q branch does not undo the calibration: it was divided by the LUT^2 a second time
+                throw new OperatorException("The complex product is calibrated already");
+            }
+            if (calibratedSource) {
+                for (String[] names : targetBandNameToSourceBandName.values()) {
+                    sourceTypes.add(getCalibrationType(names[0]));
+                }
+                if (sourceTypes.isEmpty()) {
+                    sourceTypes.add(getCalibrationType(sourceProduct.getBandAt(0).getName()));
+                }
             }
             OriginalRaster.checkSentinel1(sourceProduct, "Calibration");
 
@@ -133,15 +159,24 @@ public final class Sentinel1Calibrator extends BaseCalibrator implements Calibra
                 updateTargetProductMetadata();
             }
 
+        } catch (OperatorException e) {
+            throw e;
         } catch (Exception e) {
             throw new OperatorException(e);
         }
     }
 
+    /**
+     * By the manifest's IPF version: the last word of the processing system identifier is not one for repackaged
+     * (COG) products, and "1.2.0" did not parse.
+     */
     private boolean priorToIPFV234() throws OperatorException {
-        final String procSysId = absRoot.getAttributeString(AbstractMetadata.ProcessingSystemIdentifier);
-        final float version = Float.valueOf(procSysId.substring(procSysId.lastIndexOf(" ")));
-        return (version < 2.34f);
+        try {
+            return S1IpfVersion.get(sourceProduct) < 2.34;
+        } catch (RuntimeException e) {
+            SystemUtils.LOG.warning("Sentinel-1 calibration: the IPF version is unknown (" + e.getMessage() + ")");
+            return false;
+        }
     }
 
     private void getVectors() throws IOException {
@@ -151,17 +186,10 @@ public final class Sentinel1Calibrator extends BaseCalibrator implements Calibra
         boolean getGammaLUT = outputGammaBand;
         boolean getDNLUT = outputDNBand;
 
-        if (dataType != null) {
-            if (dataType.equals(CALTYPE.SIGMA0)) {
-                getSigmaLUT = true;
-            } else if (dataType.equals(CALTYPE.BETA0)) {
-                getBetaLUT = true;
-            } else if (dataType.equals(CALTYPE.GAMMA)) {
-                getGammaLUT = true;
-            } else {
-                getDNLUT = true;
-            }
-        }
+        getSigmaLUT |= sourceTypes.contains(CALTYPE.SIGMA0);
+        getBetaLUT |= sourceTypes.contains(CALTYPE.BETA0);
+        getGammaLUT |= sourceTypes.contains(CALTYPE.GAMMA);
+        getDNLUT |= sourceTypes.contains(CALTYPE.DN);
 
         calibration = getCalibrationVectors(sourceProduct, selectedPolList,
                 getSigmaLUT, getBetaLUT, getGammaLUT, getDNLUT);
@@ -342,6 +370,8 @@ public final class Sentinel1Calibrator extends BaseCalibrator implements Calibra
             }
 
             final double noDataValue = sourceBand1.getNoDataValue();
+            final double targetNoData = targetBand.getNoDataValue();
+            final CALTYPE dataType = calibratedSource ? getCalibrationType(srcBandNames[0]) : null;
             final Unit.UnitType tgtBandUnit = Unit.getUnitType(targetBand);
             final Unit.UnitType srcBandUnit = Unit.getUnitType(sourceBand1);
 
@@ -383,8 +413,7 @@ public final class Sentinel1Calibrator extends BaseCalibrator implements Calibra
                     retroVec0LUT = getVector(dataType, vec0);
                     retroVec1LUT = getVector(dataType, vec1);
                 }
-                final double azTime = calInfo.firstLineTime + (subsetOffsetY + y) * calInfo.lineTimeInterval;
-                final double muY = (azTime - vec0.timeMJD) / (vec1.timeMJD - vec0.timeMJD);
+                final double muY = lineWeight(vec0, vec1, subsetOffsetY + y);
                 final int[] vec0Pixels = vec0.pixels;
                 final Sentinel1Utils.CalibrationVector calVec = calInfo.calibrationVectorList[calVecIdx];
 
@@ -393,14 +422,17 @@ public final class Sentinel1Calibrator extends BaseCalibrator implements Calibra
 
                     dn = srcData1.getElemDoubleAt(srcIdx);
 
-                    if (Double.isNaN(dn) || dn == noDataValue) {
-                        tgtData.setElemDoubleAt(trgIndex.getIndex(x), noDataValue);
+                    // of an i/q pair only when both parts are: i == 0 alone blanked valid samples
+                    if (Double.isNaN(dn) || dn == noDataValue && (!isUnitReal
+                            || srcData2.getElemDoubleAt(srcIdx) == noDataValue)) {
+                        tgtData.setElemDoubleAt(trgIndex.getIndex(x), targetNoData); // NaN in dB
                         continue;
                     }
 
                     pixelIdx = getPixelIndex(calVec, pixelIdx, subsetOffsetX + x);
-                    muX = (subsetOffsetX + x - vec0Pixels[pixelIdx]) /
-                            (double)(vec0Pixels[pixelIdx + 1] - vec0Pixels[pixelIdx]);
+                    // held at the vector's ends, as muY: beyond them the LUT was extrapolated, to 0 or below
+                    muX = Math.max(0, Math.min(1, (subsetOffsetX + x - vec0Pixels[pixelIdx]) /
+                            (double)(vec0Pixels[pixelIdx + 1] - vec0Pixels[pixelIdx])));
 
                     lutVal = (1 - muY) * ((1 - muX) * vec0LUT[pixelIdx] + muX * vec0LUT[pixelIdx + 1]) +
                             muY * ((1 - muX) * vec1LUT[pixelIdx] + muX * vec1LUT[pixelIdx + 1]);
@@ -409,7 +441,12 @@ public final class Sentinel1Calibrator extends BaseCalibrator implements Calibra
 
                     if (isUnitAmplitude) {
                         dn *= dn;
-                    } else if (isUnitIntensity) {
+                    } else if (isUnitIntensity || isUnitIntensitydB) {
+                        if (isUnitIntensitydB) {
+                            dn = Math.pow(10, dn / 10.0); // convert dB to linear scale
+                        }
+                        // a calibrated band is made DN^2 again with its own table: the dB branch did not, and
+                        // its result was sigma0 / LUT^2
                         if (dataType != null) {
                             retroLutVal = (1 - muY) * ((1 - muX) * retroVec0LUT[pixelIdx] + muX * retroVec0LUT[pixelIdx + 1]) +
                                     muY * ((1 - muX) * retroVec1LUT[pixelIdx] + muX * retroVec1LUT[pixelIdx + 1]);
@@ -428,8 +465,6 @@ public final class Sentinel1Calibrator extends BaseCalibrator implements Calibra
                         } else {
                             phaseTerm = 0.0;
                         }
-                    } else if (isUnitIntensitydB) {
-                        dn = Math.pow(10, dn / 10.0); // convert dB to linear scale
                     } else {
                         throw new OperatorException("Sentinel-1 Calibration: unhandled unit");
                     }
@@ -438,6 +473,8 @@ public final class Sentinel1Calibrator extends BaseCalibrator implements Calibra
 
                     if (isComplex && outputImageInComplex) {
                         calValue = Math.sqrt(calValue)*phaseTerm;
+                    } else if (outputImageScaleInDb) { // the bands were named _dB and held linear values
+                        calValue = linearToDb(calValue, targetNoData);
                     }
 
                     tgtData.setElemDoubleAt(trgIndex.getIndex(x), calValue);
@@ -459,10 +496,21 @@ public final class Sentinel1Calibrator extends BaseCalibrator implements Calibra
             index *= -1;
             index -= 2;
         }
-        if(index >= calVec.pixels.length-1)
-            index--;
+        // before the first sample the first interval, -1 was out of the vector
+        return Math.max(0, Math.min(index, calVec.pixels.length - 2));
+    }
 
-        return index;
+    /**
+     * The weight of the second vector at a line of the original raster, by the vectors' lines and held at the ends.
+     * By time, with the interval of the annotation's start and stop over its number of lines, the weight of a
+     * TOPSAR-Split product was extrapolated: Split keeps the times of the whole swath and fewer lines.
+     */
+    static double lineWeight(final Sentinel1Utils.CalibrationVector vec0, final Sentinel1Utils.CalibrationVector vec1,
+                             final double line) {
+        if (vec1.line == vec0.line) {
+            return 0;
+        }
+        return Math.max(0, Math.min(1, (line - vec0.line) / (double) (vec1.line - vec0.line)));
     }
 
     public static CALTYPE getCalibrationType(final String bandName) {
@@ -510,11 +558,10 @@ public final class Sentinel1Calibrator extends BaseCalibrator implements Calibra
         final float[] vec0LUT = getVector(calType, vec0);
         final float[] vec1LUT = getVector(calType, vec1);
         final Sentinel1Utils.CalibrationVector calVec = calInfo.calibrationVectorList[calVecIdx];
-        final int pixelIdx = calVec.getPixelIndex((int)pixel);
-        final double azTime = calInfo.firstLineTime + line * calInfo.lineTimeInterval;
-        final double muY = (azTime - vec0.timeMJD) / (vec1.timeMJD - vec0.timeMJD);
-        final double muX =
-                (pixel - vec0.pixels[pixelIdx]) / (double)(vec0.pixels[pixelIdx + 1] - vec0.pixels[pixelIdx]);
+        final int pixelIdx = Math.max(0, Math.min(calVec.getPixelIndex((int)pixel), calVec.pixels.length - 2));
+        final double muY = lineWeight(vec0, vec1, line);
+        final double muX = Math.max(0, Math.min(1,
+                (pixel - vec0.pixels[pixelIdx]) / (double)(vec0.pixels[pixelIdx + 1] - vec0.pixels[pixelIdx])));
 
         final double lutVal =
                 (1 - muY) * ((1 - muX) * vec0LUT[pixelIdx] + muX * vec0LUT[pixelIdx + 1]) +
@@ -532,7 +579,9 @@ public final class Sentinel1Calibrator extends BaseCalibrator implements Calibra
             throw new OperatorException("Unknown band unit");
         }
 
-        return sigma;
+        // sigma0 on the ellipsoid: terrain correction derives its Gamma0, Beta0 and ellipsoid bands from sigma0 on
+        // the projected local incidence angle, which every other calibrator returns
+        return toProjectedLocalAngle(sigma, incidenceAngle, rangeIndex, azimuthIndex, localIncidenceAngle);
     }
 
     public double applyRetroCalibration(

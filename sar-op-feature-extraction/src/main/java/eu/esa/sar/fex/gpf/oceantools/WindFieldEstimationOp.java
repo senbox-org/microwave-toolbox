@@ -749,7 +749,7 @@ public class WindFieldEstimationOp extends Operator {
      * @param array     Array holding the spectrum samples.
      * @param peakValue The peak spectrum sample.
      * @param n3        Spectrum size is 2*n3+1.
-     * @param direction Wind direction (dx, dy).
+     * @param direction Wind direction (dx, dy) in image coordinates, y pointing down.
      * @return The ratio of the minor semi axes over the major semi axes of the 2D polynomial.
      */
     private static double getDirection(final double[][] array, final double peakValue,
@@ -767,6 +767,9 @@ public class WindFieldEstimationOp extends Operator {
             final int yy = y - n3;
             for (int x = 0; x < length; x++) {
                 final int xx = x - n3;
+                if (xx * xx + yy * yy > n3 * n3) {
+                    continue; // on a square the fit pulls the direction toward the image axes
+                }
                 final double v = array[y][x] - peakValue;
                 m00 += xx * xx * xx * xx;
                 m01 += xx * xx * yy * yy;
@@ -803,7 +806,7 @@ public class WindFieldEstimationOp extends Operator {
         final Matrix c = M.solve(s);
         final double c0 = c.get(0, 0); // c0*x^2 + c1*y^2 + c2*x*y
         final double c1 = c.get(1, 0);
-        final double c2 = -c.get(2, 0); // flip y axis pointing up
+        final double c2 = c.get(2, 0); // y axis points down, as in the image, the arrows and the heading
 
         double d = Math.sqrt((c0 - c1) * (c0 - c1) + c2 * c2);
         double d2 = 2.0 * d;

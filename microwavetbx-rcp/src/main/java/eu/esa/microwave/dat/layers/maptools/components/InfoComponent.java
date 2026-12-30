@@ -35,6 +35,11 @@ public class InfoComponent implements MapToolsComponent {
     private static final Font font = new Font("Arial", Font.PLAIN, 12);
 
     public InfoComponent(final RasterDataNode raster) {
+        // getAbstractedMetadata adds an empty element to a product without one
+        if (raster.getProduct() == null || !AbstractMetadata.hasAbstractedMetadata(raster.getProduct())) {
+            pts = vpts = null;
+            return;
+        }
         final MetadataElement absRoot = AbstractMetadata.getAbstractedMetadata(raster.getProduct());
         final int rasterWidth = raster.getRasterWidth();
         final int startPosX = rasterWidth;
@@ -55,6 +60,10 @@ public class InfoComponent implements MapToolsComponent {
         }
     }
 
+    boolean isShown() {
+        return pts != null;
+    }
+
     public void render(final Graphics2D g, final ScreenPixelConverter screenPixel) {
         if (pts == null)
             return;
@@ -62,6 +71,8 @@ public class InfoComponent implements MapToolsComponent {
         screenPixel.pixelToScreen(pts, vpts);
         final Point[] pt = ScreenPixelConverter.arrayToPoints(vpts);
 
+        final Font oldFont = g.getFont();
+        final Color oldColor = g.getColor();
         g.setFont(font);
         int w = g.getFontMetrics().charWidth('B');
         int h = g.getFontMetrics().getHeight();
@@ -73,5 +84,7 @@ public class InfoComponent implements MapToolsComponent {
             GraphicText.outlineText(g, Color.YELLOW, str, x, y);
             y += h;
         }
+        g.setFont(oldFont);
+        g.setColor(oldColor);
     }
 }

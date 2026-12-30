@@ -114,6 +114,18 @@ public class TestNisarCurrentProducts {
         final float[] v = new float[w * h];
         band.readPixels((band.getRasterWidth() - w) / 2, (band.getRasterHeight() - h) / 2, w, h, v);
 
+        if (type.startsWith("RSLC")) {
+            // the Calibration operator refuses an RSLC without a constant per polarisation
+            final org.esa.snap.core.datamodel.MetadataElement[] bandMeta =
+                    org.esa.snap.engine_utilities.datamodel.AbstractMetadata.getBandAbsMetadataList(
+                            org.esa.snap.engine_utilities.datamodel.AbstractMetadata.getAbstractedMetadata(product));
+            assertTrue("no band metadata", bandMeta.length > 0);
+            for (org.esa.snap.core.datamodel.MetadataElement meta : bandMeta) {
+                assertFalse(meta.getName(), meta.getAttributeString("polarization", "").isEmpty());
+                assertEquals(meta.getName(), 1.0, meta.getAttributeDouble("calibration_factor", 0), 0);
+            }
+        }
+
         if (type.equals("SME2")) {
             assertEquals(2700, product.getSceneRasterWidth());
             assertFalse("a table of names became a band", product.isMultiSize());

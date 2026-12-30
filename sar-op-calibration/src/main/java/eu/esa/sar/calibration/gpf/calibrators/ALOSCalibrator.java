@@ -97,7 +97,9 @@ public class ALOSCalibrator extends BaseCalibrator implements Calibrator {
 
             getSampleType();
 
-            getCalibrationFactor();
+            if (!inputSigma0) { // calibrated input does not use it, and was refused when it had none
+                getCalibrationFactor();
+            }
 
             getTiePointGridData(sourceProduct);
 
@@ -116,6 +118,11 @@ public class ALOSCalibrator extends BaseCalibrator implements Calibrator {
     private void getCalibrationFactor() {
 
         calibrationFactor = absRoot.getAttributeDouble(AbstractMetadata.calibration_factor);
+        // the default, 99999 dB, made every calibrated pixel Infinity without an error
+        if (calibrationFactor == AbstractMetadata.NO_METADATA || !Double.isFinite(calibrationFactor)) {
+            throw new OperatorException("The product has no calibration factor: "
+                    + absRoot.getAttributeString(AbstractMetadata.PRODUCT, "") + " cannot be calibrated");
+        }
 
         if (isComplex) {
             calibrationFactor -= 32.0; // calibration factor offset is 32 dB
@@ -199,6 +206,8 @@ public class ALOSCalibrator extends BaseCalibrator implements Calibrator {
 
         double sigma, dn, i, q, phaseTerm = 0.0;
         final CalibratedQuantity quantity = getTargetQuantity(targetBand);
+        // a calibrated band holds the quantity its name says: Beta0 or Gamma0 taken for sigma0 was high by 1/sin
+        final CalibratedQuantity sourceQuantity = inputSigma0 ? getQuantity(srcBandNames[0]) : CalibratedQuantity.SIGMA0;
         int srcIdx, tgtIdx;
 
         for (int y = y0; y < maxY; ++y) {
@@ -234,7 +243,7 @@ public class ALOSCalibrator extends BaseCalibrator implements Calibrator {
                 }
 
                 if (inputSigma0) {
-                    sigma = dn;
+                    sigma = calibratedToSigma0(dn, sourceQuantity, x + 0.5, y + 0.5);
                 } else {
                     sigma = dn * calibrationFactor;
                 }
@@ -245,12 +254,8 @@ public class ALOSCalibrator extends BaseCalibrator implements Calibrator {
 
                 sigma = sigma0ToTargetQuantity(sigma, quantity, x, y);
 
-                if (outputImageScaleInDb) { // convert calibration result to dB
-                    if (sigma < underFlowFloat) {
-                        sigma = -underFlowFloat;
-                    } else {
-                        sigma = 10.0 * Math.log10(sigma);
-                    }
+                if (outputImageScaleInDb) { // no-data where there is no power: 0 and noise-clipped pixels
+                    sigma = linearToDb(sigma, targetBand.getNoDataValue());
                 }
 
                 trgData.setElemDoubleAt(tgtIdx, sigma);

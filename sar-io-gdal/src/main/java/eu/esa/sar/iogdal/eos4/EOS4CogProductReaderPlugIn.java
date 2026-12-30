@@ -70,9 +70,11 @@ public class EOS4CogProductReaderPlugIn implements SARProductReaderPlugIn {
             return DecodeQualification.UNABLE;
         }
 
-        file = findMetadataFile(path.getParent());
-        if (file != null && file.isFile() && file.getName().equals(BAND_HEADER_NAME)) {
-            if (isEOS04Product(file) && hasGeoTiffImagery(file.getParentFile())) {
+        // an imagery file in scene_<pol>/: any other file beside a BAND_META.txt was claimed too, e.g. another
+        // product's header in the same folder
+        if (isImagery(file) && file.getParentFile() != null && file.getParentFile().getName().startsWith("scene_")) {
+            final File bandMeta = new File(file.getParentFile().getParentFile(), BAND_HEADER_NAME);
+            if (bandMeta.isFile() && isEOS04Product(bandMeta) && hasGeoTiffImagery(bandMeta.getParentFile())) {
                 return DecodeQualification.INTENDED;
             }
         }
@@ -88,13 +90,15 @@ public class EOS4CogProductReaderPlugIn implements SARProductReaderPlugIn {
         return isEOS04SatId(readSatId(bandMetaFile));
     }
 
-    private static boolean isEOS04SatId(final String satId) {
+    static boolean isEOS04SatId(final String satId) {
         if (satId == null) {
             // Cannot determine — don't claim (let RISAT-1 reader handle as legacy)
             return false;
         }
-        final String upper = satId.toUpperCase();
-        return upper.contains("EOS") || (!upper.contains("RISAT"));
+        // EOS-04 only: "EOS" let in EOS-01 (X-band), which this reader would stamp C-band, and "RISAT1A" is claimed
+        // by the RISAT-1 reader too (any SatID with "RISAT"), which made two readers INTENDED for one product
+        final String upper = satId.toUpperCase().replace("-", "").replace("_", "").replace(" ", "");
+        return upper.contains("EOS04") && !upper.contains("RISAT");
     }
 
     /**
@@ -116,6 +120,11 @@ public class EOS4CogProductReaderPlugIn implements SARProductReaderPlugIn {
             }
         }
         return null;
+    }
+
+    static boolean isImagery(final File file) {
+        final String name = file.getName().toLowerCase();
+        return file.isFile() && name.contains("imagery") && (name.endsWith(".tif") || name.endsWith(".tiff"));
     }
 
     /**

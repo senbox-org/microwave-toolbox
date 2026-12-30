@@ -275,6 +275,15 @@ public final class Sentinel1RemoveThermalNoiseOp extends Operator {
         final MetadataElement imageAnnotationElem = productElem.getElement("imageAnnotation");
         final MetadataElement processingInformationElem = imageAnnotationElem.getElement("processingInformation");
 
+        if (processingInformationElem == null
+                || !processingInformationElem.containsAttribute("thermalNoiseCorrectionPerformed")) {
+            throw new OperatorException("The annotation does not say whether thermal noise correction was performed "
+                    + "(processingInformation/thermalNoiseCorrectionPerformed)");
+        }
+        if (removeThermalNoise && reIntroduceThermalNoise) {
+            throw new OperatorException("Select either removing or re-introducing the thermal noise, not both "
+                    + "(removeThermalNoise is true by default: set it to false to re-introduce the noise)");
+        }
         Boolean thermalNoiseCorrectionPerformed = Boolean.parseBoolean(
                 processingInformationElem.getAttribute("thermalNoiseCorrectionPerformed").getData().getElemString());
 
@@ -452,7 +461,8 @@ public final class Sentinel1RemoveThermalNoiseOp extends Operator {
 
         addSelectedBands();
         if (targetBandNameToSourceBandName.isEmpty()) {
-            throw new OperatorException("No bands found for the selected polarisations " + selectedPolList);
+            throw new OperatorException("No bands found for the selected polarisations " + selectedPolList
+                    + " (dB bands are not corrected: convert them to linear first)");
         }
 
         ProductUtils.copyProductNodes(sourceProduct, targetProduct);
@@ -594,6 +604,9 @@ public final class Sentinel1RemoveThermalNoiseOp extends Operator {
             return targetBandName.replace("Beta0", NOISE_EQUIVALENT_BETA_ZERO);
         } else if (targetBandName.contains("Gamma0")) {
             return targetBandName.replace("Gamma0", NOISE_EQUIVALENT_GAMMA_ZERO);
+        } else if (targetBandName.startsWith("DN")) {
+            throw new OperatorException("The noise of a DN band cannot be output: calibrate to sigma0, beta0 or gamma0,"
+                    + " or switch the noise output off");
         } else {
             throw new OperatorException("Invalid target band name: " + targetBandName);
         }
@@ -673,12 +686,19 @@ public final class Sentinel1RemoveThermalNoiseOp extends Operator {
             final double dt = imageInformation.getAttributeDouble("azimuthTimeInterval") / Constants.secondsInDay;
 
             final MetadataElement noiseAzimuthVectorListElem = noiElem.getElement("noiseAzimuthVectorList");
+            if (noiseAzimuthVectorListElem == null) {
+                throw new OperatorException("No noise azimuth vector list in noise data set " + imageName);
+            }
             final Sentinel1Utils.NoiseAzimuthVector[] azimuthVectors =
                     Sentinel1Utils.getAzimuthNoiseVector(noiseAzimuthVectorListElem);
             final Sentinel1Utils.NoiseVector[] rangeVectors =
                     Sentinel1Utils.getNoiseVector(noiElem.getElement("noiseRangeVectorList"));
 
             if (isGRD) {
+                if (azimuthVectors.length == 0) {
+                    // the noise was 0, unknown, for every pixel and the product said denoised
+                    throw new OperatorException("No noise azimuth vector annotated for noise data set " + imageName);
+                }
                 final MetadataElement firstVector = noiseAzimuthVectorListElem.getNumElements() == 0 ?
                         noiseAzimuthVectorListElem : noiseAzimuthVectorListElem.getElementAt(0);
                 if (firstVector.getAttributeString("slice", null) != null) {
@@ -911,13 +931,14 @@ public final class Sentinel1RemoveThermalNoiseOp extends Operator {
                     final float[] vec0LUT = Sentinel1Calibrator.getVector(calType, vec0);
                     final float[] vec1LUT = Sentinel1Calibrator.getVector(calType, vec1);
                     final Sentinel1Utils.CalibrationVector calVec = calInfo.calibrationVectorList[calVecIdx];
-                    final int pixelIdx0 = calVec.getPixelIndex(sx0);
+                    // clamped, as in the calibrator: -1 before the first vector pixel read vec0Pixels[-1]
+                    final int pixelIdx0 = Math.max(0, Math.min(calVec.pixels.length - 2, calVec.getPixelIndex(sx0)));
 
                     if (version < 2.9 || isSM) {
-                        computeTileScaledNoiseLUT(sy, sx0, w, noiseInfo, calInfo, vec0.timeMJD, vec1.timeMJD,
+                        computeTileScaledNoiseLUT(sy, sx0, w, noiseInfo, calInfo, vec0.line, vec1.line,
                                 vec0LUT, vec1LUT, vec0.pixels, pixelIdx0, lut);
                     } else {
-                        computeTileScaledNoiseLUT(sy, sx0, sy0, w, noiseBlock, calInfo, vec0.timeMJD, vec1.timeMJD,
+                        computeTileScaledNoiseLUT(sy, sx0, sy0, w, noiseBlock, calInfo, vec0.line, vec1.line,
                                 vec0LUT, vec1LUT, vec0.pixels, pixelIdx0, lut);
                     }
 
@@ -1020,13 +1041,14 @@ public final class Sentinel1RemoveThermalNoiseOp extends Operator {
                     final float[] vec0LUT = Sentinel1Calibrator.getVector(calType, vec0);
                     final float[] vec1LUT = Sentinel1Calibrator.getVector(calType, vec1);
                     final Sentinel1Utils.CalibrationVector calVec = calInfo.calibrationVectorList[calVecIdx];
-                    final int pixelIdx0 = calVec.getPixelIndex(sx0);
+                    // clamped, as in the calibrator: -1 before the first vector pixel read vec0Pixels[-1]
+                    final int pixelIdx0 = Math.max(0, Math.min(calVec.pixels.length - 2, calVec.getPixelIndex(sx0)));
 
                     if (version < 2.9 || isSM) {
-                        computeTileScaledNoiseLUT(sy, sx0, w, noiseInfo, calInfo, vec0.timeMJD, vec1.timeMJD,
+                        computeTileScaledNoiseLUT(sy, sx0, w, noiseInfo, calInfo, vec0.line, vec1.line,
                                 vec0LUT, vec1LUT, vec0.pixels, pixelIdx0, lut);
                     } else {
-                        computeTileScaledNoiseLUT(sy, sx0, sy0, w, noiseBlock, calInfo, vec0.timeMJD, vec1.timeMJD,
+                        computeTileScaledNoiseLUT(sy, sx0, sy0, w, noiseBlock, calInfo, vec0.line, vec1.line,
                                 vec0LUT, vec1LUT, vec0.pixels, pixelIdx0, lut);
                     }
 
@@ -1176,13 +1198,14 @@ public final class Sentinel1RemoveThermalNoiseOp extends Operator {
                                                   final float[] vec0LUT, final float[] vec1LUT,
                                                   final int[] vec0Pixels, int pixelIdx0,
                                                   final double[] lut) {
-        final double azTime = calInfo.firstLineTime + y * calInfo.lineTimeInterval;
-        double muX, muY = (azTime - azT0) / (azT1 - azT0);
+        // by the vectors' lines, held at the ends: by time, with the interval of the annotation's start and stop over
+        // its lines, a TOPSAR-Split product was extrapolated far beyond the vectors (azT0, azT1 are lines)
+        double muX, muY = azT1 == azT0 ? 0 : Math.max(0, Math.min(1, (y - azT0) / (azT1 - azT0)));
 
         int pixelIdx = pixelIdx0;
         final int maxX = x0 + w;
         for (int x = x0; x < maxX; x++) {
-            if (x > vec0Pixels[pixelIdx + 1]) {
+            while (pixelIdx + 2 < vec0Pixels.length && x > vec0Pixels[pixelIdx + 1]) {
                 pixelIdx++;
             }
 

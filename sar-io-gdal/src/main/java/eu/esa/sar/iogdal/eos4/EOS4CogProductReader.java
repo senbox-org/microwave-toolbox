@@ -17,14 +17,13 @@ package eu.esa.sar.iogdal.eos4;
 
 import com.bc.ceres.core.ProgressMonitor;
 import eu.esa.sar.commons.io.SARReader;
-import org.esa.snap.core.dataio.ProductReader;
+import eu.esa.sar.iogdal.support.GDALTileImages;
 import org.esa.snap.core.dataio.ProductReaderPlugIn;
 import org.esa.snap.core.datamodel.Band;
 import org.esa.snap.core.datamodel.MetadataElement;
 import org.esa.snap.core.datamodel.Product;
 import org.esa.snap.core.datamodel.ProductData;
-import org.esa.snap.core.util.ProductUtils;
-import org.esa.snap.dataio.gdal.reader.plugins.GTiffDriverProductReaderPlugIn;
+import org.esa.snap.core.datamodel.GeoCoding;
 import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import org.esa.snap.engine_utilities.datamodel.Unit;
 import org.esa.snap.engine_utilities.gpf.ReaderUtils;
@@ -42,13 +41,12 @@ import java.util.Properties;
  * Product reader for ISRO EOS-04 (RISAT-1A) COG/GeoTIFF products.
  *
  * Reads BAND_META.txt metadata and discovers GeoTIFF/COG imagery files
- * in scene_POL/ subdirectories. Uses GDAL GTiffDriverProductReaderPlugIn
- * for efficient raster data access via source images.
+ * in scene_POL/ subdirectories, read tile by tile through {@link eu.esa.sar.iogdal.support.GDALTileImages}.
  */
 public class EOS4CogProductReader extends SARReader {
 
-    private static final GTiffDriverProductReaderPlugIn gdalPlugIn = new GTiffDriverProductReaderPlugIn();
-    private final List<Product> bandProducts = new ArrayList<>();
+    /** read tile by tile: the GDAL product reader built a JAI mosaic and wrote .ovr files beside large inputs */
+    private final List<GDALTileImages> images = new ArrayList<>();
     private boolean compactPolMode = false;
 
     private final DateFormat standardDateFormat = ProductData.UTC.createDateFormat("dd-MMM-yyyy HH:mm:ss");
@@ -59,10 +57,10 @@ public class EOS4CogProductReader extends SARReader {
 
     @Override
     public void close() throws IOException {
-        for (Product bp : bandProducts) {
-            if (bp != null) bp.dispose();
+        for (GDALTileImages image : images) {
+            image.close();
         }
-        bandProducts.clear();
+        images.clear();
         super.close();
     }
 
@@ -79,7 +77,14 @@ public class EOS4CogProductReader extends SARReader {
             } else if (inputFile.getName().equals(EOS4CogProductReaderPlugIn.BAND_HEADER_NAME)) {
                 metadataFile = inputFile;
             } else {
-                metadataFile = new File(inputFile.getParentFile(), EOS4CogProductReaderPlugIn.BAND_HEADER_NAME);
+                // an imagery file in scene_<pol>/, as the plug-in claims it: BAND_META.txt is in the product folder
+                // above (it was looked for beside the image, and the open failed)
+                File folder = inputFile.getParentFile();
+                if (folder != null && folder.getName().startsWith("scene_")
+                        && !new File(folder, EOS4CogProductReaderPlugIn.BAND_HEADER_NAME).isFile()) {
+                    folder = folder.getParentFile();
+                }
+                metadataFile = new File(folder, EOS4CogProductReaderPlugIn.BAND_HEADER_NAME);
             }
 
             if (!metadataFile.exists()) {
@@ -108,14 +113,18 @@ public class EOS4CogProductReader extends SARReader {
                 throw new IOException("No GeoTIFF imagery found in product directory: " + productDir);
             }
 
-            // Open first image via GDAL to get dimensions
-            final BandFileInfo firstBand = bandFiles.get(0);
-            final ProductReader gdalReader = gdalPlugIn.createReaderInstance();
-            final Product firstGdalProduct = gdalReader.readProductNodes(firstBand.file, null);
-            bandProducts.add(firstGdalProduct);
-
-            final int width = firstGdalProduct.getSceneRasterWidth();
-            final int height = firstGdalProduct.getSceneRasterHeight();
+            for (BandFileInfo bandFile : bandFiles) {
+                images.add(new GDALTileImages(bandFile.file));
+            }
+            final GDALTileImages first = images.get(0);
+            final int width = first.getWidth();
+            final int height = first.getHeight();
+            for (int k = 1; k < images.size(); k++) {
+                if (images.get(k).getWidth() != width || images.get(k).getHeight() != height) {
+                    throw new IOException(bandFiles.get(k).file.getName() + " is not the size of "
+                            + bandFiles.get(0).file.getName());
+                }
+            }
 
             // Build product name
             final String defStr = AbstractMetadata.NO_METADATA_STRING;
@@ -136,31 +145,20 @@ public class EOS4CogProductReader extends SARReader {
             // Add metadata
             addMetadata(product, productMetadata, isSLC);
 
-            // Add bands from GDAL
-            addBands(product, bandFiles, isSLC, width, height);
-
-            // Copy geocoding from first GDAL product
-            if (firstGdalProduct.getSceneGeoCoding() != null) {
-                ProductUtils.copyGeoCoding(firstGdalProduct, product);
-            }
-
-            // Transfer tile size and multi-level model from GDAL product to ensure
-            // virtual bands (Intensity) use the same image pyramid as the source bands.
-            // Without this, COG overviews cause level mismatch errors.
-            java.awt.Dimension tileSize = firstGdalProduct.getPreferredTileSize();
-            if (tileSize == null) {
-                tileSize = org.esa.snap.core.image.ImageManager.getPreferredTileSize(firstGdalProduct);
-            }
-            product.setPreferredTileSize(tileSize);
-
-            // Match the product's resolution level count to the GDAL source image.
-            // COG files have overview pyramids that define the multi-level model.
-            // Without this, virtual bands (Intensity) get a different level count
-            // than the source bands, causing "level=N < 1" errors.
-            final Band srcBand = product.getBandAt(0);
-            if (srcBand != null && srcBand.isSourceImageSet()) {
-                final int numLevels = srcBand.getSourceImage().getModel().getLevelCount();
-                product.setNumResolutionsMax(numLevels);
+            // a map-projected product: the GeoTIFF's grid, and the bands' images on it
+            final GeoCoding mapGeoCoding = isSLC ? null : first.getMapGeoCoding();
+            addBands(product, bandFiles, isSLC, width, height, mapGeoCoding);
+            if (mapGeoCoding != null) {
+                product.setSceneGeoCoding(mapGeoCoding);
+            } else {
+                // radar geometry: the GCPs the GDAL product reader made its geocoding from
+                final GeoCoding gcpGeoCoding = first.getGcpGeoCoding(product);
+                if (gcpGeoCoding != null) {
+                    product.setSceneGeoCoding(gcpGeoCoding);
+                } else {
+                    org.esa.snap.core.util.SystemUtils.LOG.warning("EOS-04: " + bandFiles.get(0).file.getName()
+                            + " has neither a map grid nor ground control points; the product is not geocoded");
+                }
             }
 
             addCommonSARMetadata(product);
@@ -290,48 +288,37 @@ public class EOS4CogProductReader extends SARReader {
     }
 
     private void addBands(Product product, List<BandFileInfo> bandFiles, boolean isSLC,
-                          int width, int height) throws IOException {
-        for (BandFileInfo bandInfo : bandFiles) {
-            Product gdalProduct = null;
-            for (Product bp : bandProducts) {
-                if (bp.getFileLocation().equals(bandInfo.file)) {
-                    gdalProduct = bp;
-                    break;
+                          int width, int height, GeoCoding mapGeoCoding) throws IOException {
+        for (int k = 0; k < bandFiles.size(); k++) {
+            final BandFileInfo bandInfo = bandFiles.get(k);
+            final GDALTileImages image = images.get(k);
+            if (isSLC) {
+                // one complex band (CInt16 / CFloat32) is not two: as the amplitude of one, its phase was dropped
+                if (image.getNumBands() != 2) {
+                    throw new IOException("EOS-04 SLC: " + bandInfo.file.getName() + " has " + image.getNumBands()
+                            + " bands, not the i and q bands this reader reads");
                 }
-            }
-            if (gdalProduct == null) {
-                final ProductReader reader = gdalPlugIn.createReaderInstance();
-                gdalProduct = reader.readProductNodes(bandInfo.file, null);
-                bandProducts.add(gdalProduct);
-            }
-
-            if (isSLC && gdalProduct.getNumBands() >= 2) {
-                Band gdalI = gdalProduct.getBandAt(0);
-                Band gdalQ = gdalProduct.getBandAt(1);
-
-                Band iBand = new Band("i_" + bandInfo.pol, gdalI.getDataType(), width, height);
+                Band iBand = new Band("i_" + bandInfo.pol, image.getDataType(0), width, height);
                 iBand.setUnit(Unit.REAL);
                 iBand.setNoDataValue(0);
                 iBand.setNoDataValueUsed(true);
-                iBand.setSourceImage(gdalI.getSourceImage());
+                iBand.setSourceImage(image.getImage(0));
                 product.addBand(iBand);
 
-                Band qBand = new Band("q_" + bandInfo.pol, gdalQ.getDataType(), width, height);
+                Band qBand = new Band("q_" + bandInfo.pol, image.getDataType(1), width, height);
                 qBand.setUnit(Unit.IMAGINARY);
                 qBand.setNoDataValue(0);
                 qBand.setNoDataValueUsed(true);
-                qBand.setSourceImage(gdalQ.getSourceImage());
+                qBand.setSourceImage(image.getImage(1));
                 product.addBand(qBand);
 
                 ReaderUtils.createVirtualIntensityBand(product, iBand, qBand, "_" + bandInfo.pol);
             } else {
-                Band gdalBand = gdalProduct.getBandAt(0);
-
-                Band ampBand = new Band("Amplitude_" + bandInfo.pol, gdalBand.getDataType(), width, height);
+                Band ampBand = new Band("Amplitude_" + bandInfo.pol, image.getDataType(0), width, height);
                 ampBand.setUnit(Unit.AMPLITUDE);
                 ampBand.setNoDataValue(0);
                 ampBand.setNoDataValueUsed(true);
-                ampBand.setSourceImage(gdalBand.getSourceImage());
+                ampBand.setSourceImage(image.getImage(0, mapGeoCoding));
                 product.addBand(ampBand);
 
                 SARReader.createVirtualIntensityBand(product, ampBand, "_" + bandInfo.pol);
@@ -357,7 +344,8 @@ public class EOS4CogProductReader extends SARReader {
                                           int sourceStepX, int sourceStepY, Band destBand, int destOffsetX,
                                           int destOffsetY, int destWidth, int destHeight, ProductData destBuffer,
                                           ProgressMonitor pm) throws IOException {
-        // Band data accessed via GDAL source images
+        // was empty: a band without a source image read as zeros
+        throw new IOException("EOS-04: " + destBand.getName() + " is read through its source image");
     }
 
     static class BandFileInfo {

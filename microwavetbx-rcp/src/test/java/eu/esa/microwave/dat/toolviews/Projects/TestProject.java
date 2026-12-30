@@ -16,7 +16,6 @@
 package eu.esa.microwave.dat.toolviews.Projects;
 
 import org.apache.commons.io.FileUtils;
-import org.esa.snap.core.util.SystemUtils;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -34,17 +33,19 @@ import static org.junit.Assert.*;
 public class TestProject {
 
     private Project project = Project.instance();
-    private final static File projectFolder = new File(SystemUtils.getApplicationDataDir(), "testProject");
-    private final static File projectFile = new File(projectFolder, "TestProjectFile.xml");
+    // a temporary folder: the user's application data folder was written to, and its testProject deleted
+    private File projectFolder;
+    private File projectFile;
 
     @Before
     public void setUp() throws Exception {
-        if (!projectFolder.exists())
-            projectFolder.mkdir();
+        projectFolder = java.nio.file.Files.createTempDirectory("testProject").toFile();
+        projectFile = new File(projectFolder, "TestProjectFile.xml");
     }
 
     @After
     public void tearDown() throws Exception {
+        project.CloseProject(); // the refresh timer was left running, and the project open
         FileUtils.deleteDirectory(projectFolder);
         project = null;
     }
@@ -70,6 +71,19 @@ public class TestProject {
                 foundProductSets = true;
         }
         assertTrue(foundGraphs && foundImport && foundProcessed && foundProductSets);
+        assertTrue(project.isUpdateTimerRunning());
+    }
+
+    /** The refresh timer is stopped with the project; a timer that had died made New and Load Project fail. */
+    @Test
+    public void testCloseStopsTheTimerAndAProjectCanBeOpenedAgain() {
+        project.initProject(projectFile);
+        project.CloseProject();
+        assertFalse(project.isUpdateTimerRunning());
+        assertFalse(project.IsProjectOpen());
+        assertTrue("the tree was saved on close", projectFile.exists());
+        project.initProject(projectFile);
+        assertTrue(project.isUpdateTimerRunning());
     }
 
 

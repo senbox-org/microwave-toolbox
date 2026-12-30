@@ -138,6 +138,7 @@ public class CalibrationFactory {
                     expression);
             band.setUnit(trgBand.getUnit());
             band.setDescription(description);
+            band.setNoDataValue(trgBand.getNoDataValue()); // the expression gives it; the default 0 was assumed
             band.setNoDataValueUsed(true);
             targetProduct.addBand(band);
         }
@@ -222,6 +223,7 @@ public class CalibrationFactory {
                                                      expression);
             band.setUnit(trgBand.getUnit());
             band.setDescription(description);
+            band.setNoDataValue(trgBand.getNoDataValue()); // the expression gives it; the default 0 was assumed
             band.setNoDataValueUsed(true);
             targetProduct.addBand(band);
         }
@@ -257,6 +259,7 @@ public class CalibrationFactory {
                     expression);
             band.setUnit(trgBand.getUnit());
             band.setDescription("Beta0 image");
+            band.setNoDataValue(trgBand.getNoDataValue()); // the expression gives it; the default 0 was assumed
             band.setNoDataValueUsed(true);
             targetProduct.addBand(band);
         }

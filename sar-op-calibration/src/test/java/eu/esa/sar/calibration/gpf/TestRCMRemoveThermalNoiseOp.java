@@ -339,7 +339,7 @@ public class TestRCMRemoveThermalNoiseOp extends ProcessorTest {
         final MetadataElement orig = AbstractMetadata.addOriginalProductMetadata(p.getMetadataRoot());
         final MetadataElement cal = new MetadataElement("calibration");
         orig.addElement(cal);
-        cal.addElement(load("noiseLevels_HV_small.xml", "noiseLevels_" + filePol));
+        cal.addElement(load("noiseLevels_HV_stripmap.xml", "noiseLevels_" + filePol)); // no burst map: stripmap
         cal.addElement(load("lutBeta_HV_small.xml", "lutBeta_" + filePol));
         // same layout as a real product.xml read by the RCM reader
         final MetadataElement product = load("product_small.xml", null);

@@ -15,8 +15,18 @@
  */
 package eu.esa.sar.fex.gpf.oceantools;
 
+import org.esa.snap.core.datamodel.Band;
+import org.esa.snap.core.datamodel.CrsGeoCoding;
+import org.esa.snap.core.datamodel.MetadataElement;
+import org.esa.snap.core.datamodel.Product;
+import org.esa.snap.core.datamodel.ProductData;
+import org.esa.snap.core.datamodel.TiePointGrid;
 import org.esa.snap.core.gpf.annotations.OperatorMetadata;
+import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
+import org.esa.snap.engine_utilities.datamodel.Unit;
+import org.geotools.referencing.crs.DefaultGeographicCRS;
 import org.junit.Test;
+import org.opengis.feature.simple.SimpleFeature;
 
 import java.lang.reflect.Method;
 
@@ -67,5 +77,70 @@ public class TestWindFieldEstimationOp {
         assertEquals(1.574314e-01, cmod5(10.0, 1.0, 30.0), 1e-6);  // x = -0.4: c10, c11 matter
         assertEquals(4.412607e-01, cmod5(5.0, 1.0, 20.0), 1e-6);
         assertEquals(1.183246e-01, cmod5(15.0, 1.0, 40.0), 1e-6);
+    }
+
+    /** A 20 km north-up frame at 100 m with streaks along the given azimuth (degrees clockwise from north). */
+    private static Product newStreaks(final double azimuthDeg) throws Exception {
+        final int size = 200;
+        final double spacing = 100.0;
+        final double degrees = spacing / 111320.0;
+        final Product p = new Product("streaks", "GRD", size, size);
+        p.setSceneGeoCoding(new CrsGeoCoding(DefaultGeographicCRS.WGS84, size, size, 0.0, 0.0, degrees, degrees, 0.0, 0.0));
+        final MetadataElement abs = AbstractMetadata.addAbstractedMetadataHeader(p.getMetadataRoot());
+        abs.setAttributeInt(AbstractMetadata.abs_calibration_flag, 1);
+        abs.setAttributeString(AbstractMetadata.MISSION, "SENTINEL-1A");
+        abs.setAttributeString(AbstractMetadata.mds1_tx_rx_polar, "VV");
+        abs.setAttributeDouble(AbstractMetadata.range_spacing, spacing);
+        abs.setAttributeDouble(AbstractMetadata.azimuth_spacing, spacing);
+
+        final double azimuth = Math.toRadians(azimuthDeg);
+        final float[] sigma0 = new float[size * size];
+        for (int y = 0; y < size; y++) {
+            for (int x = 0; x < size; x++) {
+                final double across = spacing * (x * Math.cos(azimuth) + y * Math.sin(azimuth));
+                double streaks = 0.0;
+                for (int k = 0; k < 12; k++) {
+                    streaks += Math.cos(2.0 * Math.PI * across / (600.0 + 110.0 * k) + k);
+                }
+                sigma0[y * size + x] = (float) (0.05 * (1.0 + 0.04 * streaks));
+            }
+        }
+        final Band band = new Band("Sigma0_VV", ProductData.TYPE_FLOAT32, size, size);
+        band.setUnit(Unit.INTENSITY);
+        band.setNoDataValue(0.0);
+        band.setNoDataValueUsed(true);
+        band.setData(ProductData.createInstance(sigma0));
+        p.addBand(band);
+        final TiePointGrid incidence = new TiePointGrid("incident_angle", 2, 2, 0.0, 0.0, size, size,
+                new float[]{35f, 35f, 35f, 35f});
+        incidence.setUnit(Unit.DEGREES);
+        p.addTiePointGrid(incidence);
+        return p;
+    }
+
+    /** The direction lies along the streaks. It is ambiguous by 180 degrees. */
+    @Test
+    public void testDirectionFollowsStreaks() throws Exception {
+        for (double azimuth : new double[]{0, 20, 45, 70, 90, 110, 135, 160}) {
+            final WindFieldEstimationOp op = new WindFieldEstimationOp();
+            op.setParameterDefaultValues();
+            op.setSourceProduct(newStreaks(azimuth));
+            final Product target = op.getTargetProduct();
+            target.getBand("Sigma0_VV").readPixels(0, 0, 200, 200, new float[200 * 200]);
+
+            final Object[] features = target.getVectorDataGroup().get("WindField").getFeatureCollection().toArray();
+            assertEquals(1, features.length);
+            final SimpleFeature wind = (SimpleFeature) features[0];
+            final double heading = (Double) wind.getAttribute("heading");
+            assertEquals("heading, streaks at " + azimuth, 0.0, difference(heading, azimuth), 4.0);
+
+            // the arrow is drawn from (x, y) to (x + dx, y + dy) in pixels, y pointing down
+            final double arrow = Math.toDegrees(Math.atan2((Double) wind.getAttribute("dx"), -(Double) wind.getAttribute("dy")));
+            assertEquals("arrow, streaks at " + azimuth, 0.0, difference(arrow, azimuth), 4.0);
+        }
+    }
+
+    private static double difference(final double a, final double b) {
+        return Math.abs(((a - b + 90.0) % 180.0 + 180.0) % 180.0 - 90.0);
     }
 }

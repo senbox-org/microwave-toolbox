@@ -17,11 +17,10 @@ package eu.esa.sar.iogdal.alos2;
 
 import com.bc.ceres.core.ProgressMonitor;
 import eu.esa.sar.commons.io.SARReader;
-import org.esa.snap.core.dataio.ProductReader;
 import org.esa.snap.core.dataio.ProductReaderPlugIn;
 import org.esa.snap.core.datamodel.*;
-import org.esa.snap.core.util.ProductUtils;
-import org.esa.snap.dataio.gdal.reader.plugins.GTiffDriverProductReaderPlugIn;
+import eu.esa.sar.iogdal.support.GDALTileImages;
+import eu.esa.sar.iogdal.support.JaxaGeoTiff;
 import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import org.esa.snap.engine_utilities.gpf.ReaderUtils;
 
@@ -33,11 +32,11 @@ import java.util.stream.Collectors;
 
 public class Alos2GeoTiffProductReader extends SARReader {
 
-    private static final GTiffDriverProductReaderPlugIn gdalPlugIn = new GTiffDriverProductReaderPlugIn();
-
     private Map<String, String> metadataSummary = null;
     private String imageFileName = null;
-    private final List<Product> bandProducts = new ArrayList<>();
+    private List<File> imageFiles = List.of();
+    /** read tile by tile: the GDAL product reader wrote a 600 MB .ovr file next to each image of a full scene */
+    private final JaxaGeoTiff images = new JaxaGeoTiff();
     private final DateFormat standardDateFormat = ProductData.UTC.createDateFormat("yyyyMMdd HH:mm:ss");
 
     public Alos2GeoTiffProductReader(ProductReaderPlugIn readerPlugIn) {
@@ -46,10 +45,7 @@ public class Alos2GeoTiffProductReader extends SARReader {
 
     @Override
     public void close() throws IOException {
-        for (Product bp : bandProducts) {
-            if (bp != null) bp.dispose();
-        }
-        bandProducts.clear();
+        images.close();
         super.close();
     }
 
@@ -59,34 +55,24 @@ public class Alos2GeoTiffProductReader extends SARReader {
         final Path inputPath = getPathFromInput(getInput());
         File inputFile = inputPath.toFile();
 
-        this.metadataSummary = readSummaryFile(inputPath.getParent().resolve("summary.txt").toFile());
+        final File summaryFile = findSummaryFile(inputFile);
+        if (summaryFile == null) {
+            throw new IOException("Cannot find the summary.txt of an ALOS-2 GeoTIFF product beside " + inputFile);
+        }
+        this.metadataSummary = JaxaGeoTiff.readSummary(summaryFile);
 
-        final List<File> imageFiles = findImageFiles(inputFile);
+        imageFiles = findImageFiles(inputFile);
         if (imageFiles.isEmpty()) {
             throw new IOException("Cannot find any ALOS-2 GeoTIFF image files");
         }
         this.imageFileName = imageFiles.get(0).getName();
 
-        // Read the first image file via GDAL to get dimensions and geocoding
-        final File firstImageFile = imageFiles.get(0);
-        final ProductReader firstReader = gdalPlugIn.createReaderInstance();
-        final Product firstGdalProduct = firstReader.readProductNodes(firstImageFile, null);
-        bandProducts.add(firstGdalProduct);
-
-        final int width = firstGdalProduct.getSceneRasterWidth();
-        final int height = firstGdalProduct.getSceneRasterHeight();
-
-        final Product product = new Product(getProductName(), getProductType(), width, height);
-        product.setFileLocation(firstImageFile);
+        final GDALTileImages first = images.open(imageFiles.get(0));
+        final Product product = new Product(getProductName(), getProductType(), first.getWidth(), first.getHeight());
+        product.setFileLocation(imageFiles.get(0));
         product.setProductReader(this);
 
-        // Add bands for all polarizations
-        addBands(product, imageFiles, firstGdalProduct, width, height);
-
-        // Copy geocoding from GDAL product
-        if (firstGdalProduct.getSceneGeoCoding() != null) {
-            ProductUtils.copyGeoCoding(firstGdalProduct, product);
-        }
+        images.addBands(product, imageFiles);
 
         addAbstractedMetadata(product);
         addOriginalMetaData(product);
@@ -97,49 +83,16 @@ public class Alos2GeoTiffProductReader extends SARReader {
         return product;
     }
 
-    private void addBands(Product product, List<File> imageFiles, Product firstGdalProduct,
-                          int width, int height) throws IOException {
-        // First polarization
-        String polarization = extractPolarization(imageFiles.get(0).getName());
-        Band gdalBand = firstGdalProduct.getBandAt(0);
-
-        Band ampBand = new Band("Amplitude_" + polarization, gdalBand.getDataType(), width, height);
-        ampBand.setUnit("amplitude");
-        ampBand.setNoDataValue(0);
-        ampBand.setNoDataValueUsed(true);
-        ampBand.setSourceImage(gdalBand.getSourceImage());
-        product.addBand(ampBand);
-
-        SARReader.createVirtualIntensityBand(product, ampBand, "_" + polarization);
-
-        // Additional polarizations
-        for (int i = 1; i < imageFiles.size(); i++) {
-            File imageFile = imageFiles.get(i);
-            ProductReader reader = gdalPlugIn.createReaderInstance();
-            Product gdalProduct = reader.readProductNodes(imageFile, null);
-            bandProducts.add(gdalProduct);
-
-            String pol = extractPolarization(imageFile.getName());
-            Band srcBand = gdalProduct.getBandAt(0);
-
-            Band nextAmpBand = new Band("Amplitude_" + pol, srcBand.getDataType(), width, height);
-            nextAmpBand.setUnit("amplitude");
-            nextAmpBand.setNoDataValue(0);
-            nextAmpBand.setNoDataValueUsed(true);
-            nextAmpBand.setSourceImage(srcBand.getSourceImage());
-            product.addBand(nextAmpBand);
-
-            SARReader.createVirtualIntensityBand(product, nextAmpBand, "_" + pol);
-        }
+    /** summary.txt, whatever its case: the plug-in accepts SUMMARY.TXT too. */
+    private static File findSummaryFile(final File inputFile) {
+        final File[] files = inputFile.getAbsoluteFile().getParentFile().listFiles(
+                f -> f.getName().equalsIgnoreCase("summary.txt"));
+        return files == null || files.length == 0 ? null : files[0];
     }
 
     private List<File> findImageFiles(File inputFile) {
-        if (inputFile.getName().toLowerCase().endsWith(".zip")) {
-            return Collections.singletonList(inputFile);
-        }
-
         List<File> imageFiles = new ArrayList<>();
-        final File[] files = inputFile.getParentFile().listFiles();
+        final File[] files = inputFile.getAbsoluteFile().getParentFile().listFiles();
         if (files != null) {
             for (File f : files) {
                 String name = f.getName().toUpperCase();
@@ -152,32 +105,6 @@ public class Alos2GeoTiffProductReader extends SARReader {
         }
         imageFiles.sort(Comparator.comparing(File::getName));
         return imageFiles;
-    }
-
-    private String extractPolarization(String fileName) {
-        String upper = fileName.toUpperCase();
-        if (upper.contains("IMG-")) {
-            int idx = upper.indexOf("IMG-") + 4;
-            if (idx + 2 <= upper.length()) {
-                return upper.substring(idx, idx + 2);
-            }
-        }
-        return "HH";
-    }
-
-    private Map<String, String> readSummaryFile(File summaryFile) throws IOException {
-        Map<String, String> metadata = new HashMap<>();
-        try (BufferedReader br = new BufferedReader(new FileReader(summaryFile))) {
-            String line;
-            while ((line = br.readLine()) != null) {
-                String[] parts = line.split("=", 2);
-                if (parts.length == 2) {
-                    metadata.put(parts[0].replace("\"", "").trim(),
-                            parts[1].replace("\"", "").trim());
-                }
-            }
-        }
-        return metadata;
     }
 
     private String getProductName() {
@@ -233,27 +160,17 @@ public class Alos2GeoTiffProductReader extends SARReader {
         return Float.parseFloat(metadataSummary.get("Pds_PixelSpacing"));
     }
 
-    private String[] getPolarizations() {
-        Set<String> polarizations = metadataSummary.keySet().stream()
-                .filter(s -> s.contains("ProductFileName"))
-                .map(k -> {
-                    String val = metadataSummary.get(k);
-                    if (val != null && val.startsWith("IMG-")) {
-                        return val.substring(4, 6).toUpperCase();
-                    }
-                    return null;
-                })
-                .filter(Objects::nonNull)
-                .collect(Collectors.toSet());
-        return polarizations.toArray(new String[0]);
-    }
-
-    private void addAbstractedMetadata(final Product product) {
+    private void addAbstractedMetadata(final Product product) throws IOException {
         final MetadataElement absRoot = AbstractMetadata.addAbstractedMetadataHeader(product.getMetadataRoot());
 
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.PRODUCT, getProductName());
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.PRODUCT_TYPE, getProductType());
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.MISSION, "ALOS2");
+        // the map projection the image is on: never set, whichever way its CRS was parsed
+        if (product.getSceneGeoCoding() != null && product.getSceneGeoCoding().getMapCRS() != null) {
+            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.map_projection,
+                    product.getSceneGeoCoding().getMapCRS().getName().getCode());
+        }
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.SPH_DESCRIPTOR, "STANDARD GEOCODED IMAGE");
         if (isTerrainCorrectedLevel(metadataSummary.get("Lbi_ProcessLevel"))) {
             AbstractMetadata.setAttribute(absRoot, AbstractMetadata.is_terrain_corrected, 1);
@@ -261,12 +178,8 @@ public class Alos2GeoTiffProductReader extends SARReader {
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.ProcessingSystemIdentifier,
                 metadataSummary.get("Lbi_ProcessFacility"));
 
-        // Polarizations
-        String[] polarizations = getPolarizations();
-        String[] polTags = AbstractMetadata.polarTags;
-        for (int i = 0; i < Math.min(polarizations.length, polTags.length); i++) {
-            AbstractMetadata.setAttribute(absRoot, polTags[i], polarizations[i]);
-        }
+        JaxaGeoTiff.setPolarizations(absRoot, imageFiles);
+        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.SAMPLE_TYPE, "DETECTED");
 
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.range_spacing, getRangeSpacing());
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.azimuth_spacing, getAzimuthSpacing());
@@ -283,9 +196,56 @@ public class Alos2GeoTiffProductReader extends SARReader {
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.num_samples_per_line,
                 Integer.parseInt(metadataSummary.get("Pdi_NoOfPixels_0")));
 
-        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.radar_frequency, (float) 1236.4997597467545);
-        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.antenna_pointing, "right");
-        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.pulse_repetition_frequency, 2122.318448518);
+        // from the product ID, e.g. UBDL1.5GUA: left looking, ascending. Right looking and a fixed PRF and radar
+        // frequency were written for every product; the summary has neither PRF nor frequency
+        final String productId = metadataSummary.get("Pds_ProductID");
+        final String lookSide = JaxaGeoTiff.lookSide(productId);
+        if (lookSide != null) {
+            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.antenna_pointing, lookSide);
+        }
+        final String pass = JaxaGeoTiff.pass(productId);
+        if (pass != null) {
+            AbstractMetadata.setAttribute(absRoot, AbstractMetadata.PASS, pass);
+        }
+
+        // never set before, so ALOS calibration multiplied by 10^9999.9
+        setCalibrationFactor(absRoot, imageFiles);
+    }
+
+    /**
+     * From the LUT of the first polarisation; the others must agree. A LUT that cannot be read as this reader reads
+     * PALSAR-2's, or LUTs that disagree, leave the factor unset: the product opens, and ALOSCalibrator refuses it.
+     * (They failed the open, also for viewing.)
+     */
+    public static void setCalibrationFactor(final MetadataElement absRoot, final List<File> imageFiles) {
+        Double factor = null;
+        for (File imageFile : imageFiles) {
+            final Double cf;
+            try {
+                cf = JaxaGeoTiff.calibrationFactorDb(imageFile);
+            } catch (IOException e) {
+                org.esa.snap.core.util.SystemUtils.LOG.warning("ALOS GeoTIFF: " + e.getMessage()
+                        + "; the product cannot be calibrated");
+                return;
+            }
+            if (cf == null) {
+                continue;
+            }
+            if (factor == null) {
+                factor = cf;
+            } else if (Math.abs(factor - cf) > 0.01) {
+                org.esa.snap.core.util.SystemUtils.LOG.warning("ALOS GeoTIFF: the calibration LUTs disagree, "
+                        + factor + " and " + cf + " dB; the product cannot be calibrated");
+                return;
+            }
+        }
+        if (factor == null) {
+            org.esa.snap.core.util.SystemUtils.LOG.warning("ALOS GeoTIFF: no calibration LUT beside "
+                    + imageFiles.get(0).getName() + "; the product cannot be calibrated");
+            return;
+        }
+        AbstractMetadata.setAttribute(absRoot, AbstractMetadata.calibration_factor, factor);
+        absRoot.getAttribute(AbstractMetadata.calibration_factor).setUnit("dB");
     }
 
     private void addOriginalMetaData(Product product) {
@@ -324,8 +284,8 @@ public class Alos2GeoTiffProductReader extends SARReader {
             final float[] lonCorners = new float[]{lonUL, lonUR, lonLL, lonLR};
 
             ReaderUtils.addGeoCoding(product, latCorners, lonCorners);
-        } catch (Exception e) {
-            // Geocoding from GDAL should already be set
+        } catch (RuntimeException e) {
+            org.esa.snap.core.util.SystemUtils.LOG.warning("ALOS-2: no geocoding from the summary corners: " + e);
         }
     }
 
@@ -334,6 +294,6 @@ public class Alos2GeoTiffProductReader extends SARReader {
                                           int sourceStepX, int sourceStepY, Band destBand, int destOffsetX,
                                           int destOffsetY, int destWidth, int destHeight, ProductData destBuffer,
                                           ProgressMonitor pm) throws IOException {
-        // Band data accessed via GDAL source images
+        throw new IOException("ALOS-2: " + destBand.getName() + " is read through its source image");
     }
 }

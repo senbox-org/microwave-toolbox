@@ -21,7 +21,6 @@ import org.esa.snap.core.dataio.ProductReaderPlugIn;
 import org.esa.snap.core.util.io.FileUtils;
 import org.esa.snap.core.util.io.SnapFileFilter;
 import org.esa.snap.engine_utilities.gpf.ReaderUtils;
-import org.esa.snap.engine_utilities.util.ZipUtils;
 
 import java.io.File;
 import java.nio.file.Path;
@@ -39,8 +38,9 @@ public class Alos4GeoTiffProductReaderPlugIn implements ProductReaderPlugIn {
             }
             final String extension = FileUtils.getExtension(inputPath.toFile());
 
+            // the reader needs the unzipped folder: it looked for summary.txt beside the zip and failed (as EOS-04's did)
             if (extension != null && extension.toUpperCase().equals(".ZIP")) {
-                return checkZIPFile(inputPath);
+                return DecodeQualification.UNABLE;
             }
             return checkFileName(inputPath.toFile());
 
@@ -50,6 +50,11 @@ public class Alos4GeoTiffProductReaderPlugIn implements ProductReaderPlugIn {
     }
 
     private DecodeQualification checkFileName(File inputFile) {
+        // only the summary or an image: any file in the folder was claimed, a kml or LUT too
+        final String inputName = inputFile.getName().toUpperCase();
+        if (!isSummary(inputName) && !isImage(inputName)) {
+            return DecodeQualification.UNABLE;
+        }
         boolean hasValidImage = false;
         boolean hasMetadata = false;
 
@@ -57,12 +62,10 @@ public class Alos4GeoTiffProductReaderPlugIn implements ProductReaderPlugIn {
         if (files != null) {
             for (File f : files) {
                 String name = f.getName().toUpperCase();
-                if (name.startsWith("SUMMARY") && name.endsWith(".TXT") && name.contains("ALOS4")) {
+                if (isSummary(name)) {
                     hasMetadata = true;
                 }
-                if (name.contains("ALOS4") && (name.endsWith("TIF") || name.endsWith("TIFF")) &&
-                        (name.contains("IMG-") &&
-                                (name.contains("-HH-") || name.contains("-HV-") || name.contains("-VH-") || name.contains("-VV-")))) {
+                if (isImage(name)) {
                     hasValidImage = true;
                 }
             }
@@ -73,19 +76,14 @@ public class Alos4GeoTiffProductReaderPlugIn implements ProductReaderPlugIn {
         return DecodeQualification.UNABLE;
     }
 
-    private DecodeQualification checkZIPFile(Path imageIOInputPath) {
-        boolean hasValidImage =
-                ZipUtils.findInZip(imageIOInputPath.toFile(), "", ".TIF", "IMG-HH") != null ||
-                ZipUtils.findInZip(imageIOInputPath.toFile(), "", ".TIF", "IMG-HV") != null ||
-                ZipUtils.findInZip(imageIOInputPath.toFile(), "", ".TIF", "IMG-VV") != null ||
-                ZipUtils.findInZip(imageIOInputPath.toFile(), "", ".TIF", "IMG-VH") != null;
-        boolean hasMetadata = ZipUtils.findInZip(imageIOInputPath.toFile(), "", ".TXT", "SUMMARY") != null;
-        boolean isAlos4 = ZipUtils.findInZip(imageIOInputPath.toFile(), "", "", "ALOS4") != null;
+    private static boolean isSummary(final String upperName) {
+        return upperName.startsWith("SUMMARY") && upperName.endsWith(".TXT") && upperName.contains("ALOS4");
+    }
 
-        if (hasMetadata && hasValidImage && isAlos4) {
-            return DecodeQualification.INTENDED;
-        }
-        return DecodeQualification.UNABLE;
+    private static boolean isImage(final String upperName) {
+        return upperName.contains("ALOS4") && (upperName.endsWith("TIF") || upperName.endsWith("TIFF"))
+                && upperName.contains("IMG-") && (upperName.contains("-HH-") || upperName.contains("-HV-")
+                || upperName.contains("-VH-") || upperName.contains("-VV-"));
     }
 
     @Override
@@ -105,7 +103,7 @@ public class Alos4GeoTiffProductReaderPlugIn implements ProductReaderPlugIn {
 
     @Override
     public String[] getDefaultFileExtensions() {
-        return new String[]{"txt", "zip"};
+        return new String[]{"txt", "tif", "tiff"};
     }
 
     @Override

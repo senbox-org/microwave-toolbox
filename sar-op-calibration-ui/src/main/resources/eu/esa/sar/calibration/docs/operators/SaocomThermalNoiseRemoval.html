@@ -30,6 +30,11 @@ amplitudes are approximate too.</p>
         value at the first column, last value at the last column), and the same value is used for every line.
         There is no azimuth variation.</li>
     <li>If the product has no noise files, the operator writes a warning to the log and removes nothing.</li>
+    <li>A band whose polarisation has no noise file, when others have one, is an error: select the polarisations
+        that have one. Two noise files of one polarisation (two swaths) are an error too, as is a noise file that
+        cannot be read: they were skipped with a warning.</li>
+    <li>The vector spans the full swath: remove the noise before taking a subset with an offset. dB bands are
+        refused. A map-projected product is processed with a warning, as its columns are not range.</li>
 </ul>
 
 <h4>Processing</h4>

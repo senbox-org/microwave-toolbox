@@ -379,6 +379,10 @@ public class SARSimTerrainCorrectionOp extends Operator {
             dem.dispose();
             dem = null;
         }
+        if (calibrator != null) { // a TerraSAR-X, PAZ or Kompsat-5 calibrator holds the GIM product open
+            calibrator.dispose();
+            calibrator = null;
+        }
         if (!orthoDataProduced && processingStarted) {
             final String errMsg = getId() + " error: no valid output was produced. Please verify the DEM";
             System.out.println(errMsg);

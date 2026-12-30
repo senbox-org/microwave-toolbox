@@ -144,4 +144,15 @@ public class TestTiePointInterpolator {
             // success
         }
     }
+
+    /** x * x was an int multiply: past 46340 pixels it overflowed, and the fit was wrong. */
+    @Test
+    public void testQuadraticFitsBeyondTheIntSquareRange() {
+        final double sub = 30000;
+        final float[] tiePoints = new float[]{0f, 1f, 2f, 0f, 1f, 2f}; // f(x) = x / sub
+        final TiePointGrid tpg = new TiePointGrid("wide", 3, 2, 0.0, 0.0, sub, 5.0, tiePoints);
+        final TiePointInterpolator interp = new TiePointInterpolator(tpg);
+        assertEquals(1.5, interp.getPixelDouble(45000, 0, TiePointInterpolator.InterpMode.QUADRATIC), 1e-4);
+        assertEquals(2.0, interp.getPixelDouble(60000, 0, TiePointInterpolator.InterpMode.QUADRATIC), 1e-4);
+    }
 }

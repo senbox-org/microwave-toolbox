@@ -101,11 +101,29 @@ public class RemoveAntennaPatternOp extends Operator {
      *
      * @throws OperatorException The exceptions.
      */
-    private void getProductType() throws OperatorException {
+    private void getProductType() throws Exception {
 
-        String productType = sourceProduct.getProductType();
-        if (productType.contains("ASA_IMS_1") && !productType.contains("ASA_APS_1")) {
-            throw new OperatorException(productType + " is not a valid ASAR product type for the operator.");
+        // "IMS and not APS" let APS and WSS through, and the ASAR calibrator writes nothing for slant range
+        // products: their output was all zeros
+        final String productType = sourceProduct.getProductType();
+        final MetadataElement absRoot = AbstractMetadata.getAbstractedMetadata(sourceProduct);
+        final boolean envisat = "ENVISAT".equals(absRoot.getAttributeString(AbstractMetadata.MISSION, ""));
+        if (productType.contains("ASA_IMS_1") || productType.contains("ASA_APS_1") || productType.contains("ASA_WSS_1")
+                || envisat && !AbstractMetadata.getAttributeBoolean(absRoot, AbstractMetadata.srgr_flag)) {
+            throw new OperatorException(productType + " is not a valid ASAR product type for the operator: "
+                    + "it is in slant range");
+        }
+        if (absRoot.getAttributeInt(AbstractMetadata.abs_calibration_flag, 0) == 1) {
+            throw new OperatorException("The product is calibrated: remove the antenna pattern from the product "
+                    + "before calibration");
+        }
+        if (absRoot.getAttributeInt("retro-calibration performed flag", 0) == 1) {
+            throw new OperatorException("The antenna pattern has been removed from the product already");
+        }
+        final boolean complex = "COMPLEX".equals(absRoot.getAttributeString(AbstractMetadata.SAMPLE_TYPE, ""));
+        if (!complex && !AbstractMetadata.getAttributeBoolean(absRoot, AbstractMetadata.ant_elev_corr_flag)) {
+            // the gain removed from a detected product was 0: the output was all zeros
+            throw new OperatorException("The antenna pattern was not applied to the product: there is none to remove");
         }
     }
 
@@ -151,8 +169,8 @@ public class RemoveAntennaPatternOp extends Operator {
             final List<String> bandNameList = new ArrayList<>(sourceProduct.getNumBands());
             for (Band band : bands) {
                 final String unit = band.getUnit();
-                if (unit != null && (unit.contains(Unit.PHASE) || unit.contains(Unit.REAL) || unit.contains(Unit.IMAGINARY))) {
-                    continue;
+                if (unit == null || unit.contains(Unit.PHASE) || unit.contains(Unit.REAL) || unit.contains(Unit.IMAGINARY)) {
+                    continue; // a band without a unit was listed, then refused
                 }
                 bandNameList.add(band.getName());
             }
@@ -188,6 +206,8 @@ public class RemoveAntennaPatternOp extends Operator {
                         sourceProduct.getSceneRasterHeight());
 
                 targetBand.setUnit(unit);
+                targetBand.setNoDataValue(srcBand.getNoDataValue());
+                targetBand.setNoDataValueUsed(srcBand.isNoDataValueUsed());
                 targetProduct.addBand(targetBand);
             }
         }
@@ -203,6 +223,17 @@ public class RemoveAntennaPatternOp extends Operator {
      * @param pm         A progress monitor which should be used to determine computation cancelation requests.
      * @throws OperatorException If an error occurs during computation of the target raster.
      */
+    @Override
+    public void dispose() {
+        try {
+            if (calibrator != null) {
+                calibrator.dispose();
+            }
+        } finally {
+            super.dispose();
+        }
+    }
+
     @Override
     public void computeTile(Band targetBand, Tile targetTile, ProgressMonitor pm) throws OperatorException {
         try {

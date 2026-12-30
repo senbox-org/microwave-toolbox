@@ -24,6 +24,7 @@ import org.esa.snap.core.datamodel.Band;
 import org.esa.snap.core.datamodel.MetadataElement;
 import org.esa.snap.core.datamodel.Product;
 import org.esa.snap.core.datamodel.ProductData;
+import org.esa.snap.core.datamodel.TiePointGrid;
 import org.esa.snap.core.gpf.Operator;
 import org.esa.snap.core.gpf.OperatorException;
 import org.esa.snap.core.gpf.Tile;
@@ -59,6 +60,8 @@ public final class SpacetyCalibrator extends BaseCalibrator implements Calibrato
     private int subsetOffsetY = 0;
 
     public enum CALTYPE {SIGMA0, BETA0, GAMMA, DN}
+
+    private TiePointGrid incidenceAngle = null;
 
     /**
      * Default constructor. The graph processing framework
@@ -118,6 +121,9 @@ public final class SpacetyCalibrator extends BaseCalibrator implements Calibrato
 
             getSubsetOffset();
 
+            // terrain correction normalises with sigma0 on the ellipsoid, taken back to the local angle
+            incidenceAngle = OperatorUtils.getIncidenceAngle(sourceProduct);
+
             getVectors();
 
             createTargetBandToCalInfoMap();
@@ -141,21 +147,16 @@ public final class SpacetyCalibrator extends BaseCalibrator implements Calibrato
 
     private void getVectors() throws IOException {
 
-        boolean getSigmaLUT = outputSigmaBand;
+        boolean getSigmaLUT = true; // terrain correction asks for sigma0 whatever the selection
         boolean getBetaLUT = outputBetaBand;
         boolean getGammaLUT = outputGammaBand;
         boolean getDNLUT = outputDNBand;
 
         if (dataType != null) {
-            if (dataType.equals(CALTYPE.SIGMA0)) {
-                getSigmaLUT = true;
-            } else if (dataType.equals(CALTYPE.BETA0)) {
-                getBetaLUT = true;
-            } else if (dataType.equals(CALTYPE.GAMMA)) {
-                getGammaLUT = true;
-            } else {
-                getDNLUT = true;
-            }
+            // each band is made DN^2 again with the table of its own quantity, not band 0's: all of them
+            getBetaLUT = true;
+            getGammaLUT = true;
+            getDNLUT = true;
         }
 
         calibration = getCalibrationVectors(sourceProduct, selectedPolList,
@@ -186,8 +187,8 @@ public final class SpacetyCalibrator extends BaseCalibrator implements Calibrato
             final MetadataElement calElem = dataSetListElem.getElement("calibration");
             final MetadataElement adsHeaderElem = calElem.getElement("adsHeader");
             final String pol = adsHeaderElem.getAttributeString("polarisation");
-            if (!selectedPolList.contains(pol)) {
-                continue;
+            if (selectedPolList != null && !selectedPolList.isEmpty() && !selectedPolList.contains(pol)) {
+                continue; // none selected is all: no vector was read and every tile failed
             }
 
             final MetadataElement calVecListElem = calElem.getElement("calibrationVectorList");
@@ -200,6 +201,16 @@ public final class SpacetyCalibrator extends BaseCalibrator implements Calibrato
             final Sentinel1Utils.CalibrationVector[] calibrationVectorList =
                     Sentinel1Utils.getCalibrationVector(
                             calVecListElem, getSigmaLUT, getBetaLUT, getGammaLUT, getDNLUT);
+            // interpolation needs pairs: a vector of one pixel read past its end, one line divided by 0
+            for (Sentinel1Utils.CalibrationVector v : calibrationVectorList) {
+                if (v.pixels.length < 2) {
+                    throw new OperatorException("Spacety: a calibration vector of " + pol + " has fewer than 2 pixels");
+                }
+            }
+            if (numOfLines < 2) {
+                throw new OperatorException("Spacety: the number of lines of " + pol + " " + subSwath
+                        + " is not known (" + numOfLines + ")");
+            }
 
             calibrationInfoList.add(new CalibrationInfo(subSwath, pol,
                     firstLineTime, lastLineTime, numOfLines, count, calibrationVectorList));
@@ -270,7 +281,7 @@ public final class SpacetyCalibrator extends BaseCalibrator implements Calibrato
 
         final MetadataElement[] bandMetadataList = AbstractMetadata.getBandAbsMetadataList(absRoot);
         for (MetadataElement bandMeta : bandMetadataList) {
-            boolean polFound = false;
+            boolean polFound = selectedPolList.isEmpty();
             for (String pol : selectedPolList) {
                 if (bandMeta.getName().contains(pol)) {
                     polFound = true;
@@ -409,10 +420,12 @@ public final class SpacetyCalibrator extends BaseCalibrator implements Calibrato
                             srcBand.getRasterWidth(),
                             srcBand.getRasterHeight());
 
-                    targetBand.setUnit(Unit.INTENSITY);
+                    // dB was selectable and the output stayed linear
+                    targetBand.setUnit(outputImageScaleInDb ? Unit.INTENSITY_DB : Unit.INTENSITY);
                     targetBand.setDescription(srcBand.getDescription());
-                    targetBand.setNoDataValue(srcBand.getNoDataValue());
-                    targetBand.setNoDataValueUsed(srcBand.isNoDataValueUsed());
+                    // 0 dB is a valid value: no-data 0 masked it
+                    targetBand.setNoDataValue(outputImageScaleInDb ? Double.NaN : srcBand.getNoDataValue());
+                    targetBand.setNoDataValueUsed(srcBand.isNoDataValueUsed() || outputImageScaleInDb);
                     targetProduct.addBand(targetBand);
                 }
             }
@@ -458,7 +471,6 @@ public final class SpacetyCalibrator extends BaseCalibrator implements Calibrato
                 srcData2 = sourceRaster2.getDataBuffer();
             }
 
-            final Double noDataValue = sourceBand1.getNoDataValue();
             final Unit.UnitType tgtBandUnit = Unit.getUnitType(targetBand);
             final Unit.UnitType srcBandUnit = Unit.getUnitType(sourceBand1);
 
@@ -478,6 +490,8 @@ public final class SpacetyCalibrator extends BaseCalibrator implements Calibrato
                 throw new OperatorException("Calibration information not found.");
             }
             final CALTYPE calType = getCalibrationType(targetBandName);
+            // the quantity of this band: band 0's was taken for every band of a calibrated product
+            final CALTYPE sourceType = dataType == null ? null : getCalibrationType(srcBandNames[0]);
 
             double dn = 0.0, i, q, muX, lutVal, retroLutVal = 1.0, calValue, calibrationFactor, phaseTerm = 0.0;
             int srcIdx;
@@ -496,12 +510,12 @@ public final class SpacetyCalibrator extends BaseCalibrator implements Calibrato
                 final float[] vec1LUT = getVector(calType, vec1);
                 float[] retroVec0LUT = null;
                 float[] retroVec1LUT = null;
-                if (dataType != null) {
-                    retroVec0LUT = getVector(dataType, vec0);
-                    retroVec1LUT = getVector(dataType, vec1);
+                if (sourceType != null) {
+                    retroVec0LUT = getVector(sourceType, vec0);
+                    retroVec1LUT = getVector(sourceType, vec1);
                 }
                 final double azTime = calInfo.firstLineTime + (subsetOffsetY + y) * calInfo.lineTimeInterval;
-                final double muY = (azTime - vec0.timeMJD) / (vec1.timeMJD - vec0.timeMJD);
+                final double muY = clamp01((azTime - vec0.timeMJD) / (vec1.timeMJD - vec0.timeMJD));
                 final int[] vec0Pixels = vec0.pixels;
                 final Sentinel1Utils.CalibrationVector calVec = calInfo.calibrationVectorList[calVecIdx];
 
@@ -511,8 +525,8 @@ public final class SpacetyCalibrator extends BaseCalibrator implements Calibrato
                     dn = srcData1.getElemDoubleAt(srcIdx);
 
                     pixelIdx = getPixelIndex(calVec, pixelIdx, subsetOffsetX + x);
-                    muX = (subsetOffsetX + x - vec0Pixels[pixelIdx]) /
-                            (double)(vec0Pixels[pixelIdx + 1] - vec0Pixels[pixelIdx]);
+                    muX = clamp01((subsetOffsetX + x - vec0Pixels[pixelIdx]) /
+                            (double)(vec0Pixels[pixelIdx + 1] - vec0Pixels[pixelIdx]));
 
                     lutVal = (1 - muY) * ((1 - muX) * vec0LUT[pixelIdx] + muX * vec0LUT[pixelIdx + 1]) +
                             muY * ((1 - muX) * vec1LUT[pixelIdx] + muX * vec1LUT[pixelIdx + 1]);
@@ -521,12 +535,16 @@ public final class SpacetyCalibrator extends BaseCalibrator implements Calibrato
 
                     if (isUnitAmplitude) {
                         dn *= dn;
-                    } else if (isUnitIntensity) {
-                        if (dataType != null) {
+                    } else if (isUnitIntensity || isUnitIntensitydB) {
+                        if (isUnitIntensitydB) {
+                            dn = Math.pow(10, dn / 10.0); // convert dB to linear scale
+                        }
+                        if (sourceType != null) {
+                            // calibrated = DN^2 / A^2: the DN^2 back is a multiplication by A^2, not A
                             retroLutVal = (1 - muY) * ((1 - muX) * retroVec0LUT[pixelIdx] + muX * retroVec0LUT[pixelIdx + 1]) +
                                     muY * ((1 - muX) * retroVec1LUT[pixelIdx] + muX * retroVec1LUT[pixelIdx + 1]);
+                            calibrationFactor *= retroLutVal * retroLutVal;
                         }
-                        calibrationFactor *= retroLutVal;
                     } else if (isUnitReal) {
                         i = dn;
                         q = srcData2.getElemDoubleAt(srcIdx);
@@ -540,16 +558,15 @@ public final class SpacetyCalibrator extends BaseCalibrator implements Calibrato
                         } else {
                             phaseTerm = 0.0;
                         }
-                    } else if (isUnitIntensitydB) {
-                        dn = Math.pow(10, dn / 10.0); // convert dB to linear scale
                     } else {
-                        throw new OperatorException("Sentinel-1 Calibration: unhandled unit");
+                        throw new OperatorException("Spacety Calibration: unhandled unit");
                     }
 
                     calValue = dn * calibrationFactor;
 
                     if(dn == trgFloorValue) {
-                        while((float)calValue < 0.00001) {
+                        // bounded: with a factor or a floor of 0 it never ended
+                        for (int k = 0; k < 64 && calValue > 0 && (float) calValue < 0.00001; k++) {
                             dn *= 2;
                             calValue = dn * calibrationFactor;
                         }
@@ -557,14 +574,17 @@ public final class SpacetyCalibrator extends BaseCalibrator implements Calibrato
 
                     if (isComplex && outputImageInComplex) {
                         calValue = Math.sqrt(calValue)*phaseTerm;
+                    } else if (outputImageScaleInDb) {
+                        calValue = linearToDb(calValue, targetBand.getNoDataValue());
                     }
 
                     tgtData.setElemDoubleAt(trgIndex.getIndex(x), calValue);
                 }
             }
+        } catch (OperatorException e) {
+            throw e; // printed and swallowed, the tile was written as zeros
         } catch (Throwable e) {
-            e.printStackTrace();
-            //OperatorUtils.catchOperatorException(getId(), e);
+            throw new OperatorException("Spacety calibration of " + targetBand.getName() + ": " + e.getMessage(), e);
         } finally {
             pm.done();
         }
@@ -579,10 +599,12 @@ public final class SpacetyCalibrator extends BaseCalibrator implements Calibrato
             index *= -1;
             index -= 2;
         }
-        if(index >= calVec.pixels.length-1)
-            index--;
+        // clamped to a pair: before the first pixel it was -1, and a vector of one pixel has no pair
+        return Math.max(0, Math.min(index, calVec.pixels.length - 2));
+    }
 
-        return index;
+    private static double clamp01(final double mu) {
+        return Double.isFinite(mu) ? Math.max(0.0, Math.min(1.0, mu)) : 0.0;
     }
 
     public static CALTYPE getCalibrationType(final String bandName) {
@@ -620,21 +642,24 @@ public final class SpacetyCalibrator extends BaseCalibrator implements Calibrato
             final String bandName, final String bandPolar, final Unit.UnitType bandUnit, int[] subSwathIndex) {
 
         final CalibrationInfo calInfo = targetBandToCalInfo.get(bandName);
+        if (calInfo == null) { // a null pointer for a band name without the polarisation
+            throw new OperatorException("Spacety: no calibration vectors for " + bandName);
+        }
         // the vectors count the original product's pixels
         final double line = azimuthIndex + subsetOffsetY;
         final double pixel = rangeIndex + subsetOffsetX;
         final int calVecIdx = calInfo.getCalibrationVectorIndex((int)line);
         final Sentinel1Utils.CalibrationVector vec0 = calInfo.getCalibrationVector(calVecIdx);
         final Sentinel1Utils.CalibrationVector vec1 = calInfo.getCalibrationVector(calVecIdx + 1);
-        final CALTYPE calType = getCalibrationType(bandName);
-        final float[] vec0LUT = getVector(calType, vec0);
-        final float[] vec1LUT = getVector(calType, vec1);
+        // sigma0 whatever the band: the Beta0 LUT of a band named so was taken for sigma0
+        final float[] vec0LUT = getVector(CALTYPE.SIGMA0, vec0);
+        final float[] vec1LUT = getVector(CALTYPE.SIGMA0, vec1);
         final Sentinel1Utils.CalibrationVector calVec = calInfo.calibrationVectorList[calVecIdx];
-        final int pixelIdx = calVec.getPixelIndex((int)pixel);
+        final int pixelIdx = getPixelIndex(calVec, -1, (int) pixel);
         final double azTime = calInfo.firstLineTime + line * calInfo.lineTimeInterval;
-        final double muY = (azTime - vec0.timeMJD) / (vec1.timeMJD - vec0.timeMJD);
-        final double muX =
-                (pixel - vec0.pixels[pixelIdx]) / (double)(vec0.pixels[pixelIdx + 1] - vec0.pixels[pixelIdx]);
+        final double muY = clamp01((azTime - vec0.timeMJD) / (vec1.timeMJD - vec0.timeMJD));
+        final double muX = clamp01(
+                (pixel - vec0.pixels[pixelIdx]) / (double)(vec0.pixels[pixelIdx + 1] - vec0.pixels[pixelIdx]));
 
         final double lutVal =
                 (1 - muY) * ((1 - muX) * vec0LUT[pixelIdx] + muX * vec0LUT[pixelIdx + 1]) +
@@ -652,7 +677,8 @@ public final class SpacetyCalibrator extends BaseCalibrator implements Calibrato
             throw new OperatorException("Unknown band unit");
         }
 
-        return sigma;
+        // the contract of terrain correction: sigma0 on the projected local incidence angle
+        return toProjectedLocalAngle(sigma, incidenceAngle, rangeIndex, azimuthIndex, localIncidenceAngle);
     }
 
     public double applyRetroCalibration(
@@ -700,7 +726,12 @@ public final class SpacetyCalibrator extends BaseCalibrator implements Calibrato
                     return i - 1;
                 }
             }
-            return -1;
+            // after the last vector: the last pair, held by the clamped weight. -1 failed the tile
+            if (count < 2) {
+                throw new OperatorException("Spacety calibration: fewer than 2 calibration vectors for "
+                        + polarization + " " + subSwath);
+            }
+            return count - 2;
         }
 
         public Sentinel1Utils.CalibrationVector getCalibrationVector(final int calVecIdx) {

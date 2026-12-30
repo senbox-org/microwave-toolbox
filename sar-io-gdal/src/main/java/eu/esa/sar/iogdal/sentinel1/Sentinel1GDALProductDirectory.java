@@ -19,7 +19,6 @@ import eu.esa.sar.commons.S1BistaticCorrection;
 import eu.esa.sar.commons.io.JSONProductDirectory;
 import eu.esa.sar.commons.io.SARReader;
 import eu.esa.sar.commons.io.XMLProductDirectory;
-import org.esa.snap.core.dataio.ProductReader;
 import org.esa.snap.core.datamodel.Band;
 import org.esa.snap.core.datamodel.GeoCoding;
 import org.esa.snap.core.datamodel.GeoPos;
@@ -33,7 +32,7 @@ import org.esa.snap.core.dataop.downloadable.XMLSupport;
 import org.esa.snap.core.util.SystemUtils;
 import org.esa.snap.core.util.io.FileUtils;
 import org.esa.snap.core.util.math.MathUtils;
-import org.esa.snap.dataio.gdal.reader.plugins.GTiffDriverProductReaderPlugIn;
+import eu.esa.sar.iogdal.support.GDALTileImages;
 import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import org.esa.snap.engine_utilities.datamodel.Unit;
 import org.esa.snap.engine_utilities.datamodel.metadata.AbstractMetadataIO;
@@ -55,6 +54,7 @@ import java.text.DateFormat;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.StringTokenizer;
+import java.util.TreeMap;
 
 import static org.esa.snap.engine_utilities.datamodel.AbstractMetadata.NO_METADATA_STRING;
 
@@ -63,9 +63,8 @@ import static org.esa.snap.engine_utilities.datamodel.AbstractMetadata.NO_METADA
  */
 public class Sentinel1GDALProductDirectory extends XMLProductDirectory {
 
-    private static final GTiffDriverProductReaderPlugIn readerPlugin = new GTiffDriverProductReaderPlugIn();
-    private final Map<String, ReaderData> bandProductMap = new HashMap<>();
-    private final Map<String, ReaderData> bandNameReaderDataMap = new HashMap<>();
+    /** by image name, sorted as the main Sentinel-1 reader's bands are: a HashMap gave them in hash order */
+    private final Map<String, ReaderData> bandProductMap = new TreeMap<>();
 
     private final Map<Band, TiePointGeoCoding> bandGeocodingMap = new HashMap<>(5);
     private final transient Map<String, String> imgBandMetadataMap = new HashMap<>(4);
@@ -75,19 +74,30 @@ public class Sentinel1GDALProductDirectory extends XMLProductDirectory {
     private final static Double NoDataValue = 0.0;//-9999.0;
 
     public static class ReaderData {
-        ProductReader reader;
-        Product bandProduct;
+        /** read tile by tile: the GDAL product reader built a JAI mosaic of one image per block of each file */
+        GDALTileImages images;
         Dimension bandDimensions;
     }
-    
+
+    /** The images first, each on its own: super.close() deletes a zip's extracted files and may throw. */
     @Override
     public void close() throws IOException {
-        super.close();
+        IOException failure = null;
         for (ReaderData data : bandProductMap.values()) {
-            if (data.bandProduct != null) {
-                data.bandProduct.dispose();
+            try {
+                data.images.close();
+            } catch (IOException e) {
+                if (failure == null) failure = e; else failure.addSuppressed(e);
             }
-            data.reader.close();
+        }
+        bandProductMap.clear();
+        try {
+            super.close();
+        } catch (IOException e) {
+            if (failure == null) failure = e; else failure.addSuppressed(e);
+        }
+        if (failure != null) {
+            throw failure;
         }
     }
 
@@ -114,13 +124,54 @@ public class Sentinel1GDALProductDirectory extends XMLProductDirectory {
                 if (!hasData) {
                     throw new IOException("Product is corrupt or incomplete: " + imgPath + " is empty"); // was skipped
                 }
-                ReaderData data = new ReaderData();
-                data.reader = readerPlugin.createReaderInstance();
-                data.bandProduct = data.reader.readProductNodes(productDir.getFile(imgPath), null);
+                final ReaderData data = new ReaderData();
                 data.bandDimensions = getBandDimensions(newRoot, imgBandMetadataMap.get(name));
+                data.images = openImage(imgPath);
                 bandProductMap.put(name, data);
+                if (data.bandDimensions != null && (data.images.getWidth() != data.bandDimensions.width
+                        || data.images.getHeight() != data.bandDimensions.height)) {
+                    throw new IOException(imgPath + " is " + data.images.getWidth() + " x " + data.images.getHeight()
+                            + " pixels, its annotation " + data.bandDimensions.width + " x "
+                            + data.bandDimensions.height);
+                }
             } catch (Exception e) {
                 throw new IOException("Unable to read image file " + imgPath + ": " + e.getMessage(), e);
+            }
+        }
+    }
+
+    /**
+     * A zip entry is read in place through GDAL's /vsizip/: getFile extracted every measurement, 1.5 to 2 GB for a
+     * dual-polarisation IW GRD, on every open. Extraction remains the fallback.
+     */
+    private GDALTileImages openImage(final String imgPath) throws IOException {
+        if (isCompressed()) {
+            final String zipPath = getBaseDir().getAbsolutePath().replace('\\', '/');
+            String entry = imgPath.replace('\\', '/');
+            if (entry.startsWith(zipPath)) {
+                entry = entry.substring(zipPath.length());
+            }
+            while (entry.startsWith("/")) {
+                entry = entry.substring(1);
+            }
+            try {
+                return new GDALTileImages("/vsizip/" + zipPath + '/' + entry, new File(getBaseDir(), entry));
+            } catch (IOException e) {
+                SystemUtils.LOG.fine("Sentinel-1 COG: " + entry + " not read in place, extracting it: " + e.getMessage());
+            }
+        }
+        return new GDALTileImages(productDir.getFile(imgPath));
+    }
+
+    /**
+     * Every annotated image must be there: a dual-polarisation product without its VH measurement opened as single
+     * polarisation, with VH still in the metadata.
+     */
+    private void checkEveryImageIsPresent() throws IOException {
+        for (Map.Entry<String, String> annotated : imgBandMetadataMap.entrySet()) {
+            if (!bandProductMap.containsKey(annotated.getKey())) {
+                throw new IOException("Product is corrupt or incomplete: " + annotated.getValue()
+                        + " is annotated but its measurement " + annotated.getKey() + " is missing");
             }
         }
     }
@@ -129,88 +180,30 @@ public class Sentinel1GDALProductDirectory extends XMLProductDirectory {
     protected void addBands(final Product product) {
 
         final MetadataElement absRoot = AbstractMetadata.getAbstractedMetadata(product);
-        int cnt = 1;
-        for (String imgName : bandProductMap.keySet()) {
+        for (String imgName : bandProductMap.keySet()) {   // GRD only: addAbstractedMetadataHeader refuses an SLC
             final ReaderData img = bandProductMap.get(imgName);
             final MetadataElement bandMetadata = absRoot.getElement(imgBandMetadataMap.get(imgName));
-            final String swath = bandMetadata.getAttributeString(AbstractMetadata.swath);
             final String pol = bandMetadata.getAttributeString(AbstractMetadata.polarization);
             final int width = bandMetadata.getAttributeInt(AbstractMetadata.num_samples_per_line);
             final int height = bandMetadata.getAttributeInt(AbstractMetadata.num_output_lines);
-            int numImages = 1;
-
-            String tpgPrefix = "";
-            String suffix = pol;
-            if (isSLC()) {
-                numImages *= 2; // real + imaginary
-                if(isTOPSAR()) {
-                    suffix = swath + '_' + pol;
-                    tpgPrefix = swath;
-                } else if(acqMode.equals("WV")) {
-                    suffix = suffix + '_' + cnt;
-                    ++cnt;
-                }
-            }
-
+            final String tpgPrefix = "";
+            final String suffix = pol;
             String bandName;
-            boolean real = true;
-            Band lastRealBand = null;
-            for (int i = 0; i < numImages; ++i) {
+            for (int b = 0; b < img.images.getNumBands(); ++b) {
+                bandName = "Amplitude" + '_' + suffix;
+                final Band newBand = new Band(bandName, img.images.getDataType(b), width, height);
+                newBand.setUnit(Unit.AMPLITUDE);
+                newBand.setNoDataValueUsed(true);
+                newBand.setNoDataValue(NoDataValue);
+                newBand.setSourceImage(img.images.getImage(b));
 
-                if (isSLC()) {
-                    String unit;
+                product.addBand(newBand);
+                AbstractMetadata.addBandToBandMap(bandMetadata, bandName);
 
-                    for(Band band : img.bandProduct.getBands()) {
-                        if (real) {
-                            bandName = "i" + '_' + suffix;
-                            unit = Unit.REAL;
-                        } else {
-                            bandName = "q" + '_' + suffix;
-                            unit = Unit.IMAGINARY;
-                        }
+                SARReader.createVirtualIntensityBand(product, newBand, '_' + suffix);
 
-                        final Band newBand = new Band(bandName, ProductData.TYPE_INT16, width, height);
-                        newBand.setUnit(unit);
-                        newBand.setNoDataValueUsed(true);
-                        newBand.setNoDataValue(NoDataValue);
-                        //newBand.setSourceImage(band.getSourceImage());
-
-                        bandNameReaderDataMap.put(bandName, img);
-
-                        product.addBand(newBand);
-                        AbstractMetadata.addBandToBandMap(bandMetadata, bandName);
-
-                        if (real) {
-                            lastRealBand = newBand;
-                        } else {
-                            ReaderUtils.createVirtualIntensityBand(product, lastRealBand, newBand, '_' + suffix);
-                        }
-                        real = !real;
-
-                        // add tiepointgrids and geocoding for band
-                        addTiePointGrids(product, newBand, imgName, tpgPrefix);
-
-                        // reset to null so it doesn't adopt a geocoding from the bands
-                        product.setSceneGeoCoding(null);
-                    }
-                } else {
-                    for(Band band : img.bandProduct.getBands()) {
-                        bandName = "Amplitude" + '_' + suffix;
-                        final Band newBand = new Band(bandName, band.getDataType(), width, height);
-                        newBand.setUnit(Unit.AMPLITUDE);
-                        newBand.setNoDataValueUsed(true);
-                        newBand.setNoDataValue(NoDataValue);
-                        newBand.setSourceImage(band.getSourceImage());
-
-                        product.addBand(newBand);
-                        AbstractMetadata.addBandToBandMap(bandMetadata, bandName);
-
-                        SARReader.createVirtualIntensityBand(product, newBand, '_' + suffix);
-
-                        // add tiepointgrids and geocoding for band
-                        addTiePointGrids(product, newBand, imgName, tpgPrefix);
-                    }
-                }
+                // add tiepointgrids and geocoding for band
+                addTiePointGrids(product, newBand, imgName, tpgPrefix);
             }
         }
     }
@@ -226,6 +219,10 @@ public class Sentinel1GDALProductDirectory extends XMLProductDirectory {
 
         acqMode = absRoot.getAttributeString(AbstractMetadata.ACQUISITION_MODE);
         setSLC(absRoot.getAttributeString(AbstractMetadata.SAMPLE_TYPE).equals("COMPLEX"));
+        if (isSLC()) {
+            // its i and q bands had no source image and read as zeros; Sentinel-1 COGs are GRD only
+            throw new IOException("The SENTINEL-1 COG reader reads GRD products; open an SLC with the SENTINEL-1 reader");
+        }
 
         addProductInfoJSON(origProdRoot);
 
@@ -1000,6 +997,7 @@ public class Sentinel1GDALProductDirectory extends XMLProductDirectory {
         findImages(newRoot);
 
         final MetadataElement absRoot = newRoot.getElement(AbstractMetadata.ABSTRACT_METADATA_ROOT);
+        checkEveryImageIsPresent();
         determineProductDimensions(absRoot);
 
         final int sceneWidth = absRoot.getAttributeInt(AbstractMetadata.num_samples_per_line);

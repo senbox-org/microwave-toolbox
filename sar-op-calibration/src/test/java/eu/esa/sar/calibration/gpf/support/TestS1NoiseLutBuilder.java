@@ -145,4 +145,25 @@ public class TestS1NoiseLutBuilder {
         assertEquals(3.0, m[0][0], 1e-9);
         assertEquals(4.0, m[15][0], 1e-9);
     }
+
+    /** Two vectors on one line (a duplicate at a block boundary) divided by a zero line span: NaN noise. */
+    @Test
+    public void aDuplicateRangeVectorGivesFiniteNoise() {
+        final Sentinel1Utils.NoiseAzimuthVector az = new Sentinel1Utils.NoiseAzimuthVector(
+                "IW1", 0, 0, 9, 9, new int[]{0, 9}, new float[]{1, 1});
+        final Map<String, double[]> swathTimes = new HashMap<>();
+        swathTimes.put("IW1", new double[]{0.0, 9 * DT});
+        final S1NoiseLutBuilder b = new S1NoiseLutBuilder(new Sentinel1Utils.NoiseVector[]{
+                rangeVector(0, 0, 10), rangeVector(5, 5, 20), rangeVector(5, 5, 20), rangeVector(9, 9, 20)},
+                new Sentinel1Utils.NoiseAzimuthVector[]{az}, 0.0, DT, swathTimes);
+        final double[][] whole = b.buildGRD(0, 0, 10, 10);
+        for (int y = 0; y < 10; y++) {
+            for (int x = 0; x < 10; x++) {
+                assertTrue("x=" + x + " y=" + y + ": " + whole[y][x], Double.isFinite(whole[y][x]));
+                assertEquals("x=" + x + " y=" + y, whole[y][x], b.buildGRD(x, y, 1, 1)[0][0], 1e-12);
+            }
+        }
+        assertEquals(20.0, whole[5][5], 1e-9);
+        assertEquals(20.0, whole[7][5], 1e-9);
+    }
 }

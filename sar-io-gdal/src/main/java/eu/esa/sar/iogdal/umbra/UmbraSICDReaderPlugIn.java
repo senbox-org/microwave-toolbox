@@ -103,7 +103,11 @@ public class UmbraSICDReaderPlugIn implements SARProductReaderPlugIn {
 
     public static File findMetadataFile(final File file) {
         final String filename = file.getName();
-        String prefix = filename.substring(0, filename.lastIndexOf('_'));
+        final int underscore = filename.lastIndexOf('_');
+        if (underscore <= 0) {
+            return null;   // a renamed file: substring(0, -1) threw and the whole open failed
+        }
+        String prefix = filename.substring(0, underscore);
         File metadataFile = new File(file.getParentFile(), prefix + "_METADATA.json");
         if(metadataFile.exists()) {
             return metadataFile;
