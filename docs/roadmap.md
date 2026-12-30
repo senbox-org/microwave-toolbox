@@ -12,7 +12,7 @@ Date: 2026-11-13. Sections 1–7 collect every item parked during the JavaHelp o
 
 **2026-11-30 memory, speed and correctness pass** (all measured on AWS with snap-validation): the memory fixes in §8 (SNAP-4395, SNAP-4396 and the DEM block budget) are merged. New reference `15.0.0-20261129-ref`: every correctness value unchanged, run time 10–18% lower per feature, `grd_tc` minimum heap 2304 → 1792 MB. A triage of the reference's correctness failures (§9.0.2) found three SNAP defects: the Sentinel-1 bistatic azimuth term (§1; fixed on branch `fix-s1-bistatic`), raw GSLC interferograms and the BISINC_5 amplitude loss (§3). The rest are harness, limit or truth-data issues (§9.0.2). The faster ground-range solver is on branch `perf-srgr-groundrange` (§8).
 
-Sections 8 and 9 (added 2026-11-17) are new workstreams, not parked items: **§8 Memory efficiency** and **§9 Validation framework**. Section 10 (added 2026-11-20) collects SNAPHU download and install issues, to be taken up with the other SNAPHU work. Section 11 (added 2026-11-25) lists the lower-priority findings of review round 3.
+Sections 8 and 9 (added 2026-11-17) are new workstreams, not parked items: **§8 Memory efficiency** and **§9 Validation framework**. Section 10 (added 2026-11-20) collects SNAPHU download and install issues, to be taken up with the other SNAPHU work. Section 11 (added 2026-11-25) lists the lower-priority findings of review round 3. Section 13 (added 2026-12-30) lists new features found in other open-source SAR toolboxes.
 
 Sources: [`docs/reviews/javahelp-2026-11-12/phase8-parked-and-release-notes.md`](reviews/javahelp-2026-11-12/phase8-parked-and-release-notes.md) (the consolidated list, with the release notes for the fixes that *were* made) and the plan [`docs/plans/2026-11-12-javahelp-overhaul-plan.md`](plans/2026-11-12-javahelp-overhaul-plan.md). The evidence (file:line, reasoning) for each item is in the Phase 8 reports in the local SDD workspace (`.superpowers/sdd/2026-11-12-javahelp-overhaul-plan/phase8-*-report.md`, `final-review.md`).
 
@@ -72,7 +72,7 @@ Sources: [`docs/reviews/javahelp-2026-11-12/phase8-parked-and-release-notes.md`]
 - [ ] **[Bug]** GSLC `layoverShadowMask` flags layover only for local incidence < 5° and shadow at 85°, and codes them 1/2/4 where Terrain Correction uses 0/1/2/3.
 - [ ] **[Bug]** Terrain Flattening does not check for dB input.
 - [ ] **[Bug]** GSLC: a flattened stack with topographic-phase subtraction switched on still loads a DEM it never uses. This costs time and can fail offline.
-- [ ] **[Bug]** **BISINC_5 loses about 7% amplitude** (added 2026-11-30, found by snap-validation `gslc_venezuela_vs_compass`). `BiSincInterpolationResampling` uses a Hann window of `0.5(1+cos(2π·x/(N−1)))` with taps limited to |x| ≤ 2 (`snap-engine .../resamp/BiSincInterpolationResampling.java:33-34, 121-123`), so BISINC_5 is effectively a 4-tap kernel; being DC-normalised, it drops band-edge power. GSLC with the default BISINC_5 gives an amplitude ratio of 0.928 against COMPASS, uniform over the scene; BISINC_21 gives 1.013. Fix: make BISINC_11/21 the default for complex data (`GSLCGeocodingOp.java:138-148`), or widen the window to N instead of N−1 **[Cross-repo]**. Check the other operators that default to BISINC_5.
+- [ ] **[Bug]** **BISINC_5 loses about 7% amplitude** (added 2026-11-30, found by snap-validation `gslc_venezuela_vs_compass`). `BiSincInterpolationResampling` uses a Hann window of `0.5(1+cos(2π·x/(N−1)))` with taps limited to |x| ≤ 2 (`snap-engine .../resamp/BiSincInterpolationResampling.java:33-34, 121-123`), so BISINC_5 is effectively a 4-tap kernel; being DC-normalised, it drops band-edge power. GSLC with the default BISINC_5 gives an amplitude ratio of 0.928 against COMPASS, uniform over the scene; BISINC_21 gives 1.013. Fix: make BISINC_11/21 the default for complex data (`GSLCGeocodingOp.java:138-148`), or widen the window to N instead of N−1 **[Cross-repo]**. Check the other operators that default to BISINC_5. *Added 2026-12-30: Back-Geocoding is one of them (`BackGeocodingOp.java:93-96`), where the kernel also costs coherence. Estimated coherence left after interpolation alone (1-D kernel responses, flat spectrum, approximate IW1 bandwidths; not yet measured on data): BISINC_5 0.973, bicubic 0.981, BISINC_11 0.998, BISINC_21 1.000. Before changing the default, compare the three BISINC kernels on a real S1 IW pair (coherence and run time). The extra cost can be offset by §8.8.*
 - [x] **[Bug]** **SARSimulationOp and UpdateGeoRefOp always add the full bistatic term R/c** (`SARSimulationOp.java:504`, `UpdateGeoRefOp.java:348, 656`), whatever `bistatic_correction_applied` says. So SARSimulation disagrees with SARSim Terrain Correction for S1 (and TSX/CSK). *Fixed 2026-11-30 in SNAP-4397 (branch `fix-s1-bistatic`). Both now apply Terrain Correction's rule, kept in one place (`S1BistaticCorrection.azimuthTimeOffsetDays`): flag 0 → full R/c; flag 1 and Sentinel-1 → the S1 residual; flag 1 and other missions → nothing. Behaviour change: TerraSAR-X, COSMO-SkyMed, RADARSAT-2, RCM, Capella, ALOS-2, Gaofen-3, Spacety, BIOMASS (and ICEYE when flagged) were double-corrected by these two operators and no longer are. SARSimulation's per-pixel simulation (via `SARPosition`, not jlinda) applied no bistatic term at all, about 1.3 lines off SARSim Terrain Correction for a flag-0 product; `SARPosition.setBistaticCorrection` now applies the rule there and in Terrain Correction's layover/shadow mask pass (DEM-Assisted Coregistration keeps pure zero-Doppler). `TestSARSimulationOp` expected values updated (ASAR, flag 0, now includes R/c); new `TestBistaticRuleSimulationAndGeoRef`.*
 - [ ] **[Bug]** **GSLC geocoding: about 2 m north–south scatter of corner-reflector positions** (added 2026-11-30). In snap-validation `gslc_cr_etad` the ETAD-corrected GSLC has a per-reflector north error spread of 2.05 m that radar geometry on the same array does not show (0.66 m); it persists without ETAD and is uncorrelated between products. Either GSLC-TC resampling or a map-grid peak-measurement artefact. Settle it with a longer kernel or finer grid, plotting the error against each reflector's sub-line position.
 - [ ] **[Decision]** **Atmospheric path delay is off by default** (added 2026-11-30). Terrain Correction's `applyAPDCorrection` (dry Saastamoinen only, `SARGeocoding.java:1098-1129`) defaults to false and no shipped graph enables it. Uncorrected troposphere is about 3–3.7 m in slant range for S1, the largest remaining geolocation error after the bistatic fix. Decide the default, and whether to add a wet term.
@@ -193,6 +193,12 @@ Sources: [`docs/reviews/javahelp-2026-11-12/phase8-parked-and-release-notes.md`]
 - [ ] **[Bug]** RCM burst-mode (ScanSAR) SLC products are not supported (added 2026-11-25). They deliver one image per burst (`imagery/<id>_<pol>_<burst>.tif`); the reader assumes one per polarisation. It now refuses them with a clear message instead of failing on a duplicate band name (`TestEODMSRCMProductReaderLongTest.testScanSAR_CX_SLCZipIsRefusedClearly`; test product `RCM/EODMS/SLC/RCM1_OK1683816_..._SC30MCPB_..._CH_CV_SLC.zip`).
 - [ ] **[Bug]** **[Cross-repo]** Subsetting the ALOS test products fails (added 2026-11-25): `ArrayIndexOutOfBoundsException: Index 9 out of bounds for length 9` from `ProductSubsetBuilder` via snap-engine `TestProcessor.createSubsetProduct`, so all 9 `testProcessAllALOS` tests in sar-op-sar-processing error. Not investigated; possibly the tie-point-grid subset (compare the ApplyOrbit→Subset stale-TPG bug found in snap-gpt-tests).
 - [ ] **[Bug]** There is no RADARSAT-1 calibrator (added 2026-11-25): Calibration refuses mission RS1. `TestCalibrationOpenAll.testProcessAllRadarsat1` is ignored until one exists. (The RS1 ScanSAR Wide read failure it also hit is fixed.)
+
+- [ ] **Sentinel-1 SLC download by burst** (new feature, added 2026-12-30; idea from [eo_tools](https://github.com/odhondt/eo_tools), MIT, `eo_tools/S1/download.py`). Fetch only the bursts that intersect an AOI instead of the whole SLC product.
+  - **Today.** `TOPSARSplitOp` selects bursts by WKT, but only from a product already on disk. `DataSpaces` (sar-cloud) downloads whole products.
+  - **How eo_tools does it.** It downloads the annotation files from the Copernicus Data Space (CDSE) S3 store, finds the bursts that intersect the AOI, then reads only those lines of each measurement TIFF. The bursts taken are consecutive within each sub-swath.
+  - **Do not copy its output format.** Its `.partial.SAFE` keeps full-swath annotations next to a shorter TIFF. `Sentinel1Level1Directory` sizes the bands from the annotations, so it would probably reject or misread these products (not tested). Write a SAFE with consistent, trimmed annotations, or a split product directly.
+  - **Open points.** CDSE S3 needs its own access keys, separate from the CDSE login that `DataSpaces` uses. Where it belongs: an operator, the Product Library, or both **[Cross-repo]**. ETAD auto-download does not match burst subsets, so the ETAD path needs checking.
 
 ## 5. Hygiene: labels, comments and tests
 
@@ -477,6 +483,15 @@ Read-only survey of snap-engine `master` (2e1c979ce5): data model, GPF runtime a
     - **Fix.** The warp is now the exact affine scaling: target line k = source line k / ratioPRF and target sample k = source sample k / ratioRSR, so first-line and first-sample times are kept (`TestCrossResamplingJavaPath.warpMapsTargetToSourceByTheSamplingRatios`).
     - **Parameter.** `warpPolynomialOrder` is kept for graph compatibility but no longer used. It is removed from the UI, and the help is updated.
   - **Next.** Re-time the SM coregistration chain (with §8.6). The GPU branch rebases onto this and wraps `WarpTile` in its `TileRequest`.
+
+### 8.8 CPU: Back-Geocoding sinc weights (added 2026-12-30)
+- [ ] **Compute the interpolation weights once per pixel, from a look-up table.** Goes with the BISINC_5 default (§3): it should offset the cost of a larger kernel.
+  - **Why.** `BackGeocodingOp.performInterpolation` calls `resample` three times per pixel at the same position (deramp phase, I, Q). Each call recomputes all the weights with `Math.sin` and `Math.cos` (snap-engine `BiSincInterpolationResampling.resample`). Not profiled yet, so the gain is unknown.
+  - **Plan.**
+    1. Profile Back-Geocoding with BISINC_5, 11 and 21 to see how much time the weights take.
+    2. Compute the weights once per pixel and share them across the three rasters. The output should stay bit-identical.
+    3. Then take the weights from a table of fractional positions with linear interpolation (eo_tools uses 4096 intervals for its 12-tap kernels). This changes the output slightly: set a tolerance and test it.
+  - **Where.** Either in `BackGeocodingOp`, or in snap-engine's resampling classes so other operators benefit **[Cross-repo]**.
 
 ---
 
@@ -778,3 +793,50 @@ From the review of the Graph Builder (2026-12-24, `snap-desktop/docs/GraphBuilde
 - [ ] **[Cross-repo]** Graph variables: ask for the values of `$variables` at Run, and *Copy as gpt command* with the matching `-P` options.
 - [ ] **[Cross-repo]** Run to this node: process and open the result of an intermediate node as a preview, optionally on a subset (SNAP-806).
 - [ ] **[Cross-repo]** Smaller ones: per-band resampling methods of a graph loaded into the Resample table; Band Maths table for several bands and variables; tie-point grids and *full swath* in Subset; *Name from source* option in Write; import and export of Quantization intervals; virtual bands (SNAP-506) and an RGB operator (SNAP-488).
+
+---
+
+## 13. New features from other open-source SAR toolboxes (added 2026-12-30)
+
+From a survey of about 15 active GitHub projects, based on their documentation and module lists; none of the tools was run. The main gap is after phase unwrapping. Items 13.1 to 13.7 are in suggested order; 13.8 and 13.9 are longer-term. None was seen as a deliverable in the SNAP-MD2 iteration plan (v0.1), except where noted. Background: [`InSAR-Operators-Gap-Analysis.md`](InSAR-Operators-Gap-Analysis.md) and [`SAR-Application-Operators-Gap-Analysis.md`](SAR-Application-Operators-Gap-Analysis.md). Effort: S under 1 week, M 1–3 weeks, L more; first guesses.
+
+### 13.1 InSAR time-series corrections (M, in small steps)
+Reference: [MintPy](https://github.com/insarlab/MintPy) (GPL-3.0). `SBASInversionOp` has none of these. Fix the open SBAS bugs first (§3, §7.3), because these steps build on its network solve.
+- [ ] **Unwrapping-error correction**, by phase closure and by bridging between regions (Yunjun et al. 2019). `ClosurePhase` wraps each closure before the RMS, so it cannot see whole-cycle errors; the correction needs the unwrapped closure.
+- [ ] **DEM-error estimation** from the perpendicular-baseline history (Fattahi & Amelung 2013).
+- [ ] **Reference point and ramp removal.** Displacement is now relative to the reference epoch only, not to a stable point.
+- [ ] **Plate-motion correction** of the velocity (Stephenson et al. 2022).
+
+### 13.2 Phase unwrapping without SNAPHU (M as an external engine, L in Java)
+- [ ] **Offer a second unwrapping engine.** Today unwrapping needs the external SNAPHU program (§10).
+  - **Candidate.** [whirlwind](https://github.com/scottstanie/whirlwind-insar) (BSD-3-Clause or Apache-2.0): minimum-cost flow, binaries for Windows, macOS and Linux, reads and writes SNAPHU-style files. Its authors report 10–100 times the speed of single-tile SNAPHU; not checked by us. It is young (repository created 2026-05, v0.10.0).
+  - **Plan.** Compare it with SNAPHU on our own interferograms (unwrapping errors, time, memory). If it holds up, add it to Batch SNAPHU's workflow as an option. Consider a Java port only after that.
+  - **Also.** [tophu](https://github.com/isce-framework/tophu) (multi-scale tiles for large scenes) and [spurt](https://github.com/isce-framework/spurt) (unwrapping in space and time), both BSD-3-Clause or Apache-2.0.
+
+### 13.3 Weather-based tropospheric correction (S for GACOS, L for ERA5)
+`EmpiricalTropoCorrectionOp` only fits phase against elevation, so it cannot correct turbulent or laterally varying delay.
+- [ ] **GACOS grids:** read the zenith delay maps, project them to the line of sight and subtract the difference between dates.
+- [ ] **ERA5 or another weather model:** compute the delay ourselves, as [RAiDER](https://github.com/dbekaert/RAiDER) (Apache-2.0) does. Needs model download and credentials. Align with the [timing corrections design](superpowers/specs/2026-12-04-geometric-timing-corrections-design.md), so that delay is not corrected twice.
+
+### 13.4 Persistent scatterers (L)
+- [ ] **Native persistent-scatterer (PS) processing:** candidate selection, a sparse network, and DEM error, velocity and atmosphere per point. Today `PhaseLinkingOp` handles distributed scatterers only, and PS work goes through `StampsExportOp`. References: [SARvey](https://github.com/luhipi/sarvey) (GPL-3.0, for engineering structures), [dolphin](https://github.com/isce-framework/dolphin) (BSD-3-Clause or Apache-2.0, combines PS and DS), StaMPS (GPL-3.0). The planned pyStaMPS tutorial (SNAP-FE-M-9) covers part of the need. A first step could be PS selection by amplitude dispersion, combined with phase linking.
+
+### 13.5 Phase linking for long stacks (M)
+- [ ] **Sequential (ministack) mode in `PhaseLinkingOp`.** The operator is meant for up to about 50 dates, under two years of Sentinel-1 at a 12-day repeat. Already foreseen as v2 in [`Phase-Linking-Op-Spec.md`](Phase-Linking-Op-Spec.md). Reference: dolphin. Related: the incremental stack update in the iteration plan (SNAP-FE-M-8).
+
+### 13.6 Dense glacier and ice velocity (M)
+- [ ] **autoRIFT-style feature tracking** ([autoRIFT](https://github.com/nasa-jpl/autoRIFT), Apache-2.0). `OffsetTrackingOp` correlates on a GCP grid, rejects outliers by maximum velocity only, and interpolates between the points. Missing: dense matching, the normalized displacement coherence filter, and a search guided by a prior velocity. Deferred earlier in [`Ideas.md`](Ideas.md).
+
+### 13.7 Sub-aperture decomposition (S–M)
+- [ ] **Split an SLC into azimuth sub-looks**, for moving targets and for scattering that changes with look angle. SNAP has no operator for this. Reference: [sarpyx](https://github.com/ESA-PhiLab/sarpyx) (Apache-2.0, ESA Φ-lab), which already works on SNAP products. Sentinel-1 TOPS data must be deramped first. `BandPassFilterOp` may offer code to reuse (not checked).
+
+### 13.8 SAR tomography (L, longer-term)
+- [ ] **Vertical structure from multi-baseline stacks**, mainly forest profiles from BIOMASS; layover separation in cities is a second use.
+  - **Status.** The survey found only a [tutorial](https://github.com/EO-College/tomography_tutorial) (GPL-3.0), no mature open toolbox, so little code to build on.
+  - **Plan.** Start with beamforming and Capon on a coregistered, phase-calibrated stack. The vertical wavenumber (Kz) operator (SNAP-FE-M-6) is a prerequisite. Agree the scope with the BIOMASS experimental work (SNAP-FE-M-21: ground cancellation, PolInSAR forest height).
+  - **Open point.** The output is a 3-D cube; decide how to store it (one band per height is the simplest).
+
+### 13.9 Soil moisture from InSAR (L, longer-term, research)
+- [ ] **Soil moisture from interferometric phase, coherence and closure phase**, next to the backscatter-based operators in rstb.
+  - **Reference.** [INSAR4SM](https://github.com/moistx-labs/INSAR4SM) (GPL-3.0): Sentinel-1 and NISAR, arid regions only. It needs ERA5-Land weather data and soil texture maps. Its one-year case study reports 1.7% RMSE at a single station in California.
+  - **Plan.** Repeat the published case study first. Go on only if it also works at other sites. The weather download could be shared with 13.3.

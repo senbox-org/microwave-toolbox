@@ -1,0 +1,90 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN">
+<html>
+<head>
+<title>Help - Water Extent Mapping</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<table class="header">
+<tbody>
+<tr class="header">
+<td class="header">&nbsp;Water Extent Mapping</td>
+<td class="header" align="right"><a href="nbdocs://org.esa.snap.snap.help/org/esa/snap/snap/help/docs/general/overview/SnapOverview.html"><img src="../images/snap_header.jpg" border="0"></a></td>
+</tr>
+</tbody>
+</table>
+<h3>Water Extent Mapping</h3>
+<p>Maps open water and floods from calibrated SAR backscatter and terrain slope. Low backscatter on flat terrain is scored as water, and water regions are then grown from the pixels with the highest scores.</p>
+<h4>Method</h4>
+<ul>
+    <li>Co-pol backscatter, cross-pol backscatter (if present), slope, and height above nearest drainage (if supplied) are each converted to a water membership between 0 and 1.</li>
+    <li>The weighted geometric mean of the memberships is the fuzzy water score.</li>
+    <li>Pixels at or above <i>Fuzzy Threshold</i> start a water region. It grows into connected pixels at or above <i>Grow Threshold</i>, by at most <i>Max Grow Iterations</i> pixels.</li>
+    <li>Without a slope band, the slope is computed from the selected DEM. Where the DEM has no height, such as over the sea, a slope of 0 is used. Where the HAND band has no value it is not used, and where the reference water band has none the water is not permanent.</li>
+</ul>
+<h4>Flooded vegetation</h4>
+<p>Water below plants is not dark: reflection between the water surface and the stems makes the co-pol backscatter bright. With <i>Output Flooded Vegetation</i>, pixels with bright co-pol, a high co-pol to cross-pol ratio and flat terrain are assigned to this class if they are connected to detected open water, with at most <i>Flooded Vegetation Max Gap</i> pixels between them. With a HAND band, they must also be at or below <i>HAND Max</i>. The connection is required because bare soil can have the same ratio, so flooded vegetation away from open water is not found. Buildings beside water have the same signature and are false alarms. Graphs saved before December 2026 used <i>Flooded Vegetation Ratio</i> with another meaning (VH minus VV); set it again.</p>
+<h4>Output bands</h4>
+<ul>
+    <li><code>water_class</code>: -1 no data, 0 no water, 1 water, 2 permanent water (needs a reference water band), 3 flooded vegetation</li>
+    <li><code>water_mask</code>: 1 for every water class, 0 for no water, -1 no data</li>
+    <li><code>fuzzy_water_score</code> and, when computed internally, the slope</li>
+</ul>
+<h4>Limits</h4>
+<p>Smooth surfaces such as roads, dry sand and radar shadow can look like water. Wind roughens water and can hide it. The default thresholds are for C-band and were not tuned on a reference data set.</p>
+<h3>References</h3>
+<ol>
+    <li>Twele, A., Cao, W., Plank, S., Martinis, S. (2016). Sentinel-1-based flood mapping: a fully automated processing chain. <i>International Journal of Remote Sensing</i>, 37(13), 2990&#8211;3004. doi:10.1080/01431161.2016.1192304</li>
+    <li>Pekel, J.-F., Cottam, A., Gorelick, N., Belward, A. S. (2016). High-resolution mapping of global surface water and its long-term changes. <i>Nature</i>, 540, 418&#8211;422. doi:10.1038/nature20584</li>
+</ol>
+
+<!-- params:begin op="Water-Extent-Mapping" -->
+<h3>Processing parameters (reference)</h3>
+<p>GPT operator: <code>Water-Extent-Mapping</code>. Generated from the operator source; parameter names are those used in GPT and graph XML.</p>
+<table border="1" cellpadding="3" cellspacing="0">
+<tr><th>Parameter</th><th>Type</th><th>Default</th><th>Allowed values</th><th>Unit</th><th>Description</th></tr>
+<tr><td><code>vvThreshold</code></td><td>double</td><td>-17.0</td><td>&nbsp;</td><td>&nbsp;</td><td>VV (or HH) backscatter threshold (dB) for the 50% water-membership point.</td></tr>
+<tr><td><code>vvSteepness</code></td><td>double</td><td>2.0</td><td>&nbsp;</td><td>&nbsp;</td><td>VV (or HH) membership ramp steepness (dB).</td></tr>
+<tr><td><code>vhThreshold</code></td><td>double</td><td>-24.0</td><td>&nbsp;</td><td>&nbsp;</td><td>VH (or HV) backscatter threshold (dB) for the 50% water-membership point.</td></tr>
+<tr><td><code>vhSteepness</code></td><td>double</td><td>2.0</td><td>&nbsp;</td><td>&nbsp;</td><td>VH (or HV) membership ramp steepness (dB).</td></tr>
+<tr><td><code>slopeMax</code></td><td>double</td><td>5.0</td><td>&nbsp;</td><td>&nbsp;</td><td>Slope (degrees) for the 50% water-membership point.</td></tr>
+<tr><td><code>slopeSteepness</code></td><td>double</td><td>2.0</td><td>&nbsp;</td><td>&nbsp;</td><td>Slope membership ramp steepness (degrees).</td></tr>
+<tr><td><code>handMax</code></td><td>double</td><td>15.0</td><td>&nbsp;</td><td>&nbsp;</td><td>Height Above Nearest Drainage (meters) for the 50% water-membership point.</td></tr>
+<tr><td><code>handSteepness</code></td><td>double</td><td>5.0</td><td>&nbsp;</td><td>&nbsp;</td><td>HAND membership ramp steepness (meters).</td></tr>
+<tr><td><code>wVV</code></td><td>double</td><td>0.35</td><td>&nbsp;</td><td>&nbsp;</td><td>Fuzzy combination weight for VV.</td></tr>
+<tr><td><code>wVH</code></td><td>double</td><td>0.35</td><td>&nbsp;</td><td>&nbsp;</td><td>Fuzzy combination weight for VH.</td></tr>
+<tr><td><code>wSlope</code></td><td>double</td><td>0.15</td><td>&nbsp;</td><td>&nbsp;</td><td>Fuzzy combination weight for slope.</td></tr>
+<tr><td><code>wHand</code></td><td>double</td><td>0.15</td><td>&nbsp;</td><td>&nbsp;</td><td>Fuzzy combination weight for HAND.</td></tr>
+<tr><td><code>fuzzyThreshold</code></td><td>double</td><td>0.5</td><td>&nbsp;</td><td>&nbsp;</td><td>Seed threshold on the fuzzy water score.</td></tr>
+<tr><td><code>growThreshold</code></td><td>double</td><td>0.3</td><td>&nbsp;</td><td>&nbsp;</td><td>Region-growing threshold on the fuzzy water score. Must be &lt; Fuzzy Threshold.</td></tr>
+<tr><td><code>maxGrowIterations</code></td><td>int</td><td>50</td><td>&nbsp;</td><td>&nbsp;</td><td>Maximum number of region-growing BFS layers.</td></tr>
+<tr><td><code>demName</code></td><td>String</td><td>SRTM 3Sec</td><td>&nbsp;</td><td>&nbsp;</td><td>The digital elevation model, used only if Slope Band Name is not supplied.</td></tr>
+<tr><td><code>demResamplingMethod</code></td><td>String</td><td>BILINEAR_INTERPOLATION</td><td>&nbsp;</td><td>&nbsp;</td><td>DEM resampling method, used only if Slope Band Name is not supplied.</td></tr>
+<tr><td><code>slopeBandName</code></td><td>String</td><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td><td>Pre-collocated slope band (degrees). If empty, slope is computed internally from a DEM.</td></tr>
+<tr><td><code>handBandName</code></td><td>String</td><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td><td>Pre-collocated Height Above Nearest Drainage band (meters). Optional.</td></tr>
+<tr><td><code>referenceWaterBandName</code></td><td>String</td><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td><td>Pre-collocated permanent-water-occurrence band (percent, 0-100). Optional, e.g. JRC Global Surface Water.</td></tr>
+<tr><td><code>permanentWaterMinPct</code></td><td>double</td><td>50.0</td><td>&nbsp;</td><td>&nbsp;</td><td>Threshold on the reference water occurrence band above which a water pixel is classified permanent.</td></tr>
+<tr><td><code>outputFloodedVegetation</code></td><td>boolean</td><td>false</td><td>&nbsp;</td><td>&nbsp;</td><td>Emit a flooded-vegetation class (double bounce) next to detected water. Requires a VH/HV band.</td></tr>
+<tr><td><code>floodedVegDeltaDb</code></td><td>double</td><td>8.0</td><td>&nbsp;</td><td>&nbsp;</td><td>Co-pol minus cross-pol backscatter (dB) at or above which a pixel can be flooded vegetation.</td></tr>
+<tr><td><code>floodedVegCoPolMinDb</code></td><td>double</td><td>-10.0</td><td>&nbsp;</td><td>&nbsp;</td><td>Co-pol backscatter (dB) at or above which a pixel can be flooded vegetation.</td></tr>
+<tr><td><code>floodedVegMaxGap</code></td><td>int</td><td>3</td><td>[0, 20]</td><td>&nbsp;</td><td>Pixels allowed between detected water and flooded vegetation. The backscatter passes through land-like values at their border.</td></tr>
+</table>
+<!-- params:end -->
+<!-- footer:begin -->
+<h3>Background</h3>
+<ul>
+    <li><a href="nbdocs://eu.esa.microwavetbx.microwavetbx.rcp/eu/esa/microwave/dat/docs/concepts/radiometry.html">Radiometry and calibration</a></li>
+</ul>
+<h3>Prerequisites</h3>
+<ul>
+    <li>Calibrated backscatter bands: amplitude or intensity, linear or dB. A VV or HH band is required.</li>
+    <li>All bands on the same grid (collocated or coregistered, best after terrain correction).</li>
+</ul>
+<h3>Next step</h3>
+<ul>
+    <li>Export or analyse the result</li>
+</ul>
+<!-- footer:end -->
+<hr>
+</body>
+</html>

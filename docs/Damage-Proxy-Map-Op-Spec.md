@@ -26,7 +26,7 @@ but its output is a disaster-response *application product*, not a
 time-series correction — see `SAR-Application-Operators-Gap-Analysis.md`
 §B.5 #9 for the scoping rationale. It lives in `sar-op-feature-extraction`
 next to `FloodDetectionOp`/`OilSpillDetectionOp`, under menu category
-`Radar/SAR Applications/Disaster`, rather than in `sar-op-insar` among the
+`Radar/SAR Applications/Urban`, rather than in `sar-op-insar` among the
 correction/inversion operators. It depends on `sar-op-insar`'s
 `CoherenceOp` only as an upstream *graph* step (band-naming convention),
 not as a compile-time Java dependency.
@@ -40,16 +40,13 @@ detection literature (Washaya, Balz & Mohamadi, 2018).
 
 Given `K ≥ 1` pre-event coherence bands (`coh_<swath>_<POL>_<d1>_<d2>` per
 the `MultiMasterInSAROp` naming convention already used by
-`SBASInversionOp`), compute the per-pixel pre-event baseline mean and
-standard deviation:
+`SBASInversionOp`), compute the per-pixel pre-event baseline mean:
 
 ```
 gamma_pre_mean = (1/K) * sum_k gamma_pre_k                      (eq. 1)
-gamma_pre_std  = stddev_k(gamma_pre_k)
 ```
 
-`K = 1` is allowed (single pre-event pair) with `gamma_pre_std` undefined
-(propagated as no-data into the confidence band, see §2.4).
+`K = 1` is allowed (single pre-event pair). The standard deviation was planned but is not implemented.
 
 ### 2.2 Coherence-loss term
 
@@ -125,11 +122,12 @@ A single SNAP product (built via `CreateStackOp` + `CoherenceOp` as
 upstream graph steps) containing:
 
 - One or more pre-event coherence bands, `Unit.COHERENCE`, naming
-  `coh_<swath>_<POL>_<masterDate>_<slaveDate>` (reusing the
+  `coh_<swath>_<POL>_<referenceDate>_<secondaryDate>` (reusing the
   `MultiMasterInSAROp`/`CoherenceOp` convention already documented in
   `SBAS-Inversion-Op-Spec.md` §3).
-- Exactly one co-event coherence band, same naming/unit, where one of the
-  two dates is on or after the user-supplied `eventDate`.
+- Exactly one co-event coherence band, same naming/unit, with its reference
+  date before the user-supplied `eventDate` and its secondary date on or after
+  it. Pairs that start on or after the event are ignored.
 - Pre-event and co-event calibrated amplitude or intensity bands
   (`Unit.AMPLITUDE`/`Unit.INTENSITY`, dB or linear — operator detects via
   `Unit.DB` suffix), coregistered to the same grid as the coherence bands.
@@ -140,14 +138,15 @@ Optional:
 - `urbanMaskBandName` — a binary built-up-area mask band, collocated.
 - `eventDate` ("YYYY-MM-DD") — used only to auto-select which bands count
   as "pre" vs. "co" event when more than 2 dates are present in the stack;
-  if omitted, the operator requires exactly `K` pre-event + 1 co-event
-  band and infers pre/co from chronological order.
+  if omitted, the operator requires exactly two pairs that end on
+  different dates; the later one is the co-event pair.
 
 ## 4. Parameters
 
 | name | type | default | notes |
 |---|---|---|---|
 | `eventDate` | string ("YYYY-MM-DD") | null | optional; see §3 |
+| `coPolarization` | string | from the co-event coherence band | selects coherence and amplitude |
 | `wCoh` | double | 0.7 | coherence-loss weight, `wAmp = 1 - wCoh` |
 | `epsilonCoh` | double | 0.1 | floor on `gamma_pre_mean` in eq. 3 |
 | `epsilonAmp` | double | 1e-4 | floor on amplitude in eq. 4/5 (linear units) |
@@ -163,9 +162,9 @@ Optional:
 ## 5. Outputs (target product bands)
 
 - `DPM_score` (float, [0,1], `Unit.INDEX`) — eq. 6.
-- `DPM_mask` (byte, {0,1}) — eq. "damage_mask".
-- `DPM_class` (byte, `Unit.CLASS`, {0,1,2}, when `outputClassified=true`).
-- `DPM_confidence` (byte, {0,1}, when `outputConfidence=true`).
+- `DPM_mask` (byte, {-1 no data,0,1}) — eq. "damage_mask".
+- `DPM_class` (byte, `Unit.CLASS`, {-1 no data,0,1,2}, when `outputClassified=true`).
+- `DPM_confidence` (byte, {-1 no data,0,1}, when `outputConfidence=true`).
 - `coherence_loss` (float, [0,1]) — `dC_norm`, diagnostic.
 - `amplitude_change_db` (float) — `dB_amp`, diagnostic.
 
@@ -173,7 +172,7 @@ Optional:
 
 - `sar-op-feature-extraction/src/main/java/eu/esa/sar/fex/gpf/disaster/DamageProxyMapOp.java`
   — main operator (`@OperatorMetadata` alias `"Damage-Proxy-Map"`, category
-  `"Radar/SAR Applications/Disaster"`).
+  `"Radar/SAR Applications/Urban"`).
 - `sar-op-feature-extraction/src/main/java/eu/esa/sar/fex/gpf/disaster/CoherenceBaseline.java`
   — helper for eq. 1 (mean/std across K pre-event bands); re-implement the
   band-name date-token parsing rather than importing `sar-op-insar`'s
@@ -227,7 +226,7 @@ output bands in one pass, same pattern as `SBASInversionOp`.
 2. **Which date is "pre-event amplitude" when K &gt; 1 pre-event baseline
    pairs exist**: the spec's eq. 1 averages coherence across all K baseline
    pairs, but amplitude is inherently single-date. The implementation uses
-   the co-event pair's own *master* date (the last pre-event acquisition,
+   the co-event pair's own *reference* date (the last pre-event acquisition,
    immediately before the event) rather than, say, averaging amplitude
    across all K pre-event dates — simpler, well-defined for any K, and the
    most physically meaningful single "before" snapshot. This wasn't pinned
@@ -263,13 +262,13 @@ output bands in one pass, same pattern as `SBASInversionOp`.
    on any invalid input, all now properly declared as each band's no-data
    value.
 2. **Co-event auto-selection (no `eventDate`) had no structural
-   validation.** "Pick the pair with the latest slave date" is only
+   validation.** "Pick the pair with the latest secondary date" is only
    unambiguous for the minimal 2-pair case; with 3+ coherence pairs
    (plausible if a user feeds a multi-temporal monitoring stack rather than
    a curated pair), auto-selection could silently guess wrong with no
    error. A stricter date-interval-nesting validation was tried and
    rejected — it falsely flagged the legitimate "star" network topology
-   (several pairs sharing one reference master date) that
+   (several pairs sharing one reference date) that
    `TestCoherenceBaseline` already exercises, since that shape is
    geometrically indistinguishable from a genuinely ambiguous network using
    date intervals alone. Fixed instead with a simple, safe rule:
@@ -298,6 +297,19 @@ output bands in one pass, same pattern as `SBASInversionOp`.
 7. **Test coverage gaps closed**: a no-data co-event pixel, the >2-pairs
    rejection, and the ambiguous-polarization rejection (plus its
    resolution via an explicit `coPolarization`) are now all tested.
+
+## 8c. Changes from the 2026-12-29 branch review
+
+1. The co-event pair must span the event. Before, every pair that ended after the event counted, so a time series that continued after the event was rejected as ambiguous, and a pair entirely after the event could be selected.
+2. `coPolarization` also selects the coherence bands.
+3. Pixels with NaN input are no-data. They used to get the class "no damage".
+4. `AMPLITUDE_DB` is `10*log10(amplitude)`, so intensity in dB is twice the value. All five backscatter
+   operators convert through the shared `Backscatter` class.
+5. The virtual `Intensity_ifg` bands of the interferogram operators are no longer taken for amplitude bands.
+6. The baseline must have the polarization of the co-event pair, and without a date the two pairs must end on different
+   dates. Invalid dates such as 2023-02-30 are rejected.
+7. Both amplitude bands must be the same quantity (such as sigma0). Bands without a polarization in the name are
+   accepted if there is no other choice to make.
 
 ## 9. Out of scope
 

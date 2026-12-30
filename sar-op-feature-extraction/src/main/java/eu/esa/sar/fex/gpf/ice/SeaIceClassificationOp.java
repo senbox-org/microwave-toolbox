@@ -16,6 +16,9 @@
 package eu.esa.sar.fex.gpf.ice;
 
 import com.bc.ceres.core.ProgressMonitor;
+import eu.esa.sar.fex.gpf.Backscatter;
+import eu.esa.sar.fex.gpf.BandSelector;
+import eu.esa.sar.fex.gpf.SampleReader;
 import org.esa.snap.core.datamodel.Band;
 import org.esa.snap.core.datamodel.MetadataElement;
 import org.esa.snap.core.datamodel.Product;
@@ -52,10 +55,7 @@ import java.util.Map;
  * <b>Unit generalization beyond the spec's Inputs section:</b> the spec
  * text names only {@code Unit.INTENSITY_DB}/{@code Unit.AMPLITUDE_DB} as
  * accepted co-/cross-pol units. This implementation also accepts linear
- * {@code Unit.INTENSITY}/{@code Unit.AMPLITUDE} and converts internally
- * (10*log10 / 20*log10), the same generalization already applied in
- * {@code WaterExtentMappingOp}/{@code DamageProxyMapOp} — documented here
- * rather than silently widening the spec's stated input contract.
+ * {@code Unit.INTENSITY}/{@code Unit.AMPLITUDE}, converted by {@link Backscatter}.
  */
 @OperatorMetadata(alias = "Sea-Ice-Classification",
         category = "Radar/SAR Applications/Ice",
@@ -157,6 +157,8 @@ public final class SeaIceClassificationOp extends Operator {
             "incidenceAngleFromEllipsoid", "localIncidenceAngle", "projectedLocalIncidenceAngle"
     }; // names RangeDopplerGeocodingOp writes on terrain-corrected/geocoded products
 
+    private static final double DB_FLOOR_LINEAR = 1e-10; // avoids log10(0) for near-zero calibrated samples
+
     private Band coPolSourceBand;
     private Band crossPolSourceBand;
     private RasterDataNode incidenceAngleSource; // nullable; Band or TiePointGrid
@@ -182,7 +184,15 @@ public final class SeaIceClassificationOp extends Operator {
             if (!(confidenceNormContrast > 0.0)) {
                 throw new OperatorException("Confidence Norm (Contrast) must be > 0 (was " + confidenceNormContrast + ").");
             }
-            if (lowWindThreshold < 0.0) {
+            if (!(referenceIncidenceAngle >= 0.0 && referenceIncidenceAngle < 90.0)) {
+                throw new OperatorException("Reference Incidence Angle must be in [0, 90) degrees (was "
+                        + referenceIncidenceAngle + ").");
+            }
+            validateFinite("Normalization Exponent", normalizationExponent);
+            validateFinite("HV Open Water Max", hvOpenWaterMax);
+            validateFinite("HH Open Water Max", hhOpenWaterMax);
+            validateFinite("HV Deformed Min", hvDeformedMin);
+            if (!(lowWindThreshold >= 0.0)) {
                 throw new OperatorException("Low Wind Threshold must be >= 0 (was " + lowWindThreshold + ").");
             }
 
@@ -191,23 +201,34 @@ public final class SeaIceClassificationOp extends Operator {
 
             final MetadataElement absRoot = AbstractMetadata.getAbstractedMetadata(sourceProduct);
 
-            coPolSourceBand = coPolBandName.isEmpty()
-                    ? findPolBand(sourceProduct, absRoot, "hh", "vv")
+            coPolSourceBand = isBlank(coPolBandName)
+                    ? BandSelector.findByPolarization(sourceProduct, absRoot, "hh", "vv")
                     : getRequiredBand(coPolBandName, "Co-Pol Band");
             if (coPolSourceBand == null) {
                 throw new OperatorException("Sea-Ice-Classification requires a calibrated co-pol (HH or VV) "
                         + "backscatter band.");
             }
-            crossPolSourceBand = crossPolBandName.isEmpty()
-                    ? findPolBand(sourceProduct, absRoot, "hv", "vh")
+            crossPolSourceBand = isBlank(crossPolBandName)
+                    ? BandSelector.findCrossPol(sourceProduct, absRoot, coPolSourceBand)
                     : getRequiredBand(crossPolBandName, "Cross-Pol Band");
+            validateCollocated(coPolSourceBand, "Co-Pol Band");
+            if (!Backscatter.isBackscatter(coPolSourceBand)) {
+                throw new OperatorException("Co-Pol Band '" + coPolSourceBand.getName()
+                        + "' is not an amplitude or intensity band (unit '" + coPolSourceBand.getUnit() + "').");
+            }
             if (crossPolSourceBand == null) {
                 throw new OperatorException("Sea-Ice-Classification requires a calibrated cross-pol (HV or VH) "
                         + "backscatter band.");
             }
 
-            final String coPol = OperatorUtils.getPolarizationFromBandName(coPolSourceBand.getName());
-            if (coPol != null && coPol.equalsIgnoreCase("vv")) {
+            validateCollocated(crossPolSourceBand, "Cross-Pol Band");
+            if (!Backscatter.isBackscatter(crossPolSourceBand)) {
+                throw new OperatorException("Cross-Pol Band '" + crossPolSourceBand.getName()
+                        + "' is not an amplitude or intensity band (unit '" + crossPolSourceBand.getUnit() + "').");
+            }
+
+            final String coPol = BandSelector.getPolarization(coPolSourceBand.getName());
+            if (coPol.equalsIgnoreCase("vv")) {
                 SystemUtils.LOG.warning("Sea-Ice-Classification: using VV/VH (co-pol band '"
                         + coPolSourceBand.getName() + "'). HH/HV sensors (RCM, RADARSAT-2 ScanSAR) are "
                         + "preferred for ice-type discrimination in the operational literature; "
@@ -232,23 +253,15 @@ public final class SeaIceClassificationOp extends Operator {
         }
     }
 
-    /** Finds the first calibrated band whose polarization matches one of {@code preferredPols}, in priority order. */
-    private static Band findPolBand(final Product product, final MetadataElement absRoot,
-                                     final String... preferredPols) {
-        for (final String wantedPol : preferredPols) {
-            for (final Band band : product.getBands()) {
-                final Unit.UnitType unitType = Unit.getUnitType(band);
-                if (unitType != Unit.UnitType.INTENSITY && unitType != Unit.UnitType.INTENSITY_DB
-                        && unitType != Unit.UnitType.AMPLITUDE && unitType != Unit.UnitType.AMPLITUDE_DB) {
-                    continue;
-                }
-                final String pol = OperatorUtils.getBandPolarization(band.getName(), absRoot);
-                if (pol != null && pol.equalsIgnoreCase(wantedPol)) {
-                    return band;
-                }
-            }
+    /** The parameter dialogs hand over null for an empty field. */
+    private static boolean isBlank(final String name) {
+        return name == null || name.isEmpty();
+    }
+
+    private static void validateFinite(final String paramLabel, final double value) {
+        if (!Double.isFinite(value)) {
+            throw new OperatorException(paramLabel + " must be a number (was " + value + ").");
         }
-        return null;
     }
 
     private Band getRequiredBand(final String bandName, final String paramLabel) {
@@ -289,7 +302,7 @@ public final class SeaIceClassificationOp extends Operator {
      * that common case with only a log-level warning.
      */
     private void resolveIncidenceAngleSource() {
-        if (!incidenceAngleBandName.isEmpty()) {
+        if (!isBlank(incidenceAngleBandName)) {
             RasterDataNode node = sourceProduct.getBand(incidenceAngleBandName);
             if (node == null) {
                 node = sourceProduct.getTiePointGrid(incidenceAngleBandName);
@@ -306,6 +319,7 @@ public final class SeaIceClassificationOp extends Operator {
                 for (final String fallbackName : INCIDENCE_ANGLE_BAND_FALLBACKS) {
                     final Band band = sourceProduct.getBand(fallbackName);
                     if (band != null) {
+                        validateCollocated(band, "Incidence Angle Band");
                         incidenceAngleSource = band;
                         break;
                     }
@@ -332,7 +346,7 @@ public final class SeaIceClassificationOp extends Operator {
             // full per-pixel tile I/O for a value that provably cannot affect any output pixel.
             return;
         }
-        final String prefix = textureBandPrefix.isEmpty() ? coPolSourceBand.getName() : textureBandPrefix;
+        final String prefix = isBlank(textureBandPrefix) ? coPolSourceBand.getName() : textureBandPrefix;
         contrastSourceBand = sourceProduct.getBand(prefix + "_Contrast");
         if (contrastSourceBand == null) {
             SystemUtils.LOG.warning("Sea-Ice-Classification: no '" + prefix + "_Contrast' band found "
@@ -385,14 +399,14 @@ public final class SeaIceClassificationOp extends Operator {
     public void computeTileStack(final Map<Band, Tile> targetTiles, final Rectangle targetRectangle,
                                   final ProgressMonitor pm) throws OperatorException {
         try {
-            final Tile coPolTile = getSourceTile(coPolSourceBand, targetRectangle);
-            final Tile crossPolTile = getSourceTile(crossPolSourceBand, targetRectangle);
-            final Tile incidenceAngleTile = normalizationActive
-                    ? getSourceTile(incidenceAngleSource, targetRectangle) : null;
-            final Tile contrastTile = (contrastSourceBand != null)
-                    ? getSourceTile(contrastSourceBand, targetRectangle) : null;
-            final Tile windSpeedTile = (windSpeedSourceBand != null)
-                    ? getSourceTile(windSpeedSourceBand, targetRectangle) : null;
+            final SampleReader coPolTile = new SampleReader(this, coPolSourceBand, targetRectangle);
+            final SampleReader crossPolTile = new SampleReader(this, crossPolSourceBand, targetRectangle);
+            final SampleReader incidenceAngleTile = normalizationActive
+                    ? new SampleReader(this, incidenceAngleSource, targetRectangle) : null;
+            final SampleReader contrastTile = (contrastSourceBand != null)
+                    ? new SampleReader(this, contrastSourceBand, targetRectangle) : null;
+            final SampleReader windSpeedTile = (windSpeedSourceBand != null)
+                    ? new SampleReader(this, windSpeedSourceBand, targetRectangle) : null;
 
             final Unit.UnitType coPolUnit = Unit.getUnitType(coPolSourceBand);
             final Unit.UnitType crossPolUnit = Unit.getUnitType(crossPolSourceBand);
@@ -410,10 +424,22 @@ public final class SeaIceClassificationOp extends Operator {
                     // purpose" (§2.1), not an optional refinement. Without this check, a raw-0
                     // no-data sample floors to ~-100dB via toDb() and reads as maximal-confidence
                     // open water (confirmed by hand-tracing the actual default thresholds/formula).
-                    boolean valid = coPolSourceBand.isPixelValid(x, y) && crossPolSourceBand.isPixelValid(x, y);
-                    if (valid && normalizationActive) {
-                        valid = incidenceAngleSource.isPixelValid(x, y);
+                    final double coPol = coPolTile.read(x, y);
+                    final double crossPol = crossPolTile.read(x, y);
+                    double coPolDb = Backscatter.toIntensityDb(coPol, coPolUnit, DB_FLOOR_LINEAR);
+                    double crossPolDb = Backscatter.toIntensityDb(crossPol, crossPolUnit, DB_FLOOR_LINEAR);
+                    // both empty: a fill value that is not declared as no-data
+                    boolean valid = !(Backscatter.isEmpty(coPol, coPolUnit) && Backscatter.isEmpty(crossPol, crossPolUnit));
+                    if (normalizationActive) {
+                        final double theta = incidenceAngleTile.read(x, y);
+                        valid = valid && theta >= 0.0 && theta < 90.0;
+                        coPolDb = IceClassificationRules.normalizeIncidenceAngle(
+                                coPolDb, theta, referenceIncidenceAngle, normalizationExponent);
+                        crossPolDb = IceClassificationRules.normalizeIncidenceAngle(
+                                crossPolDb, theta, referenceIncidenceAngle, normalizationExponent);
                     }
+                    // a NaN would otherwise read as level ice
+                    valid = valid && Double.isFinite(coPolDb) && Double.isFinite(crossPolDb);
                     if (!valid) {
                         writeIfPresent(targetTiles, classTargetBand, x, y, CLASS_NO_DATA);
                         writeIfPresent(targetTiles, confidenceTargetBand, x, y, Double.NaN);
@@ -422,15 +448,7 @@ public final class SeaIceClassificationOp extends Operator {
                         continue;
                     }
 
-                    double coPolDb = toDb(coPolTile.getSampleDouble(x, y), coPolUnit);
-                    double crossPolDb = toDb(crossPolTile.getSampleDouble(x, y), crossPolUnit);
-
                     if (normalizationActive) {
-                        final double theta = incidenceAngleTile.getSampleDouble(x, y);
-                        coPolDb = IceClassificationRules.normalizeIncidenceAngle(
-                                coPolDb, theta, referenceIncidenceAngle, normalizationExponent);
-                        crossPolDb = IceClassificationRules.normalizeIncidenceAngle(
-                                crossPolDb, theta, referenceIncidenceAngle, normalizationExponent);
                         writeIfPresent(targetTiles, coPolNormalizedTargetBand, x, y, coPolDb);
                         writeIfPresent(targetTiles, crossPolNormalizedTargetBand, x, y, crossPolDb);
                     }
@@ -440,10 +458,8 @@ public final class SeaIceClassificationOp extends Operator {
                     // not being supplied at all), rather than voiding the whole classification -
                     // GLCM in particular commonly has invalid pixels at its own window's borders,
                     // and that alone shouldn't block a co-/cross-pol-only classification.
-                    final Double contrast = (contrastTile != null && contrastSourceBand.isPixelValid(x, y))
-                            ? contrastTile.getSampleDouble(x, y) : null;
-                    final Double windSpeed = (windSpeedTile != null && windSpeedSourceBand.isPixelValid(x, y))
-                            ? windSpeedTile.getSampleDouble(x, y) : null;
+                    final Double contrast = readOptional(contrastTile, x, y);
+                    final Double windSpeed = readOptional(windSpeedTile, x, y);
 
                     final byte ruleClass = IceClassificationRules.classify(coPolDb, crossPolDb,
                             hvOpenWaterMax, hhOpenWaterMax, hvDeformedMin,
@@ -466,22 +482,18 @@ public final class SeaIceClassificationOp extends Operator {
         }
     }
 
+    /** Null if the band is not supplied or has no value at this pixel. */
+    private static Double readOptional(final SampleReader reader, final int x, final int y) {
+        final double sample = reader != null ? reader.read(x, y) : Double.NaN;
+        return Double.isNaN(sample) ? null : sample;
+    }
+
     private static void writeIfPresent(final Map<Band, Tile> targetTiles, final Band band,
                                         final int x, final int y, final double value) {
         final Tile tile = targetTiles.get(band);
         if (tile != null) {
             tile.getDataBuffer().setElemDoubleAt(tile.getDataBufferIndex(x, y), value);
         }
-    }
-
-    /** Converts a raw sample to dB using its band's own unit convention (see the class javadoc's unit-generalization note). */
-    private static double toDb(final double raw, final Unit.UnitType unitType) {
-        if (unitType == Unit.UnitType.INTENSITY_DB || unitType == Unit.UnitType.AMPLITUDE_DB) {
-            return raw;
-        }
-        final double scale = (unitType == Unit.UnitType.AMPLITUDE) ? 20.0 : 10.0;
-        final double linear = Math.max(raw, 1e-10);
-        return scale * Math.log10(linear);
     }
 
     /**

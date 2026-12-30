@@ -16,6 +16,11 @@
 package eu.esa.sar.fex.gpf.fire;
 
 import com.bc.ceres.core.ProgressMonitor;
+import com.bc.ceres.core.SubProgressMonitor;
+import eu.esa.sar.fex.gpf.Backscatter;
+import eu.esa.sar.fex.gpf.BandSelector;
+import eu.esa.sar.fex.gpf.SampleReader;
+import eu.esa.sar.fex.gpf.ScenePass;
 import eu.esa.sar.fex.gpf.water.HysteresisRegionGrower;
 import org.esa.snap.core.datamodel.Band;
 import org.esa.snap.core.datamodel.Product;
@@ -34,7 +39,12 @@ import org.esa.snap.engine_utilities.datamodel.Unit;
 import org.esa.snap.engine_utilities.gpf.OperatorUtils;
 
 import java.awt.Rectangle;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.concurrent.CancellationException;
 
 /**
  * Pre/post-fire change detection (RBD/LogRBR on cross-pol backscatter, with an optional dual-pol
@@ -42,18 +52,13 @@ import java.util.Map;
  * {@code docs/Burned-Area-Mapping-Op-Spec.md} for the full algorithm specification; section
  * references below match that document.
  * <p>
- * <b>Compute model:</b> region growing (§2.4) needs whole-scene pixel connectivity and the
- * k-sigma threshold (eq. 5) needs whole-scene background statistics, neither of which a per-tile
- * {@code computeTile} can provide — the same "heavy scene-global precomputation in
- * {@code doExecute}, read-only state consumed by {@code computeTileStack}" pattern
- * {@code WaterExtentMappingOp}/{@code BathymetryRetrievalOp} already use.
- * <p>
- * <b>Region growing reuses {@code HysteresisRegionGrower} directly</b> (cross-package import,
- * not a reimplemented copy) — see §2.4 of the spec for why that class's existing public API is
- * already generic enough for this unrelated use case.
+ * <b>Compute model:</b> the k-sigma threshold (eq. 5) needs scene statistics and region growing
+ * (§2.4) needs whole-scene connectivity. {@link #doExecute} makes tile-by-tile passes for both and
+ * keeps one byte per pixel; {@link #computeTileStack} recomputes the indices from the source tiles,
+ * so no source or index raster is held in memory. {@link HysteresisRegionGrower} does the growing.
  */
 @OperatorMetadata(alias = "Burned-Area-Mapping",
-        category = "Radar/SAR Applications/Fire",
+        category = "Radar/SAR Applications/Land",
         authors = "SAR Toolbox Team",
         version = "1.0",
         copyright = "Copyright (C) 2026 by Array Systems Computing Inc.",
@@ -135,9 +140,6 @@ public final class BurnedAreaMappingOp extends Operator {
     /** Distinguishes "input was invalid/no-data here" from the real CLASS_NOT_BURNED=0. */
     public static final byte CLASS_NO_DATA = -1;
 
-    /** Floor (linear intensity) applied before log10, avoiding -Infinity/NaN from a noise-subtracted/zero sample. */
-    private static final double EPSILON_LINEAR = 1e-10;
-
     private Band[] preCrossPolBands;
     private Band[] postCrossPolBands;
     private Band[] preCoPolBands; // length 0 if not supplied
@@ -154,12 +156,15 @@ public final class BurnedAreaMappingOp extends Operator {
     private int width;
     private int height;
 
-    // Full-scene precomputed results, filled once in doExecute(), read-only during computeTileStack().
-    private byte[] classArray;
-    private float[] rbdArray;
-    private float[] logRbrArray;
-    private float[] deltaRviArray; // only when rviActive
-    private float[] confidenceArray;
+    private static final byte STATE_NO_DATA = -1;
+    private static final byte STATE_NONE = 0;
+    private static final byte STATE_CANDIDATE = 1;
+    private static final byte STATE_BURNED = 2;
+
+    // Filled once in doExecute(), read-only during computeTileStack().
+    private byte[] states;
+    private double resolvedGrowThreshold;
+    private double resolvedConfidenceNorm;
 
     @Override
     public void initialize() throws OperatorException {
@@ -204,11 +209,18 @@ public final class BurnedAreaMappingOp extends Operator {
 
             width = sourceProduct.getSceneRasterWidth();
             height = sourceProduct.getSceneRasterHeight();
+            ScenePass.checkSize(width, height);
 
             preCrossPolBands = getRequiredBands(preCrossPolBandNames, "Pre-Fire Cross-Pol Bands");
             postCrossPolBands = getRequiredBands(postCrossPolBandNames, "Post-Fire Cross-Pol Bands");
             preCoPolBands = getRequiredBands(preCoPolBandNames, "Pre-Fire Co-Pol Bands");
             postCoPolBands = getRequiredBands(postCoPolBandNames, "Post-Fire Co-Pol Bands");
+            requireBackscatter(preCrossPolBands, "Pre-Fire Cross-Pol Bands");
+            requireBackscatter(postCrossPolBands, "Post-Fire Cross-Pol Bands");
+            requireBackscatter(preCoPolBands, "Pre-Fire Co-Pol Bands");
+            requireBackscatter(postCoPolBands, "Post-Fire Co-Pol Bands");
+            requireComparable(preCrossPolBands, postCrossPolBands, "Cross-Pol");
+            requireComparable(preCoPolBands, postCoPolBands, "Co-Pol");
             hotspotMaskBand = resolveOptionalBand(hotspotMaskBandName, "Hotspot Mask Band");
 
             rviActive = preCoPolBands.length > 0 && postCoPolBands.length > 0;
@@ -247,6 +259,37 @@ public final class BurnedAreaMappingOp extends Operator {
             validateCollocated(bands[i], paramLabel);
         }
         return bands;
+    }
+
+    private static void requireBackscatter(final Band[] bands, final String paramLabel) {
+        for (final Band band : bands) {
+            if (!Backscatter.isBackscatter(band)) {
+                throw new OperatorException(paramLabel + " band '" + band.getName() + "' has the unit '"
+                        + band.getUnit() + "', an amplitude or intensity (linear or dB) is required.");
+            }
+        }
+    }
+
+    /** The images before and after the fire must be different ones of the same polarization. */
+    private static void requireComparable(final Band[] preBands, final Band[] postBands, final String paramLabel) {
+        final Set<String> polarizations = new TreeSet<>();
+        final Set<Band> all = new HashSet<>();
+        for (final Band[] bands : new Band[][]{preBands, postBands}) {
+            for (final Band band : bands) {
+                if (!all.add(band)) {
+                    throw new OperatorException("Band '" + band.getName() + "' is listed twice in the Pre-Fire and "
+                            + "Post-Fire " + paramLabel + " Bands.");
+                }
+                final String polarization = BandSelector.getPolarization(band.getName());
+                if (!polarization.isEmpty()) {
+                    polarizations.add(polarization);
+                }
+            }
+        }
+        if (polarizations.size() > 1) {
+            throw new OperatorException("The Pre-Fire and Post-Fire " + paramLabel + " Bands have different "
+                    + "polarizations: " + String.join(", ", polarizations) + ".");
+        }
     }
 
     private Band getRequiredBand(final String bandName, final String paramLabel) {
@@ -296,7 +339,7 @@ public final class BurnedAreaMappingOp extends Operator {
         logRbrTargetBand = new Band(LOG_RBR_BAND_NAME, ProductData.TYPE_FLOAT32, width, height);
         logRbrTargetBand.setUnit(Unit.DB);
         logRbrTargetBand.setDescription("Logarithmic Radar Burn Ratio (eq. 3), dB, pre minus post. Same sign "
-                + "convention as rbd. Diagnostic, always emitted.");
+                + "convention as rbd. NaN where a value is not positive. Diagnostic, always emitted.");
         logRbrTargetBand.setNoDataValue(Double.NaN);
         logRbrTargetBand.setNoDataValueUsed(true);
         targetProduct.addBand(logRbrTargetBand);
@@ -326,144 +369,65 @@ public final class BurnedAreaMappingOp extends Operator {
 
     @Override
     public void doExecute(final ProgressMonitor pm) throws OperatorException {
+        pm.beginTask("Computing burned area...", 100);
         try {
-            pm.beginTask("Computing burned area...", 100);
+            final List<Rectangle> tiles = ScenePass.getTiles(width, height);
+            final boolean auto = "autoKSigma".equals(thresholdMode);
 
-            final boolean[] preValid = new boolean[width * height];
-            final boolean[] postValid = new boolean[width * height];
-            final double[] preLinear = compositeLinearIntensity(preCrossPolBands, preValid);
-            final double[] postLinear = compositeLinearIntensity(postCrossPolBands, postValid);
-            pm.worked(20);
-
-            final boolean[] valid = new boolean[width * height];
-            final double[] burnScore = new double[width * height];
-            rbdArray = new float[width * height];
-            logRbrArray = new float[width * height];
-            final boolean useRbd = "RBD".equals(burnIndex);
-
-            for (int i = 0; i < valid.length; i++) {
-                valid[i] = preValid[i] && postValid[i];
-                if (!valid[i]) {
-                    rbdArray[i] = Float.NaN;
-                    logRbrArray[i] = Float.NaN;
-                    continue;
-                }
-                final double preDb = toDbFromLinearIntensity(preLinear[i]);
-                final double postDb = toDbFromLinearIntensity(postLinear[i]);
-                final double rbd = BurnIndices.rbd(preLinear[i], postLinear[i]);
-                final double logRbr = BurnIndices.logRbr(preDb, postDb);
-                rbdArray[i] = (float) rbd;
-                logRbrArray[i] = (float) logRbr;
-                burnScore[i] = useRbd ? rbd : logRbr;
-            }
-            pm.worked(10);
-
-            if (rviActive) {
-                computeDeltaRvi(preLinear, postLinear, valid);
-            }
-            pm.worked(10);
-
-            final boolean[] hotspot = (hotspotMaskBand != null) ? readHotspotMask() : null;
-
-            final double resolvedSeedThreshold;
-            final double resolvedGrowThreshold;
-            if ("autoKSigma".equals(thresholdMode)) {
-                final BurnThresholdEstimator.Thresholds t =
-                        BurnThresholdEstimator.estimate(burnScore, valid, hotspot, kSigmaSeed, kSigmaGrow);
+            final double seed;
+            final double grow;
+            if (auto) {
+                final BurnThresholdEstimator.Thresholds t = BurnThresholdEstimator.estimate(
+                        computeStatistics(tiles, SubProgressMonitor.create(pm, 45)), kSigmaSeed, kSigmaGrow);
                 if (!(t.seedThreshold > t.growThreshold)) {
                     throw new OperatorException("Burned-Area-Mapping: the background burn-index distribution has "
                             + "zero variance (seedThreshold == growThreshold == " + t.seedThreshold + "), so "
                             + "autoKSigma thresholding cannot separate a seed from a grow region here. Supply "
                             + "Threshold Mode = manual with explicit thresholds instead.");
                 }
-                resolvedSeedThreshold = t.seedThreshold;
-                resolvedGrowThreshold = t.growThreshold;
+                seed = t.seedThreshold;
+                grow = t.growThreshold;
                 SystemUtils.LOG.info("Burned-Area-Mapping: autoKSigma background mean=" + t.backgroundMean
-                        + ", stdDev=" + t.backgroundStdDev + ", seedThreshold=" + resolvedSeedThreshold
-                        + ", growThreshold=" + resolvedGrowThreshold);
+                        + ", stdDev=" + t.backgroundStdDev + ", seedThreshold=" + seed + ", growThreshold=" + grow);
             } else {
-                resolvedSeedThreshold = seedThreshold;
-                resolvedGrowThreshold = growThreshold;
-                double scoreMin = Double.POSITIVE_INFINITY, scoreMax = Double.NEGATIVE_INFINITY, scoreSum = 0.0;
-                int scoreCount = 0;
-                for (int i = 0; i < burnScore.length; i++) {
-                    if (valid[i]) {
-                        scoreMin = Math.min(scoreMin, burnScore[i]);
-                        scoreMax = Math.max(scoreMax, burnScore[i]);
-                        scoreSum += burnScore[i];
-                        scoreCount++;
+                seed = seedThreshold;
+                grow = growThreshold;
+            }
+
+            // A hotspot pixel always seeds a region, whatever its own burn index is.
+            final byte[] map = ScenePass.createStateArray(width, height);
+            final BurnThresholdEstimator.Statistics[] tileRange = new BurnThresholdEstimator.Statistics[tiles.size()];
+            ScenePass.run(tiles, SubProgressMonitor.create(pm, auto ? 45 : 90), (tileIndex, r) -> {
+                final PixelSource source = new PixelSource(r, false);
+                final BurnThresholdEstimator.Statistics range = new BurnThresholdEstimator.Statistics();
+                for (int y = r.y; y < r.y + r.height; y++) {
+                    for (int x = r.x; x < r.x + r.width; x++) {
+                        byte state = STATE_NO_DATA;
+                        if (source.read(x, y)) {
+                            range.add(source.burnScore);
+                            state = source.isHotspot(x, y) || source.burnScore >= seed ? STATE_BURNED
+                                    : source.burnScore >= grow ? STATE_CANDIDATE : STATE_NONE;
+                        }
+                        map[y * width + x] = state;
                     }
                 }
-                SystemUtils.LOG.info("Burned-Area-Mapping: manual thresholds seedThreshold="
-                        + resolvedSeedThreshold + ", growThreshold=" + resolvedGrowThreshold
-                        + "; observed " + burnIndex + " range over valid pixels: min=" + scoreMin + ", max="
-                        + scoreMax + ", mean=" + (scoreCount > 0 ? scoreSum / scoreCount : Double.NaN));
-            }
-            pm.worked(10);
-
-            // A hotspot pixel always seeds a region regardless of its own burn-index value - clamp
-            // its effective score up to at least the seed threshold before growing, rather than
-            // modifying HysteresisRegionGrower itself (see the spec's §2.4 and class javadoc for
-            // why that class's existing contract is left untouched). An invalid pixel is clamped
-            // to -infinity so it can never seed or be grown into, regardless of the clamp above.
-            //
-            // The clamp target and the threshold grow() compares against must go through the
-            // IDENTICAL float rounding: grow() takes a float[] but compares each element (widened
-            // back to double) against a double threshold, so clamping to the raw double
-            // resolvedSeedThreshold and then narrowing to float can round DOWN just below that same
-            // double value when later re-widened - silently defeating the forced seed. Rounding the
-            // threshold to float ONCE and using that same float value on both sides (as the clamp
-            // target here, and as the threshold passed to grow() below) guarantees the clamped
-            // pixel's score is bit-for-bit equal to, not just numerically close to, the threshold
-            // grow() tests against.
-            final float seedThresholdF = (float) resolvedSeedThreshold;
-            final float growThresholdF = (float) resolvedGrowThreshold;
-            if (!(growThresholdF < seedThresholdF)) {
-                // resolvedGrowThreshold < resolvedSeedThreshold was already established as doubles
-                // above, but independently rounding each to float for grow() (see the note below)
-                // can in principle collapse or invert an extremely narrow gap between them. Catch
-                // that here with a clear message rather than letting HysteresisRegionGrower.grow()
-                // throw its own generic IllegalArgumentException about thresholds the caller's
-                // doubles never actually violated.
-                throw new OperatorException("Burned-Area-Mapping: seedThreshold (" + resolvedSeedThreshold
-                        + ") and growThreshold (" + resolvedGrowThreshold + ") are too close together to "
-                        + "survive float rounding (rounded to " + seedThresholdF + " and " + growThresholdF
-                        + " respectively). Widen the gap between k-Sigma Seed/Grow or the manual thresholds.");
+                tileRange[tileIndex] = range;
+            });
+            if (!auto) {
+                final BurnThresholdEstimator.Statistics range = merge(tileRange);
+                SystemUtils.LOG.info("Burned-Area-Mapping: manual thresholds seedThreshold=" + seed
+                        + ", growThreshold=" + grow + "; observed " + burnIndex + " range over valid pixels: min="
+                        + range.getMin() + ", max=" + range.getMax() + ", mean=" + range.getMean());
             }
 
-            final double resolvedConfidenceNorm = (confidenceNorm != null)
-                    ? confidenceNorm
-                    : (resolvedSeedThreshold - resolvedGrowThreshold);
+            HysteresisRegionGrower.grow(map, width, height,
+                    STATE_BURNED, STATE_CANDIDATE, STATE_BURNED, maxGrowIterations);
 
-            final float[] effectiveScore = new float[width * height];
-            for (int i = 0; i < effectiveScore.length; i++) {
-                if (!valid[i]) {
-                    effectiveScore[i] = Float.NEGATIVE_INFINITY;
-                } else if (hotspot != null && hotspot[i]) {
-                    effectiveScore[i] = Math.max((float) burnScore[i], seedThresholdF);
-                } else {
-                    effectiveScore[i] = (float) burnScore[i];
-                }
-            }
-
-            final boolean[] grown = HysteresisRegionGrower.grow(effectiveScore, width, height,
-                    seedThresholdF, growThresholdF, maxGrowIterations);
-            pm.worked(30);
-
-            classArray = new byte[width * height];
-            confidenceArray = new float[width * height];
-            for (int i = 0; i < classArray.length; i++) {
-                if (!valid[i]) {
-                    classArray[i] = CLASS_NO_DATA;
-                    confidenceArray[i] = Float.NaN;
-                    continue;
-                }
-                classArray[i] = grown[i] ? CLASS_BURNED : CLASS_NOT_BURNED;
-                confidenceArray[i] = (float) clamp(
-                        (burnScore[i] - growThresholdF) / resolvedConfidenceNorm, 0.0, 1.0);
-            }
-            pm.worked(20);
-
+            resolvedGrowThreshold = grow;
+            resolvedConfidenceNorm = confidenceNorm != null ? confidenceNorm : seed - grow;
+            states = map;
+        } catch (CancellationException e) {
+            throw e; // the dialogs report this type as cancelled, not as an error
         } catch (Throwable e) {
             OperatorUtils.catchOperatorException(getId(), e);
         } finally {
@@ -471,141 +435,147 @@ public final class BurnedAreaMappingOp extends Operator {
         }
     }
 
-    /** eq. 1, applied per-pixel across a whole scene: delegates to {@link BurnIndices#compositeLinearIntensity}. */
-    private double[] compositeLinearIntensity(final Band[] bands, final boolean[] validOut) {
-        final int n = width * height;
-        final double[][] perBandLinear = new double[bands.length][];
-        final boolean[][] perBandValid = new boolean[bands.length][];
-        for (int b = 0; b < bands.length; b++) {
-            final float[] raw = readBandRaw(bands[b]);
-            final Unit.UnitType unitType = Unit.getUnitType(bands[b]);
-            final double[] linear = new double[n];
-            final boolean[] bandValid = new boolean[n];
-            for (int y = 0; y < height; y++) {
-                for (int x = 0; x < width; x++) {
-                    final int i = y * width + x;
-                    bandValid[i] = bands[b].isPixelValid(x, y);
-                    linear[i] = bandValid[i] ? toLinearIntensity(raw[i], unitType) : Double.NaN;
+    /** Burn-index statistics over all valid pixels that are not hotspots. */
+    private BurnThresholdEstimator.Statistics computeStatistics(final List<Rectangle> tiles,
+                                                                final ProgressMonitor pm) throws Exception {
+        final BurnThresholdEstimator.Statistics[] perTile = new BurnThresholdEstimator.Statistics[tiles.size()];
+        ScenePass.run(tiles, pm, (tileIndex, r) -> {
+            final PixelSource source = new PixelSource(r, false);
+            final BurnThresholdEstimator.Statistics statistics = new BurnThresholdEstimator.Statistics();
+            for (int y = r.y; y < r.y + r.height; y++) {
+                for (int x = r.x; x < r.x + r.width; x++) {
+                    if (source.read(x, y) && !source.isHotspot(x, y)) {
+                        statistics.add(source.burnScore);
+                    }
                 }
             }
-            perBandLinear[b] = linear;
-            perBandValid[b] = bandValid;
-        }
+            perTile[tileIndex] = statistics;
+        });
+        return merge(perTile);
+    }
 
-        final double[] composite = new double[n];
-        final double[] atPixel = new double[bands.length];
-        final boolean[] validAtPixel = new boolean[bands.length];
-        for (int i = 0; i < n; i++) {
+    /** Merges in tile order, so that the result does not depend on thread timing. */
+    private static BurnThresholdEstimator.Statistics merge(final BurnThresholdEstimator.Statistics[] perTile) {
+        final BurnThresholdEstimator.Statistics total = new BurnThresholdEstimator.Statistics();
+        for (final BurnThresholdEstimator.Statistics statistics : perTile) {
+            total.merge(statistics);
+        }
+        return total;
+    }
+
+    /** One set of bands (one date group and polarization) of a tile, averaged in linear intensity (eq. 1). */
+    private final class Composite {
+        private final SampleReader[] readers;
+        private final Unit.UnitType[] units;
+        private final double[] samples;
+        private final boolean[] valid;
+
+        Composite(final Band[] bands, final Rectangle rectangle) {
+            readers = new SampleReader[bands.length];
+            units = new Unit.UnitType[bands.length];
+            samples = new double[bands.length];
+            valid = new boolean[bands.length];
             for (int b = 0; b < bands.length; b++) {
-                atPixel[b] = perBandLinear[b][i];
-                validAtPixel[b] = perBandValid[b][i];
-            }
-            final double c = BurnIndices.compositeLinearIntensity(atPixel, validAtPixel);
-            composite[i] = c;
-            validOut[i] = !Double.isNaN(c);
-        }
-        return composite;
-    }
-
-    /**
-     * @param preCrossLinear  already-composited pre-fire cross-pol linear intensity (eq. 1),
-     *                        reused from {@link #doExecute} rather than recomputed - it is the
-     *                        same deterministic function of the same bands, so recomputing it
-     *                        would only waste a second full-scene band read/compositing pass.
-     * @param postCrossLinear as above, post-fire.
-     * @param crossPolValid   validity of the composite above at each pixel (both pre and post).
-     */
-    private void computeDeltaRvi(final double[] preCrossLinear, final double[] postCrossLinear,
-                                  final boolean[] crossPolValid) {
-        final boolean[] preCoPolValid = new boolean[width * height];
-        final boolean[] postCoPolValid = new boolean[width * height];
-        final double[] preCoPolLinear = compositeLinearIntensity(preCoPolBands, preCoPolValid);
-        final double[] postCoPolLinear = compositeLinearIntensity(postCoPolBands, postCoPolValid);
-
-        deltaRviArray = new float[width * height];
-        for (int i = 0; i < deltaRviArray.length; i++) {
-            if (!crossPolValid[i] || !preCoPolValid[i] || !postCoPolValid[i]) {
-                deltaRviArray[i] = Float.NaN;
-                continue;
-            }
-            final double rviPre = BurnIndices.rvi(preCoPolLinear[i], preCrossLinear[i]);
-            final double rviPost = BurnIndices.rvi(postCoPolLinear[i], postCrossLinear[i]);
-            deltaRviArray[i] = (float) BurnIndices.deltaRvi(rviPre, rviPost);
-        }
-    }
-
-    private boolean[] readHotspotMask() {
-        final boolean[] hotspot = new boolean[width * height];
-        for (int y = 0; y < height; y++) {
-            for (int x = 0; x < width; x++) {
-                hotspot[y * width + x] = hotspotMaskBand.isPixelValid(x, y)
-                        && hotspotMaskBand.getSampleFloat(x, y) != 0.0f;
+                readers[b] = new SampleReader(BurnedAreaMappingOp.this, bands[b], rectangle);
+                units[b] = Unit.getUnitType(bands[b]);
             }
         }
-        return hotspot;
-    }
 
-    private float[] readBandRaw(final Band band) {
-        final Tile fullTile = getSourceTile(band, new Rectangle(0, 0, width, height));
-        return fullTile.getSamplesFloat();
-    }
-
-    /**
-     * Converts a raw sample to linear intensity (power): amplitude is squared to its
-     * intensity-equivalent, and a value already in dB (intensity or amplitude dB are
-     * numerically the same power-ratio dB) is converted back to linear via {@code 10^(dB/10)} -
-     * the same generalization {@code WetSnowMappingOp#toLinearIntensity} uses.
-     */
-    private static double toLinearIntensity(final double raw, final Unit.UnitType unitType) {
-        switch (unitType) {
-            case INTENSITY_DB:
-            case AMPLITUDE_DB:
-                return Math.pow(10.0, raw / 10.0);
-            case AMPLITUDE:
-                return Math.max(raw, 0.0) * Math.max(raw, 0.0);
-            default: // INTENSITY
-                return Math.max(raw, 0.0);
+        /** NaN if no band has a usable value. */
+        double read(final int x, final int y) {
+            for (int b = 0; b < readers.length; b++) {
+                samples[b] = Backscatter.toLinearIntensity(readers[b].read(x, y), units[b]);
+                valid[b] = Double.isFinite(samples[b]);
+            }
+            return BurnIndices.compositeLinearIntensity(samples, valid);
         }
     }
 
-    private static double toDbFromLinearIntensity(final double linearIntensity) {
-        return 10.0 * Math.log10(Math.max(linearIntensity, EPSILON_LINEAR));
-    }
+    /** The inputs of one tile and the burn indices of the current pixel. */
+    private final class PixelSource {
+        private final Composite preCross;
+        private final Composite postCross;
+        private final Composite preCo;
+        private final Composite postCo;
+        private final SampleReader hotspotReader;
+        private final boolean useRbd = "RBD".equals(burnIndex);
 
-    private static double clamp(final double v, final double lo, final double hi) {
-        return Math.max(lo, Math.min(hi, v));
+        private double rbd;
+        private double logRbr;
+        private double burnScore;
+        private double preCrossLinear;
+        private double postCrossLinear;
+
+        PixelSource(final Rectangle rectangle, final boolean withCoPol) {
+            preCross = new Composite(preCrossPolBands, rectangle);
+            postCross = new Composite(postCrossPolBands, rectangle);
+            preCo = withCoPol ? new Composite(preCoPolBands, rectangle) : null;
+            postCo = withCoPol ? new Composite(postCoPolBands, rectangle) : null;
+            hotspotReader = hotspotMaskBand != null
+                    ? new SampleReader(BurnedAreaMappingOp.this, hotspotMaskBand, rectangle) : null;
+        }
+
+        /** Reads a pixel and computes its indices; false if the selected index cannot be computed. */
+        boolean read(final int x, final int y) {
+            preCrossLinear = preCross.read(x, y);
+            postCrossLinear = postCross.read(x, y);
+            if (Double.isNaN(preCrossLinear) || Double.isNaN(postCrossLinear)) {
+                return false;
+            }
+            rbd = BurnIndices.rbd(preCrossLinear, postCrossLinear);
+            // zero or less (noise subtraction) has no logarithm; a floor would give a ratio that ruins the statistics
+            logRbr = preCrossLinear > 0.0 && postCrossLinear > 0.0
+                    ? BurnIndices.logRbr(10.0 * Math.log10(preCrossLinear), 10.0 * Math.log10(postCrossLinear))
+                    : Double.NaN;
+            burnScore = useRbd ? rbd : logRbr;
+            return !Double.isNaN(burnScore);
+        }
+
+        boolean isHotspot(final int x, final int y) {
+            if (hotspotReader == null) {
+                return false;
+            }
+            final double sample = hotspotReader.read(x, y);
+            return !Double.isNaN(sample) && sample != 0.0;
+        }
+
+        /** NaN if a co-pol value is missing. */
+        double getDeltaRvi(final int x, final int y) {
+            return BurnIndices.deltaRvi(BurnIndices.rvi(preCo.read(x, y), preCrossLinear),
+                    BurnIndices.rvi(postCo.read(x, y), postCrossLinear));
+        }
     }
 
     @Override
     public void computeTileStack(final Map<Band, Tile> targetTiles, final Rectangle targetRectangle,
                                   final ProgressMonitor pm) throws OperatorException {
         try {
-            final int x0 = targetRectangle.x;
-            final int y0 = targetRectangle.y;
-            final int w = targetRectangle.width;
-            final int h = targetRectangle.height;
+            final Tile classTile = targetTiles.get(classTargetBand);
+            final Tile rbdTile = targetTiles.get(rbdTargetBand);
+            final Tile logRbrTile = targetTiles.get(logRbrTargetBand);
+            final Tile rviTile = deltaRviTargetBand != null ? targetTiles.get(deltaRviTargetBand) : null;
+            final Tile confidenceTile = confidenceTargetBand != null ? targetTiles.get(confidenceTargetBand) : null;
+            final PixelSource source = new PixelSource(targetRectangle, rviTile != null);
 
-            for (final Map.Entry<Band, Tile> entry : targetTiles.entrySet()) {
-                final Band targetBand = entry.getKey();
-                final Tile targetTile = entry.getValue();
-                final ProductData targetData = targetTile.getDataBuffer();
-
-                for (int y = y0; y < y0 + h; y++) {
-                    for (int x = x0; x < x0 + w; x++) {
-                        final int srcIdx = y * width + x;
-                        final int dstIdx = targetTile.getDataBufferIndex(x, y);
-
-                        if (targetBand == classTargetBand) {
-                            targetData.setElemIntAt(dstIdx, classArray[srcIdx]);
-                        } else if (targetBand == rbdTargetBand) {
-                            targetData.setElemFloatAt(dstIdx, rbdArray[srcIdx]);
-                        } else if (targetBand == logRbrTargetBand) {
-                            targetData.setElemFloatAt(dstIdx, logRbrArray[srcIdx]);
-                        } else if (targetBand == deltaRviTargetBand) {
-                            targetData.setElemFloatAt(dstIdx, deltaRviArray[srcIdx]);
-                        } else if (targetBand == confidenceTargetBand) {
-                            targetData.setElemFloatAt(dstIdx, confidenceArray[srcIdx]);
-                        }
+            for (int y = targetRectangle.y; y < targetRectangle.y + targetRectangle.height; y++) {
+                for (int x = targetRectangle.x; x < targetRectangle.x + targetRectangle.width; x++) {
+                    final boolean valid = source.read(x, y);
+                    if (classTile != null) {
+                        classTile.setSample(x, y, !valid ? CLASS_NO_DATA
+                                : states[y * width + x] == STATE_BURNED ? CLASS_BURNED : CLASS_NOT_BURNED);
+                    }
+                    if (rbdTile != null) {
+                        rbdTile.setSample(x, y, valid ? source.rbd : Double.NaN);
+                    }
+                    if (logRbrTile != null) {
+                        logRbrTile.setSample(x, y, valid ? source.logRbr : Double.NaN);
+                    }
+                    if (rviTile != null) {
+                        rviTile.setSample(x, y, valid ? source.getDeltaRvi(x, y) : Double.NaN);
+                    }
+                    if (confidenceTile != null) {
+                        confidenceTile.setSample(x, y, !valid ? Double.NaN : Math.max(0.0, Math.min(1.0,
+                                (source.burnScore - resolvedGrowThreshold) / resolvedConfidenceNorm)));
                     }
                 }
             }
@@ -616,11 +586,7 @@ public final class BurnedAreaMappingOp extends Operator {
 
     @Override
     public void dispose() {
-        classArray = null;
-        rbdArray = null;
-        logRbrArray = null;
-        deltaRviArray = null;
-        confidenceArray = null;
+        states = null;
     }
 
     /**

@@ -16,6 +16,7 @@
 package eu.esa.sar.fex.gpf.fire;
 
 import com.bc.ceres.core.ProgressMonitor;
+import eu.esa.sar.fex.gpf.NullParameter;
 import org.esa.snap.core.datamodel.Band;
 import org.esa.snap.core.datamodel.Product;
 import org.esa.snap.core.datamodel.ProductData;
@@ -349,6 +350,149 @@ public class TestBurnedAreaMappingOp {
         final float[] value = new float[1];
         deltaRviBand.readPixels(0, 0, 1, 1, value, ProgressMonitor.NULL);
         assertEquals(rviPre - rviPost, value[0], 1e-4);
+    }
+
+    /** A 3 dB drop in intensity is a drop of 1.5 in amplitude dB. */
+    @Test
+    public void testAmplitudeDbScale() throws Exception {
+        final Product srcProduct = TestUtils.createProduct("GRD", 1, 1);
+        addFloatBand(srcProduct, "pre_vh", Unit.AMPLITUDE_DB, 1, 1, new float[]{-8.0f});
+        addFloatBand(srcProduct, "post_vh", Unit.AMPLITUDE_DB, 1, 1, new float[]{-9.5f});
+
+        final BurnedAreaMappingOp op = new BurnedAreaMappingOp();
+        op.setSourceProduct(srcProduct);
+        op.setParameter("preCrossPolBandNames", new String[]{"pre_vh"});
+        op.setParameter("postCrossPolBandNames", new String[]{"post_vh"});
+        op.setParameter("burnIndex", "LogRBR");
+        op.setParameter("thresholdMode", "manual");
+        op.setParameter("seedThreshold", 2.5);
+        op.setParameter("growThreshold", 1.0);
+
+        final Product target = op.getTargetProduct();
+        final float[] value = new float[1];
+        target.getBand(BurnedAreaMappingOp.LOG_RBR_BAND_NAME).readPixels(0, 0, 1, 1, value, ProgressMonitor.NULL);
+        assertEquals(3.0, value[0], 1e-4);
+        assertEquals(BurnedAreaMappingOp.CLASS_BURNED,
+                readIntPixel(target.getBand(BurnedAreaMappingOp.CLASS_BAND_NAME), 0, 0));
+    }
+
+    @Test
+    public void testRejectsBandThatIsNotBackscatter() {
+        final Product srcProduct = TestUtils.createProduct("GRD", 1, 1);
+        addFloatBand(srcProduct, "pre_vh", Unit.PHASE, 1, 1, new float[]{1f});
+        addFloatBand(srcProduct, "post_vh", Unit.INTENSITY, 1, 1, new float[]{1f});
+
+        final BurnedAreaMappingOp op = new BurnedAreaMappingOp();
+        op.setSourceProduct(srcProduct);
+        op.setParameter("preCrossPolBandNames", new String[]{"pre_vh"});
+        op.setParameter("postCrossPolBandNames", new String[]{"post_vh"});
+        try {
+            op.getTargetProduct();
+            fail("Expected an OperatorException for a phase band");
+        } catch (OperatorException e) {
+            assertTrue(e.getMessage(), e.getMessage().contains("pre_vh"));
+        }
+    }
+
+    /** Larger than one processing tile; the zeros and NaNs must not move the automatic thresholds of LogRBR. */
+    @Test
+    public void testLogRbrWithZeroAndNaNSamples() throws Exception {
+        final int w = 1100, h = 520;
+        final java.util.Random random = new java.util.Random(1);
+        final float[] pre = new float[w * h];
+        final float[] post = new float[w * h];
+        for (int i = 0; i < pre.length; i++) {
+            pre[i] = (float) (BACKGROUND_LINEAR * (1.0 + 0.1 * random.nextGaussian()));
+            post[i] = (float) (BACKGROUND_LINEAR * (1.0 + 0.1 * random.nextGaussian()));
+            if (i % 101 == 0) {
+                post[i] = 0.0f; // noise subtraction
+            } else if (i % 101 == 1) {
+                pre[i] = Float.NaN;
+            }
+        }
+        for (int y = 505; y < 515; y++) { // across the tile border at 512
+            for (int x = 1020; x < 1030; x++) {
+                pre[y * w + x] = (float) BACKGROUND_LINEAR;
+                post[y * w + x] = (float) (0.2 * BACKGROUND_LINEAR);
+            }
+        }
+        final Product srcProduct = TestUtils.createProduct("GRD", w, h);
+        addIntensityBand(srcProduct, "pre_vh", w, h, pre);
+        addIntensityBand(srcProduct, "post_vh", w, h, post);
+
+        final BurnedAreaMappingOp op = new BurnedAreaMappingOp();
+        op.setSourceProduct(srcProduct);
+        op.setParameter("preCrossPolBandNames", new String[]{"pre_vh"});
+        op.setParameter("postCrossPolBandNames", new String[]{"post_vh"});
+        op.setParameter("burnIndex", "LogRBR");
+        final Band classBand = op.getTargetProduct().getBand(BurnedAreaMappingOp.CLASS_BAND_NAME);
+        final int[] classes = new int[w * h];
+        classBand.readPixels(0, 0, w, h, classes, ProgressMonitor.NULL);
+        assertEquals(-1, classes[0]);
+        assertEquals(-1, classes[1]);
+        for (int y = 505; y < 515; y++) {
+            for (int x = 1020; x < 1030; x++) {
+                assertEquals("x=" + x + " y=" + y, 1, classes[y * w + x]);
+            }
+        }
+        int burned = 0;
+        for (final int c : classes) {
+            burned += c == 1 ? 1 : 0;
+        }
+        assertTrue("burned pixels: " + burned, burned < 0.01 * w * h);
+    }
+
+    private static BurnedAreaMappingOp createOp(final Product product, final String pre, final String post) throws Exception {
+        final BurnedAreaMappingOp op = new BurnedAreaMappingOp();
+        op.setSourceProduct(product);
+        op.setParameter("preCrossPolBandNames", new String[]{pre});
+        op.setParameter("postCrossPolBandNames", new String[]{post});
+        NullParameter.set(op, "hotspotMaskBandName"); // what the parameter dialogs hand over for empty fields
+        NullParameter.set(op, "preCoPolBandNames");
+        NullParameter.set(op, "postCoPolBandNames");
+        return op;
+    }
+
+    @Test
+    public void testRejectsBandsThatCannotBeCompared() throws Exception {
+        final Product srcProduct = TestUtils.createProduct("GRD", 1, 1);
+        for (final String name : new String[]{"a_VV", "a_VH"}) {
+            addIntensityBand(srcProduct, name, 1, 1, constant(1, 0.01f));
+        }
+        for (final String[] names : new String[][]{{"a_VV", "a_VH"}, {"a_VH", "a_VH"}}) {
+            try {
+                createOp(srcProduct, names[0], names[1]).getTargetProduct();
+                fail(String.join(" ", names));
+            } catch (OperatorException e) {
+                // expected
+            }
+        }
+    }
+
+    /** A large fire hides itself in the statistics unless the hotspots are left out. */
+    @Test
+    public void testHotspotsAreExcludedFromTheStatistics() throws Exception {
+        final int w = 40, h = 40;
+        final java.util.Random random = new java.util.Random(4);
+        final float[] post = new float[w * h];
+        final float[] hot = new float[w * h];
+        for (int i = 0; i < post.length; i++) {
+            final boolean burned = i % w < 16;
+            post[i] = (float) ((burned ? 0.004 : BACKGROUND_LINEAR) + 0.0002 * random.nextGaussian());
+            hot[i] = burned && i % w < 14 ? 1f : 0f;
+        }
+        final Product srcProduct = TestUtils.createProduct("GRD", w, h);
+        addIntensityBand(srcProduct, "pre_vh", w, h, constant(w * h, (float) BACKGROUND_LINEAR));
+        addIntensityBand(srcProduct, "post_vh", w, h, post);
+        addFloatBand(srcProduct, "fires", Unit.INDEX, w, h, hot);
+        final Band without = createOp(srcProduct, "pre_vh", "post_vh").getTargetProduct()
+                .getBand(BurnedAreaMappingOp.CLASS_BAND_NAME);
+        final BurnedAreaMappingOp op = createOp(srcProduct, "pre_vh", "post_vh");
+        op.setParameter("hotspotMaskBandName", "fires");
+        final Band with = op.getTargetProduct().getBand(BurnedAreaMappingOp.CLASS_BAND_NAME);
+        assertEquals("not a hotspot, burned", 1, readIntPixel(with, 15, 20));
+        assertEquals(0, readIntPixel(without, 15, 20));
+        assertEquals(0, readIntPixel(with, 30, 20));
     }
 
     private static Band addIntensityBand(final Product product, final String name, final int w, final int h,

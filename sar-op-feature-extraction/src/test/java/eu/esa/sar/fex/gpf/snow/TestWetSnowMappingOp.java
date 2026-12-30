@@ -16,6 +16,7 @@
 package eu.esa.sar.fex.gpf.snow;
 
 import com.bc.ceres.core.ProgressMonitor;
+import eu.esa.sar.fex.gpf.NullParameter;
 import org.esa.snap.core.datamodel.Band;
 import org.esa.snap.core.datamodel.Product;
 import org.esa.snap.core.datamodel.ProductData;
@@ -343,6 +344,76 @@ public class TestWetSnowMappingOp {
         assertEquals("an amplitude reference representing the same physical intensity as the source "
                         + "must produce ~0 dB delta, not a spurious offset from the unit mismatch",
                 0.0, delta[0], 0.01);
+    }
+
+    /** A 4 dB drop in intensity is a drop of 2 in amplitude dB. */
+    @Test
+    public void testAmplitudeDbScale() throws Exception {
+        final Product srcProduct = TestUtils.createProduct("GRD", 1, 1);
+        addFloatBand(srcProduct, "current", Unit.AMPLITUDE_DB, 1, 1, new float[]{-7f});
+        addFloatBand(srcProduct, "reference", Unit.AMPLITUDE_DB, 1, 1, new float[]{-5f});
+
+        final WetSnowMappingOp op = new WetSnowMappingOp();
+        op.setSourceProduct(srcProduct);
+        op.setParameter("sourceBandName", "current");
+        op.setParameter("referenceBandNames", new String[]{"reference"});
+        final float[] delta = new float[1];
+        op.getTargetProduct().getBand(WetSnowMappingOp.DELTA_DB_BAND_NAME)
+                .readPixels(0, 0, 1, 1, delta, ProgressMonitor.NULL);
+        assertEquals(-4.0, delta[0], 1e-4);
+    }
+
+    /** Zero fill and infinite values that no no-data value declares are no-data, not a strong backscatter drop. */
+    @Test
+    public void testUndeclaredZeroAndInfinity() throws Exception {
+        final float ref = (float) REFERENCE_LINEAR;
+        final float inf = Float.POSITIVE_INFINITY;
+        final Product srcProduct = TestUtils.createProduct("GRD", 5, 1);
+        addIntensityBand(srcProduct, "Sigma0_VV_now", 5, 1, new float[]{0f, inf, ref, ref, ref});
+        addIntensityBand(srcProduct, "Sigma0_VV_ref1", 5, 1, new float[]{ref, ref, inf, 0f, 0f});
+        addIntensityBand(srcProduct, "Sigma0_VV_ref2", 5, 1, new float[]{ref, ref, ref, ref, inf});
+        final WetSnowMappingOp op = new WetSnowMappingOp();
+        op.setSourceProduct(srcProduct);
+        NullParameter.set(op, "sourceBandName"); // what the parameter dialogs hand over for an empty field
+        op.setParameter("referenceBandNames", new String[]{"Sigma0_VV_ref1", "Sigma0_VV_ref2"});
+        final Band classBand = op.getTargetProduct().getBand(WetSnowMappingOp.CLASS_BAND_NAME);
+        final int[] expected = {-1, -1, 0, 0, -1};
+        for (int x = 0; x < expected.length; x++) {
+            assertEquals("x=" + x, expected[x], readIntPixel(classBand, x, 0));
+        }
+    }
+
+    /** Ratio bands and dB versions beside the source do not stop the automatic selection. Negative is no-data. */
+    @Test
+    public void testAutoDetectIgnoresRatioAndDbVersions() throws Exception {
+        final Product srcProduct = TestUtils.createProduct("GRD", 2, 1);
+        addIntensityBand(srcProduct, "Sigma0_VH_div_Sigma0_VV", 2, 1, constant(2, 0.1f));
+        addIntensityBand(srcProduct, "Sigma0_VV_now", 2, 1, new float[]{0.001f, -0.001f});
+        addFloatBand(srcProduct, "Sigma0_VV_now_db", Unit.INTENSITY_DB, 2, 1, constant(2, -30f));
+        addIntensityBand(srcProduct, "Sigma0_VV_ref", 2, 1, constant(2, 0.01f));
+        addFloatBand(srcProduct, "Sigma0_VV_ref_db", Unit.INTENSITY_DB, 2, 1, constant(2, -20f));
+        final WetSnowMappingOp op = new WetSnowMappingOp();
+        op.setSourceProduct(srcProduct);
+        op.setParameter("referenceBandNames", new String[]{"Sigma0_VV_ref"});
+        final Band classBand = op.getTargetProduct().getBand(WetSnowMappingOp.CLASS_BAND_NAME);
+        assertEquals(1, readIntPixel(classBand, 0, 0));
+        assertEquals(-1, readIntPixel(classBand, 1, 0));
+    }
+
+    @Test
+    public void testRejectsReferenceOfAnotherPolarization() {
+        final Product srcProduct = TestUtils.createProduct("GRD", 1, 1);
+        addIntensityBand(srcProduct, "Sigma0_VV_now", 1, 1, constant(1, 0.01f));
+        addIntensityBand(srcProduct, "Sigma0_VH_ref", 1, 1, constant(1, 0.01f));
+        final WetSnowMappingOp op = new WetSnowMappingOp();
+        op.setSourceProduct(srcProduct);
+        op.setParameter("referenceBandNames", new String[]{"Sigma0_VH_ref"});
+        try {
+            op.getTargetProduct();
+            fail("VV against VH");
+        } catch (OperatorException e) {
+            // expected
+        }
     }
 
     private static Band addIntensityBand(final Product product, final String name, final int w, final int h,

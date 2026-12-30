@@ -15,19 +15,24 @@
  */
 package eu.esa.sar.fex.gpf.disaster;
 
+import eu.esa.sar.fex.gpf.BandSelector;
 import org.esa.snap.core.datamodel.Band;
 import org.esa.snap.core.datamodel.Product;
 import org.esa.snap.core.datamodel.ProductData;
 import org.esa.snap.engine_utilities.datamodel.Unit;
 
 import java.text.DateFormat;
+import java.text.ParseException;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Discovers coherence bands in a stack, pairs each to its (master, slave)
+ * Discovers coherence bands in a stack, pairs each to its (reference, secondary)
  * acquisition dates, and splits a set of pairs into a single co-event pair
  * plus the remaining pre-event baseline pairs, §2.1/§3 of
  * {@code docs/Damage-Proxy-Map-Op-Spec.md}.
@@ -46,21 +51,21 @@ public final class CoherenceBaseline {
     private CoherenceBaseline() {
     }
 
-    /** One coherence band and the two acquisition dates it connects, ordered master &lt; slave chronologically. */
+    /** One coherence band and the two acquisition dates it connects, the reference date being the earlier one. */
     public static final class CoherencePair {
         public final Band band;
-        public final String masterDate;
-        public final String slaveDate;
-        public final long masterEpochMillis;
-        public final long slaveEpochMillis;
+        public final String referenceDate;
+        public final String secondaryDate;
+        public final long referenceEpochMillis;
+        public final long secondaryEpochMillis;
 
-        CoherencePair(final Band band, final String masterDate, final String slaveDate,
-                      final long masterEpochMillis, final long slaveEpochMillis) {
+        CoherencePair(final Band band, final String referenceDate, final String secondaryDate,
+                      final long referenceEpochMillis, final long secondaryEpochMillis) {
             this.band = band;
-            this.masterDate = masterDate;
-            this.slaveDate = slaveDate;
-            this.masterEpochMillis = masterEpochMillis;
-            this.slaveEpochMillis = slaveEpochMillis;
+            this.referenceDate = referenceDate;
+            this.secondaryDate = secondaryDate;
+            this.referenceEpochMillis = referenceEpochMillis;
+            this.secondaryEpochMillis = secondaryEpochMillis;
         }
     }
 
@@ -79,8 +84,10 @@ public final class CoherenceBaseline {
      * Finds every coherence band in {@code product} (unit {@link Unit#COHERENCE}
      * or a name starting with {@code "coh_"}, per {@code CoherenceOp}'s and
      * {@code MultiMasterInSAROp}'s conventions) and resolves its date pair.
+     *
+     * @param polarization if not empty, bands named after another polarization are left out
      */
-    public static List<CoherencePair> findCoherenceBands(final Product product) {
+    public static List<CoherencePair> findCoherenceBands(final Product product, final String polarization) {
         final DateFormat dateFormat = ProductData.UTC.createDateFormat("ddMMMyyyy");
         final List<CoherencePair> pairs = new ArrayList<>();
 
@@ -92,6 +99,11 @@ public final class CoherenceBaseline {
             }
             final String[] dates = extractLastTwoDates(band.getName());
             if (dates == null) {
+                continue;
+            }
+            final String bandPol = BandSelector.getPolarization(band.getName());
+            if (polarization != null && !polarization.isEmpty() && !bandPol.isEmpty()
+                    && !bandPol.equalsIgnoreCase(polarization)) {
                 continue;
             }
             final long t0 = parseSafe(dateFormat, dates[0]);
@@ -110,10 +122,11 @@ public final class CoherenceBaseline {
      * pre-event baseline pairs.
      * <p>
      * If {@code eventDate} is supplied ({@code "YYYY-MM-DD"}, or the stack's
-     * native {@code ddMMMyyyy} token format is also accepted for
-     * convenience), the co-event pair is the one whose slave date is on or
-     * after it; exactly one match is required. Otherwise, the pair with the
-     * most recent slave date is taken as the co-event pair.
+     * native {@code ddMMMyyyy} token format), the co-event pair is the one that
+     * spans the event: reference date before it, secondary date on or after it.
+     * Exactly one match is required. The baseline is made of the pairs that end
+     * before the event; pairs that start on or after it are not used. Otherwise,
+     * the pair with the more recent secondary date is taken as the co-event pair.
      */
     public static Selection selectCoEvent(final List<CoherencePair> pairs, final String eventDate) {
         if (pairs.size() < 2) {
@@ -123,74 +136,94 @@ public final class CoherenceBaseline {
         }
 
         final CoherencePair coEvent;
+        final List<CoherencePair> preEvent = new ArrayList<>();
         if (eventDate != null && !eventDate.trim().isEmpty()) {
             final long eventMillis = parseEventDate(eventDate.trim());
             final List<CoherencePair> matches = new ArrayList<>();
             for (final CoherencePair p : pairs) {
-                if (p.slaveEpochMillis >= eventMillis) {
+                if (p.secondaryEpochMillis < eventMillis) {
+                    preEvent.add(p);
+                } else if (p.referenceEpochMillis < eventMillis) {
                     matches.add(p);
                 }
             }
             if (matches.isEmpty()) {
-                throw new IllegalArgumentException("No coherence band has a slave date on or after eventDate '"
-                        + eventDate + "'.");
+                throw new IllegalArgumentException("No coherence band spans eventDate '" + eventDate
+                        + "' (reference date before it, secondary date on or after it).");
             }
             if (matches.size() > 1) {
-                throw new IllegalArgumentException("Multiple coherence bands (" + matches.size()
-                        + ") have a slave date on or after eventDate '" + eventDate + "' - ambiguous co-event "
-                        + "pair. Narrow eventDate or supply a stack with exactly one co-event pair.");
+                final StringBuilder names = new StringBuilder();
+                for (final CoherencePair p : matches) {
+                    names.append(names.length() > 0 ? ", " : "").append(p.band.getName());
+                }
+                throw new IllegalArgumentException("Ambiguous co-event pair: " + matches.size()
+                        + " coherence bands span eventDate '" + eventDate + "' [" + names + "]. Keep one of them in "
+                        + "the stack, or set the polarization if they differ in that only.");
             }
             coEvent = matches.get(0);
         } else {
-            // Auto-selecting "the pair with the latest slave date" as the co-event pair is only
+            // Auto-selecting "the pair with the latest secondary date" as the co-event pair is only
             // safe when there are exactly 2 pairs total - the minimal, unambiguous-by-construction
             // case (one baseline pair, one co-event pair). With 3+ pairs, a redundant/multi-reference
             // network (plausible input from MultiMasterInSAROp/SBASInversionOp, or any ongoing
             // time-series-monitoring stack that happens to also be used for damage mapping) can
-            // have a topology where "latest slave date" is not actually the pair spanning the real
+            // have a topology where "latest secondary date" is not actually the pair spanning the real
             // event - silently guessing would be a quiet wrong answer, not a crash. A stricter,
             // date-interval-nesting check was tried here and rejected: it falsely flagged the
-            // perfectly legitimate "star" network (several pairs sharing one reference master date)
+            // perfectly legitimate "star" network (several pairs sharing one reference date)
             // that TestCoherenceBaseline already exercises, because that shape is geometrically
             // indistinguishable from a genuinely ambiguous network using date intervals alone.
             if (pairs.size() > 2) {
                 throw new IllegalArgumentException("Cannot auto-select a co-event pair from " + pairs.size()
                         + " coherence bands without eventDate - auto-selection is only unambiguous for the "
-                        + "minimal case of exactly 2 pairs (1 baseline + 1 co-event). Pass eventDate explicitly.");
+                        + "minimal case of exactly 2 pairs (1 baseline + 1 co-event). Set Event Date, and Polarization "
+                        + "if the bands differ in it.");
             }
             CoherencePair latest = pairs.get(0);
             for (final CoherencePair p : pairs) {
-                if (p.slaveEpochMillis > latest.slaveEpochMillis) {
+                if (p.secondaryEpochMillis > latest.secondaryEpochMillis) {
                     latest = p;
                 }
             }
             coEvent = latest;
-        }
-
-        final List<CoherencePair> preEvent = new ArrayList<>();
-        for (final CoherencePair p : pairs) {
-            if (p != coEvent) {
-                preEvent.add(p);
+            for (final CoherencePair p : pairs) {
+                if (p != coEvent && p.secondaryEpochMillis == coEvent.secondaryEpochMillis) {
+                    throw new IllegalArgumentException("Both coherence bands ('" + pairs.get(0).band.getName()
+                            + "', '" + pairs.get(1).band.getName() + "') end on the same date, so neither is a "
+                            + "pre-event baseline. A pair of two acquisitions before the event is needed.");
+                }
+                if (p != coEvent) {
+                    preEvent.add(p);
+                }
             }
         }
+
+        // a baseline of another polarization has another coherence level
+        final String polarization = BandSelector.getPolarization(coEvent.band.getName());
+        preEvent.removeIf(p -> !BandSelector.getPolarization(p.band.getName()).equalsIgnoreCase(polarization));
+
         if (preEvent.isEmpty()) {
             throw new IllegalArgumentException(
-                    "No pre-event baseline coherence band remained after selecting the co-event pair.");
+                    "No pre-event coherence band of the same polarization remained after selecting the co-event pair '"
+                            + coEvent.band.getName() + "'.");
         }
         return new Selection(coEvent, preEvent);
     }
 
     private static long parseEventDate(final String s) {
         try {
-            return ProductData.UTC.createDateFormat("yyyy-MM-dd").parse(s).getTime();
-        } catch (Exception ignoreIso) {
-            try {
-                return ProductData.UTC.createDateFormat("ddMMMyyyy").parse(s).getTime();
-            } catch (Exception ex) {
-                throw new IllegalArgumentException(
-                        "Could not parse eventDate '" + s + "' as yyyy-MM-dd or ddMMMyyyy", ex);
+            if (s.matches("\\d{4}-\\d{2}-\\d{2}")) {
+                return LocalDate.parse(s).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli();
             }
+            if (s.matches("\\d{1,2}[A-Za-z]{3}\\d{4}")) {
+                final DateFormat format = ProductData.UTC.createDateFormat("ddMMMyyyy");
+                format.setLenient(false);
+                return format.parse(s).getTime();
+            }
+        } catch (DateTimeParseException | ParseException e) {
+            // reported below
         }
+        throw new IllegalArgumentException("Event Date '" + s + "' is not a date. Use the format 2026-03-31 or 31Mar2026.");
     }
 
     private static long parseSafe(final DateFormat df, final String s) {

@@ -97,6 +97,15 @@ Waves travelling in azimuth are lost below an azimuth cut-off wavelength (Hassel
 Sentinel-1 Wave mode (WV) acquires small vignettes of about 20 km &times; 20 km over the open ocean. The
 Level-2 OCN product contains the inverted swell spectrum for each vignette (the OSW component).</p>
 
+<h2>Depth from swell</h2>
+<p>A wave keeps its period T when it runs into shallow water, but it gets shorter. For water of the depth d,
+with the wavenumber k = 2&pi; / wavelength and g = 9.81 m/s<sup>2</sup>:</p>
+<p class="eq">(2&pi; / T)<sup>2</sup> = g k tanh(k d)</p>
+<p>So the depth follows from the wavelength in the image, if the period is known from deep water in the same scene. A
+14 s swell is 306 m long in deep water and 161 m where the water is 15 m deep. In water deeper than half the wavelength the
+waves no longer change, which limits the method to about 60 m. Bell (1999) used this with marine radar, and Wiehle et
+al. (2019) with satellite images.</p>
+
 <h2>In SNAP</h2>
 <ul>
     <li><b>Wind-Field-Estimation</b> (Radar &gt; SAR Applications &gt; Ocean) needs a calibrated
@@ -150,6 +159,7 @@ Level-2 OCN product contains the inverted swell spectrum for each vignette (the 
     <li><a href="nbdocs://eu.esa.microwavetbx.sar.op.feature.extraction.ui/eu/esa/sar/fex/docs/operators/WindFieldEstimationOp.html">Wind Field Estimation</a></li>
     <li><a href="nbdocs://eu.esa.microwavetbx.sar.op.feature.extraction.ui/eu/esa/sar/fex/docs/operators/OilSpillDetectionOp.html">Oil Spill Detection</a></li>
     <li><a href="nbdocs://eu.esa.microwavetbx.sar.op.feature.extraction.ui/eu/esa/sar/fex/docs/operators/ObjectDetection.html">Ship Detection</a></li>
+    <li><a href="nbdocs://eu.esa.microwavetbx.sar.op.feature.extraction.ui/eu/esa/sar/fex/docs/operators/BathymetryRetrievalOp.html">SAR Bathymetry</a></li>
     <li><a href="nbdocs://eu.esa.microwavetbx.sar.op.analysis.ui/eu/esa/sar/analysis/docs/wave/PolarView.html">Ocean Swell polar view</a></li>
     <li>See also <a href="radiometry.html">Radiometry</a> and <a href="speckle.html">Speckle</a>.</li>
 </ul>
@@ -177,6 +187,10 @@ Level-2 OCN product contains the inverted swell spectrum for each vignette (the 
     <li>Hasselmann, K., Hasselmann, S. (1991). On the nonlinear mapping of an ocean wave spectrum into a
         synthetic aperture radar image spectrum and its inversion. <i>Journal of Geophysical Research:
         Oceans</i>, 96(C6), 10713&#8211;10729. doi:10.1029/91JC00302</li>
+    <li>Bell, P. S. (1999). Shallow water bathymetry derived from an analysis of X-band marine radar images of
+        waves. <i>Coastal Engineering</i>, 37(3&#8211;4), 513&#8211;527. doi:10.1016/S0378-3839(99)00041-1</li>
+    <li>Wiehle, S., Pleskachevsky, A., Gebhardt, C. (2019). Automatic bathymetry retrieval from SAR images.
+        <i>CEAS Space Journal</i>, 11(1), 105&#8211;114. doi:10.1007/s12567-018-0234-4</li>
 </ol>
 
 <hr>

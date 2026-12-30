@@ -16,14 +16,72 @@
 package eu.esa.sar.fex.gpf.fire;
 
 /**
- * Pure background-statistics-to-threshold computation, eq. 5 of
- * {@code docs/Burned-Area-Mapping-Op-Spec.md} §2.4 ({@code thresholdMode=autoKSigma}). Kept
- * separate from {@link BurnedAreaMappingOp} so it is independently unit-testable without any
- * GPF/Tile scaffolding.
+ * Background statistics and the thresholds derived from them, eq. 5 of
+ * {@code docs/Burned-Area-Mapping-Op-Spec.md} §2.4 ({@code thresholdMode=autoKSigma}).
  */
 public final class BurnThresholdEstimator {
 
     private BurnThresholdEstimator() {
+    }
+
+    /** Running count, mean, variance and range. Partial results of several tiles can be merged. */
+    public static final class Statistics {
+        private long count = 0;
+        private double mean = 0.0;
+        private double sumSquaredDeviations = 0.0;
+        private double min = Double.POSITIVE_INFINITY;
+        private double max = Double.NEGATIVE_INFINITY;
+
+        public void add(final double value) {
+            count++;
+            final double delta = value - mean;
+            mean += delta / count;
+            sumSquaredDeviations += delta * (value - mean);
+            min = Math.min(min, value);
+            max = Math.max(max, value);
+        }
+
+        public void merge(final Statistics other) {
+            if (other.count == 0) {
+                return;
+            }
+            if (count == 0) { // exact copy, the formulas below would round
+                mean = other.mean;
+                sumSquaredDeviations = other.sumSquaredDeviations;
+                count = other.count;
+                min = other.min;
+                max = other.max;
+                return;
+            }
+            final long total = count + other.count;
+            final double delta = other.mean - mean;
+            sumSquaredDeviations += other.sumSquaredDeviations + delta * delta * count * other.count / total;
+            mean += delta * other.count / total;
+            count = total;
+            min = Math.min(min, other.min);
+            max = Math.max(max, other.max);
+        }
+
+        public long getCount() {
+            return count;
+        }
+
+        public double getMean() {
+            return count > 0 ? mean : Double.NaN;
+        }
+
+        /** Sample standard deviation, exactly 0 if all values are equal. */
+        public double getStdDev() {
+            return count > 1 && max > min ? Math.sqrt(sumSquaredDeviations / (count - 1)) : 0.0;
+        }
+
+        public double getMin() {
+            return min;
+        }
+
+        public double getMax() {
+            return max;
+        }
     }
 
     /** The background statistics and the two thresholds derived from them. */
@@ -43,42 +101,34 @@ public final class BurnThresholdEstimator {
     }
 
     /**
-     * eq. 5: background mean/sample-stddev of {@code burnScore} over every valid, non-hotspot
-     * pixel, then seed/grow thresholds at {@code kSigmaSeed}/{@code kSigmaGrow} standard
-     * deviations above that mean. Hotspot pixels are excluded from the background statistics so
-     * the fire signal itself doesn't inflate the mean/stddev it's being measured against.
+     * Seed/grow thresholds at {@code kSigmaSeed}/{@code kSigmaGrow} standard deviations above the background mean.
      *
-     * @param burnScore row-major whole-scene burn-index array
-     * @param valid     row-major validity mask, same length as {@code burnScore}
-     * @param hotspot   row-major hotspot mask, same length, or {@code null} if none supplied
-     *                  (then every valid pixel contributes to the background)
-     * @throws IllegalArgumentException if there are no valid, non-hotspot pixels to estimate from
+     * @throws IllegalArgumentException if the statistics contain no pixels
      */
-    public static Thresholds estimate(final double[] burnScore, final boolean[] valid, final boolean[] hotspot,
-                                       final double kSigmaSeed, final double kSigmaGrow) {
-        double sum = 0.0;
-        int count = 0;
-        for (int i = 0; i < burnScore.length; i++) {
-            if (valid[i] && (hotspot == null || !hotspot[i])) {
-                sum += burnScore[i];
-                count++;
-            }
-        }
-        if (count == 0) {
+    public static Thresholds estimate(final Statistics background, final double kSigmaSeed, final double kSigmaGrow) {
+        if (background.getCount() == 0) {
             throw new IllegalArgumentException(
                     "No valid, non-hotspot background pixels available to estimate a threshold from.");
         }
-        final double mean = sum / count;
+        final double mean = background.getMean();
+        final double stdDev = background.getStdDev();
+        return new Thresholds(mean, stdDev, mean + kSigmaSeed * stdDev, mean + kSigmaGrow * stdDev);
+    }
 
-        double sumSq = 0.0;
+    /**
+     * As above, from arrays. Hotspot pixels are left out so that the fire signal does not inflate the statistics it
+     * is measured against.
+     *
+     * @param hotspot hotspot mask, or {@code null} if none is supplied
+     */
+    public static Thresholds estimate(final double[] burnScore, final boolean[] valid, final boolean[] hotspot,
+                                       final double kSigmaSeed, final double kSigmaGrow) {
+        final Statistics background = new Statistics();
         for (int i = 0; i < burnScore.length; i++) {
             if (valid[i] && (hotspot == null || !hotspot[i])) {
-                final double d = burnScore[i] - mean;
-                sumSq += d * d;
+                background.add(burnScore[i]);
             }
         }
-        final double stdDev = (count > 1) ? Math.sqrt(sumSq / (count - 1)) : 0.0;
-
-        return new Thresholds(mean, stdDev, mean + kSigmaSeed * stdDev, mean + kSigmaGrow * stdDev);
+        return estimate(background, kSigmaSeed, kSigmaGrow);
     }
 }

@@ -15,146 +15,140 @@
  */
 package eu.esa.sar.fex.validation;
 
+import com.bc.ceres.core.ProgressMonitor;
 import eu.esa.sar.fex.gpf.oceantools.BathymetryRetrievalOp;
 import org.esa.snap.core.dataio.ProductIO;
 import org.esa.snap.core.datamodel.Band;
+import org.esa.snap.core.datamodel.MetadataAttribute;
 import org.esa.snap.core.datamodel.Product;
 import org.esa.snap.core.gpf.GPF;
 import org.esa.snap.core.gpf.common.BandMathsOp;
-import org.esa.snap.raster.gpf.masks.CreateLandMaskOp;
+import org.esa.snap.core.util.ProductUtils;
+import org.esa.snap.engine_utilities.datamodel.Unit;
 
+import javax.media.jai.JAI;
+import java.io.File;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
- * Standalone driver for {@code docs/SAR-Bathymetry-Op-Spec.md} §7 test-plan items 5/6 (the
- * real-site and Copernicus Marine reference comparisons), which need a real downloaded Sentinel-1
- * scene and are explicitly NOT run by {@code TestBathymetryRetrievalOp}. This class runs the full
- * Calibration -&gt; Land-Sea-Mask -&gt; coastal_mask -&gt; SAR-Bathymetry chain against a real scene
- * and writes the result as GeoTIFF, for {@code docs/validation/compare_against_reference.py} to
- * score against an external reference (a nautical chart raster or the Copernicus Marine coastal
- * bathymetry product).
+ * Runs SAR-Bathymetry on a real scene and writes the depths together with a reference, for the comparison of
+ * {@code docs/SAR-Bathymetry-Op-Spec.md} §7. {@code docs/validation/README.md} says how to get the data, how to start
+ * it, and how to score the result with {@code compare_against_reference.py}.
  * <p>
- * NOT a JUnit test - there is no {@code @Test} method here, so {@code mvn test} never runs this,
- * and it is intentionally kept out of {@code src/main} since it is a one-off validation tool, not
- * shipped functionality. See {@code docs/validation/README.md} for full setup instructions
- * (where to get a scene and a reference product) and exactly how to invoke this class's
- * {@code main} method via Maven's classpath.
+ * The chain is: subset, calibration, elevation of the sea floor from the reference, both masks from that elevation,
+ * SAR-Bathymetry. The output stays in the geometry of the image, so the reference is on the same grid and nothing has to
+ * be projected.
  * <p>
- * <b>Caveat, read before trusting a quantitative result from this tool:</b> the automatic
- * coastal-mask derivation below (used only when no {@code coastalMaskBandName} is supplied) has
- * not been run against a real scene in this repository - it was written and reasoned through
- * against {@code CreateLandMaskOp}'s source, not verified end-to-end against real SRTM-backed DEM
- * access or a real calibrated product's no-data configuration. Visually inspect the emitted
- * {@code coastal_mask} band (e.g. in SNAP Desktop, overlaid on a basemap) before trusting any
- * downstream bathymetry comparison - if it looks wrong, supply a hand-made coastal mask band via
- * the third CLI argument instead of relying on auto-derivation.
+ * This is not a unit test, because it needs a downloaded scene.
  */
 public final class BathymetryValidationHarness {
+
+    private static final String REFERENCE_BAND = "reference_elevation";
+
+    private static final long TILE_CACHE_BYTES = 2L << 30;
+
+    private static final double COAST_DEPTH = 2.0;   // meters; the shallowest water in the coastal mask
+    private static final double DEEP_WATER = 300.0;  // meters; half of the longest wavelength in the scenes of §7
 
     private BathymetryValidationHarness() {
     }
 
     public static void main(final String[] args) throws Exception {
-        if (args.length < 2) {
-            System.err.println("Usage: BathymetryValidationHarness <sourceScene> <outputGeoTiff> "
-                    + "[coastalMaskBandName] [sourceBandName]");
-            System.err.println("  If coastalMaskBandName is omitted, a Land-Sea-Mask-derived water mask is "
-                    + "generated automatically (requires SRTM DEM auto-download access) - see the caveat in "
-                    + "this class's javadoc before trusting it.");
+        if (args.length < 3 || args.length > 4) {
+            System.err.println("Usage: BathymetryValidationHarness <scene> <referenceElevation.tif> <output.tif> [x,y,width,height]");
+            System.err.println("  referenceElevation.tif: elevation of the sea floor in meters, negative below the sea, in WGS84 degrees");
+            System.err.println("  x,y,width,height: part of the scene to use, pixels");
             System.exit(1);
             return;
         }
-        final String sourcePath = args[0];
-        final String outputPath = args[1];
-        final String suppliedMaskBand = args.length > 2 ? args[2] : null;
-        final String sourceBandName = args.length > 3 ? args[3] : "";
+        // Outside SNAP, the images are computed by a single thread, and the cache is so small that the overlapping tiles
+        // calibrate the same pixels many times.
+        JAI.getDefaultInstance().getTileScheduler().setParallelism(Runtime.getRuntime().availableProcessors());
+        JAI.getDefaultInstance().getTileCache().setMemoryCapacity(TILE_CACHE_BYTES);
+        GPF.getDefaultInstance().getOperatorSpiRegistry().loadOperatorSpis();
 
-        System.out.println("Reading " + sourcePath + " ...");
-        Product product = ProductIO.readProduct(sourcePath);
-        if (product == null) {
-            throw new IllegalArgumentException("Could not read product: " + sourcePath);
+        final File referenceFile = new File(args[1]);
+        if (!referenceFile.isFile()) {
+            throw new IllegalArgumentException("Could not find the reference: " + referenceFile);
+        }
+        final Product scene = ProductIO.readProduct(args[0]);
+        if (scene == null) {
+            throw new IllegalArgumentException("Could not read product: " + args[0]);
+        }
+        final Product calibrated = calibrate(args.length > 3 ? subset(scene, args[3]) : scene);
+        final Product elevation = addElevation(calibrated, referenceFile);
+        final Product masks = createMasks(elevation);
+        for (final Band mask : masks.getBands()) {
+            ProductUtils.copyBand(mask.getName(), masks, elevation, true);
         }
 
-        System.out.println("Calibrating...");
-        product = calibrate(product);
+        final Map<String, Object> parameters = new HashMap<>();
+        parameters.put("coastalMaskBandName", "coastal_mask");
+        parameters.put("deepWaterRegionBandName", "deep_water");
+        final BathymetryRetrievalOp op = new BathymetryRetrievalOp();
+        op.setSourceProduct(elevation);
+        parameters.forEach(op::setParameter);
+        final Product result = op.getTargetProduct();
+        ProductUtils.copyBand(REFERENCE_BAND, elevation, result, true);
 
-        String coastalMaskBandName = suppliedMaskBand;
-        if (coastalMaskBandName == null) {
-            System.out.println("No coastal mask supplied - deriving a water mask via Land-Sea-Mask (SRTM)...");
-            product = addWaterMask(product);
-            coastalMaskBandName = "coastal_mask";
+        // not ProductIO: it writes the metadata before the wave period is known
+        GPF.writeProduct(result, new File(args[2]), "GeoTIFF", false, ProgressMonitor.NULL);
+        for (final MetadataAttribute attribute : result.getMetadataRoot().getAttributes()) {
+            System.out.println(attribute.getName() + " = " + attribute.getData().getElemString());
         }
-
-        System.out.println("Running SAR-Bathymetry (coastalMaskBandName=" + coastalMaskBandName + ")...");
-        product = retrieveBathymetry(product, coastalMaskBandName, sourceBandName);
-
-        System.out.println("Writing " + outputPath + " ...");
-        ProductIO.writeProduct(product, outputPath, "GeoTIFF");
-        System.out.println("Done. bathymetry/bathymetry_quality bands written to " + outputPath);
+        for (int i = 0; i < result.getNumBands(); i++) {
+            System.out.println("Band " + (i + 1) + " of " + args[2] + ": " + result.getBandAt(i).getName());
+        }
     }
 
-    /**
-     * Dispatched via {@code GPF.createProduct} rather than a direct {@code CalibrationOp} import -
-     * {@code sar-op-feature-extraction} has no compile-time dependency on {@code sar-op-calibration},
-     * and this tool deliberately doesn't add one just for itself. At runtime, the Calibration
-     * operator's SPI must be on the classpath (include {@code sar-op-calibration}'s classes - see
-     * {@code docs/validation/README.md}).
-     */
+    private static Product subset(final Product source, final String region) {
+        final Map<String, Object> parameters = new HashMap<>();
+        parameters.put("region", region);
+        parameters.put("copyMetadata", true);
+        return GPF.createProduct("Subset", parameters, source);
+    }
+
+    /** Only the bands of the radar image: the calibration needs a unit, which other bands may not have. */
     private static Product calibrate(final Product source) {
-        final Map<String, Object> params = new HashMap<>();
-        params.put("outputSigmaBand", true);
-        params.put("outputImageScaleInDb", false); // BathymetryRetrievalOp wants linear intensity
-        return GPF.createProduct("Calibration", params, source);
-    }
-
-    /**
-     * Water = SRTM has no elevation sample there (ocean); land gets masked to the amplitude band's
-     * no-data value by {@link CreateLandMaskOp}, which this then turns into a 0/1 {@code coastal_mask}
-     * band. See this class's javadoc caveat - not verified against a real scene.
-     */
-    private static Product addWaterMask(final Product calibrated) {
-        final CreateLandMaskOp landMaskOp = new CreateLandMaskOp();
-        landMaskOp.setSourceProduct(calibrated);
-        landMaskOp.setParameter("landMask", true);
-        landMaskOp.setParameter("useSRTM", true);
-        final Product masked = landMaskOp.getTargetProduct();
-
-        final Band ampBand = findFirstIntensityBand(masked);
-        final double landSentinel = ampBand.getNoDataValue();
-
-        final BandMathsOp.BandDescriptor coastalMask = new BandMathsOp.BandDescriptor();
-        coastalMask.name = "coastal_mask";
-        coastalMask.type = "int8";
-        // CreateLandMaskOp writes the band's own getNoDataValue() into every land pixel regardless
-        // of whether the no-data flag is "used"/enabled on that band - compare against that literal
-        // directly rather than isPixelValid()/nan(), which would treat every pixel as valid if the
-        // no-data flag isn't enabled.
-        coastalMask.expression = ampBand.getName() + " == " + landSentinel + " ? 0 : 1";
-
-        final BandMathsOp bandMathsOp = new BandMathsOp();
-        bandMathsOp.setSourceProduct(masked);
-        bandMathsOp.setTargetBandDescriptors(coastalMask);
-        return bandMathsOp.getTargetProduct();
-    }
-
-    private static Band findFirstIntensityBand(final Product product) {
-        for (final Band band : product.getBands()) {
-            if (band.getName().startsWith("Sigma0")) {
-                return band;
+        final List<String> bandNames = new ArrayList<>();
+        for (final Band band : source.getBands()) {
+            if (Unit.AMPLITUDE.equals(band.getUnit()) || Unit.INTENSITY.equals(band.getUnit())) {
+                bandNames.add(band.getName());
             }
         }
-        throw new IllegalStateException("No Sigma0 band found after calibration.");
+        final Map<String, Object> parameters = new HashMap<>();
+        parameters.put("sourceBandNames", bandNames.toArray(new String[0]));
+        parameters.put("outputSigmaBand", true);
+        return GPF.createProduct("Calibration", parameters, source);
     }
 
-    private static Product retrieveBathymetry(final Product source, final String coastalMaskBandName,
-                                                final String sourceBandName) {
-        final BathymetryRetrievalOp op = new BathymetryRetrievalOp();
+    private static Product addElevation(final Product source, final File referenceFile) {
+        final Map<String, Object> parameters = new HashMap<>();
+        parameters.put("demName", "External DEM");
+        parameters.put("externalDEMFile", referenceFile);
+        parameters.put("externalDEMNoDataValue", -99999.0);
+        parameters.put("externalDEMApplyEGM", false); // depths count from the sea, not from the ellipsoid
+        parameters.put("demResamplingMethod", "BILINEAR_INTERPOLATION");
+        parameters.put("elevationBandName", REFERENCE_BAND);
+        return GPF.createProduct("AddElevation", parameters, source);
+    }
+
+    private static Product createMasks(final Product source) {
+        final BandMathsOp op = new BandMathsOp();
         op.setSourceProduct(source);
-        op.setParameter("coastalMaskBandName", coastalMaskBandName);
-        if (sourceBandName != null && !sourceBandName.isEmpty()) {
-            op.setParameter("sourceBandName", sourceBandName);
-        }
+        op.setTargetBandDescriptors(mask("coastal_mask", COAST_DEPTH), mask("deep_water", DEEP_WATER));
         return op.getTargetProduct();
+    }
+
+    private static BandMathsOp.BandDescriptor mask(final String name, final double depth) {
+        final BandMathsOp.BandDescriptor descriptor = new BandMathsOp.BandDescriptor();
+        descriptor.name = name;
+        descriptor.type = "int8";
+        // -99999 is outside the reference
+        descriptor.expression = REFERENCE_BAND + " < " + -depth + " && " + REFERENCE_BAND + " > -20000 ? 1 : 0";
+        return descriptor;
     }
 }

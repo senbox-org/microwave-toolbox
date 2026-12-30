@@ -16,6 +16,7 @@
 package eu.esa.sar.fex.gpf.disaster;
 
 import com.bc.ceres.core.ProgressMonitor;
+import eu.esa.sar.fex.gpf.NullParameter;
 import org.esa.snap.core.datamodel.Band;
 import org.esa.snap.core.datamodel.Product;
 import org.esa.snap.core.datamodel.ProductData;
@@ -233,6 +234,110 @@ public class TestDamageProxyMapOp {
                 DamageProxyMapOp.CLASS_NO_DATA, readIntPixel(classBand, 0, 0));
         assertEquals("an unaffected pixel elsewhere must classify normally",
                 DamageProxyMapOp.CLASS_NO_DAMAGE, readIntPixel(classBand, 1, 1));
+    }
+
+    /** Undeclared NaN in the co-event coherence must be no-data, not "no damage". */
+    @Test
+    public void testUndeclaredNaNIsNoData() throws Exception {
+        final Product srcProduct = TestUtils.createProduct("GRD", 2, 1);
+        addCohBand(srcProduct, "coh_IW1_VV_01Jan2023_01Feb2023", 2, 1, constant(2, 0.8f));
+        addCohBand(srcProduct, "coh_IW1_VV_01Feb2023_15Mar2023", 2, 1, new float[]{Float.NaN, 0.8f});
+        addAmpBand(srcProduct, "Sigma0_VV_01Feb2023", 2, 1, constant(2, 0.01f));
+        addAmpBand(srcProduct, "Sigma0_VV_15Mar2023", 2, 1, constant(2, 0.01f));
+
+        final DamageProxyMapOp op = new DamageProxyMapOp();
+        op.setSourceProduct(srcProduct);
+        final Product target = op.getTargetProduct();
+        assertEquals(DamageProxyMapOp.CLASS_NO_DATA,
+                readIntPixel(target.getBand(DamageProxyMapOp.DPM_CLASS_BAND_NAME), 0, 0));
+        assertEquals(-1, readIntPixel(target.getBand(DamageProxyMapOp.DPM_CONFIDENCE_BAND_NAME), 0, 0));
+        assertEquals(DamageProxyMapOp.CLASS_NO_DAMAGE,
+                readIntPixel(target.getBand(DamageProxyMapOp.DPM_CLASS_BAND_NAME), 1, 0));
+    }
+
+    /** With coherence of two polarizations for the same dates, the polarization parameter selects the pairs. */
+    @Test
+    public void testPolarizationSelectsCoherence() throws Exception {
+        final Product srcProduct = TestUtils.createProduct("GRD", 1, 1);
+        addCohBand(srcProduct, "coh_IW1_VH_01Jan2023_01Feb2023", 1, 1, constant(1, 0.5f));
+        addCohBand(srcProduct, "coh_IW1_VV_01Jan2023_01Feb2023", 1, 1, constant(1, 0.8f));
+        addCohBand(srcProduct, "coh_IW1_VH_01Feb2023_15Mar2023", 1, 1, constant(1, 0.5f));
+        addCohBand(srcProduct, "coh_IW1_VV_01Feb2023_15Mar2023", 1, 1, constant(1, 0.2f));
+        addAmpBand(srcProduct, "Sigma0_VV_01Feb2023", 1, 1, constant(1, 0.01f));
+        addAmpBand(srcProduct, "Sigma0_VV_15Mar2023", 1, 1, constant(1, 0.01f));
+
+        final DamageProxyMapOp op = new DamageProxyMapOp();
+        op.setSourceProduct(srcProduct);
+        op.setParameter("eventDate", "2023-03-01");
+        op.setParameter("coPolarization", "VV");
+        final float[] loss = new float[1];
+        op.getTargetProduct().getBand(DamageProxyMapOp.COHERENCE_LOSS_BAND_NAME)
+                .readPixels(0, 0, 1, 1, loss, ProgressMonitor.NULL);
+        assertEquals(0.75, loss[0], 1e-5);
+    }
+
+    private static Product createStack(final String... coherenceNames) {
+        final Product srcProduct = TestUtils.createProduct("GRD", 1, 1);
+        for (final String name : coherenceNames) {
+            addCohBand(srcProduct, name, 1, 1, constant(1, 0.8f));
+        }
+        return srcProduct;
+    }
+
+    private static float readAmplitudeChange(final DamageProxyMapOp op) throws Exception {
+        final float[] change = new float[1];
+        op.getTargetProduct().getBand(DamageProxyMapOp.AMPLITUDE_CHANGE_DB_BAND_NAME)
+                .readPixels(0, 0, 1, 1, change, ProgressMonitor.NULL);
+        return change[0];
+    }
+
+    /** InterferogramOp adds an intensity band per pair, whose name contains both dates. It comes first here. */
+    @Test
+    public void testInterferogramIntensityIsNoAmplitude() throws Exception {
+        final Product srcProduct = createStack("coh_IW1_VV_01Jan2023_01Feb2023", "coh_IW1_VV_01Feb2023_15Mar2023");
+        addAmpBand(srcProduct, "Intensity_ifg_IW1_VV_01Feb2023_15Mar2023", 1, 1, constant(1, 7f));
+        addAmpBand(srcProduct, "Intensity_IW1_VV_01Feb2023", 1, 1, constant(1, 0.01f));
+        addAmpBand(srcProduct, "Intensity_IW1_VV_15Mar2023", 1, 1, constant(1, 0.1f));
+        final DamageProxyMapOp op = new DamageProxyMapOp();
+        op.setSourceProduct(srcProduct);
+        NullParameter.set(op, "eventDate"); // what the parameter dialogs hand over for empty fields
+        NullParameter.set(op, "coPolarization");
+        assertEquals(10.0, readAmplitudeChange(op), 1e-3);
+    }
+
+    @Test
+    public void testAmplitudeWithoutPolarizationInTheName() throws Exception {
+        final Product srcProduct = createStack("coh_IW1_VV_01Jan2023_01Feb2023", "coh_IW1_VV_01Feb2023_15Mar2023");
+        addAmpBand(srcProduct, "Sigma0_01Feb2023", 1, 1, constant(1, 0.01f));
+        addAmpBand(srcProduct, "Sigma0_15Mar2023", 1, 1, constant(1, 0.1f));
+        final DamageProxyMapOp op = new DamageProxyMapOp();
+        op.setSourceProduct(srcProduct);
+        assertEquals(10.0, readAmplitudeChange(op), 1e-3);
+    }
+
+    @Test
+    public void testNamesWithPrefix() throws Exception {
+        final Product srcProduct = createStack("coh_IW1_VV_01Jan2023_01Feb2023", "coh_IW1_VV_01Feb2023_15Mar2023");
+        addAmpBand(srcProduct, "pre_Sigma0_VV_01Feb2023", 1, 1, constant(1, 0.01f));
+        addAmpBand(srcProduct, "post_Sigma0_VV_15Mar2023", 1, 1, constant(1, 0.1f));
+        final DamageProxyMapOp op = new DamageProxyMapOp();
+        op.setSourceProduct(srcProduct);
+        assertEquals(10.0, readAmplitudeChange(op), 1e-3);
+    }
+
+    @Test
+    public void testRejectsDifferentQuantities() {
+        final Product srcProduct = createStack("coh_IW1_VV_01Jan2023_01Feb2023", "coh_IW1_VV_01Feb2023_15Mar2023");
+        addAmpBand(srcProduct, "Sigma0_VV_01Feb2023", 1, 1, constant(1, 0.01f));
+        addAmpBand(srcProduct, "Gamma0_VV_15Mar2023", 1, 1, constant(1, 0.1f));
+        final DamageProxyMapOp op = new DamageProxyMapOp();
+        op.setSourceProduct(srcProduct);
+        try {
+            op.getTargetProduct();
+            fail("Sigma0 against Gamma0");
+        } catch (OperatorException e) {
+            // expected
+        }
     }
 
     private static Band addCohBand(final Product product, final String name, final int w, final int h,

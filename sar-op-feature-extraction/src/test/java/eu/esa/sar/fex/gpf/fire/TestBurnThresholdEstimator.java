@@ -29,6 +29,20 @@ public class TestBurnThresholdEstimator {
 
     private static final double DELTA = 1e-9;
 
+    /** Equal values spread over many tiles have no variance, whatever the rounding does. */
+    @Test
+    public void testMergedConstantHasZeroStdDev() {
+        final BurnThresholdEstimator.Statistics total = new BurnThresholdEstimator.Statistics();
+        for (int t = 0; t < 50; t++) {
+            final BurnThresholdEstimator.Statistics part = new BurnThresholdEstimator.Statistics();
+            for (int i = 0; i < 100 + 7 * t; i++) {
+                part.add(0.1);
+            }
+            total.merge(part);
+        }
+        assertEquals(0.0, total.getStdDev(), 0.0);
+    }
+
     @Test
     public void testBackgroundStatsExcludeHotspotPixels() {
         // Background {1,2,3}: mean=2, sample stddev=1. A hotspot value of 1000 must not
@@ -96,5 +110,26 @@ public class TestBurnThresholdEstimator {
         } catch (IllegalArgumentException e) {
             // expected
         }
+    }
+
+    @Test
+    public void testMergedStatisticsEqualDirectStatistics() {
+        final java.util.Random random = new java.util.Random(3);
+        final BurnThresholdEstimator.Statistics direct = new BurnThresholdEstimator.Statistics();
+        final BurnThresholdEstimator.Statistics merged = new BurnThresholdEstimator.Statistics();
+        for (int size : new int[]{1, 0, 500, 37}) {
+            final BurnThresholdEstimator.Statistics part = new BurnThresholdEstimator.Statistics();
+            for (int i = 0; i < size; i++) {
+                final double value = 5.0 + random.nextGaussian();
+                direct.add(value);
+                part.add(value);
+            }
+            merged.merge(part);
+        }
+        assertEquals(direct.getCount(), merged.getCount());
+        assertEquals(direct.getMean(), merged.getMean(), 1e-12);
+        assertEquals(direct.getStdDev(), merged.getStdDev(), 1e-12);
+        assertEquals(direct.getMin(), merged.getMin(), 0.0);
+        assertEquals(direct.getMax(), merged.getMax(), 0.0);
     }
 }

@@ -16,6 +16,11 @@
 package eu.esa.sar.fex.gpf.water;
 
 import com.bc.ceres.core.ProgressMonitor;
+import com.bc.ceres.core.SubProgressMonitor;
+import eu.esa.sar.fex.gpf.Backscatter;
+import eu.esa.sar.fex.gpf.BandSelector;
+import eu.esa.sar.fex.gpf.SampleReader;
+import eu.esa.sar.fex.gpf.ScenePass;
 import org.esa.snap.core.datamodel.Band;
 import org.esa.snap.core.datamodel.MetadataElement;
 import org.esa.snap.core.datamodel.Product;
@@ -37,8 +42,11 @@ import org.esa.snap.engine_utilities.datamodel.Unit;
 import org.esa.snap.engine_utilities.gpf.OperatorUtils;
 
 import java.awt.Rectangle;
+import java.util.Arrays;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CancellationException;
 
 /**
  * Fuzzy-logic (VV/VH/slope/HAND) + region-growing water/flood extent mapping,
@@ -51,19 +59,20 @@ import java.util.Map;
  * working.
  * <p>
  * <b>Compute model:</b> region growing (§2.3) needs whole-scene pixel
- * connectivity, which a per-tile {@code computeTile} cannot provide without
- * truncating regions at tile boundaries. This operator therefore follows the
- * same "heavy scene-global precomputation in {@code doExecute}, read-only
- * state consumed by {@code computeTileStack}" pattern already used by
- * {@code PhaseToElevationOp}: the fuzzy score, classification, and mask are
- * computed once for the full raster in {@link #doExecute}, and
- * {@link #computeTileStack} just copies the relevant slice into each tile.
- * For very large scenes this holds several full-scene float/byte arrays in
- * memory at once (documented as a known v1 scaling limitation, not silently
- * hidden).
+ * connectivity. {@link #doExecute} therefore makes one tile-by-tile pass that
+ * reduces the scene to a state of one byte per pixel and grows the regions in
+ * that map. {@link #computeTileStack} recomputes the score from the source
+ * tiles, so no source or score raster is held in memory.
+ * <p>
+ * <b>Flooded vegetation:</b> water under a canopy is not dark. The double
+ * bounce between the water surface and the stems raises the co-pol backscatter
+ * much more than the cross-pol, so these pixels fail the open-water score and
+ * are found by a separate rule: bright co-pol, a high co-pol/cross-pol ratio,
+ * terrain that can flood, and connection to detected water. The last condition
+ * is needed because bare soil can show the same ratio.
  */
 @OperatorMetadata(alias = "Water-Extent-Mapping",
-        category = "Radar/SAR Applications/Land/Water Mapping",
+        category = "Radar/SAR Applications/Land",
         authors = "SAR Toolbox Team",
         version = "1.0",
         copyright = "Copyright (C) 2026 by Array Systems Computing Inc.",
@@ -155,13 +164,22 @@ public final class WaterExtentMappingOp extends Operator {
             defaultValue = "50.0", label = "Permanent Water Min (%)")
     private double permanentWaterMinPct = 50.0;
 
-    @Parameter(description = "Emit a flooded-vegetation class based on VH-VV double-bounce enhancement. Requires a VH/HV band.",
+    @Parameter(description = "Emit a flooded-vegetation class (double bounce) next to detected water. Requires a VH/HV band.",
             defaultValue = "false", label = "Output Flooded Vegetation")
     private boolean outputFloodedVegetation = false;
 
-    @Parameter(description = "VH-VV delta (dB) above which a water pixel is classified flooded vegetation.",
-            defaultValue = "3.0", label = "Flooded Vegetation Delta (dB)")
-    private double floodedVegDeltaDb = 3.0;
+    @Parameter(description = "Co-pol minus cross-pol backscatter (dB) at or above which a pixel can be flooded vegetation.",
+            defaultValue = "8.0", label = "Flooded Vegetation Ratio (dB)")
+    private double floodedVegDeltaDb = 8.0;
+
+    @Parameter(description = "Co-pol backscatter (dB) at or above which a pixel can be flooded vegetation.",
+            defaultValue = "-10.0", label = "Flooded Vegetation Co-Pol Min (dB)")
+    private double floodedVegCoPolMinDb = -10.0;
+
+    @Parameter(description = "Pixels allowed between detected water and flooded vegetation. The backscatter passes through "
+            + "land-like values at their border.",
+            defaultValue = "3", interval = "[0, 20]", label = "Flooded Vegetation Max Gap (pixels)")
+    private int floodedVegMaxGap = 3;
 
     public static final String FWS_BAND_NAME = "fuzzy_water_score";
     public static final String CLASS_BAND_NAME = "water_class";
@@ -183,7 +201,7 @@ public final class WaterExtentMappingOp extends Operator {
     private Band handSourceBand; // nullable
     private Band referenceWaterSourceBand; // nullable
 
-    private Product internalSlopeProduct; // only set when slope is computed internally; disposed after doExecute
+    private Product internalSlopeProduct; // only set when slope is computed internally; read until dispose()
     private boolean slopeComputedInternally = false;
 
     private Band fwsTargetBand;
@@ -194,16 +212,21 @@ public final class WaterExtentMappingOp extends Operator {
     private int width;
     private int height;
 
-    // Full-scene precomputed results, filled once in doExecute(), read-only during computeTileStack().
-    private float[] fwsArray;
-    private byte[] classArray;
-    private byte[] maskArray;
-    private float[] slopeDiagArray;
+    // States of the scene map; candidates that no region reached count as no water.
+    private static final byte STATE_NO_DATA = -1;
+    private static final byte STATE_NONE = 0;
+    private static final byte STATE_WATER_CANDIDATE = 1;
+    private static final byte STATE_WATER = 2;
+    private static final byte STATE_VEGETATION_CANDIDATE = 3;
+    private static final byte STATE_VEGETATION = 4;
+
+    // One state per pixel, filled once in doExecute(), read-only during computeTileStack().
+    private byte[] states;
 
     @Override
     public void initialize() throws OperatorException {
         try {
-            if (growThreshold >= fuzzyThreshold) {
+            if (!(growThreshold < fuzzyThreshold)) { // also rejects NaN
                 throw new OperatorException("Grow Threshold (" + growThreshold
                         + ") must be less than Fuzzy Threshold (" + fuzzyThreshold + ").");
             }
@@ -214,7 +237,17 @@ public final class WaterExtentMappingOp extends Operator {
             validatePositive("VH Steepness", vhSteepness);
             validatePositive("Slope Steepness", slopeSteepness);
             validatePositive("HAND Steepness", handSteepness);
-            if (wVV < 0 || wVH < 0 || wSlope < 0 || wHand < 0) {
+            validateFinite("VV Threshold", vvThreshold);
+            validateFinite("VH Threshold", vhThreshold);
+            validateFinite("Max Slope", slopeMax);
+            validateFinite("Max HAND", handMax);
+            validateFinite("Permanent Water Min", permanentWaterMinPct);
+            validatePositive("Flooded Vegetation Ratio", floodedVegDeltaDb);
+            validateFinite("Flooded Vegetation Co-Pol Min", floodedVegCoPolMinDb);
+            if (floodedVegMaxGap < 0 || floodedVegMaxGap > 20) {
+                throw new OperatorException("Flooded Vegetation Max Gap must be in [0, 20].");
+            }
+            if (!(wVV >= 0 && wVH >= 0 && wSlope >= 0 && wHand >= 0)) {
                 throw new OperatorException("Fuzzy combination weights (VV/VH/Slope/HAND) must all be >= 0.");
             }
             if (wVV + wSlope <= 0) {
@@ -225,16 +258,17 @@ public final class WaterExtentMappingOp extends Operator {
 
             width = sourceProduct.getSceneRasterWidth();
             height = sourceProduct.getSceneRasterHeight();
+            ScenePass.checkSize(width, height);
 
             final MetadataElement absRoot = AbstractMetadata.getAbstractedMetadata(sourceProduct);
 
-            vvSourceBand = findPolBand(sourceProduct, absRoot, "vv", "hh");
+            vvSourceBand = BandSelector.findByPolarization(sourceProduct, absRoot, "vv", "hh");
             if (vvSourceBand == null) {
                 throw new OperatorException("Water-Extent-Mapping requires a calibrated VV or HH backscatter band "
                         + "(unit " + Unit.INTENSITY + ", " + Unit.INTENSITY_DB + ", " + Unit.AMPLITUDE
                         + " or " + Unit.AMPLITUDE_DB + ").");
             }
-            vhSourceBand = findPolBand(sourceProduct, absRoot, "vh", "hv");
+            vhSourceBand = BandSelector.findCrossPol(sourceProduct, absRoot, vvSourceBand);
 
             if (outputFloodedVegetation && vhSourceBand == null) {
                 throw new OperatorException("Output Flooded Vegetation requires a calibrated VH or HV band, "
@@ -267,6 +301,12 @@ public final class WaterExtentMappingOp extends Operator {
         }
     }
 
+    private static void validateFinite(final String paramLabel, final double value) {
+        if (!Double.isFinite(value)) {
+            throw new OperatorException(paramLabel + " must be a number (was " + value + ").");
+        }
+    }
+
     private static void validatePositive(final String paramLabel, final double value) {
         if (!(value > 0.0)) { // also rejects NaN
             throw new OperatorException(paramLabel + " must be > 0 (was " + value + ").");
@@ -278,29 +318,6 @@ public final class WaterExtentMappingOp extends Operator {
             internalSlopeProduct.dispose();
             internalSlopeProduct = null;
         }
-    }
-
-    /**
-     * Finds the first calibrated (intensity/amplitude, dB or linear) band whose
-     * polarization matches one of {@code preferredPols}, in priority order
-     * (e.g. {"vv","hh"} prefers VV, falling back to HH).
-     */
-    private static Band findPolBand(final Product product, final MetadataElement absRoot,
-                                     final String... preferredPols) {
-        for (final String wantedPol : preferredPols) {
-            for (final Band band : product.getBands()) {
-                final Unit.UnitType unitType = Unit.getUnitType(band);
-                if (unitType != Unit.UnitType.INTENSITY && unitType != Unit.UnitType.INTENSITY_DB
-                        && unitType != Unit.UnitType.AMPLITUDE && unitType != Unit.UnitType.AMPLITUDE_DB) {
-                    continue;
-                }
-                final String pol = OperatorUtils.getBandPolarization(band.getName(), absRoot);
-                if (pol != null && pol.equalsIgnoreCase(wantedPol)) {
-                    return band;
-                }
-            }
-        }
-        return null;
     }
 
     private Band resolveOptionalBand(final String bandName, final String paramLabel) {
@@ -379,220 +396,217 @@ public final class WaterExtentMappingOp extends Operator {
         if (slopeComputedInternally) {
             slopeDiagTargetBand = new Band(SLOPE_DIAG_BAND_NAME, ProductData.TYPE_FLOAT32, width, height);
             slopeDiagTargetBand.setUnit(Unit.DEGREES);
-            slopeDiagTargetBand.setDescription("Slope computed internally via Compute-Slope-Aspect (diagnostic).");
+            slopeDiagTargetBand.setDescription("Slope from Compute-Slope-Aspect. NaN where the DEM has no height; "
+                    + "the water score uses 0 there.");
             slopeDiagTargetBand.setNoDataValue(Double.NaN);
             slopeDiagTargetBand.setNoDataValueUsed(true);
             targetProduct.addBand(slopeDiagTargetBand);
         }
     }
 
-    /**
-     * Heavy, scene-global precomputation: fuzzy score (§2.1/2.2), region
-     * growing (§2.3), and classification (§2.4) for the whole raster. Runs
-     * once, before any tile is served; {@link #computeTileStack} only copies
-     * out of the arrays computed here.
-     */
+    /** Scene-wide pass: score (§2.1/2.2) to pixel state, then region growing (§2.3). */
     @Override
     public void doExecute(final ProgressMonitor pm) throws OperatorException {
+        pm.beginTask("Computing water extent...", 100);
         try {
-            pm.beginTask("Computing water extent...", 100);
-
-            final float[] vvDb = readBandAsDb(vvSourceBand);
-            final float[] vhDb = (vhSourceBand != null) ? readBandAsDb(vhSourceBand) : null;
-            final float[] slopeDeg = readBandRaw(slopeSourceBand);
-            final float[] handM = (handSourceBand != null) ? readBandRaw(handSourceBand) : null;
-            final float[] refWaterPct = (referenceWaterSourceBand != null) ? readBandRaw(referenceWaterSourceBand) : null;
-            pm.worked(20);
-
-            // Any contributing band's no-data/invalid pixel voids the whole pixel: with no
-            // trustworthy input there is no basis for a confident classification one way or
-            // the other, so it must come out as CLASS_NO_DATA, not silently fall through the
-            // membership/threshold math (e.g. a 0 linear sample at a scene's no-data border
-            // would otherwise floor to ~-100dB and read as maximal water membership).
-            final boolean[] valid = computeValidityMask();
-            pm.worked(10);
-
-            fwsArray = computeFuzzyWaterScore(vvDb, vhDb, slopeDeg, handM, valid);
-            pm.worked(30);
-
-            final boolean[] grown = HysteresisRegionGrower.grow(fwsArray, width, height,
-                    fuzzyThreshold, growThreshold, maxGrowIterations);
-            pm.worked(20);
-
-            classArray = classify(grown, vhDb, vvDb, refWaterPct, valid);
-            maskArray = new byte[width * height];
-            for (int i = 0; i < maskArray.length; i++) {
-                maskArray[i] = (classArray[i] == CLASS_NO_DATA) ? (byte) -1
-                        : (byte) (classArray[i] > CLASS_NO_WATER ? 1 : 0);
-            }
-
-            if (slopeComputedInternally) {
-                slopeDiagArray = slopeDeg.clone();
-                for (int i = 0; i < slopeDiagArray.length; i++) {
-                    if (!valid[i]) {
-                        slopeDiagArray[i] = Float.NaN;
+            final byte[] map = ScenePass.createStateArray(width, height);
+            final List<Rectangle> tiles = ScenePass.getTiles(width, height);
+            ScenePass.run(tiles, SubProgressMonitor.create(pm, 80), (tileIndex, r) -> {
+                final PixelSource source = new PixelSource(r);
+                for (int y = r.y; y < r.y + r.height; y++) {
+                    for (int x = r.x; x < r.x + r.width; x++) {
+                        map[y * width + x] = source.read(x, y) ? source.getInitialState() : STATE_NO_DATA;
                     }
                 }
-            }
+            });
 
-            pm.worked(10);
+            HysteresisRegionGrower.grow(map, width, height,
+                    STATE_WATER, STATE_WATER_CANDIDATE, STATE_WATER, maxGrowIterations);
+            if (outputFloodedVegetation) {
+                ScenePass.run(tiles, SubProgressMonitor.create(pm, 10), (tileIndex, r) -> startVegetation(map, r));
+                HysteresisRegionGrower.grow(map, width, height,
+                        STATE_VEGETATION, STATE_VEGETATION_CANDIDATE, STATE_VEGETATION, Integer.MAX_VALUE);
+            }
+            states = map;
+        } catch (CancellationException e) {
+            throw e; // the dialogs report this type as cancelled, not as an error
         } catch (Throwable e) {
             OperatorUtils.catchOperatorException(getId(), e);
         } finally {
-            disposeInternalSlopeProduct();
             pm.done();
         }
     }
 
-    /**
-     * A pixel is valid only if every band actually contributing to its fuzzy score is valid
-     * there (per {@link org.esa.snap.core.datamodel.RasterDataNode#isPixelValid(int, int)},
-     * which honours both a declared no-data value and any valid-pixel expression). HAND and
-     * reference-water are included when supplied, since they do contribute a term/branch when
-     * present; the optional bands are not independently nulled out per-pixel, to keep the
-     * output's confidence semantics simple (either the pixel was computed from fully-trusted
-     * inputs, or it is CLASS_NO_DATA — no partial-credit middle ground).
-     */
-    private boolean[] computeValidityMask() {
-        final boolean[] valid = new boolean[width * height];
-        for (int y = 0; y < height; y++) {
-            for (int x = 0; x < width; x++) {
-                final int i = y * width + x;
-                boolean ok = vvSourceBand.isPixelValid(x, y) && slopeSourceBand.isPixelValid(x, y);
-                if (ok && vhSourceBand != null) {
-                    ok = vhSourceBand.isPixelValid(x, y);
+    /** Marks the vegetation candidates that have water within the allowed gap. Water is not changed. */
+    private void startVegetation(final byte[] map, final Rectangle r) {
+        final int reach = floodedVegMaxGap + 1;
+        for (int y = r.y; y < r.y + r.height; y++) {
+            for (int x = r.x; x < r.x + r.width; x++) {
+                if (map[y * width + x] == STATE_VEGETATION_CANDIDATE && hasWaterWithin(map, x, y, reach)) {
+                    map[y * width + x] = STATE_VEGETATION;
                 }
-                if (ok && handSourceBand != null) {
-                    ok = handSourceBand.isPixelValid(x, y);
-                }
-                if (ok && referenceWaterSourceBand != null) {
-                    ok = referenceWaterSourceBand.isPixelValid(x, y);
-                }
-                valid[i] = ok;
             }
         }
-        return valid;
+    }
+
+    private boolean hasWaterWithin(final byte[] map, final int x, final int y, final int reach) {
+        for (int ny = Math.max(0, y - reach); ny <= Math.min(height - 1, y + reach); ny++) {
+            for (int nx = Math.max(0, x - reach); nx <= Math.min(width - 1, x + reach); nx++) {
+                if (map[ny * width + nx] == STATE_WATER) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /**
-     * Reads a full-scene band as calibrated dB, converting from linear
-     * intensity (10*log10) or linear amplitude (20*log10) as needed. Values
-     * at or below {@link #DB_FLOOR_LINEAR} in linear units are floored before
-     * the log to avoid -Infinity/NaN from noise-subtracted negative or
-     * exactly-zero calibrated samples.
+     * The inputs of one tile and the score of the current pixel. A pixel is valid only if every band that
+     * contributes to it is valid there and has a finite value: a missing input is no basis for a class.
      */
-    private float[] readBandAsDb(final Band band) {
-        final float[] raw = readBandRaw(band);
-        final Unit.UnitType unitType = Unit.getUnitType(band);
-        if (unitType == Unit.UnitType.INTENSITY_DB || unitType == Unit.UnitType.AMPLITUDE_DB) {
-            return raw;
-        }
-        final double scale = (unitType == Unit.UnitType.AMPLITUDE) ? 20.0 : 10.0; // intensity -> 10*log10, amplitude -> 20*log10
-        final float[] db = new float[raw.length];
-        for (int i = 0; i < raw.length; i++) {
-            final double linear = Math.max(raw[i], DB_FLOOR_LINEAR);
-            db[i] = (float) (scale * Math.log10(linear));
-        }
-        return db;
-    }
+    private final class PixelSource {
+        private final SampleReader vvTile;
+        private final SampleReader vhTile;
+        private final SampleReader slopeTile;
+        private final SampleReader handTile;
+        private final SampleReader referenceTile;
+        private final Unit.UnitType vvUnit = Unit.getUnitType(vvSourceBand);
+        private final Unit.UnitType vhUnit = vhSourceBand != null ? Unit.getUnitType(vhSourceBand) : null;
+        private final double[] weights;
+        private final double[] weightsWithoutHand;
+        private final double[] memberships;
 
-    private float[] readBandRaw(final Band band) {
-        final Tile fullTile = getSourceTile(band, new Rectangle(0, 0, width, height));
-        return fullTile.getSamplesFloat();
-    }
+        private double vvDb;
+        private double vhDb;
+        private double slope;         // NaN where the DEM has no height
+        private double slopeForScore;
+        private boolean vhEmpty;
+        private double hand;           // NaN where the band has no value, as over the sea; not used there
+        private double referenceWater; // NaN where the band has no value: not permanent water
+        private float score;
 
-    private float[] computeFuzzyWaterScore(final float[] vvDb, final float[] vhDb,
-                                            final float[] slopeDeg, final float[] handM,
-                                            final boolean[] valid) {
+        PixelSource(final Rectangle rectangle) {
+            vvTile = new SampleReader(WaterExtentMappingOp.this, vvSourceBand, rectangle);
+            slopeTile = new SampleReader(WaterExtentMappingOp.this, slopeSourceBand, rectangle);
+            vhTile = vhSourceBand != null ? new SampleReader(WaterExtentMappingOp.this, vhSourceBand, rectangle) : null;
+            handTile = handSourceBand != null ? new SampleReader(WaterExtentMappingOp.this, handSourceBand, rectangle) : null;
+            referenceTile = referenceWaterSourceBand != null
+                    ? new SampleReader(WaterExtentMappingOp.this, referenceWaterSourceBand, rectangle) : null;
 
-        final int numTerms = 2 + (vhDb != null ? 1 : 0) + (handM != null ? 1 : 0); // VV + slope always active
-        final double[] weights = new double[numTerms];
-        int wi = 0;
-        weights[wi++] = wVV;
-        if (vhDb != null) {
-            weights[wi++] = wVH;
-        }
-        weights[wi++] = wSlope;
-        if (handM != null) {
-            weights[wi] = wHand;
-        }
-
-        final float[] fws = new float[width * height];
-        final double[] memberships = new double[numTerms];
-        for (int i = 0; i < fws.length; i++) {
-            if (!valid[i]) {
-                fws[i] = Float.NaN;
-                continue;
+            final double[] all = {wVV, wSlope, wVH, wHand};
+            final boolean[] active = {true, true, vhTile != null, handTile != null};
+            int n = 0;
+            for (int i = 0; i < all.length; i++) {
+                if (active[i]) {
+                    all[n++] = all[i];
+                }
             }
-            int mi = 0;
-            memberships[mi++] = FuzzyMembership.sigmoid(vvDb[i], vvThreshold, vvSteepness);
-            if (vhDb != null) {
-                memberships[mi++] = FuzzyMembership.sigmoid(vhDb[i], vhThreshold, vhSteepness);
-            }
-            memberships[mi++] = FuzzyMembership.sigmoid(slopeDeg[i], slopeMax, slopeSteepness);
-            if (handM != null) {
-                memberships[mi] = FuzzyMembership.sigmoid(handM[i], handMax, handSteepness);
-            }
-            fws[i] = (float) FuzzyMembership.weightedGeometricMean(memberships, weights);
-        }
-        return fws;
-    }
-
-    /**
-     * Classification priority order per §2.4: no-data first (voids everything else), then
-     * permanent water, then (optionally) flooded vegetation, then generic open/flood water.
-     */
-    private byte[] classify(final boolean[] grown, final float[] vhDb, final float[] vvDb,
-                             final float[] refWaterPct, final boolean[] valid) {
-        final byte[] result = new byte[grown.length];
-        for (int i = 0; i < grown.length; i++) {
-            if (!valid[i]) {
-                result[i] = CLASS_NO_DATA;
-                continue;
-            }
-            if (!grown[i]) {
-                result[i] = CLASS_NO_WATER;
-                continue;
-            }
-            if (refWaterPct != null && refWaterPct[i] >= permanentWaterMinPct) {
-                result[i] = CLASS_PERMANENT_WATER;
-            } else if (outputFloodedVegetation && vhDb != null && (vhDb[i] - vvDb[i]) >= floodedVegDeltaDb) {
-                result[i] = CLASS_FLOODED_VEGETATION;
-            } else {
-                result[i] = CLASS_WATER;
+            weights = Arrays.copyOf(all, n);
+            memberships = new double[n];
+            weightsWithoutHand = weights.clone();
+            if (handTile != null) {
+                weightsWithoutHand[n - 1] = 0.0;
             }
         }
-        return result;
+
+        /** Reads a pixel and computes its score; false if an input is missing. */
+        boolean read(final int x, final int y) {
+            final double vv = vvTile.read(x, y);
+            final double vh = vhTile != null ? vhTile.read(x, y) : 0.0;
+            vhEmpty = vhTile == null || Backscatter.isEmpty(vh, vhUnit);
+            if (vhEmpty && Backscatter.isEmpty(vv, vvUnit)) {
+                return false; // fill value, such as the border of a scene, that is not declared as no-data
+            }
+            vvDb = Backscatter.toIntensityDb(vv, vvUnit, DB_FLOOR_LINEAR);
+            slope = slopeTile.read(x, y);
+            if (!Double.isFinite(vvDb)) {
+                return false;
+            }
+            slopeForScore = slope;
+            if (Double.isNaN(slope)) {
+                if (!slopeComputedInternally) {
+                    return false;
+                }
+                // many DEMs have no height over the sea; the backscatter decides there
+                slopeForScore = 0.0;
+            }
+            int n = 0;
+            memberships[n++] = FuzzyMembership.sigmoid(vvDb, vvThreshold, vvSteepness);
+            memberships[n++] = FuzzyMembership.sigmoid(slopeForScore, slopeMax, slopeSteepness);
+            if (vhTile != null) {
+                vhDb = Backscatter.toIntensityDb(vh, vhUnit, DB_FLOOR_LINEAR);
+                if (!Double.isFinite(vhDb)) {
+                    return false;
+                }
+                memberships[n++] = FuzzyMembership.sigmoid(vhDb, vhThreshold, vhSteepness);
+            }
+            if (handTile != null) {
+                hand = handTile.read(x, y);
+                memberships[n] = Double.isNaN(hand) ? 1.0 : FuzzyMembership.sigmoid(hand, handMax, handSteepness);
+            }
+            if (referenceTile != null) {
+                referenceWater = referenceTile.read(x, y);
+            }
+            score = (float) FuzzyMembership.weightedGeometricMean(memberships,
+                    handTile != null && Double.isNaN(hand) ? weightsWithoutHand : weights);
+            return true;
+        }
+
+        byte getInitialState() {
+            if (score >= fuzzyThreshold) {
+                return STATE_WATER;
+            }
+            if (score >= growThreshold) {
+                return STATE_WATER_CANDIDATE;
+            }
+            return outputFloodedVegetation && isFloodedVegetationCandidate()
+                    ? STATE_VEGETATION_CANDIDATE : STATE_NONE;
+        }
+
+        private boolean isFloodedVegetationCandidate() {
+            return !vhEmpty && vvDb >= floodedVegCoPolMinDb && vvDb - vhDb >= floodedVegDeltaDb
+                    && slopeForScore <= slopeMax && (handTile == null || !(hand > handMax));
+        }
+
+        /** Class of the current pixel, §2.4. */
+        byte getWaterClass(final byte state) {
+            switch (state) {
+                case STATE_WATER:
+                    return referenceTile != null && referenceWater >= permanentWaterMinPct
+                            ? CLASS_PERMANENT_WATER : CLASS_WATER;
+                case STATE_VEGETATION:
+                    return CLASS_FLOODED_VEGETATION;
+                default:
+                    return CLASS_NO_WATER;
+            }
+        }
     }
 
     @Override
     public void computeTileStack(final Map<Band, Tile> targetTiles, final Rectangle targetRectangle,
                                   final ProgressMonitor pm) throws OperatorException {
         try {
-            for (final Map.Entry<Band, Tile> entry : targetTiles.entrySet()) {
-                final Band targetBand = entry.getKey();
-                final Tile targetTile = entry.getValue();
-                final ProductData targetData = targetTile.getDataBuffer();
+            final PixelSource source = new PixelSource(targetRectangle);
+            final Tile scoreTile = targetTiles.get(fwsTargetBand);
+            final Tile classTile = targetTiles.get(classTargetBand);
+            final Tile maskTile = targetTiles.get(maskTargetBand);
+            final Tile slopeTile = slopeDiagTargetBand != null ? targetTiles.get(slopeDiagTargetBand) : null;
 
-                final int tx0 = targetRectangle.x;
-                final int ty0 = targetRectangle.y;
-                final int tw = targetRectangle.width;
-                final int th = targetRectangle.height;
-
-                for (int ty = ty0; ty < ty0 + th; ty++) {
-                    for (int tx = tx0; tx < tx0 + tw; tx++) {
-                        final int srcIdx = ty * width + tx;
-                        final int dstIdx = targetTile.getDataBufferIndex(tx, ty);
-
-                        if (targetBand == fwsTargetBand) {
-                            targetData.setElemFloatAt(dstIdx, fwsArray[srcIdx]);
-                        } else if (targetBand == classTargetBand) {
-                            targetData.setElemIntAt(dstIdx, classArray[srcIdx]);
-                        } else if (targetBand == maskTargetBand) {
-                            targetData.setElemIntAt(dstIdx, maskArray[srcIdx]);
-                        } else if (targetBand == slopeDiagTargetBand) {
-                            targetData.setElemFloatAt(dstIdx, slopeDiagArray[srcIdx]);
-                        }
+            for (int y = targetRectangle.y; y < targetRectangle.y + targetRectangle.height; y++) {
+                for (int x = targetRectangle.x; x < targetRectangle.x + targetRectangle.width; x++) {
+                    final boolean valid = source.read(x, y);
+                    final byte waterClass = valid ? source.getWaterClass(states[y * width + x]) : CLASS_NO_DATA;
+                    if (scoreTile != null) {
+                        scoreTile.setSample(x, y, valid ? source.score : Float.NaN);
+                    }
+                    if (classTile != null) {
+                        classTile.setSample(x, y, waterClass);
+                    }
+                    if (maskTile != null) {
+                        maskTile.setSample(x, y, valid ? (waterClass > CLASS_NO_WATER ? 1 : 0) : -1);
+                    }
+                    if (slopeTile != null) {
+                        slopeTile.setSample(x, y, valid ? source.slope : Double.NaN);
                     }
                 }
             }
@@ -603,10 +617,7 @@ public final class WaterExtentMappingOp extends Operator {
 
     @Override
     public void dispose() {
-        fwsArray = null;
-        classArray = null;
-        maskArray = null;
-        slopeDiagArray = null;
+        states = null;
         disposeInternalSlopeProduct();
     }
 

@@ -1,380 +1,247 @@
 # SAR Bathymetry Retrieval Operator — Spec
 
-**Status:** implemented (`eu.esa.sar.fex.gpf.oceantools.BathymetryRetrievalOp`)
+**Status:** implemented (`eu.esa.sar.fex.gpf.oceantools.BathymetryRetrievalOp`). The method was replaced on 2026-12-29
+and corrected on 2026-12-30, see §8.
 **Owner:** sar-op-feature-extraction
-**Companion to:** existing `WindFieldEstimationOp` (both are empirical/
-spectral ocean retrievals on the same GRD/wave-mode product family; see
-§8 for a possible spectral-estimation code-sharing opportunity to audit
-during implementation, not assumed here).
 
 ## 1. Motivation
 
-Open-water areas imaging swell in the wave-visible range show wavelength
-shortening as waves shoal into shallow water, via the linear dispersion
-relation. This is a well-established, non-ML technique for nearshore
-bathymetry (10-60 m depth range) used operationally by DLR (Wiehle &
-Lehner) and the ESA-funded Co-ReSyF project. `sar-op-feature-extraction`
-has no bathymetry capability; this is the single cryosphere/ocean-adjacent
-"physical inversion" gap identified in
-`SAR-Application-Operators-Gap-Analysis.md` §B.3.
-
-This is explicitly the highest-effort of the four specs written in this
-batch (Tier 2/3 per the gap analysis) — a tiled 2-D spectral pipeline plus
-an iterative non-linear solve, as opposed to the mostly-thresholding logic
-of the other three. The spec below scopes a v1 that is honest about this:
-single dominant swell train, deep-water-calibrated wave period, and a
-required coastal AOI mask (the method is not meaningful outside the
-shallow-water range it was derived for).
+Swell gets shorter where the water is shallow enough for the waves to feel the bottom, and the linear dispersion relation
+connects the wavelength with the depth. This is an established way to map shelf depths (about 10-60 m) from SAR images,
+used by DLR (Wiehle et al.) and the ESA-funded Co-ReSyF project. See `SAR-Application-Operators-Gap-Analysis.md` §B.3.
 
 ## 2. Algorithm
 
-Following Wiehle & Lehner (2018) and the underlying SAR-wave-imaging
-theory (Alpers & Hennings, 1984) and dispersion inversion (Bell, 1999 —
-originally formulated for marine radar, directly applicable to SAR
-wave-imagette intensity).
+The swell is a broad spectrum, and all of it shifts to shorter waves in shallow water. So the operator does not look for
+the wavelength of single tiles. It takes the spectrum of deep water in the same scene, transforms it to each depth, and
+takes the depth whose spectrum fits the local one best.
 
-### 2.1 Tiling
+### 2.1 Tile spectra
 
-Within the user-supplied `coastalMaskBandName` AOI, divide the image into
-square tiles of `tileSize` meters (default 400 m, consistent with typical
-Sentinel-1 wave-mode imagette sizing) with `tileOverlap` fraction overlap
-(default 0.5). Each tile is zero-padded to the next power of two for FFT
-efficiency.
+Tiles of `tileSize` (2560 m) with `tileOverlap` (0.75), so one tile every 640 m. A tile is used if the mask covers at
+least 99 % of it. Samples are converted to linear intensity. Pixels finer than a tenth of `minWavelength` are averaged
+first. A tile is not used if more than 5 % of its samples are 0 or less, which is a fill value. Per tile: clip at 5 times the
+mean of the sea (ships), subtract the least-squares plane, Hann window, pad to a power of two,
+2-D FFT (JTransforms), and scale the power to a sum of 1 between `minWavelength` and `maxWavelength`.
 
-### 2.2 Spectral estimation
+### 2.2 Deep-water reference
 
-Per tile: detrend (subtract tile mean), apply a 2-D Hanning window, compute
-the 2-D FFT as two passes of a 1-D FFT using `edu.emory.mathcs.jtransforms.fft.DoubleFFT_1D`
-— **not** commons-math3 as an earlier draft of this spec assumed: confirmed
-by reading `WindFieldEstimationOp.java` (same module), which already does
-tiled 2-D FFT via JTransforms (`perform2DFFT`/`computeSpectrum`) and
-annulus-based wavenumber-band filtering (`applyAnnulusToSpec`) for its own
-wind-direction estimation. That machinery is a close structural match for
-this op's needs and is worth reusing/adapting rather than re-implementing;
-it does **not** include azimuth-cutoff compensation, which this op still
-needs to add new. Form the power spectrum `S(kx, ky)`.
+The mean spectrum of all tiles in `deepWaterRegionBandName`. Its peak gives the swell direction. If no peak stands out from
+the speckle, the operator stops. The mean power on rings of the wavenumber `k` gives
 
-Restrict the search to the physically plausible ocean-swell wavenumber
-band:
+- the background `B(k)`: more than 60 degrees from the swell direction,
+- the swell `A(k)`: within 45 degrees of it, minus `B(k)`.
 
-```
-k_min = 2*pi / maxWavelength     (default maxWavelength = 500 m)
-k_max = 2*pi / minWavelength     (default minWavelength = 50 m)
-```
+A tile cannot show waves of which it holds less than three (853 m), but §2.4 needs them: in shallow water, long swell has
+the wavenumbers of still longer waves in deep water. Below the third ring, `A` continues with the low-frequency side of the
+JONSWAP spectrum, `exp(-1.25 * ((kp / k)^2 - 1))` for the peak `kp`. Measured rings longer than the peak are limited to the
+same shape plus 0.25 of the peak power, for the energy that the window spreads to them. What is stronger is not swell but,
+for example, wind streaks. The third ring is at least that shape,
+because the background may hide the swell there. The 0.25 was chosen on the first six scenes of §7.
 
-Find the spectral peak `(kx*, ky*)` within the annulus `k_min <= |k| <=
-k_max`, giving dominant wavelength `lambda = 2*pi / |k*|` and propagation
-direction `theta = atan2(ky*, kx*)`.
+If the power still rises at `maxWavelength`, the operator looks for a separate peak at shorter waves: one from which every
+way to a stronger bin leads through at least 30 % less power (more in a small region). This is the swell, and the longer
+pattern is taken for wind streaks. Without such a peak, the strongest ring is used, and a warning says not to trust the depths.
 
-**Azimuth cutoff note:** SAR imaging smears short-azimuth-wavelength
-components (platform-motion-induced velocity bunching), which biases
-naive peak detection toward range-traveling wave components. Apply the
-same azimuth-cutoff compensation already needed for any SAR wave spectrum
-—audit whether `WindFieldEstimationOp` already implements this (it
-operates on the same wave/cross-spectrum family) and reuse that code
-rather than re-deriving it; if it doesn't, implement the standard
-Gaussian-decay compensation (Kerbaol, Chapron & Vachon, 1998) here and
-flag for extraction into a shared `sar-commons` utility.
+The period of the peak is written to the metadata (`wave_period`) and compared with `wavePeriodCheck` if that is given.
+It is a check of the region and has no influence on the depths.
 
-### 2.3 Dispersion inversion
+### 2.3 Local spectrum
 
-The linear (deep-to-intermediate water) dispersion relation:
+The mean power `P(k)` in the 45 degree sector, averaged over the surrounding tiles with a Gaussian (sigma of half a tile,
+cut at 2.5 sigma). The tile does not take part if the tiles in the coastal mask hold less than 30 % of the weight.
+
+### 2.4 Matching
+
+A wave keeps its period, `omega^2 = g * k0 = g * k * tanh(k * d)`, so the deep-water wavenumber `k0` becomes `k`.
+The predicted swell at depth `d` is
 
 ```
-omega^2 = g * k * tanh(k * d)                                     (eq. 1)
+T(k, d) = A(k0) * (k0 / k) * dk0/dk * (k / k0)^2 * cg(k0) / cg(k, d) = A(k0) / tanh(k * d),     k0 = k * tanh(k * d)
 ```
 
-`g = 9.81 m/s^2`, `k = 2*pi/lambda` (from §2.2), `omega = 2*pi/T` where `T`
-is the wave period (from §2.4). Solve for depth `d` via Newton-Raphson:
+`(k0 / k) * dk0/dk` is the change of area in the wavenumber plane. `(k / k0)^2` is there because SAR images the slope of
+the waves, and `cg(k0) / cg(k, d)` (group velocities) because the energy flux is constant while the waves shoal.
 
-```
-f(d)  = g*k*tanh(k*d) - omega^2
-f'(d) = g*k^2*sech^2(k*d)
-d_{n+1} = d_n - f(d_n)/f'(d_n)                                     (eq. 2)
-```
+`a * T(k, d) + B(k)` is fitted to `P(k)` over the depth (3 to 1000 m) and the contrast `a` (0.25 to 4) with the likelihood
+of exponentially distributed power. The total power is left free. There is no depth if
 
-initialized from the deep-water estimate `d_0 = omega^2 / (g*k)`, iterated
-until `|f(d_n)| < convergenceTol` or `maxNewtonIterations` (default 20) is
-reached. Reject (mark no-data) tiles where the solve diverges or converges
-to `d < 0` or `d > depthMax` (default 60 m — the method's known validity
-ceiling).
+- the fit is not better than `B(k)` alone, without swell, by a log-likelihood of 10 (speckle alone gains about 1),
+- the best depth is 3 m, where the water may have any smaller depth, or more than `depthMax`,
+- `s` (below) is above 0.7. In the six scenes this lowered the error at the price of up to 25 % of the area.
 
-### 2.4 Wave period estimation
+The weights count independent bins of one tile. They leave out the window and the averaging of §2.3, so the likelihood is
+conservative, and the thresholds are only valid together with these weights.
 
-`T` is the one quantity the dispersion relation can't solve for from a
-single tile's wavelength alone (eq. 1 has two unknowns, `d` and `omega`,
-for one `k`). Two modes, selected by `wavePeriodMode`:
+`bathymetry_quality` is `exp(-s)`, where `s` is the likelihood-weighted standard deviation of `ln(d)`. It is a weak
+indicator: its correlation with the error was between -0.44 and +0.38 in the eight scenes of §7. The misfit of the best
+model was no better (-0.2 to 0.4), so there is no goodness-of-fit band.
 
-- `"deepWaterReference"` (default): the user supplies (or the operator
-  auto-selects, if `deepWaterRegionBandName` is a provided mask) one or
-  more tiles known to be in deep water (`d -> infinity`, dispersion
-  relation reduces to `omega^2 = g*k`). `T` is computed from those tiles'
-  own measured `k` and assumed constant across the scene (valid for swell,
-  whose period doesn't change as it shoals — only wavelength and height
-  do). This is the Wiehle & Lehner default and requires no external data.
-- `"userSupplied"`: `T = wavePeriod` parameter (seconds), e.g. from a
-  WAVEWATCH III hindcast or a nearby buoy at acquisition time — use when
-  no deep-water reference region is visible in the scene.
+**Check of the region:** the tiles inside the deep-water region must come out without a depth. Their share with one is
+written to the metadata (`deep_region_with_depth_percent`); above 5 % there is a warning. This finds a region that is
+partly shallow. It cannot find one that is evenly shallow: 15 m of water taken for deep gave 24.5 m for a true 12 m.
+`wavePeriodCheck` (warning above 10 %) finds that only if the region is much too shallow. In a simulation with 16 s swell, a
+region 60 to 100 m deep changed the period by less than 10 or 12 %, and the depths came out 10 to 35 % too large. Check the
+depth of the region on a chart. If the region is too narrow for the averaging of §2.3, it is not checked, and a warning says so.
 
-### 2.5 Spatial interpolation
+The region must also be large. `deep_region_independent_tiles` counts its tiles without their overlap, and below 8 there is
+a warning. A region of four by four tiles (10.2 km with the defaults) has 9 to 16, depending on its position and the overlap. In the first six scenes of §7, most regions with about 10 gave an RMSE within 3 m of that
+of the full region, the worst 7 m more, while single tiles often gave the period of another swell and an RMSE of 10 to 28 m.
 
-Tile-center depth estimates are irregular/sparse (some tiles are rejected
-per §2.3). Interpolate to the full-resolution AOI grid via
-`interpolationMethod` (default `"IDW"`, inverse-distance-weighted,
-power 2, search radius `3 * tileSize`; `"nearest"` as a cheap fallback;
-true kriging deferred — see §9).
+### 2.5 Interpolation
+
+`interpolationMethod` (IDW with power 2, or nearest) up to half a tile from the tile centers. With an overlap below 1/3 the
+radius is up to 0.75 tiles, so that no gaps are left, and may then cross a narrow strip of land. Pixels nearest to a tile
+without a depth stay NaN.
 
 ## 3. Inputs
 
-A single SNAP product with:
+One product in ground range or map projection (the pixel spacing may change by at most 10 % within the scene) and
 
-- A calibrated amplitude or intensity band (`Unit.AMPLITUDE`/
-  `Unit.INTENSITY`) over open/coastal water — any single polarization;
-  VV or HH preferred (better wave-imaging contrast than cross-pol).
-- `coastalMaskBandName` (required) — binary mask restricting computation
-  to the nearshore AOI where the method is valid; the operator does not
-  attempt automatic coastline delineation (see §9).
-
-Optional:
-- `deepWaterRegionBandName` — binary mask flagging tiles to use for §2.4's
-  `"deepWaterReference"` mode. If omitted in that mode, the operator uses
-  the `depthMax`-deepest-estimated tiles from an initial deep-water-limit
-  pass as a bootstrap (flagged as a lower-confidence fallback, logged as a
-  processing-graph metadata note on the output product).
+- an amplitude or intensity band (linear or dB), VV or HH preferred, with visible swell,
+- `coastalMaskBandName` (required): the water to map,
+- `deepWaterRegionBandName` (required): water deeper than half the wavelength in the same scene (200 m for a 16 s swell).
 
 ## 4. Parameters
 
 | name | type | default | notes |
 |---|---|---|---|
-| `tileSize` | double | 400.0 | meters |
-| `tileOverlap` | double | 0.5 | fraction |
-| `minWavelength` | double | 50.0 | meters |
-| `maxWavelength` | double | 500.0 | meters |
-| `depthMax` | double | 60.0 | meters, validity ceiling |
-| `wavePeriodMode` | "deepWaterReference"/"userSupplied" | "deepWaterReference" | §2.4 |
-| `wavePeriod` | double | 10.0 | seconds, used if `userSupplied` |
-| `deepWaterRegionBandName` | string | null | optional |
+| `sourceBandName` | string | auto: VV, HH, any other | |
 | `coastalMaskBandName` | string | — | required |
-| `convergenceTol` | double | 1e-4 | Newton-Raphson stop criterion (on `f(d)`, m²/s⁴) |
-| `maxNewtonIterations` | int | 20 | |
+| `deepWaterRegionBandName` | string | — | required |
+| `tileSize` | double | 2560.0 | meters, at least 3 x `maxWavelength` |
+| `tileOverlap` | double | 0.75 | fraction, 0 to 0.9 |
+| `minWavelength` | double | 60.0 | meters, at least two pixels; the range must hold 8 rings of width `2 pi / tileSize` |
+| `maxWavelength` | double | 700.0 | meters |
+| `depthMax` | double | 60.0 | meters, at most 100 |
+| `wavePeriodCheck` | double | null | seconds, only compared |
 | `interpolationMethod` | "IDW"/"nearest" | "IDW" | §2.5 |
-| `outputQuality` | boolean | true | emit spectral-peak SNR band |
+| `outputQuality` | boolean | true | |
 
-## 5. Outputs (target product bands)
+For a swell shorter than about 12 s, smaller tiles with a smaller `maxWavelength` give more detail. This has only been
+tested in simulations (10 s, 1280 m tiles, `maxWavelength` 400 m).
 
-- `bathymetry` (float, meters, `Unit.METERS`) — interpolated depth.
-- `bathymetry_quality` (float, [0,1], when `outputQuality=true`) —
-  normalized spectral-peak-to-background-noise ratio at each tile,
-  interpolated the same way as depth; low values flag unreliable estimates
-  (e.g. multi-directional sea state, insufficient swell energy).
-- `wave_period_used` (single scalar metadata attribute, not a raster band)
-  — records the `T` value actually used, for provenance.
+## 5. Outputs
 
-## 6. File layout
+- `bathymetry` (float, meters) and `bathymetry_quality` (float, 0.5 to 1, see §2.4), NaN where there is no result.
+- Metadata: `wave_period`, `wave_period_check`, `wave_period_difference_percent`, `deep_region_with_depth_percent`,
+  `deep_region_independent_tiles`, and `coastal_tiles_with_depth_percent`, `coastal_tiles_too_deep_percent` and
+  `coastal_tiles_unclear_percent` for the coastal mask. The last three are also logged, as a warning if more tiles are unclear
+  than have a depth. `wave_period` is missing if there is no peak below `maxWavelength`. They are known only after processing,
+  so an operator that follows in the same graph does not pass them on.
 
-- `sar-op-feature-extraction/src/main/java/eu/esa/sar/fex/gpf/oceantools/BathymetryRetrievalOp.java`
-  — main operator (`@OperatorMetadata` alias `"SAR-Bathymetry"`, category
-  `"Radar/SAR Applications/Ocean/Bathymetry"`).
-- `sar-op-feature-extraction/src/main/java/eu/esa/sar/fex/gpf/oceantools/bathymetry/SpectralEstimator.java`
-  — §2.1/2.2 (tiling, windowing, 2-D FFT via two 1-D passes, peak
-  detection, azimuth-cutoff compensation).
-- `sar-op-feature-extraction/src/main/java/eu/esa/sar/fex/gpf/oceantools/bathymetry/DispersionInversion.java`
-  — §2.3/2.4 Newton-Raphson solver, pure function, independently unit
-  testable against the analytical dispersion relation.
-- `sar-op-feature-extraction/src/main/java/eu/esa/sar/fex/gpf/oceantools/bathymetry/IDWInterpolator.java`
-  — §2.5.
-- `sar-op-feature-extraction/src/test/java/eu/esa/sar/fex/gpf/TestBathymetryRetrievalOp.java`.
-- Add `eu.esa.sar.fex.gpf.oceantools.BathymetryRetrievalOp$Spi` to the GPF
-  SPI service file.
+## 6. Classes
 
-Compute model: tile-parallel (each tile's FFT + solve is independent);
-implement as a tile-list pass producing sparse depth estimates, followed
-by a second full-raster pass for interpolation — not a single
-`computeTileStack` call, since the interpolation step needs the full
-sparse result set before it can run. Document this two-pass structure
-explicitly in the operator's `doExecute`/`initialize` split.
+- `BathymetryRetrievalOp`: tiles, masks, averaging and output. `doExecute` computes the tile depths, `computeTileStack`
+  interpolates them, so no scene-sized raster is held.
+- `bathymetry/SpectralEstimator`: §2.1 and the peak of §2.2.
+- `bathymetry/SpectrumMatcher`: §2.2 to §2.4. Independent of GPF.
+- `bathymetry/SampleIndex`: §2.5.
 
-## 7. Test plan
+## 7. Tests
 
-1. **Unit: dispersion inversion, noiseless** — given a synthetic `(k,
-   omega)` pair generated from a known depth `d_true` via eq. 1, confirm
-   `DispersionInversion.solve()` recovers `d_true` to within
-   `convergenceTol`-implied precision.
-2. **Unit: dispersion inversion, edge cases** — `d_true` near 0 (very
-   shallow) and near `depthMax` (near-deep-water limit, `tanh(k*d) ≈ 1`,
-   poorly conditioned) both either converge correctly or are cleanly
-   rejected, never silently return a wrong value.
-3. **Unit: spectral peak detection** — synthetic sinusoidal intensity
-   pattern (single plane wave, known wavelength/direction) recovers
-   `lambda`/`theta` to within one FFT bin.
-4. **Integration: synthetic shoaling scene** — generate a tile grid with
-   wavelength decreasing per the dispersion relation toward a synthetic
-   "coastline" from a specified true bathymetry profile (e.g. linear
-   ramp 0-50 m), run the full operator, assert recovered `bathymetry`
-   matches the true profile within a stated RMSE (target < 3 m in the
-   10-40 m range, consistent with published Co-ReSyF validation figures).
-5. **Integration: real site** — a Sentinel-1 scene over a charted shallow
-   coastal area with published Co-ReSyF or equivalent validation (e.g.
-   German Bight), compare `bathymetry` against nautical-chart depths.
-6. **Integration: Copernicus Marine reference comparison** — Copernicus
-   Marine launched a global coastal satellite-derived bathymetry product
-   (Nov 2025) including a wave-kinematics layer; unlike a single published
-   validation site, this gives a standing, authoritative, free reference
-   for *any* coastal Sentinel-1 scene, not just the handful of sites with
-   their own published validation papers. Compare `bathymetry` against the
-   corresponding Copernicus Marine tile for at least one scene outside the
-   classic German Bight/Portuguese-coast validation sites, to check the
-   implementation generalizes rather than having been tuned to one place.
+**Unit tests** use swell simulated wave by wave with speckle (`SimulatedSwell`), narrow or with a JONSWAP spectrum, and exact
+spectra without noise. `TestSpectrumMatcher` also compares `T(k, d)` with a numerical energy balance.
 
-## 8. Dependencies
+**Real scenes** (not in the repository): Sentinel-1A IW GRDH, VV, radar geometry, 9056 x 6794 pixels each, squared digital
+numbers. References: NOAA NCEI DEM mosaic for the US, EMODnet for Portugal (vertical datums not harmonized, about 1 m). The
+masks (deeper than 2 m and deeper than 300 m) come from the same reference, which is a better mask than a user will have. For
+the longest swell (20.1 s) half the wavelength is 315 m, so its region is slightly too shallow. The first three scenes were
+used to choose the settings of 2026-12-29, the first six for those of 2026-12-30. The two of Portugal were chosen by date
+and wave height, and processed once after everything was fixed.
 
-- `edu.emory.mathcs.jtransforms.fft.DoubleFFT_1D` — already a transitive
-  dependency of `sar-op-feature-extraction` (confirmed: already imported
-  and used by `WindFieldEstimationOp.java` in the same module) — used for
-  the two-pass separable 2-D FFT; requires tile padding to a power-of-two
-  side length (handled in §2.1).
-- No new third-party libraries.
-- **Resolved (was an audit item):** `WindFieldEstimationOp` has reusable
-  tiled-2D-FFT and annulus-wavenumber-filtering machinery (`perform2DFFT`/
-  `computeSpectrum`/`applyAnnulusToSpec`), worth adapting rather than
-  re-implementing from scratch, but it does **not** include azimuth-cutoff
-  compensation — that part of §2.2 is still new code.
+Output of the operator with default parameters, for reference depths of 8 to 40 m. "Tiles" is the depth at the tile centers
+against the mean depth of the tile, "pixels" is all pixels:
 
-## 8a. Implementation notes (additions/corrections beyond the table above)
+| Scene | RMSE tiles | Correlation | Constant guess | Filled | RMSE pixels | Filled | Period |
+|---|---|---|---|---|---|---|---|
+| San Francisco 2025-02-17 | 7.7 m | 0.78 | 8.5 m | 56 % | 7.7 m | 50 % | 16.3 s |
+| San Francisco 2023-12-25 | 6.0 m | 0.90 | 8.4 m | 78 % | 6.1 m | 67 % | 18.8 s |
+| San Francisco 2024-12-19 | 2.0 m | 0.97 | 8.1 m | 74 % | 4.0 m | 65 % | 17.4 s |
+| San Francisco 2025-03-01 | 2.9 m | 0.97 | 9.7 m | 33 % | 4.8 m | 30 % | 20.1 s |
+| Washington 2023-11-14 | 3.3 m | 0.96 | 7.6 m | 100 % | 3.4 m | 100 % | 14.6 s |
+| Washington 2023-11-26 | 2.6 m | 0.94 | 6.5 m | 50 % | 3.5 m | 54 % | 16.2 s |
+| **unseen:** Portugal 2023-11-08 | 2.7 m | 0.93 | 7.2 m | 79 % | 4.0 m | 81 % | 11.6 s |
+| **unseen:** Portugal 2023-11-14 | 4.0 m | 0.97 | 8.0 m | 100 % | 5.8 m | 97 % | 14.5 s |
 
-1. **Pixel spacing resolved via `CrsGeoCoding`-independent Vincenty distance,
-   not metadata.** The operator computes `pixelSpacingX`/`pixelSpacingY`
-   directly from the source product's geo-coding (two short geodesic
-   distances at the scene center), rather than trying metadata
-   `range_spacing`/`azimuth_spacing` first the way `ComputeSlopeAspectOp`
-   does — simpler, and correct for any geocoding type (map-projected or
-   tie-point), not just products carrying that specific metadata field.
-2. **`sourceBandName` parameter added** (default empty = auto-detect
-   VV/HH-preferred, falling back to any calibrated band) — the spec's own
-   §4 table didn't list one, but ocean scenes are sometimes single-pol with
-   no polarization token in the band name at all, so an explicit override
-   is needed the same way the other three ops in this batch needed one.
-3. **`interpolateNearest` added as its own `IDWInterpolator` method**
-   rather than approximating "nearest" via IDW with an extreme power — a
-   dedicated nearest-sample pick has none of the numerical edge cases
-   (huge exponents, floating-point tie-breaking) an extreme-power
-   approximation would.
-4. **The wave-period bootstrap's exact selection rule, left ambiguous in
-   this spec's original text** ("the `depthMax`-deepest-estimated tiles"
-   — on inspection, physically ill-defined, since you can't estimate depth
-   without already knowing the period you're trying to bootstrap): resolved
-   as "the top decile of valid tiles by wavelength (lowest wavenumber),
-   averaged via the deep-water limit `omega=sqrt(g*k)`" when no
-   `deepWaterRegionBandName` is supplied. Documented in
-   `resolveWavePeriod`'s javadoc, not left implicit.
-5. **A real accuracy-conditioning finding, confirmed by direct
-   calculation while building the integration test, not asserted from
-   theory:** the depth-from-wavenumber inversion's sensitivity
-   (`dDepth/dWavenumber`) grows sharply as depth approaches the method's
-   deep-water asymptote relative to wavelength — e.g. at depth=45m with a
-   ~150m wavelength (`depth/wavelength ≈ 0.3`), `dDepth/dWavenumber ≈
-   -2500`, meaning an FFT-resolution-scale wavenumber error (unavoidable
-   at any finite tile size) produces a depth error an order of magnitude
-   larger than the same wavenumber error would at depth=10-20m
-   (`dDepth/dWavenumber` roughly -350 to -1100 there). This is the
-   method's own known conditioning near its validity ceiling — the spec's
-   own test-plan item 2 already named this for the solver in isolation —
-   not an implementation defect, confirmed by feeding the FFT's actual
-   recovered wavenumber into `DispersionInversion.solve` directly and
-   getting the identical result the full operator produced. Practical
-   consequence for users: treat `depthMax` as a hard ceiling on what the
-   method will *attempt*, not a claim that accuracy is uniform up to that
-   ceiling — accuracy degrades well before 60m, closer to the 10-40m range
-   the original Wiehle & Lehner/Co-ReSyF validation figures (§1, §7 item
-   4-6) actually cover.
-6. **Test coverage**: `TestDispersionInversion` (6), `TestSpectralEstimator`
-   (5, including exact wavelength/direction recovery within one FFT bin
-   for a known plane wave), `TestIDWInterpolator` (6), and
-   `TestBathymetryRetrievalOp` (4, including an end-to-end synthetic
-   two-depth-zone scene) all pass — 21 tests total, chosen (per finding 5
-   above) to sit in the method's well-conditioned depth range rather than
-   near its ceiling.
+"Constant guess" is the best possible single depth for the same tiles. The peak period of WAVEWATCH III (PacIOOS, `Tper`) is
+16.1, 18.2, 17.9 and 20.0 s for San Francisco and 10.9 and 13.9 s for Portugal, so the periods agree within 7 %.
 
-## 8b. Robustness fixes from an adversarial production-readiness review
+RMSE by depth, and the share of deeper water that wrongly gets a depth (at most `depthMax`), tile centers:
 
-A follow-up adversarial review (independent of the implementation pass,
-and of this spec's own §8a) found and these were then fixed:
+| Scene | 8-15 m | 15-25 m | 25-40 m | 40-60 m | false, 60-300 m | false, > 300 m |
+|---|---|---|---|---|---|---|
+| San Francisco 2025-02-17 | 1.2 m | 4.8 m | 9.1 m | 6.5 m | 4.0 % | 0 % |
+| San Francisco 2023-12-25 | 1.1 m | 3.7 m | 7.2 m | 11.2 m | 5.1 % | 0 % |
+| San Francisco 2024-12-19 | 1.0 m | 1.8 m | 2.1 m | 3.2 m | 6.5 % | 0 % |
+| San Francisco 2025-03-01 | 1.2 m | 3.5 m | 3.2 m | 4.6 m | 1.2 % | 0 % |
+| Washington 2023-11-14 | 2.5 m | 1.8 m | 4.0 m | 6.5 m | 13.5 % | 0 % |
+| Washington 2023-11-26 | 3.2 m | 2.1 m | 3.3 m | 9.5 m | 0 % | 0.5 % |
+| Portugal 2023-11-08 | 3.9 m | 2.7 m | 2.6 m | 3.9 m | 0 % | 0 % |
+| Portugal 2023-11-14 | 7.5 m | 6.0 m | 2.6 m | 3.1 m | 4.0 % | 0 % |
 
-1. **No per-pixel validity masking in the spectral-estimation path.**
-   `BathymetryRetrievalOp.readTile` only rejected a tile outright if a
-   *majority* of its pixels were invalid/no-data; any minority-invalid
-   tile (realistic and routine here, not a corner case — a tile
-   straddling a coastal-mask/land boundary is exactly where this
-   operator's nearshore AOI runs) still passed every pixel's raw value,
-   including a no-data fill (commonly `0`), straight into
-   `SpectralEstimator.findDominantWave` with no masking at all. That
-   polluted the tile mean (and therefore the detrended/windowed signal)
-   with the invalid region's value, creating a sharp *internal* step at
-   the mask boundary that a Hann window — which only tapers the tile's
-   outer edge — cannot suppress, injecting spurious spectral energy that
-   could win the peak search and report a confidently-wrong (not
-   low-quality-flagged) depth in exactly the near-shore region where
-   accuracy matters most. Fixed: `readTile` now also returns a per-pixel
-   validity mask; `SpectralEstimator.findDominantWave` gained an
-   overload taking that mask, computing the tile mean over valid pixels
-   only and zero-filling (the neutral "no deviation from the mean"
-   value) any invalid pixel post-detrend rather than windowing its raw
-   value.
-2. **Azimuth-cutoff compensation's quality score was computed on the
-   compensated power it is trying to boost, not the physical power that
-   boost is approximating.** The Gaussian compensation factor
-   (`exp(ky²·β²)`, capped at 100x) amplifies power at high azimuth
-   wavenumber uniformly, whether that power is a real wave signal the
-   azimuth MTF suppressed or just the ever-present speckle/leakage noise
-   floor at that wavenumber — at this operator's own *default*
-   parameters (`azimuthCutoffWavelength=200`), the cap saturates well
-   inside the default search annulus, so a noise bin there could win the
-   peak search and, scored on its own (amplified) power, still report
-   high confidence. Fixed: peak *location* is still chosen on
-   compensated power (that boost is still needed to recover a real
-   high-ky wave the MTF suppressed), but `quality` is now scored on raw,
-   uncompensated power at that same location against the raw background
-   — an amplified-noise pick now honestly reports low confidence instead
-   of inheriting the compensation factor's inflation. Also fixed a
-   misleading comment on `MAX_AZIMUTH_COMPENSATION` that described the
-   cap as acting near `k_azimuth -> 0` (where the Gaussian is ~1, i.e.
-   no boost at all) rather than at large `|k_azimuth|`, where it
-   actually engages.
-3. **Newton-Raphson divergence (`Result.invalid()` reached via the
-   solver's own convergence logic, not upfront parameter validation) was
-   entirely untested** — traced by direct calculation and confirmed
-   self-limiting (no infinite loop or oscillation risk: when no real
-   root exists, `Math.cosh` overflow drives `sech -> 0` within a handful
-   of iterations, hitting the existing `fPrime == 0.0` guard well inside
-   `maxIterations`), but a regression to that guard would have gone
-   undetected. Fixed by adding a test that constructs a genuine
-   no-real-root case (`omega` above the dispersion relation's deep-water
-   supremum for a given `k`) and asserts rejection.
-4. **Test coverage gaps closed**: a minority-invalid tile masked
-   correctly, the azimuth-compensation path active at all (every
-   pre-existing test used `azimuthCutoffWavelength=0.0`), and the
-   raw-vs-compensated-power confidence split (a deliberately
-   adversarial two-wave tile where the compensated-power search picks
-   the physically weaker signal, and confidence must reflect that) are
-   now all tested. Total: 26 tests in this module's three math classes
-   (up from 21), 189/189 in the full module regression.
+`BathymetryValidationHarness` ran the whole chain from the original product, with calibration, for San Francisco 2025-02-17.
+Its depths differ from those above by 0.5 m (median at 8-40 m), one step of the search. But 8 % of the tile centers differ by more than 5 m, and about a sixth
+of all filled centers are filled in only one of the two runs: this scene is sensitive to small changes of the input.
 
-Not fixed (left as-is, with reasoning): `IDWInterpolator`'s disclosed
-"naive O(validPixels * numSamples)" cost (§2.5, acceptable per its own
-javadoc "since the coastal AOI and the sparse sample count are both
-expected to be modest") was estimated during this review at several
-seconds to tens of seconds for a 2-million-pixel coastal AOI against a
-few thousand samples, scaling linearly into the multi-minute range for a
-larger full-scene coastal strip — a real, now-quantified cost, but
-restructuring it with a spatial index is a larger v2 change than a
-robustness "fix," consistent with how `Water-Extent-Mapping-Op-Spec.md`
-§8b treated its own analogous full-scene memory-footprint finding.
+The tables were made before the search for a separate peak (§2.2) and the higher threshold for very small regions. Both should
+leave them unchanged, because all eight scenes had a peak in the range and regions of more than 200 independent tiles. They
+have not been run again.
+
+Limits:
+
+- The depths are averages over several kilometres. Pixels near the coast get the depth of tiles up to half a tile farther
+  out, which is mostly too large. Where the coast is not straight, they stay empty.
+- Water shallower than 8 m has not been validated: no scene has a tile with a smaller mean depth. Pixels there get the depth
+  of deeper tiles. In Washington 90 % of the pixels with 5-8 m were filled, 9 m too deep on average, and 37 % of those with
+  2-5 m, 11 m too deep. In Portugal it was up to 15 m.
+- Refraction is not modelled. The swell sector is fixed around the direction in deep water. Simulated swell turned by 50
+  degrees still gave 11.5 m for 12 m.
+- The scenes have swell of 11 to 20 s. Shorter swell is only tested in simulations.
+- In simulations with a JONSWAP spectrum the depth is right for periods up to about 16 s and too large for longer swell:
+  10 to 30 % from about 18 s, and up to 50 % around 35 m depth at 20 to 21 s.
+- Wind streaks in the deep-water region were only simulated. Strong ones across the swell raise the background, and 20 m came
+  out as 21 to 30 m. Along the swell, 20 m came out as 17 to 20 m. If the swell has no peak of its own beside them, the
+  depths can be half the true ones, with a high quality. There is a warning in that case.
+- Other waves in place of the swell, such as wind sea in a sheltered bay, give a wrong depth with a high quality. Simulated
+  waves of 60 to 120 m in deep water came out as 5 to 9 m where the swell offshore had 10 to 12 s. The operator cannot detect this.
+- The result for one scene can be much worse than for another (2025-02-17: 25-40 m comes out 9 m
+  off, mostly too small, and the scene is hardly better than a constant guess).
+- The target of the original spec, an RMSE below 3 m at 10-40 m, is met by the tile centers of four scenes
+  (at 8-40 m) and by the pixels of none.
+
+Still open: a comparison with the Copernicus Marine coastal bathymetry product (Nov 2025). The German Bight, planned
+originally as a site, has no deep water in the same scene.
+
+## 8. Why the first method was replaced
+
+Until 2026-12-29 the operator took the strongest wave of each 640 m tile and solved the dispersion relation for it, with a
+wave period from the deep water or from the user. In simulations with a single wave the error was below 1 m. In the first
+three real scenes the RMSE was 10 to 15 m at 20-25 m depth and 17 to 24 m at 30-40 m, and in one scene 71 % of the deep water got a depth. The
+strongest bin of a single tile is often a speckle peak at a shorter wavelength.
+
+What was tried before §2, all worse:
+
+- the peak of spectra averaged over adjacent tiles: 4 to 15 m, and 4 to 40 % of the deep water filled,
+- matching without the slope and shoaling factors: 7 to 10 m in the first three scenes,
+- matching with a spectrum cut at 500 m: about 20 m too deep.
+
+The first version of §2.4 (2026-12-29) took waves below the third ring as absent. For swell from about 16 s on, the result then
+jumped to a few depths (16, 20.5, 27, 38 and 57 m) whatever the true one. It also had no "no swell" result: speckle alone gave
+3 to 4 m with a quality above 0.9. Neither showed in the tests, which had a narrow swell everywhere. Tried for the missing
+waves and rejected: holding the third ring, using the measured rings, leaving the rings out of the fit (error 12 to 22 m in
+the scene of 2023-12-25), and a limit calculated from the window alone (13 to 30 % too deep in simulations at 12 to 16 s).
+
+Test any change on all scenes. One scene is not enough to choose a setting.
+
+With the old method these parameters were removed: `wavePeriodMode`, `wavePeriod`, `azimuthCutoffWavelength`,
+`convergenceTol`, `maxNewtonIterations`. A wave period cannot replace the deep-water region, because the method needs the
+whole spectrum. The azimuth cutoff is only partly covered: it is contained in the deep-water spectrum, but it is not
+transformed with depth.
 
 ## 9. Out of scope
 
 - Automatic coastline/AOI delineation (user supplies `coastalMaskBandName`).
-- Multi-partition directional wave spectra (mixed sea + swell systems);
-  v1 assumes one dominant swell train per tile.
 - Current-induced dispersion modification (surface currents Doppler-shift
   the apparent dispersion relation — a known second-order effect in the
   advanced literature, excluded here).
@@ -404,18 +271,15 @@ robustness "fix," consistent with how `Water-Extent-Mapping-Op-Spec.md`
 
 ## 10. References
 
-- Wiehle, S., & Lehner, S. (2018). *Automated Bathymetry Retrieval from
-  SAR Image Time Series Using the Open Source Framework Co-ReSyF.* CEAS
-  Space Journal, 10, 197-210.
+- Wiehle, S., Pleskachevsky, A., & Gebhardt, C. (2019). *Automatic bathymetry
+  retrieval from SAR images.* CEAS Space Journal, 11(1), 105-114.
+  doi:10.1007/s12567-018-0234-4
 - Alpers, W., & Hennings, I. (1984). *A theory of the imaging mechanism of
   underwater bottom topography by real and synthetic aperture radar.*
   Journal of Geophysical Research, 89(C6), 10529-10546.
 - Bell, P.S. (1999). *Shallow water bathymetry derived from an analysis of
   X-band marine radar images of waves.* Coastal Engineering, 37(3-4),
   513-527.
-- Kerbaol, V., Chapron, B., & Vachon, P.W. (1998). *Analysis of ERS-1/2
-  synthetic aperture radar wave mode imagettes.* Journal of Geophysical
-  Research, 103(C4), 7833-7846 (azimuth-cutoff compensation).
 - Co-ReSyF project (ESA-funded), methodology archived on Zenodo.
 - Copernicus Marine Service, global coastal satellite-derived bathymetry
   product (launched Nov 2025; intertidal/optical/wave-kinematics layers).

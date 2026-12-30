@@ -17,202 +17,313 @@ package eu.esa.sar.fex.gpf.oceantools.bathymetry;
 
 import edu.emory.mathcs.jtransforms.fft.DoubleFFT_1D;
 
+import java.util.ArrayDeque;
+import java.util.Arrays;
+
 /**
- * Per-tile dominant-swell wavenumber/direction estimation, §2.1/2.2 of
- * {@code docs/SAR-Bathymetry-Op-Spec.md}. Pure, GPF-free, directly
- * unit-testable.
- * <p>
- * The 2-D FFT (two passes of a 1-D FFT, interleaved-complex-array
- * convention, fftshift to center the zero-frequency bin) follows the same
- * proven pattern {@code WindFieldEstimationOp.perform2DFFT} already uses in
- * this module — re-implemented here rather than called directly, since this
- * class's downstream processing (azimuth-cutoff compensation, annulus peak
- * search, an SNR-style quality metric) is specific to bathymetry and
- * unrelated to that operator's own direction-via-quadratic-fit approach.
+ * Power spectra of image tiles and the swell peak in their mean, §2.1/2.2 of {@code docs/SAR-Bathymetry-Op-Spec.md}.
  */
 public final class SpectralEstimator {
 
-    // Caps the Gaussian boost at LARGE |k_azimuth| (the Gaussian grows without bound as ky increases;
-    // near k_azimuth -> 0 it is ~1, i.e. no boost at all). Note this cap does not by itself prevent a
-    // noise-driven peak at high ky from winning the search - see the raw-vs-compensated-power split
-    // in findDominantWave, which scores confidence on raw (uncompensated) power for exactly that reason.
-    private static final double MAX_AZIMUTH_COMPENSATION = 100.0;
+    // Speckle power is exponentially distributed: about one noise bin in 20000 of a single spectrum passes. A tile has
+    // thousands of bins, so the threshold is higher for a single one.
+    private static final double MIN_PEAK_TO_NOISE = 10.0;
+    private static final double MORE_FOR_SINGLE_TILE = 3.0;
+
+    // Between two peaks the power falls at least by this share of the lower one, and by more if the noise is stronger.
+    private static final double MIN_DIP = 0.3;
+    private static final double MAX_DIP = 0.8;
+
+    private static final double MAX_BRIGHTNESS = 5.0; // x mean of the sea; ships and breakers are clipped
+
+    private static final double MIN_VARIANCE = 1e-10; // x squared mean; less is the rounding of a constant
 
     private SpectralEstimator() {
     }
 
-    /** The dominant-wave estimate for one tile, or an explicit "nothing usable found" flag. */
-    public static final class PeakResult {
-        public final double wavenumber;  // k = 2*pi/wavelength, 1/m
-        public final double direction;   // radians, atan2(ky, kx)
-        public final double quality;     // [0,1], peak-to-background ratio, not a calibrated probability
-        public final boolean valid;
+    /** The strongest wave of a spectrum. */
+    public static final class Peak {
+        public final double wavenumber; // 2*pi/wavelength, 1/m
+        public final double direction;  // radians, atan2(ky, kx); a spectrum does not tell it from its opposite
+        public final boolean beyondRange; // no peak: the power rises towards waves longer than the range
 
-        private PeakResult(final double wavenumber, final double direction, final double quality,
-                            final boolean valid) {
+        Peak(final double wavenumber, final double direction, final boolean beyondRange) {
             this.wavenumber = wavenumber;
             this.direction = direction;
-            this.quality = quality;
-            this.valid = valid;
-        }
-
-        static PeakResult of(final double wavenumber, final double direction, final double quality) {
-            return new PeakResult(wavenumber, direction, quality, true);
-        }
-
-        static PeakResult invalid() {
-            return new PeakResult(Double.NaN, Double.NaN, 0.0, false);
+            this.beyondRange = beyondRange;
         }
     }
 
     /**
-     * Finds the dominant ocean-swell wavenumber/direction in one square tile, treating every pixel
-     * as valid. Prefer {@link #findDominantWave(double[][], boolean[][], double, double, double,
-     * double, double)} when the tile may contain invalid/no-data samples (e.g. a tile straddling a
-     * coastal mask boundary) - without a validity mask, an invalid sample's raw value (commonly a
-     * no-data fill such as 0) pollutes the tile mean and is windowed/FFT'd like real data.
+     * The power spectrum of a tile of linear intensity, scaled to a sum of 1 in the wavelength range, so that spectra
+     * of differently bright tiles can be averaged. Bin n/2 is the zero frequency on both axes. The tile is padded to
+     * the next power of two.
      *
-     * @param tile                   square pixel intensity array, {@code tile[y][x]}; any size
-     *                               (padded internally to the next power of two for FFT efficiency,
-     *                               per §2.1 — zero-padding only changes spectral resolution, not the
-     *                               peak location, so this is safe for peak-picking)
-     * @param pixelSpacingX          meters/pixel in x
-     * @param pixelSpacingY          meters/pixel in y
-     * @param minWavelength          meters, lower bound of the search annulus
-     * @param maxWavelength          meters, upper bound of the search annulus
-     * @param azimuthCutoffWavelength meters; a simplified, fixed (not per-scene-estimated) Gaussian
-     *                               azimuth-cutoff compensation per Kerbaol, Chapron & Vachon (1998) -
-     *                               boosts high-azimuth-wavenumber power that SAR imaging smears via
-     *                               velocity bunching, so a dominant wave traveling near the azimuth
-     *                               direction isn't missed. {@code <= 0} disables compensation entirely.
+     * @param valid pixels to use, or null for all
+     * @return null if the tile is too small or constant
      */
-    public static PeakResult findDominantWave(final double[][] tile, final double pixelSpacingX,
-                                               final double pixelSpacingY, final double minWavelength,
-                                               final double maxWavelength, final double azimuthCutoffWavelength) {
-        return findDominantWave(tile, null, pixelSpacingX, pixelSpacingY, minWavelength, maxWavelength,
-                azimuthCutoffWavelength);
-    }
-
-    /**
-     * As {@link #findDominantWave(double[][], double, double, double, double, double)}, but with an
-     * explicit per-pixel validity mask: an invalid sample contributes to neither the tile mean nor
-     * the windowed signal (it is zero-filled post-detrend, the neutral "no deviation from the mean"
-     * value), instead of letting its raw value - often a no-data fill such as 0 - create a spurious
-     * internal step at a mask boundary that a Hann window (which only tapers the tile's outer edge)
-     * cannot suppress.
-     *
-     * @param valid per-pixel validity, same shape as {@code tile}, or {@code null} to treat every
-     *              pixel as valid
-     */
-    public static PeakResult findDominantWave(final double[][] tile, final boolean[][] valid,
-                                               final double pixelSpacingX, final double pixelSpacingY,
-                                               final double minWavelength, final double maxWavelength,
-                                               final double azimuthCutoffWavelength) {
-        final int n = nextPowerOfTwo(Math.max(tile.length, tile.length > 0 ? tile[0].length : 0));
+    public static double[][] normalizedSpectrum(final double[][] tile, final boolean[][] valid,
+                                                final double pixelSpacingX, final double pixelSpacingY,
+                                                final double minWavelength, final double maxWavelength) {
+        final int n = nextPowerOfTwo(Math.max(tile.length, tile[0].length));
         if (n < 8) {
-            return PeakResult.invalid(); // tile too small to say anything meaningful
+            return null;
         }
-
-        final double[][] padded = detrendWindowAndPad(tile, valid, n);
-        final double[][] rawPower = powerSpectrum(padded, n);
-        final double[][] compensatedPower = copyOf(rawPower, n);
-        applyAzimuthCutoffCompensation(compensatedPower, n, pixelSpacingY, azimuthCutoffWavelength);
-
-        final double kMin = 2.0 * Math.PI / maxWavelength;
-        final double kMax = 2.0 * Math.PI / minWavelength;
-
-        int bestR = -1, bestC = -1;
-        double bestCompensatedPower = -1.0;
-        double sumRawInAnnulus = 0.0;
-        int countInAnnulus = 0;
-        final int half = n / 2;
-
+        final double[][] clipped = clip(tile, valid);
+        if (clipped == null) {
+            return null;
+        }
+        final double[][] power = powerSpectrum(detrendWindowAndPad(clipped, valid, n), n);
+        double sum = 0.0;
         for (int r = 0; r < n; r++) {
-            final double ky = 2.0 * Math.PI * (r - half) / (n * pixelSpacingY);
             for (int c = 0; c < n; c++) {
-                final double kx = 2.0 * Math.PI * (c - half) / (n * pixelSpacingX);
-                final double k = Math.sqrt(kx * kx + ky * ky);
-                if (k < kMin || k > kMax) {
-                    continue;
-                }
-                sumRawInAnnulus += rawPower[r][c];
-                countInAnnulus++;
-                // Peak LOCATION is chosen on compensated power (restoring real signal the azimuth
-                // MTF suppressed), but CONFIDENCE (below) is scored on raw power only - compensation
-                // can amplify noise exactly as much as a real signal at the same wavenumber, so a
-                // compensation-only quality score would be fooled by amplified noise into reporting
-                // high confidence for what might be an edge artifact (see class javadoc).
-                if (compensatedPower[r][c] > bestCompensatedPower) {
-                    bestCompensatedPower = compensatedPower[r][c];
-                    bestR = r;
-                    bestC = c;
+                final double k = wavenumberAt(r, c, n, pixelSpacingX, pixelSpacingY);
+                if (k >= 2.0 * Math.PI / maxWavelength && k <= 2.0 * Math.PI / minWavelength) {
+                    sum += power[r][c];
                 }
             }
         }
-
-        if (bestR < 0 || countInAnnulus < 2) {
-            return PeakResult.invalid(); // annulus empty or degenerate for this tile size/spacing
+        if (!(sum > 0.0)) {
+            return null;
         }
-
-        final double bestPowerRaw = rawPower[bestR][bestC];
-        final double meanBackgroundRaw = (sumRawInAnnulus - bestPowerRaw) / (countInAnnulus - 1);
-        final double quality = (bestPowerRaw > 0.0)
-                ? Math.max(0.0, Math.min(1.0, 1.0 - meanBackgroundRaw / bestPowerRaw))
-                : 0.0;
-
-        final double kxPeak = 2.0 * Math.PI * (bestC - half) / (n * pixelSpacingX);
-        final double kyPeak = 2.0 * Math.PI * (bestR - half) / (n * pixelSpacingY);
-        final double kPeak = Math.sqrt(kxPeak * kxPeak + kyPeak * kyPeak);
-
-        return PeakResult.of(kPeak, Math.atan2(kyPeak, kxPeak), quality);
-    }
-
-    private static double[][] copyOf(final double[][] source, final int n) {
-        final double[][] copy = new double[n][];
-        for (int r = 0; r < n; r++) {
-            copy[r] = source[r].clone();
+        for (final double[] row : power) {
+            for (int c = 0; c < n; c++) {
+                row[c] /= sum;
+            }
         }
-        return copy;
+        return power;
     }
 
     /**
-     * Pads to n x n (zero fill), subtracts the tile mean computed over valid pixels only, and
-     * applies a 2-D Hanning window; an invalid pixel (per {@code valid}, or none if {@code null})
-     * is forced to exactly 0 post-detrend rather than windowing its raw (often no-data-fill) value.
+     * The peak of a mean spectrum. The strongest bin of a single tile is often a speckle peak at a shorter wavelength,
+     * because there are more bins there. In the mean of many tiles only the swell remains.
+     *
+     * @param numIndependent number of independent spectra in the mean; tiles that overlap count less
+     * @return null if no peak stands out from the noise
      */
-    private static double[][] detrendWindowAndPad(final double[][] tile, final boolean[][] valid, final int n) {
-        final int h = tile.length;
-        final int w = (h > 0) ? tile[0].length : 0;
+    public static Peak findPeak(final double[][] spectrum, final double numIndependent, final double pixelSpacingX,
+                                final double pixelSpacingY, final double minWavelength, final double maxWavelength) {
+        final int n = spectrum.length;
+        final double kMin = 2.0 * Math.PI / maxWavelength;
+        final double kMax = 2.0 * Math.PI / minWavelength;
+        final double[] values = new double[n * n];
+        int count = 0;
+        int bestR = -1, bestC = -1;
+        for (int r = 0; r < n; r++) {
+            for (int c = 0; c < n; c++) {
+                final double k = wavenumberAt(r, c, n, pixelSpacingX, pixelSpacingY);
+                if (k >= kMin && k <= kMax) {
+                    values[count++] = spectrum[r][c];
+                    if (bestR < 0 || spectrum[r][c] > spectrum[bestR][bestC]) {
+                        bestR = r;
+                        bestC = c;
+                    }
+                }
+            }
+        }
+        if (count == 0) {
+            return null;
+        }
+        Arrays.sort(values, 0, count);
+        final double noise = values[count / 2]; // the median, which a few strong wave bins do not change
+        final double single = (MIN_PEAK_TO_NOISE + MORE_FOR_SINGLE_TILE / numIndependent) / Math.log(2.0);
+        final double minPeakToNoise = 1.0 + (single - 1.0) / Math.sqrt(numIndependent);
+        if (!(spectrum[bestR][bestC] > minPeakToNoise * noise)) {
+            return null;
+        }
+        // Wind streaks are longer than swell and can be stronger. The swell is then a peak of its own.
+        final boolean rising = isBesideStrongerBin(spectrum, bestR, bestC);
+        final int[] swell = !rising ? null : findSeparatePeak(spectrum, minPeakToNoise * noise,
+                1.0 - Math.min(MAX_DIP, Math.max(MIN_DIP, 2.0 / Math.sqrt(numIndependent))),
+                pixelSpacingX, pixelSpacingY, kMin, kMax);
+        if (swell != null) {
+            bestR = swell[0];
+            bestC = swell[1];
+        }
+        final boolean beyondRange = rising && swell == null;
+        final double column = bestC + (beyondRange ? 0.0 : peakOffset(spectrum, bestR, bestC, 0, 1));
+        final double row = bestR + (beyondRange ? 0.0 : peakOffset(spectrum, bestR, bestC, 1, 0));
+        final double kx = 2.0 * Math.PI * (column - n / 2) / (n * pixelSpacingX);
+        final double ky = 2.0 * Math.PI * (row - n / 2) / (n * pixelSpacingY);
+        return new Peak(Math.hypot(kx, ky), Math.atan2(ky, kx), beyondRange);
+    }
 
+    private static boolean isBesideStrongerBin(final double[][] power, final int row, final int column) {
+        for (int r = Math.max(0, row - 1); r <= Math.min(power.length - 1, row + 1); r++) {
+            for (int c = Math.max(0, column - 1); c <= Math.min(power.length - 1, column + 1); c++) {
+                if (power[r][c] > power[row][column]) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * The strongest peak in the range that is not just a bump on the slope of a stronger one.
+     *
+     * @param level the power between the peak and any stronger bin must fall below this share of the peak
+     * @return row and column, or null
+     */
+    private static int[] findSeparatePeak(final double[][] power, final double minPower, final double level,
+                                          final double pixelSpacingX, final double pixelSpacingY, final double kMin,
+                                          final double kMax) {
+        int[] best = null;
+        for (int r = 0; r < power.length; r++) {
+            for (int c = 0; c < power.length; c++) {
+                final double k = wavenumberAt(r, c, power.length, pixelSpacingX, pixelSpacingY);
+                if (k >= kMin && k <= kMax && power[r][c] > minPower && (best == null || power[r][c] > power[best[0]][best[1]])
+                        && !isBesideStrongerBin(power, r, c) && !isConnectedToStrongerBin(power, r, c, level * power[r][c])) {
+                    best = new int[]{r, c};
+                }
+            }
+        }
+        return best;
+    }
+
+    /** Whether a path of bins above the given power leads to a stronger bin. */
+    private static boolean isConnectedToStrongerBin(final double[][] power, final int row, final int column,
+                                                    final double minPower) {
+        final int n = power.length;
+        final boolean[] seen = new boolean[n * n];
+        final ArrayDeque<Integer> bins = new ArrayDeque<>();
+        bins.add(row * n + column);
+        seen[row * n + column] = true;
+        while (!bins.isEmpty()) {
+            final int bin = bins.remove();
+            for (int r = Math.max(0, bin / n - 1); r <= Math.min(n - 1, bin / n + 1); r++) {
+                for (int c = Math.max(0, bin % n - 1); c <= Math.min(n - 1, bin % n + 1); c++) {
+                    if (!seen[r * n + c] && power[r][c] > minPower) {
+                        if (power[r][c] > power[row][column]) {
+                            return true;
+                        }
+                        seen[r * n + c] = true;
+                        bins.add(r * n + c);
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    /** Offset of the peak from its bin along one axis, in bins: the vertex of a parabola through the log power. */
+    private static double peakOffset(final double[][] power, final int r, final int c, final int dr, final int dc) {
+        if (r - dr < 0 || c - dc < 0 || r + dr >= power.length || c + dc >= power.length) {
+            return 0.0;
+        }
+        final double before = Math.log(power[r - dr][c - dc]);
+        final double center = Math.log(power[r][c]);
+        final double after = Math.log(power[r + dr][c + dc]);
+        final double curvature = before - 2.0 * center + after;
+        final double offset = 0.5 * (before - after) / curvature;
+        return curvature < 0.0 && Math.abs(offset) <= 1.0 ? offset : 0.0; // also if a power is 0
+    }
+
+    static double wavenumberAt(final int r, final int c, final int n, final double pixelSpacingX,
+                               final double pixelSpacingY) {
+        final double x = (c - n / 2) / (n * pixelSpacingX);
+        final double y = (r - n / 2) / (n * pixelSpacingY);
+        return 2.0 * Math.PI * Math.sqrt(x * x + y * y); // hypot is much slower
+    }
+
+    /** Null if all pixels have the same brightness. */
+    private static double[][] clip(final double[][] tile, final boolean[][] valid) {
+        // the bright targets raise the first mean, so the second is without them
+        final double limit = MAX_BRIGHTNESS * meanUpTo(MAX_BRIGHTNESS * meanUpTo(Double.MAX_VALUE, tile, valid), tile, valid);
+        final double mean = Math.min(limit, meanUpTo(limit, tile, valid));
+        double variance = 0.0;
+        int count = 0;
+        final double[][] result = new double[tile.length][];
+        for (int y = 0; y < tile.length; y++) {
+            result[y] = tile[y].clone();
+            for (int x = 0; x < result[y].length; x++) {
+                result[y][x] = Math.min(result[y][x], limit);
+                if (valid == null || valid[y][x]) {
+                    variance += (result[y][x] - mean) * (result[y][x] - mean);
+                    count++;
+                }
+            }
+        }
+        return variance > MIN_VARIANCE * mean * mean * count ? result : null;
+    }
+
+    private static double meanUpTo(final double limit, final double[][] tile, final boolean[][] valid) {
         double sum = 0.0;
         int count = 0;
-        for (int y = 0; y < h; y++) {
-            for (int x = 0; x < w; x++) {
-                if (valid == null || valid[y][x]) {
+        for (int y = 0; y < tile.length; y++) {
+            for (int x = 0; x < tile[y].length; x++) {
+                if ((valid == null || valid[y][x]) && tile[y][x] <= limit) {
                     sum += tile[y][x];
                     count++;
                 }
             }
         }
-        final double mean = (count > 0) ? sum / count : 0.0;
+        return count > 0 ? sum / count : 0.0;
+    }
 
+    /** Subtracts the plane fitted to the valid pixels, applies a Hann window and pads with zeros; invalid pixels are 0. */
+    private static double[][] detrendWindowAndPad(final double[][] tile, final boolean[][] valid, final int n) {
+        final int h = tile.length;
+        final int w = tile[0].length;
+        final double[] plane = fitPlane(tile, valid, h, w);
         final double[][] result = new double[n][n];
+        final double[] windowX = hann(w);
+        final double[] windowY = hann(h);
         for (int y = 0; y < h; y++) {
-            final double wy = hann(y, h);
             for (int x = 0; x < w; x++) {
                 if (valid == null || valid[y][x]) {
-                    result[y][x] = (tile[y][x] - mean) * wy * hann(x, w);
+                    result[y][x] = (tile[y][x] - plane[0] - plane[1] * x - plane[2] * y) * windowY[y] * windowX[x];
                 }
             }
         }
         return result;
     }
 
-    private static double hann(final int i, final int size) {
-        if (size <= 1) {
-            return 1.0;
+    /** Least-squares plane {c, a, b} of c + a*x + b*y through the valid pixels, or only their mean if degenerate. */
+    private static double[] fitPlane(final double[][] tile, final boolean[][] valid, final int h, final int w) {
+        double count = 0.0, sumX = 0.0, sumY = 0.0, sumV = 0.0;
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                if (valid == null || valid[y][x]) {
+                    count++;
+                    sumX += x;
+                    sumY += y;
+                    sumV += tile[y][x];
+                }
+            }
         }
-        return 0.5 - 0.5 * Math.cos(2.0 * Math.PI * i / (size - 1));
+        if (count == 0.0) {
+            return new double[3];
+        }
+        final double meanX = sumX / count, meanY = sumY / count, meanV = sumV / count;
+        double xx = 0.0, xy = 0.0, yy = 0.0, xv = 0.0, yv = 0.0;
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                if (valid == null || valid[y][x]) {
+                    final double dx = x - meanX, dy = y - meanY, dv = tile[y][x] - meanV;
+                    xx += dx * dx;
+                    xy += dx * dy;
+                    yy += dy * dy;
+                    xv += dx * dv;
+                    yv += dy * dv;
+                }
+            }
+        }
+        final double determinant = xx * yy - xy * xy;
+        if (!(determinant > 1e-6 * xx * yy)) {
+            return new double[]{meanV, 0.0, 0.0};
+        }
+        final double a = (xv * yy - yv * xy) / determinant;
+        final double b = (yv * xx - xv * xy) / determinant;
+        return new double[]{meanV - a * meanX - b * meanY, a, b};
+    }
+
+    private static double[] hann(final int size) {
+        final double[] window = new double[size];
+        for (int i = 0; i < size; i++) {
+            window[i] = size > 1 ? 0.5 - 0.5 * Math.cos(2.0 * Math.PI * i / (size - 1)) : 1.0;
+        }
+        return window;
     }
 
     /** Two-pass separable 2-D FFT (interleaved-complex-array convention) -> fftshifted power spectrum. */
@@ -261,30 +372,6 @@ public final class SpectralEstimator {
             }
         }
         return power;
-    }
-
-    /**
-     * Simplified, fixed Gaussian azimuth-cutoff compensation (Kerbaol, Chapron & Vachon, 1998):
-     * boosts power at high azimuth wavenumber {@code ky} by the inverse of the Gaussian MTF the
-     * velocity-bunching smearing mechanism imposes. This is a per-scene-FIXED approximation
-     * ({@code azimuthCutoffWavelength} is a user parameter, not estimated from the data) - a
-     * documented v1 simplification, not a full per-scene cutoff estimation.
-     */
-    private static void applyAzimuthCutoffCompensation(final double[][] power, final int n,
-                                                         final double pixelSpacingY,
-                                                         final double azimuthCutoffWavelength) {
-        if (!(azimuthCutoffWavelength > 0.0)) {
-            return;
-        }
-        final double beta = azimuthCutoffWavelength / (2.0 * Math.PI);
-        final int half = n / 2;
-        for (int r = 0; r < n; r++) {
-            final double ky = 2.0 * Math.PI * (r - half) / (n * pixelSpacingY);
-            final double compensation = Math.min(MAX_AZIMUTH_COMPENSATION, Math.exp(ky * ky * beta * beta));
-            for (int c = 0; c < n; c++) {
-                power[r][c] *= compensation;
-            }
-        }
     }
 
     private static int nextPowerOfTwo(final int n) {

@@ -16,6 +16,9 @@
 package eu.esa.sar.fex.gpf.snow;
 
 import com.bc.ceres.core.ProgressMonitor;
+import eu.esa.sar.fex.gpf.Backscatter;
+import eu.esa.sar.fex.gpf.BandSelector;
+import eu.esa.sar.fex.gpf.SampleReader;
 import org.esa.snap.core.datamodel.Band;
 import org.esa.snap.core.datamodel.MetadataElement;
 import org.esa.snap.core.datamodel.Product;
@@ -35,6 +38,7 @@ import org.esa.snap.engine_utilities.datamodel.Unit;
 import org.esa.snap.engine_utilities.gpf.OperatorUtils;
 
 import java.awt.Rectangle;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
@@ -58,7 +62,7 @@ import java.util.Set;
  * anything else this method cannot tell apart.
  */
 @OperatorMetadata(alias = "Wet-Snow-Mapping",
-        category = "Radar/SAR Applications/Snow",
+        category = "Radar/SAR Applications/Land",
         authors = "SAR Toolbox Team",
         version = "1.0",
         copyright = "Copyright (C) 2026 by Array Systems Computing Inc.",
@@ -149,6 +153,7 @@ public final class WetSnowMappingOp extends Operator {
             for (int i = 0; i < referenceBandNames.length; i++) {
                 referenceBands[i] = getRequiredBand(referenceBandNames[i], "Reference Bands");
                 validateCollocated(referenceBands[i], "Reference Bands");
+                requireBackscatter(referenceBands[i], "Reference Bands");
                 if (!referenceBandNameSet.add(referenceBands[i].getName())) {
                     throw new OperatorException("Reference Bands contains a duplicate entry: '"
                             + referenceBands[i].getName() + "'. Each reference acquisition must be listed once "
@@ -157,8 +162,8 @@ public final class WetSnowMappingOp extends Operator {
             }
 
             final MetadataElement absRoot = AbstractMetadata.getAbstractedMetadata(sourceProduct);
-            sourceBand = sourceBandName.isEmpty()
-                    ? findCoPolBand(sourceProduct, absRoot, referenceBandNameSet)
+            sourceBand = sourceBandName == null || sourceBandName.isEmpty()
+                    ? findCoPolBand(sourceProduct, absRoot, referenceBands)
                     : getRequiredBand(sourceBandName, "Source Band");
             if (sourceBand == null) {
                 throw new OperatorException("Wet-Snow-Mapping requires a calibrated VV or HH backscatter band, "
@@ -166,6 +171,7 @@ public final class WetSnowMappingOp extends Operator {
                         + Unit.AMPLITUDE + " or " + Unit.AMPLITUDE_DB + ").");
             }
             validateCollocated(sourceBand, "Source Band");
+            requireBackscatter(sourceBand, "Source Band");
             if (referenceBandNameSet.contains(sourceBand.getName())) {
                 throw new OperatorException("Source Band ('" + sourceBand.getName() + "') must not also be one "
                         + "of the Reference Bands - every pixel would get a ~0 dB delta against itself, "
@@ -173,6 +179,15 @@ public final class WetSnowMappingOp extends Operator {
             }
 
             unreliableMaskBand = resolveOptionalBand(unreliableMaskBandName, "Unreliable Mask Band");
+
+            final String sourcePol = BandSelector.getPolarization(sourceBand.getName());
+            for (final Band referenceBand : referenceBands) {
+                final String referencePol = BandSelector.getPolarization(referenceBand.getName());
+                if (!sourcePol.isEmpty() && !referencePol.isEmpty() && !sourcePol.equalsIgnoreCase(referencePol)) {
+                    throw new OperatorException("Reference band '" + referenceBand.getName() + "' has another "
+                            + "polarization than the source band '" + sourceBand.getName() + "'.");
+                }
+            }
 
             createTargetProduct();
 
@@ -193,43 +208,20 @@ public final class WetSnowMappingOp extends Operator {
     }
 
     /**
-     * Prefers VV then HH, the same priority order {@code WaterExtentMappingOp}/{@code BathymetryRetrievalOp}
-     * use - but excluding {@code excludeNames} (the already-resolved Reference Bands) from candidacy, and
-     * rejecting as ambiguous if more than one calibrated band of the preferred polarization remains after
-     * that exclusion (directing the user to set Source Band explicitly), rather than silently returning
-     * the first match in iteration order. Without the exclusion, a multi-date VV stack - this operator's
-     * own core use case per spec §3 - would see every reference acquisition as an equally-valid "VV band"
-     * candidate for the CURRENT scene too.
+     * The VV, or else HH, band that is not a reference. All images of a stack have the same polarization, so the
+     * references and their dB versions must be left out.
      */
-    private static Band findCoPolBand(final Product product, final MetadataElement absRoot,
-                                       final Set<String> excludeNames) {
-        for (final String wantedPol : new String[]{"vv", "hh"}) {
-            Band match = null;
-            for (final Band band : product.getBands()) {
-                if (!isCalibratedUnit(band) || excludeNames.contains(band.getName())) {
-                    continue;
-                }
-                final String pol = OperatorUtils.getBandPolarization(band.getName(), absRoot);
-                if (pol != null && pol.equalsIgnoreCase(wantedPol)) {
-                    if (match != null) {
-                        throw new OperatorException("Ambiguous Source Band: more than one calibrated '"
-                                + wantedPol + "' band found besides the Reference Bands - '" + match.getName()
-                                + "' and '" + band.getName() + "'. Set the 'Source Band' parameter explicitly.");
-                    }
-                    match = band;
-                }
-            }
-            if (match != null) {
-                return match;
-            }
-        }
-        return null;
+    private static Band findCoPolBand(final Product product, final MetadataElement absRoot, final Band[] references) {
+        return BandSelector.findByPolarization(product, absRoot,
+                band -> Arrays.stream(references).noneMatch(reference -> BandSelector.isSameData(reference, band)),
+                "vv", "hh");
     }
 
-    private static boolean isCalibratedUnit(final Band band) {
-        final Unit.UnitType unitType = Unit.getUnitType(band);
-        return unitType == Unit.UnitType.INTENSITY || unitType == Unit.UnitType.INTENSITY_DB
-                || unitType == Unit.UnitType.AMPLITUDE || unitType == Unit.UnitType.AMPLITUDE_DB;
+    private static void requireBackscatter(final Band band, final String paramLabel) {
+        if (!Backscatter.isBackscatter(band)) {
+            throw new OperatorException(paramLabel + " band '" + band.getName() + "' has the unit '" + band.getUnit()
+                    + "', an amplitude or intensity (linear or dB) is required.");
+        }
     }
 
     private Band getRequiredBand(final String bandName, final String paramLabel) {
@@ -296,13 +288,13 @@ public final class WetSnowMappingOp extends Operator {
     public void computeTileStack(final Map<Band, Tile> targetTiles, final Rectangle targetRectangle,
                                   final ProgressMonitor pm) throws OperatorException {
         try {
-            final Tile sourceTile = getSourceTile(sourceBand, targetRectangle);
-            final Tile[] referenceTiles = new Tile[referenceBands.length];
+            final SampleReader sourceTile = new SampleReader(this, sourceBand, targetRectangle);
+            final SampleReader[] referenceTiles = new SampleReader[referenceBands.length];
             for (int i = 0; i < referenceBands.length; i++) {
-                referenceTiles[i] = getSourceTile(referenceBands[i], targetRectangle);
+                referenceTiles[i] = new SampleReader(this, referenceBands[i], targetRectangle);
             }
-            final Tile unreliableMaskTile = (unreliableMaskBand != null)
-                    ? getSourceTile(unreliableMaskBand, targetRectangle) : null;
+            final SampleReader unreliableMaskTile = (unreliableMaskBand != null)
+                    ? new SampleReader(this, unreliableMaskBand, targetRectangle) : null;
 
             final Unit.UnitType sourceUnit = Unit.getUnitType(sourceBand);
             final Unit.UnitType[] referenceUnits = new Unit.UnitType[referenceBands.length];
@@ -323,24 +315,18 @@ public final class WetSnowMappingOp extends Operator {
 
                     boolean anyReferenceValid = false;
                     for (int i = 0; i < referenceBands.length; i++) {
-                        final double refSample = referenceTiles[i].getSampleDouble(x, y);
-                        // isPixelValid() alone is not trusted here: it honours a band's declared
-                        // no-data value/valid-pixel expression, but says nothing about a raw NaN
-                        // sample that configuration doesn't happen to flag. A NaN that slipped
-                        // through would otherwise reach Math.max(NaN, EPSILON_LINEAR) - which
-                        // Java defines as NaN, NOT the epsilon floor - and propagate to a NaN
-                        // deltaDb that WetSnowDetector.classify silently reads as
-                        // NOT_WET_SNOW (NaN <= threshold is false in Java), not NO_DATA.
-                        final boolean valid = referenceBands[i].isPixelValid(x, y) && !Double.isNaN(refSample);
+                        final double linear = Backscatter.toLinearIntensity(
+                                referenceTiles[i].read(x, y), referenceUnits[i]);
+                        final boolean valid = isUsable(linear);
                         refValid[i] = valid;
                         if (valid) {
-                            refLinear[i] = toLinearIntensity(refSample, referenceUnits[i]);
+                            refLinear[i] = linear;
                             anyReferenceValid = true;
                         }
                     }
 
-                    final double sourceSample = sourceTile.getSampleDouble(x, y);
-                    final boolean sourceValid = sourceBand.isPixelValid(x, y) && !Double.isNaN(sourceSample);
+                    final double sourceLinear = Backscatter.toLinearIntensity(sourceTile.read(x, y), sourceUnit);
+                    final boolean sourceValid = isUsable(sourceLinear);
 
                     // Any invalid/no-data input voids the pixel outright: a raw no-data sample
                     // (commonly 0) would otherwise floor to a spuriously large negative dB and
@@ -358,7 +344,6 @@ public final class WetSnowMappingOp extends Operator {
                             WetSnowDetector.referenceCompositeLinearIntensity(refLinear, refValid);
                     final double referenceCompositeDb = toDbFromLinearIntensity(referenceCompositeLinear);
 
-                    final double sourceLinear = toLinearIntensity(sourceSample, sourceUnit);
                     final double sourceDb = toDbFromLinearIntensity(sourceLinear);
 
                     final double deltaDb = WetSnowDetector.deltaDb(sourceDb, referenceCompositeDb);
@@ -366,7 +351,7 @@ public final class WetSnowMappingOp extends Operator {
                             WetSnowDetector.confidence(deltaDb, wetSnowThresholdDb, confidenceNormDb);
 
                     final boolean unreliable = unreliableMaskTile != null
-                            && unreliableMaskTile.getSampleInt(x, y) != 0;
+                            && unreliableMaskTile.isSet(x, y);
 
                     final byte wetSnowClass = unreliable
                             ? CLASS_UNRELIABLE
@@ -382,6 +367,11 @@ public final class WetSnowMappingOp extends Operator {
         }
     }
 
+    // zero is the usual fill value, and would read as the strongest possible drop where it is not declared as no-data
+    private static boolean isUsable(final double linearIntensity) {
+        return linearIntensity > 0.0 && linearIntensity < Double.POSITIVE_INFINITY;
+    }
+
     private static void writeIfPresent(final Map<Band, Tile> targetTiles, final Band band,
                                         final int x, final int y, final double value) {
         if (band == null) {
@@ -390,25 +380,6 @@ public final class WetSnowMappingOp extends Operator {
         final Tile tile = targetTiles.get(band);
         if (tile != null) {
             tile.getDataBuffer().setElemDoubleAt(tile.getDataBufferIndex(x, y), value);
-        }
-    }
-
-    /**
-     * Converts a raw sample to linear intensity (power), the common basis both the dB
-     * conversion and eq. 1's averaging need: amplitude is squared to its intensity-equivalent,
-     * and a value already in dB (intensity or amplitude dB are numerically the same power-ratio
-     * dB, the same equivalence {@code DamageProxyMapOp#toDb} relies on) is converted back to
-     * linear via {@code 10^(dB/10)}.
-     */
-    private static double toLinearIntensity(final double raw, final Unit.UnitType unitType) {
-        switch (unitType) {
-            case INTENSITY_DB:
-            case AMPLITUDE_DB:
-                return Math.pow(10.0, raw / 10.0);
-            case AMPLITUDE:
-                return Math.max(raw, 0.0) * Math.max(raw, 0.0);
-            default: // INTENSITY
-                return Math.max(raw, 0.0);
         }
     }
 

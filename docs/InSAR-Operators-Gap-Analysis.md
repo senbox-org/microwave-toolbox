@@ -11,12 +11,12 @@ Date: 2026-10-03. Survey of `E:\ESA\microwave-toolbox\sar-op-insar` (plus `jlind
 - **DS phase-linking** (full suite): `SHPSelector`, `ADSelector`, `KSSelector`, `TLogSelector`, `CovarianceMatrix`, `EVDEstimator`, `EMIEstimator`, `HermitianEigSolver`, `PhaseEstimator`, `TemporalCoherence`, `PhaseLinkingOp` — output is a drop-in SLC replacement
 - **Network inversion**: `SBASInversionOp`, `Network`, `WeightedLSQ`, `ClosurePhase` (RMS closure aggregate feeding QA, *not* per-pixel integer-cycle correction — see B.4)
 - **Products**: `PhaseToDisplacementOp`, `PhaseToElevationOp`, `HorizontalVerticalMotionOp`, `MultiMasterInSAROp`/`MultiMasterOp`, `InSAROverviewOp`/`InSARStackOverview`
-- **Corrections**: `EmpiricalTropoCorrectionOp` (power-law/elevation-correlation model, not weather-model raytracing), `IonosphericCorrectionOp` (SENSAR 2021 approach — **not** range split-spectrum), `SolidEarthTide` (IERS 2010 step-1 body tides, currently wired into `GSLCGeocodingOp`, not exposed as a standalone time-series correction op)
+- **Corrections**: `EmpiricalTropoCorrectionOp` (power-law/elevation-correlation model, not weather-model raytracing), `IonosphericCorrectionOp` (range split-spectrum, Gomba et al. 2016; written by SENSAR in 2021), `SolidEarthTide` (IERS 2010 step-1 body tides, currently wired into `GSLCGeocodingOp`, not exposed as a standalone time-series correction op)
 - **Offset tracking**: `OffsetTrackingOp`, `PCAOp`
 - **Unwrapping**: no native unwrapper; SNAPHU export/import wrappers (`jlinda-nest` `SnaphuExportOp`/`SnaphuImportOp`, `sar-io` `SNAPHUReader`) and a PyRate batch-unwrap export path (`BatchSnaphuUnwrapOp`)
 - **Export**: `StampsExportOp`, PyRate tutorial graphs
 - **Geocoding**: GSLC (burst-wise geocoded SLC, see `docs/GSLC-Geocoding-Explained.md`) — already closes the ISCE3 CSLC-equivalent gap
-- **Format support**: readers for the major mission SLC formats; **no** NGA SICD/SIDD/CPHD/CRSD support
+- **Format support**: readers for the major mission SLC formats; NGA SICD and SIDD for Umbra only (`UmbraSICDNativeReaderPlugIn`, `UmbraSICDReaderPlugIn`); **no** generic SICD/SIDD reader, and no CPHD/CRSD support
 
 Strong on phase-linking, SBAS inversion, and SLC-level processing. Big gaps: **atmospheric/weather-model corrections**, **solid-earth/reference corrections for time series**, **unwrapping-error correction (not just detection)**, **DEM-error estimation**, and **NGA complex-format I/O**.
 
@@ -42,14 +42,14 @@ Strong on phase-linking, SBAS inversion, and SLC-level processing. Big gaps: **a
 
 ### B.4 Unwrapping & phase filtering
 
-10. **Range split-spectrum ionospheric correction** — Pair — Splits the SLC range bandwidth into low/high sub-bands, forms sub-band interferograms, and solves the dispersive (∝1/f) vs. non-dispersive system to separate ionospheric phase from the deformation/topography signal — the dominant method in ISCE2's `topsApp`/`stripmapApp` and used operationally for L-band (ALOS-2, NISAR) correction. SNAP's existing `IonosphericCorrectionOp` uses a different (SENSAR 2021) approach; this would be a genuinely new, complementary algorithm rather than a replacement, likely best exposed as a new `SplitSpectrumIonosphericCorrectionOp` operating directly on coregistered SLC pairs upstream of `InterferogramOp`. Gomba, Parizzi, De Zan et al., *IEEE TGRS* 54(3):1446-1461, 2016 (practical smoothing-filter formulation); original split-spectrum concept from Rosen et al. 2010 / Brcic et al. 2010.
+10. **Range split-spectrum ionospheric correction** — Pair — **Already implemented (corrected 2026-12-30).** `IonosphericCorrectionOp` combines the unwrapped low-band, high-band and full-band interferograms with the split-spectrum formula of Gomba, Parizzi, De Zan et al., *IEEE TGRS* 54(3):1446-1461, 2016, then smooths the result with a coherence-weighted Gaussian filter. The sub-bands come from the `BandPassFilter` operator. What remains is convenience: the user has to run the coregistration, interferogram and unwrapping steps three times and pass in the three products (see the operator help).
 11. **Non-local / BM3D-style InSAR phase filtering** — Pair — Patch-based denoising of the wrapped interferogram phase as an alternative to `GoldsteinFilterOp`'s spectral approach; better preserves fringe discontinuities near deformation gradients. Lower priority than B.1-B.3 since Goldstein filtering is an adequate, widely-accepted baseline and this is an incremental quality improvement rather than a missing capability. (Cross-reference: `Polarimetric-Operators-Gap-Analysis.md` B.4 already flags the PolSAR-side NL-SAR/MuLoG family; this is the InSAR-phase analogue.)
 
 ### B.5 Format/reader support (sarpy-derived)
 
-12. **SICD reader** — Format I/O — Reads NGA Sensor Independent Complex Data (SICD) — the standard complex-SAR exchange format increasingly used by commercial SAR providers (Capella, ICEYE, Umbra all support SICD export) and mandated for some government/defense pipelines. sarpy (`ngageoint/sarpy`, MIT license) is the reference implementation and its metadata schema can be mapped directly onto SNAP's existing `AbstractMetadata`/SLC product model; this is a reader-plugin-shaped task (`ProductReaderPlugIn` + `ProductReader`), not a new processing algorithm, but it unlocks every downstream InSAR operator for SICD-delivered stacks. No SNAP equivalent currently exists.
+12. **Generic SICD reader** — Format I/O — **Partly done (corrected 2026-12-30).** Umbra SICD is read natively (`UmbraSICDNativeProductReader`), but its plug-in rejects SICD files that do not name Umbra. The NITF and metadata code is mostly separate from the Umbra reader (`sar-io-gdal` `SicdNitfFile`, `sar-commons` `eu.esa.sar.commons.sicd`), so the gap is a reader for other providers' SICD files (e.g. Capella, ICEYE), built on those classes. `SicdNitfFile` handles only uncompressed, pixel-interleaved I/Q. sarpy (`ngageoint/sarpy`, MIT license) is the reference implementation.
 13. **CPHD reader** — Format I/O — NGA Compensated Phase History Data — pre-focusing phase history with motion compensation applied; relevant if SNAP ever wants a raw-to-SLC focusing bridge, but lower priority than #12 since it requires a focusing step SNAP doesn't otherwise have. Flagged for completeness only; **not** "relatively easy" — requires an actual SAR focuser.
-14. **SIDD reader** — Format I/O — NGA Sensor Independent Derived Data (detected/ortho products). Lower priority than SICD since SNAP already ingests most missions' detected-product formats; value-add is narrower (mainly commercial-provider derived products). MIT-licensed sarpy reference implementation available.
+14. **Generic SIDD reader** — Format I/O — NGA Sensor Independent Derived Data (detected/ortho products). Umbra SIDD and CSI-SIDD are already read (`UmbraSICDReaderPlugIn`); other providers' are not. Lower priority than SICD since SNAP already ingests most missions' detected-product formats; value-add is narrower (mainly commercial-provider derived products). MIT-licensed sarpy reference implementation available.
 
 ### B.6 Candidates examined and found to be already covered or not a good fit
 
@@ -73,11 +73,11 @@ Strong on phase-linking, SBAS inversion, and SLC-level processing. Big gaps: **a
 - DEM-error estimation in SBAS inversion (#6) — extends existing `WeightedLSQ`/`Network` design matrix; highest-value single item in this list
 - Phase-closure integer-cycle correction + bridging (#7) — extends existing `ClosurePhase`/`Network` from QA-only to actual correction
 - Seasonal/STL velocity decomposition with uncertainty (#8) — built on existing time-series output
-- SICD reader (#12) — unlocks commercial-SAR-provider stacks for every existing InSAR operator
+- Generic SICD reader (#12) — extends the existing Umbra-only SICD support to other providers
 
 **Tier 3 — strategic, larger investment**
 - Weather-model raytracing tropospheric correction (#1) — needs ERA5/HRRR retrieval infrastructure before the raytracing math pays off
-- Range split-spectrum ionospheric correction (#10) — genuinely new algorithm, not a drop-in replacement for `IonosphericCorrectionOp`
+- ~~Range split-spectrum ionospheric correction (#10)~~ — already implemented by `IonosphericCorrectionOp`
 - Non-local/BM3D InSAR phase filtering (#11) — incremental quality upgrade over Goldstein, not a missing capability
 - GPU-accelerated unwrapping (inspired by insar.dev) — architectural, not operator-shaped
 - CPHD reader (#13) — blocked on SNAP having no raw-SAR focusing capability
@@ -85,7 +85,7 @@ Strong on phase-linking, SBAS inversion, and SLC-level processing. Big gaps: **a
 ## D. Cross-cutting observations / caveats
 
 1. **License hygiene**: MintPy, PyRate, and StaMPS are GPL-3.0/GPL-2.0 — microwave-toolbox is itself GPL-3.0, so direct code porting is *legally* fine, but the recommendation above is still to re-implement #4/#7/#8 from the published formulas rather than transliterate MintPy source, since the algorithms are simple closed-form/least-squares steps and a clean-room implementation avoids inheriting MintPy's specific data-structure assumptions. sarpy (#12-14) is MIT-licensed — no constraint there. insar.dev/PyGMTSAR has a dual Patreon-subscription model for some "advanced" modules per its own announcement posts — confirm per-module licensing before touching it at all, even for reference.
-2. **Unverified SNAP internals**: I could not fully verify from outside the codebase whether `IonosphericCorrectionOp`'s SENSAR-2021 method is a dispersive/non-dispersive separation at all, or something else entirely (e.g., GPS-TEC-based) — I only confirmed from source that it does *not* reference split-spectrum/sub-band terminology. Treat B.4 #10 as additive rather than confirmed-non-overlapping until that method is read in full.
+2. **`IonosphericCorrectionOp` method**: confirmed from source and operator help (2026-12-30) that it is range split-spectrum. An earlier version of this document said otherwise, so #10 is not a gap.
 3. **`EmpiricalTropoCorrectionOp` naming**: confirmed from source (imports `ElevationModel`/`ElevationModelRegistry`) that it is an elevation-correlation/power-law style correction, consistent with the "empirical" name — B.1 #1/#2 are additive, not replacements.
 4. **DEM-error vs. GSLC pipeline**: the existing GSLC geocoding path may already implicitly reduce DEM-error sensitivity for some use cases (better absolute geocoding accuracy than a classic range-Doppler stack) — #6 is still valuable because `SBASInversionOp` is usable independent of the GSLC pipeline and absolute-DEM accuracy doesn't remove the *perpendicular-baseline-correlated* residual that #6 specifically targets.
 5. **Scope discipline**: deliberately excluded anything requiring a new SAR focuser (raw-to-SLC), a GPU compute backend, or an ML/DNN dependency, per the research brief — those are noted in Section B.6/Tier 3 as "exists but not easy," not omitted.

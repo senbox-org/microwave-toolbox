@@ -1,20 +1,20 @@
 #!/usr/bin/env python3
 """
-Scores a SAR-Bathymetry operator GeoTIFF output against an external reference bathymetry raster
-(a nautical-chart-derived depth grid, or the Copernicus Marine coastal bathymetry product), per
-docs/SAR-Bathymetry-Op-Spec.md Section 7 test-plan items 5/6, which are explicitly NOT run by the
-module's JUnit suite because they need real downloaded data.
+Scores the output of SAR-Bathymetry against reference depths, per docs/SAR-Bathymetry-Op-Spec.md Section 7.
 
 Requires: numpy, rasterio  (pip install numpy rasterio)
 
 Usage:
-    # Pure-numpy sanity check of this script's own metric logic - no files, no network needed:
+    # Check of this script's own arithmetic, without files:
     python compare_against_reference.py --self-test
 
-    # Real comparison (reference must already be reprojected/resampled onto the op output's grid,
-    # e.g. via `gdalwarp -t_srs <op_output's CRS> -te <op_output's bounds> -tr <op_output's res>
-    # -r bilinear reference.tif reference_aligned.tif`):
-    python compare_against_reference.py --op-output bathymetry.tif --reference reference_aligned.tif
+    # The output of BathymetryValidationHarness, which holds the reference elevation as band 3:
+    python compare_against_reference.py --op-output bathymetry.tif
+
+    # Another reference on the same grid as the output, with positive depths:
+    python compare_against_reference.py --op-output bathymetry.tif --reference depths.tif --reference-band 1 --reference-is-depth
+
+The figures are per pixel. Those of the specification are also given for tile centers, which are a little better.
 """
 import argparse
 import sys
@@ -25,10 +25,8 @@ import numpy as np
 def score(estimate: np.ndarray, reference: np.ndarray, min_depth: float, max_depth: float) -> dict:
     """
     Computes bias/RMSE/correlation between two co-registered depth arrays (meters, NaN = no data),
-    both overall and restricted to [min_depth, max_depth] - the method's own well-conditioned
-    range per SAR-Bathymetry-Op-Spec.md Section 8a finding 5 (depth-inversion sensitivity grows
-    sharply near the deep-water asymptote, so an overall RMSE alone would understate accuracy in
-    the range the spec's own validation target actually applies to).
+    both overall and for reference depths in [min_depth, max_depth], the range of the target in
+    SAR-Bathymetry-Op-Spec.md Section 7. Errors grow with depth.
     """
     if estimate.shape != reference.shape:
         raise ValueError(f"shape mismatch: estimate {estimate.shape} vs reference {reference.shape} "
@@ -50,6 +48,8 @@ def score(estimate: np.ndarray, reference: np.ndarray, min_depth: float, max_dep
     in_range = valid & (reference >= min_depth) & (reference <= max_depth)
     n_in_range = int(np.count_nonzero(in_range))
     stats["n_in_range"] = n_in_range
+    stats["filled_in_range"] = n_in_range / max(1, int(np.count_nonzero(
+        (reference >= min_depth) & (reference <= max_depth))))
     if n_in_range > 0:
         diff_r = estimate[in_range] - reference[in_range]
         stats["bias_in_range"] = float(np.mean(diff_r))
@@ -65,8 +65,8 @@ def report(stats: dict, rmse_target: float, min_depth: float, max_depth: float) 
         return False
     print(f"  overall: bias={stats['bias']:+.2f} m, rmse={stats['rmse']:.2f} m, "
           f"r={stats['correlation']:.3f}")
-    print(f"In [{min_depth:.0f}, {max_depth:.0f}] m range (the method's well-conditioned depth "
-          f"band, per spec Section 8a): {stats['n_in_range']} pixels")
+    print(f"Reference depth {min_depth:.0f} to {max_depth:.0f} m: {stats['n_in_range']} pixels, "
+          f"{100 * stats['filled_in_range']:.0f} % of this water has a depth")
     if stats["n_in_range"] == 0:
         print(f"  no reference samples fall in [{min_depth:.0f}, {max_depth:.0f}] m - cannot score "
               f"against the spec's target range.")
@@ -123,23 +123,17 @@ def self_test() -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__,
                                       formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--op-output", help="GeoTIFF written by BathymetryValidationHarness "
-                                             "(band 1 = bathymetry depth, meters)")
-    parser.add_argument("--reference", help="Reference bathymetry raster (nautical chart or "
-                                             "Copernicus Marine tile), already reprojected/"
-                                             "resampled onto the op output's grid")
-    parser.add_argument("--op-band", type=int, default=1)
-    parser.add_argument("--reference-band", type=int, default=1)
-    parser.add_argument("--min-depth", type=float, default=10.0,
-                         help="Lower bound of the method's well-conditioned depth range, per "
-                              "spec Section 8a finding 5 (default 10 m)")
-    parser.add_argument("--max-depth", type=float, default=40.0,
-                         help="Upper bound of the well-conditioned depth range (default 40 m - "
-                              "NOT depthMax=60, which the spec explicitly notes is a hard ceiling "
-                              "on what the method attempts, not a claim of uniform accuracy there)")
+    parser.add_argument("--op-output", help="GeoTIFF written by BathymetryValidationHarness")
+    parser.add_argument("--op-band", type=int, default=1, help="Band with the depths in meters (default 1)")
+    parser.add_argument("--reference", help="Raster on the same grid with the reference (default: the op output)")
+    parser.add_argument("--reference-band", type=int, default=3, help="Band of the reference (default 3)")
+    parser.add_argument("--reference-is-depth", action="store_true",
+                         help="The reference is positive below the sea. By default it is an elevation.")
+    parser.add_argument("--min-depth", type=float, default=10.0, help="Range of the target (default 10 m)")
+    parser.add_argument("--max-depth", type=float, default=40.0, help="Range of the target (default 40 m)")
     parser.add_argument("--rmse-target", type=float, default=3.0,
                          help="Spec's target RMSE in meters within [min-depth, max-depth] "
-                              "(default 3.0, per spec Section 7 items 4-5)")
+                              "(default 3.0, the target in spec Section 7)")
     parser.add_argument("--self-test", action="store_true",
                          help="Run a pure-numpy sanity check of this script's own metric logic "
                               "and exit (no files, no network, no SNAP needed)")
@@ -149,8 +143,8 @@ def main() -> int:
         self_test()
         return 0
 
-    if not args.op_output or not args.reference:
-        parser.error("--op-output and --reference are required (or pass --self-test)")
+    if not args.op_output:
+        parser.error("--op-output is required (or pass --self-test)")
 
     try:
         import rasterio
@@ -161,7 +155,7 @@ def main() -> int:
     with rasterio.open(args.op_output) as src:
         estimate = src.read(args.op_band).astype("float64")
         estimate_nodata = src.nodata
-    with rasterio.open(args.reference) as src:
+    with rasterio.open(args.reference or args.op_output) as src:
         reference = src.read(args.reference_band).astype("float64")
         reference_nodata = src.nodata
 
@@ -169,6 +163,8 @@ def main() -> int:
         estimate = np.where(estimate == estimate_nodata, np.nan, estimate)
     if reference_nodata is not None:
         reference = np.where(reference == reference_nodata, np.nan, reference)
+    if not args.reference_is_depth:
+        reference = -reference
 
     stats = score(estimate, reference, args.min_depth, args.max_depth)
     passed = report(stats, args.rmse_target, args.min_depth, args.max_depth)

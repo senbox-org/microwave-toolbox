@@ -68,13 +68,11 @@ weights renormalized, when no HAND band is supplied).
 seed_mask = 1  where FWS >= fuzzyThreshold (default 0.5)
 ```
 
-Region growing (reusing the existing `RegionGrower` helper class already
-used by `OilSpillClusteringOp`) expands from `seed_mask` into
+Region growing (`HysteresisRegionGrower`) expands from `seed_mask` into
 8-connected neighbours with `FWS >= growThreshold` (default 0.3, must be
 `< fuzzyThreshold`), iterating until no pixel is added or
 `maxGrowIterations` (default 50) is reached. This recovers moderate-
-confidence boundary pixels — including flooded vegetation at the fringe of
-open water — that a single fixed threshold would miss or that a pure
+confidence boundary pixels that a single fixed threshold would miss or that a pure
 region-growing-from-everywhere approach would over-grow.
 
 ### 2.4 Classification
@@ -86,10 +84,12 @@ Three/four-class output, in priority order:
 2 = permanent water   : in grown mask AND referenceWaterOccurrence >= permanentWaterMinPct
                          (referenceWaterOccurrence optional, e.g. JRC Global
                          Surface Water % band, externally supplied)
-3 = flooded vegetation: in grown mask AND NOT permanent AND (VH - VV) >= floodedVegDeltaDb
-                         (double-bounce enhancement under flooded canopy
-                         raises VH relative to open water's VV-dominant
-                         signature; outputFloodedVegetation must be true)
+3 = flooded vegetation: not water AND VV >= floodedVegCoPolMinDb AND
+                         (VV - VH) >= floodedVegDeltaDb AND slope <= slopeMax AND
+                         HAND <= handMax (if supplied) AND connected to the grown
+                         water mask through such pixels. The double bounce under a
+                         flooded canopy raises VV much more than VH.
+                         outputFloodedVegetation must be true.
 1 = open/flood water  : in grown mask, everything else
 ```
 
@@ -133,12 +133,15 @@ same grid — this operator does **not** compute any of them internally
 | `growThreshold` | double | 0.3 | region-growing threshold, must be `< fuzzyThreshold` |
 | `maxGrowIterations` | int | 50 | region-growing cap |
 | `demName` | string | "SRTM 3Sec" | used only if `slopeBandName` not supplied |
+| `demResamplingMethod` | string | bilinear | as `demName` |
 | `slopeBandName` | string | null | optional pre-computed slope |
 | `handBandName` | string | null | optional |
 | `referenceWaterBandName` | string | null | optional |
 | `permanentWaterMinPct` | double | 50.0 | threshold on `referenceWaterBandName` |
 | `outputFloodedVegetation` | boolean | false | requires VH; adds class 3 |
-| `floodedVegDeltaDb` | double | 3.0 | VH-VV delta for flooded-vegetation rule |
+| `floodedVegDeltaDb` | double | 8.0 | minimum VV - VH (dB), §2.4 |
+| `floodedVegCoPolMinDb` | double | -10.0 | minimum VV (dB), §2.4 |
+| `floodedVegMaxGap` | int | 3 | pixels allowed between water and flooded vegetation |
 
 ## 5. Outputs (target product bands)
 
@@ -151,14 +154,11 @@ same grid — this operator does **not** compute any of them internally
 
 - `sar-op-feature-extraction/src/main/java/eu/esa/sar/fex/gpf/water/WaterExtentMappingOp.java`
   — main operator (`@OperatorMetadata` alias `"Water-Extent-Mapping"`,
-  category `"Radar/SAR Applications/Land/Water Mapping"`).
+  category `"Radar/SAR Applications/Land"`).
 - `sar-op-feature-extraction/src/main/java/eu/esa/sar/fex/gpf/water/FuzzyMembership.java`
   — eq. 1/2 helper, unit-testable in isolation.
-- Reuse `eu.esa.sar.fex.gpf.oceantools.RegionGrower` for §2.3 (confirm its
-  current API supports a float threshold surface as input, not just a
-  binary mask — extend it if needed, flagging as a shared-code change
-  reviewed separately from this op's own logic).
-- `sar-op-feature-extraction/src/test/java/eu/esa/sar/fex/gpf/TestWaterExtentMappingOp.java`.
+- `eu.esa.sar.fex.gpf.water.HysteresisRegionGrower` — §2.3.
+- `sar-op-feature-extraction/src/test/java/eu/esa/sar/fex/gpf/water/TestWaterExtentMappingOp.java`.
 - Add `eu.esa.sar.fex.gpf.water.WaterExtentMappingOp$Spi` to the GPF SPI
   service file.
 
@@ -175,8 +175,8 @@ same grid — this operator does **not** compute any of them internally
    around it; assert the ring is absorbed and pixels just outside
    (`FWS < growThreshold`) are not.
 4. **Integration: synthetic flood scene** — flat terrain (slope=0), low
-   VV/VH region (open water), a "flooded vegetation" sub-region with
-   elevated VH (double-bounce), and dry land elsewhere; assert classes 1-3
+   VV/VH region (open water), a "flooded vegetation" sub-region next to it with
+   bright VV and a high VV/VH ratio (double-bounce), and dry land elsewhere; assert classes 1-3
    are assigned correctly when `outputFloodedVegetation=true`.
 5. **Integration: real flood event** — a Sentinel-1 pre/post pair over a
    documented flood (e.g. 2019 Cyclone Idai, Mozambique) compared against
@@ -190,33 +190,16 @@ same grid — this operator does **not** compute any of them internally
   `org.esa.snap.dem.dataio.DEMFactory`/`ElevationModel` already used by
   `TerrainFlatteningOp`.
 
-## 8a. Implementation note: default weights and flooded vegetation interact
+## 8a. Flooded vegetation is a separate rule
 
-Confirmed by the unit test suite (`TestWaterExtentMappingOp`), not just a
-theoretical concern: under the **default** weights (`wVV=wVH=0.35`,
-`wSlope=0.15`), a genuinely flooded-vegetation pixel's elevated VH pulls
-`mu_VH` sharply toward 0 (the fuzzy score eq. 1/2 interprets high VH as
-strong evidence *against* water), which can drag the combined fuzzy score
-*below* `growThreshold` before the pixel is ever grown into the mask — so
-the post-hoc §2.4 flooded-vegetation delta rule never gets a chance to
-apply. In the worked example used for the test (VV=-20 dB, VH=-14 dB),
-default weights give `FWS ≈ 0.116` (below the default `growThreshold=0.3`;
-an earlier draft of this note claimed ≈0.135, which doesn't recompute from
-the code's actual defaults — caught by an adversarial review, corrected
-here, the qualitative conclusion is unaffected), while down-weighting VH
-(e.g. `wVV=0.65`, `wVH=0.05`, `wSlope=0.30`) gives `FWS ≈ 0.67` and
-correctly reaches the flooded-vegetation classification.
-
-This mirrors a real, literature-documented difficulty (flooded vegetation
-is intrinsically ambiguous in backscatter precisely because VH rises
-instead of falling), not an implementation bug. Practical consequence:
-**a user who cares about flooded-vegetation detection should lower `wVH`**
-relative to the defaults, trading some open-water discrimination power for
-the ability to reach the flooded-vegetation branch at all. This is
-documented here rather than silently "fixed" by changing the defaults,
-since lowering `wVH` globally would weaken open-water/land separation for
-everyone who doesn't need the flooded-vegetation class
-(`outputFloodedVegetation` defaults to `false` for exactly this reason).
+Flooded vegetation is brighter than open water in both polarizations, so the
+fuzzy open-water score excludes it. An earlier version looked for it inside the
+grown water mask with `VH - VV >= 3 dB`. That could not work: VH is normally
+6-12 dB below VV, and double bounce increases the difference. The rule in §2.4
+therefore works on pixels outside the water mask and requires a connection to
+detected water, because dry bare soil can have the same VV/VH ratio. Flooded
+vegetation without open water nearby is missed. The thresholds (8 dB ratio,
+-10 dB VV) are starting values and have not been tuned on real data.
 
 ## 8b. Robustness fixes from an adversarial production-readiness review
 
@@ -265,13 +248,22 @@ found and these were then fixed:
    than one JAI tile, so `srcIdx` alignment at a non-origin tile offset
    was never actually tested).
 
-Not fixed (left as-is, with reasoning): the full-scene memory footprint
-(several float/byte arrays for the whole raster, already disclosed in the
-class javadoc as a known v1 scaling limitation) was not restructured into
-a streaming/tiled algorithm — doing so would require a fundamentally
-different region-growing approach (e.g. a tiled union-find with
-cross-tile merging) and is a larger redesign than a "fix," not a
-robustness gap in the current design's own terms.
+## 8c. Changes from the 2026-12-29 branch review
+
+1. Flooded vegetation was redefined, see §8a.
+2. The scene is processed in tiles and only one state byte per pixel is kept. Region growing works on that map.
+3. Pixels with NaN or infinite input are no-data even if the band declares no no-data value.
+4. `AMPLITUDE_DB` is `10*log10(amplitude)`, so intensity in dB is twice the value. All five backscatter
+   operators convert through the shared `Backscatter` class.
+5. Flooded vegetation may be separated from water by `floodedVegMaxGap` pixels, because the backscatter passes through
+   land-like values at the border. Its growth is not limited by `maxGrowIterations`.
+6. Where the internal DEM has no height, as over the sea, the slope counts as 0. These pixels were no-data before.
+7. `floodedVegDeltaDb` changed its meaning (VV - VH instead of VH - VV). Saved graphs that set it must be updated.
+8. If several bands fit, sigma0 is preferred to gamma0, beta0 and uncalibrated bands; equal candidates (such as two
+   dates) are an error. Interferogram bands are left out, and the cross-pol band must have the date of the co-pol band. This applies to all operators that select bands (`BandSelector`).
+9. Pixels with zero or negative samples in all polarizations are no-data. A pixel without cross-pol signal is never
+   flooded vegetation. Missing HAND values are left out of the score, and missing reference water is not permanent.
+10. `water_class` and `water_mask` are -1 where there is no data.
 
 ## 9. Out of scope
 

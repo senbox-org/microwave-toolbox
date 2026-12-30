@@ -16,8 +16,10 @@
 package eu.esa.sar.fex.gpf.disaster;
 
 import com.bc.ceres.core.ProgressMonitor;
+import eu.esa.sar.fex.gpf.Backscatter;
+import eu.esa.sar.fex.gpf.BandSelector;
+import eu.esa.sar.fex.gpf.SampleReader;
 import org.esa.snap.core.datamodel.Band;
-import org.esa.snap.core.datamodel.MetadataElement;
 import org.esa.snap.core.datamodel.Product;
 import org.esa.snap.core.datamodel.ProductData;
 import org.esa.snap.core.gpf.Operator;
@@ -30,14 +32,17 @@ import org.esa.snap.core.gpf.annotations.SourceProduct;
 import org.esa.snap.core.gpf.annotations.TargetProduct;
 import org.esa.snap.core.util.ProductUtils;
 import org.esa.snap.core.util.SystemUtils;
-import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import org.esa.snap.engine_utilities.datamodel.Unit;
 import org.esa.snap.engine_utilities.gpf.OperatorUtils;
 
 import java.awt.Rectangle;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.regex.Pattern;
 
 /**
  * Pre/co-event coherence-drop + amplitude-change fusion for rapid
@@ -53,22 +58,17 @@ import java.util.Map;
  * <b>Which date's amplitude counts as "pre-event":</b> when more than one
  * pre-event baseline coherence pair exists (K &gt; 1), the spec's eq. 1
  * averages their coherence, but amplitude is inherently single-date. This
- * implementation uses the co-event pair's own master date (the most recent
+ * implementation uses the co-event pair's own reference date (the most recent
  * pre-event acquisition, immediately before the event) as "pre-event
  * amplitude" — the spec did not pin this down explicitly for K &gt; 1, so
  * it's documented here as the resolution rather than left ambiguous in code.
  * <p>
- * <b>dB conversion:</b> §2.3's eq. 4 is written for linear amplitude
- * (20*log10 ratio). Since {@code 20*log10(A) = 10*log10(A^2) = 10*log10(I)},
- * converting each of the pre/co amplitude-or-intensity bands to dB using its
- * own unit-appropriate scale (10 for intensity, 20 for amplitude, pass
- * through if already in dB) and then differencing gives the same physical
- * backscatter-power-ratio dB regardless of which unit convention the source
- * bands happen to use — a direct generalization of eq. 4, not a deviation
- * from its intent.
+ * <b>dB conversion:</b> both amplitude bands are converted to intensity in dB
+ * ({@link Backscatter}) before differencing, so the change is the backscatter
+ * power ratio of eq. 4 for every supported unit.
  */
 @OperatorMetadata(alias = "Damage-Proxy-Map",
-        category = "Radar/SAR Applications/Disaster",
+        category = "Radar/SAR Applications/Urban",
         authors = "SAR Toolbox Team",
         version = "1.0",
         copyright = "Copyright (C) 2026 by Array Systems Computing Inc.",
@@ -81,11 +81,12 @@ public final class DamageProxyMapOp extends Operator {
     private Product targetProduct;
 
     @Parameter(description = "Event date (YYYY-MM-DD, or the stack's native ddMMMyyyy token). "
-            + "If empty, the coherence pair with the most recent slave date is used as the co-event pair.",
+            + "The co-event pair is the one with its reference date before and its secondary date on or after the event. "
+            + "If empty, there must be exactly two pairs and the one with the later secondary date is used.",
             defaultValue = "", label = "Event Date")
     private String eventDate = "";
 
-    @Parameter(description = "Polarization to use for the amplitude bands (e.g. VV, VH). "
+    @Parameter(description = "Polarization to use for the coherence and amplitude bands (e.g. VV, VH). "
             + "If empty, auto-detected from the co-event coherence band name.",
             defaultValue = "", label = "Polarization")
     private String coPolarization = "";
@@ -98,7 +99,8 @@ public final class DamageProxyMapOp extends Operator {
             defaultValue = "0.1", label = "Coherence Epsilon")
     private double epsilonCoh = 0.1;
 
-    @Parameter(description = "Floor (linear units) applied before log10 when converting linear amplitude/intensity to dB.",
+    @Parameter(description = "Smallest linear amplitude or intensity used before the conversion to dB. It limits the change "
+            + "that very dark pixels can show; set it near the noise level.",
             defaultValue = "1e-4", label = "Amplitude Epsilon")
     private double epsilonAmp = 1e-4;
 
@@ -166,10 +168,14 @@ public final class DamageProxyMapOp extends Operator {
     @Override
     public void initialize() throws OperatorException {
         try {
-            if (wCoh < 0.0 || wCoh > 1.0) {
+            if (!(wCoh >= 0.0 && wCoh <= 1.0)) {
                 throw new OperatorException("Coherence Weight must be in [0, 1].");
             }
-            if (lowThreshold >= damageThreshold) {
+            if (!(damageThreshold <= 1.0)) {
+                throw new OperatorException("Damage Threshold must be <= 1 (was " + damageThreshold
+                        + "), the score is never higher.");
+            }
+            if (!(lowThreshold < damageThreshold)) {
                 throw new OperatorException("Low Threshold (" + lowThreshold
                         + ") must be less than Damage Threshold (" + damageThreshold + ").");
             }
@@ -183,44 +189,59 @@ public final class DamageProxyMapOp extends Operator {
                 throw new OperatorException("Amplitude Norm (dB) must be > 0 (was " + ampNormDb + ").");
             }
 
+            // the parameter dialogs hand over null for an empty field
+            final String wantedPol = coPolarization == null ? "" : coPolarization.trim();
+            final String wantedDate = eventDate == null ? "" : eventDate.trim();
+
             width = sourceProduct.getSceneRasterWidth();
             height = sourceProduct.getSceneRasterHeight();
 
-            final List<CoherenceBaseline.CoherencePair> pairs = CoherenceBaseline.findCoherenceBands(sourceProduct);
+            final List<CoherenceBaseline.CoherencePair> pairs = CoherenceBaseline.findCoherenceBands(sourceProduct, wantedPol);
             if (pairs.isEmpty()) {
                 throw new OperatorException("Damage-Proxy-Map requires coherence bands (unit '" + Unit.COHERENCE
-                        + "' or name starting with 'coh_') in the source product.");
+                        + "' or name starting with 'coh_')"
+                        + (wantedPol.isEmpty() ? "" : " of polarization '" + wantedPol + "'")
+                        + " and two ddMMMyyyy dates in the name in the source product.");
             }
 
             final CoherenceBaseline.Selection selection;
             try {
-                selection = CoherenceBaseline.selectCoEvent(pairs, eventDate.isEmpty() ? null : eventDate);
+                selection = CoherenceBaseline.selectCoEvent(pairs, wantedDate);
             } catch (IllegalArgumentException e) {
                 throw new OperatorException(e.getMessage());
             }
             coEventCoherenceBand = selection.coEvent.band;
+            validateCollocated(coEventCoherenceBand, "Coherence");
             final List<Band> preBands = new ArrayList<>(selection.preEvent.size());
             for (final CoherenceBaseline.CoherencePair p : selection.preEvent) {
+                validateCollocated(p.band, "Coherence");
                 preBands.add(p.band);
             }
             preEventCoherenceBands = preBands.toArray(new Band[0]);
 
-            final MetadataElement absRoot = AbstractMetadata.getAbstractedMetadata(sourceProduct);
-            final String pol = coPolarization.isEmpty()
-                    ? OperatorUtils.getBandPolarization(coEventCoherenceBand.getName(), absRoot)
-                    : coPolarization.toLowerCase();
+            final String pol = wantedPol.isEmpty()
+                    ? BandSelector.getPolarization(coEventCoherenceBand.getName()) : wantedPol;
 
-            preAmplitudeBand = findAmplitudeBand(sourceProduct, selection.coEvent.masterDate, pol);
+            preAmplitudeBand = findAmplitudeBand(sourceProduct, selection.coEvent.referenceDate, pol);
             if (preAmplitudeBand == null) {
                 throw new OperatorException("Could not find a calibrated amplitude/intensity band for the pre-event "
-                        + "date '" + selection.coEvent.masterDate + "'"
-                        + (pol != null && !pol.isEmpty() ? " and polarization '" + pol + "'" : "") + ".");
+                        + "date '" + selection.coEvent.referenceDate + "'"
+                        + (!pol.isEmpty() ? " and polarization '" + pol + "'" : "") + ".");
             }
-            coAmplitudeBand = findAmplitudeBand(sourceProduct, selection.coEvent.slaveDate, pol);
+            coAmplitudeBand = findAmplitudeBand(sourceProduct, selection.coEvent.secondaryDate, pol);
             if (coAmplitudeBand == null) {
                 throw new OperatorException("Could not find a calibrated amplitude/intensity band for the co-event "
-                        + "date '" + selection.coEvent.slaveDate + "'"
-                        + (pol != null && !pol.isEmpty() ? " and polarization '" + pol + "'" : "") + ".");
+                        + "date '" + selection.coEvent.secondaryDate + "'"
+                        + (!pol.isEmpty() ? " and polarization '" + pol + "'" : "") + ".");
+            }
+
+            validateCollocated(preAmplitudeBand, "Amplitude");
+            validateCollocated(coAmplitudeBand, "Amplitude");
+            final String preQuantity = BandSelector.getQuantity(preAmplitudeBand);
+            final String coQuantity = BandSelector.getQuantity(coAmplitudeBand);
+            if (!preQuantity.isEmpty() && !coQuantity.isEmpty() && !preQuantity.equals(coQuantity)) {
+                throw new OperatorException("The amplitude bands '" + preAmplitudeBand.getName() + "' and '"
+                        + coAmplitudeBand.getName() + "' are not the same quantity. Calibrate both dates alike.");
             }
 
             layoverShadowMaskBand = resolveOptionalBand(layoverShadowMaskBandName, "Layover/Shadow Mask Band");
@@ -233,10 +254,10 @@ public final class DamageProxyMapOp extends Operator {
                 if (preDates.length() > 0) {
                     preDates.append(", ");
                 }
-                preDates.append(p.masterDate).append('_').append(p.slaveDate);
+                preDates.append(p.referenceDate).append('_').append(p.secondaryDate);
             }
-            SystemUtils.LOG.info("Damage-Proxy-Map: co-event pair=" + selection.coEvent.masterDate + "_"
-                    + selection.coEvent.slaveDate + " (band " + coEventCoherenceBand.getName() + "), pre-event "
+            SystemUtils.LOG.info("Damage-Proxy-Map: co-event pair=" + selection.coEvent.referenceDate + "_"
+                    + selection.coEvent.secondaryDate + " (band " + coEventCoherenceBand.getName() + "), pre-event "
                     + "baseline pair(s)=[" + preDates + "], polarization=" + pol
                     + ", pre-amplitude=" + preAmplitudeBand.getName() + ", co-amplitude=" + coAmplitudeBand.getName());
 
@@ -246,54 +267,36 @@ public final class DamageProxyMapOp extends Operator {
     }
 
     /**
-     * Finds a calibrated amplitude/intensity band whose name contains {@code dateToken} and
-     * matches {@code pol}. When {@code pol} is blank (the coherence band name carried no
-     * polarization token and product-level metadata fallback also came up empty —
-     * {@code OperatorUtils.getBandPolarization} returns {@code ""}, not {@code null}, in that
-     * case), this does NOT silently fall back to "match the first date-matching band in
-     * iteration order": in a dual/quad-pol stack that would silently pair the wrong
-     * polarization's amplitude with the coherence band. Instead, with {@code pol} blank, more
-     * than one date-matching calibrated band is treated as ambiguous and rejected explicitly,
-     * directing the user to set {@code coPolarization}.
+     * Finds the backscatter band of one date. Bands of the wanted polarization come first, then bands without a
+     * polarization in the name. If no polarization is known, bands of different polarizations are an error, because
+     * the wrong one could be paired with the coherence.
      */
     private static Band findAmplitudeBand(final Product product, final String dateToken, final String pol) {
-        final List<Band> candidates = new ArrayList<>();
+        final Pattern date = Pattern.compile("(?<!\\d)" + Pattern.quote(dateToken)); // 1Jan2026 is not in 11Jan2026
+        final List<Band> matching = new ArrayList<>();
+        final List<Band> unlabeled = new ArrayList<>();
+        final Set<String> polarizations = new TreeSet<>();
         for (final Band band : product.getBands()) {
-            final Unit.UnitType unitType = Unit.getUnitType(band);
-            if (unitType != Unit.UnitType.INTENSITY && unitType != Unit.UnitType.INTENSITY_DB
-                    && unitType != Unit.UnitType.AMPLITUDE && unitType != Unit.UnitType.AMPLITUDE_DB) {
+            if (!Backscatter.isBackscatter(band) || BandSelector.isInterferogramBand(band)
+                    || !date.matcher(band.getName()).find()) {
                 continue;
             }
-            if (!band.getName().contains(dateToken)) {
-                continue;
+            final String bandPol = BandSelector.getPolarization(band.getName()).toLowerCase(Locale.ENGLISH);
+            polarizations.add(bandPol);
+            if (bandPol.isEmpty()) {
+                unlabeled.add(band);
             }
-            candidates.add(band);
-        }
-
-        if (pol != null && !pol.isEmpty()) {
-            for (final Band band : candidates) {
-                final String bandPol = OperatorUtils.getPolarizationFromBandName(band.getName());
-                if (bandPol != null && bandPol.equalsIgnoreCase(pol)) {
-                    return band;
-                }
+            if (pol.isEmpty() || bandPol.equalsIgnoreCase(pol)) {
+                matching.add(band);
             }
-            return null;
         }
-
-        if (candidates.size() > 1) {
-            final StringBuilder names = new StringBuilder();
-            for (final Band b : candidates) {
-                if (names.length() > 0) {
-                    names.append(", ");
-                }
-                names.append(b.getName());
-            }
-            throw new OperatorException("Ambiguous amplitude band for date '" + dateToken + "': no polarization "
-                    + "could be auto-detected (the coherence band name carried none, and product metadata "
-                    + "fallback was also empty), and " + candidates.size() + " calibrated candidates matched "
-                    + "that date: [" + names + "]. Set the 'Polarization' parameter explicitly.");
+        if (pol.isEmpty() && polarizations.size() > 1) {
+            throw new OperatorException("Ambiguous amplitude band for date '" + dateToken + "': the coherence band "
+                    + "name has no polarization and the bands of that date have several. Set the 'Polarization' "
+                    + "parameter.");
         }
-        return candidates.isEmpty() ? null : candidates.get(0);
+        final List<Band> candidates = matching.isEmpty() ? unlabeled : matching;
+        return candidates.isEmpty() ? null : BandSelector.selectPreferred(candidates);
     }
 
     private Band resolveOptionalBand(final String bandName, final String paramLabel) {
@@ -304,12 +307,16 @@ public final class DamageProxyMapOp extends Operator {
         if (band == null) {
             throw new OperatorException(paramLabel + " '" + bandName + "' was not found in the source product.");
         }
+        validateCollocated(band, paramLabel);
+        return band;
+    }
+
+    private void validateCollocated(final Band band, final String paramLabel) {
         if (band.getRasterWidth() != width || band.getRasterHeight() != height) {
             throw new OperatorException(paramLabel + " band '" + band.getName() + "' (" + band.getRasterWidth()
                     + "x" + band.getRasterHeight() + ") is not on the same grid as the source product (" + width
                     + "x" + height + "). Collocate it onto the source product first.");
         }
-        return band;
     }
 
     private void createTargetProduct() {
@@ -372,16 +379,16 @@ public final class DamageProxyMapOp extends Operator {
     public void computeTileStack(final Map<Band, Tile> targetTiles, final Rectangle targetRectangle,
                                   final ProgressMonitor pm) throws OperatorException {
         try {
-            final Tile[] preCohTiles = new Tile[preEventCoherenceBands.length];
+            final SampleReader[] preCohTiles = new SampleReader[preEventCoherenceBands.length];
             for (int i = 0; i < preEventCoherenceBands.length; i++) {
-                preCohTiles[i] = getSourceTile(preEventCoherenceBands[i], targetRectangle);
+                preCohTiles[i] = new SampleReader(this, preEventCoherenceBands[i], targetRectangle);
             }
-            final Tile coCohTile = getSourceTile(coEventCoherenceBand, targetRectangle);
-            final Tile preAmpTile = getSourceTile(preAmplitudeBand, targetRectangle);
-            final Tile coAmpTile = getSourceTile(coAmplitudeBand, targetRectangle);
-            final Tile layoverShadowTile = (layoverShadowMaskBand != null)
-                    ? getSourceTile(layoverShadowMaskBand, targetRectangle) : null;
-            final Tile urbanTile = (urbanMaskBand != null) ? getSourceTile(urbanMaskBand, targetRectangle) : null;
+            final SampleReader coCohTile = new SampleReader(this, coEventCoherenceBand, targetRectangle);
+            final SampleReader preAmpTile = new SampleReader(this, preAmplitudeBand, targetRectangle);
+            final SampleReader coAmpTile = new SampleReader(this, coAmplitudeBand, targetRectangle);
+            final SampleReader layoverShadowTile = (layoverShadowMaskBand != null)
+                    ? new SampleReader(this, layoverShadowMaskBand, targetRectangle) : null;
+            final SampleReader urbanTile = (urbanMaskBand != null) ? new SampleReader(this, urbanMaskBand, targetRectangle) : null;
 
             final Unit.UnitType preAmpUnit = Unit.getUnitType(preAmplitudeBand);
             final Unit.UnitType coAmpUnit = Unit.getUnitType(coAmplitudeBand);
@@ -400,16 +407,16 @@ public final class DamageProxyMapOp extends Operator {
                     // would otherwise read as a full-scale coherence drop and surface as a
                     // false "likely damage" - exactly the worst place for a disaster-response
                     // product to hallucinate damage.
-                    boolean valid = coEventCoherenceBand.isPixelValid(x, y)
-                            && preAmplitudeBand.isPixelValid(x, y) && coAmplitudeBand.isPixelValid(x, y);
-                    if (valid) {
-                        for (final Band preBand : preEventCoherenceBands) {
-                            if (!preBand.isPixelValid(x, y)) {
-                                valid = false;
-                                break;
-                            }
-                        }
+                    double gammaPreSum = 0.0;
+                    for (final SampleReader preCohTile : preCohTiles) {
+                        gammaPreSum += preCohTile.read(x, y); // NaN if one of them is unusable
                     }
+                    final double gammaPreMean = gammaPreSum / preCohTiles.length;
+                    final double gammaCo = coCohTile.read(x, y);
+                    final double dbAmp = Backscatter.toIntensityDb(coAmpTile.read(x, y), coAmpUnit, epsilonAmp)
+                            - Backscatter.toIntensityDb(preAmpTile.read(x, y), preAmpUnit, epsilonAmp);
+                    final boolean valid = Double.isFinite(gammaPreMean) && Double.isFinite(gammaCo)
+                            && Double.isFinite(dbAmp);
                     if (!valid) {
                         writeIfPresent(targetTiles, scoreTargetBand, x, y, Double.NaN);
                         writeIfPresent(targetTiles, maskTargetBand, x, y, -1);
@@ -424,24 +431,14 @@ public final class DamageProxyMapOp extends Operator {
                         continue;
                     }
 
-                    double gammaPreSum = 0.0;
-                    for (final Tile preCohTile : preCohTiles) {
-                        gammaPreSum += preCohTile.getSampleDouble(x, y);
-                    }
-                    final double gammaPreMean = gammaPreSum / preCohTiles.length;
-                    final double gammaCo = coCohTile.getSampleDouble(x, y);
-
                     final double dCNorm = DamageScore.coherenceLossNorm(gammaPreMean, gammaCo, epsilonCoh);
 
-                    final double dbPre = toDb(preAmpTile.getSampleDouble(x, y), preAmpUnit);
-                    final double dbCo = toDb(coAmpTile.getSampleDouble(x, y), coAmpUnit);
-                    final double dbAmp = dbCo - dbPre;
                     final double rAmp = DamageScore.amplitudeChangeScore(dbAmp, ampNormDb);
 
                     final double dpm = DamageScore.combinedScore(dCNorm, rAmp, wCoh);
 
-                    final boolean isLayoverShadow = layoverShadowTile != null && layoverShadowTile.getSampleInt(x, y) != 0;
-                    final boolean isOutsideUrbanMask = urbanTile != null && urbanTile.getSampleInt(x, y) == 0;
+                    final boolean isLayoverShadow = layoverShadowTile != null && layoverShadowTile.isSet(x, y);
+                    final boolean isOutsideUrbanMask = urbanTile != null && !urbanTile.isSet(x, y);
                     final boolean confident = DamageScore.isConfident(gammaPreMean, minPreCoherence,
                             isLayoverShadow, isOutsideUrbanMask);
 
@@ -472,16 +469,6 @@ public final class DamageProxyMapOp extends Operator {
         if (tile != null) {
             tile.getDataBuffer().setElemDoubleAt(tile.getDataBufferIndex(x, y), value);
         }
-    }
-
-    /** Converts a raw sample to dB using its band's own unit convention; see the class javadoc for why this generalizes eq. 4. */
-    private double toDb(final double raw, final Unit.UnitType unitType) {
-        if (unitType == Unit.UnitType.INTENSITY_DB || unitType == Unit.UnitType.AMPLITUDE_DB) {
-            return raw;
-        }
-        final double scale = (unitType == Unit.UnitType.AMPLITUDE) ? 20.0 : 10.0;
-        final double linear = Math.max(raw, epsilonAmp);
-        return scale * Math.log10(linear);
     }
 
     /**

@@ -16,6 +16,7 @@
 package eu.esa.sar.fex.gpf.ice;
 
 import com.bc.ceres.core.ProgressMonitor;
+import eu.esa.sar.fex.gpf.NullParameter;
 import org.esa.snap.core.datamodel.Band;
 import org.esa.snap.core.datamodel.Product;
 import org.esa.snap.core.datamodel.ProductData;
@@ -207,6 +208,80 @@ public class TestSeaIceClassificationOp {
         assertNotNull("incidence-angle normalization must have found the terrain-correction band",
                 target.getBand(SeaIceClassificationOp.CO_POL_NORMALIZED_BAND_NAME));
         assertNotNull(target.getBand(SeaIceClassificationOp.CROSS_POL_NORMALIZED_BAND_NAME));
+    }
+
+    /** Undeclared NaN must be no-data, not level ice; amplitude dB is half the intensity dB. */
+    @Test
+    public void testUndeclaredNaNAndAmplitudeDb() throws Exception {
+        final int w = 3, h = 1;
+        final Product srcProduct = TestUtils.createProduct("GRD", w, h);
+        addDbBand(srcProduct, "Amplitude_HH", w, h, new float[]{Float.NaN, -9f, -4f}).setUnit(Unit.AMPLITUDE_DB);
+        addDbBand(srcProduct, "Amplitude_HV", w, h, new float[]{-10f, -13f, -5f}).setUnit(Unit.AMPLITUDE_DB);
+
+        final SeaIceClassificationOp op = new SeaIceClassificationOp();
+        op.setSourceProduct(srcProduct);
+        final Band classBand = op.getTargetProduct().getBand(SeaIceClassificationOp.ICE_CLASS_BAND_NAME);
+        assertEquals(SeaIceClassificationOp.CLASS_NO_DATA, readIntPixel(classBand, 0, 0));
+        assertEquals(IceClassificationRules.OPEN_WATER, readIntPixel(classBand, 1, 0));   // -18 / -26 dB
+        assertEquals(IceClassificationRules.DEFORMED_ICE, readIntPixel(classBand, 2, 0)); // -8 / -10 dB
+    }
+
+    /** Angles outside [0, 90) and infinite samples are no-data; a missing wind speed or contrast is only ignored. */
+    @Test
+    public void testUnusableAuxiliaryValues() throws Exception {
+        final int w = 6, h = 1;
+        final Product srcProduct = TestUtils.createProduct("GRD", w, h);
+        addDbBand(srcProduct, "Sigma0_HH", w, h, new float[]{-18f, -18f, -18f, -18f, Float.NEGATIVE_INFINITY, -18f});
+        addDbBand(srcProduct, "Sigma0_HV", w, h, constant(w, -26f));
+        addDbBand(srcProduct, "theta", w, h, new float[]{30f, 90f, 120f, Float.NaN, 30f, 30f});
+        addDbBand(srcProduct, "wind", w, h, new float[]{Float.NaN, 10f, 10f, 10f, 10f, 1f});
+        addDbBand(srcProduct, "Sigma0_HH_Contrast", w, h, constant(w, Float.NaN)).setUnit(Unit.AMPLITUDE + "_none");
+
+        final SeaIceClassificationOp op = new SeaIceClassificationOp();
+        op.setSourceProduct(srcProduct);
+        op.setParameter("coPolBandName", "Sigma0_HH");
+        NullParameter.set(op, "crossPolBandName"); // what the parameter dialogs hand over for empty fields
+        NullParameter.set(op, "textureBandPrefix");
+        op.setParameter("incidenceAngleBandName", "theta");
+        op.setParameter("windSpeedBandName", "wind");
+        op.setParameter("useTextureFeatures", true);
+        op.setParameter("contrastOpenWaterMax", 5.0);
+        final Band classBand = op.getTargetProduct().getBand(SeaIceClassificationOp.ICE_CLASS_BAND_NAME);
+        assertEquals(IceClassificationRules.OPEN_WATER, readIntPixel(classBand, 0, 0));
+        for (int x = 1; x <= 4; x++) {
+            assertEquals("x=" + x, SeaIceClassificationOp.CLASS_NO_DATA, readIntPixel(classBand, x, 0));
+        }
+        assertEquals("low wind", 3, readIntPixel(classBand, 5, 0));
+    }
+
+    @Test
+    public void testUndeclaredZeroFillIsNoData() throws Exception {
+        final Product srcProduct = TestUtils.createProduct("GRD", 2, 1);
+        addDbBand(srcProduct, "Sigma0_HH", 2, 1, new float[]{0f, 0.01f}).setUnit(Unit.INTENSITY);
+        addDbBand(srcProduct, "Sigma0_HV", 2, 1, new float[]{0f, 0f}).setUnit(Unit.INTENSITY);
+        final SeaIceClassificationOp op = new SeaIceClassificationOp();
+        op.setSourceProduct(srcProduct);
+        final Band classBand = op.getTargetProduct().getBand(SeaIceClassificationOp.ICE_CLASS_BAND_NAME);
+        assertEquals(-1, readIntPixel(classBand, 0, 0));
+        assertEquals("cross-pol below the noise", IceClassificationRules.OPEN_WATER, readIntPixel(classBand, 1, 0));
+    }
+
+    @Test
+    public void testRejectsInvalidReferenceAngle() {
+        for (final double angle : new double[]{90.0, -1.0, Double.NaN}) {
+            final Product srcProduct = TestUtils.createProduct("GRD", 1, 1);
+            addDbBand(srcProduct, "Sigma0_HH", 1, 1, constant(1, -18f));
+            addDbBand(srcProduct, "Sigma0_HV", 1, 1, constant(1, -26f));
+            final SeaIceClassificationOp op = new SeaIceClassificationOp();
+            op.setSourceProduct(srcProduct);
+            op.setParameter("referenceIncidenceAngle", angle);
+            try {
+                op.getTargetProduct();
+                fail("angle " + angle);
+            } catch (OperatorException e) {
+                // expected
+            }
+        }
     }
 
     private static Band addDbBand(final Product product, final String name, final int w, final int h,

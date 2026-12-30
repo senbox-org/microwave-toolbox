@@ -11,10 +11,20 @@
                     <tocitem text="Object Detection" target="ObjectDetection"/>
                     <tocitem text="Oil Spill Detection" target="OilSpillDetection"/>
                     <tocitem text="Wind Field Estimation" target="WindFieldEstimation"/>
+                    <tocitem text="SAR Bathymetry" target="BathymetryRetrievalOp"/>
                 </tocitem>
-				<tocitem text="Urban Area">
+				<tocitem text="Urban">
 					<tocitem text="Speckle Divergence" target="SpeckleDivergence"/>
+					<tocitem text="Damage Proxy Map" target="DamageProxyMapOp"/>
 				</tocitem>
+                <tocitem text="Land">
+                    <tocitem text="Water Extent Mapping" target="WaterExtentMappingOp"/>
+                    <tocitem text="Burned Area Mapping" target="BurnedAreaMappingOp"/>
+                    <tocitem text="Wet Snow Mapping" target="WetSnowMappingOp"/>
+                </tocitem>
+                <tocitem text="Ice">
+                    <tocitem text="Sea Ice Classification" target="SeaIceClassificationOp"/>
+                </tocitem>
                 <tocitem text="Texture Analysis">
                     <tocitem text="Gabor Filter" target="GaborFilterOp"/>
                 </tocitem>

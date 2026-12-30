@@ -1,9 +1,9 @@
 # Wet Snow Mapping Operator — Spec
 
-**Status:** not yet implemented
+**Status:** implemented, not validated on real scenes
 **Owner:** sar-op-feature-extraction
-**Companion to:** none existing — this is a new thematic category
-(`Radar/SAR Applications/Snow`) for microwave-toolbox. Placed in
+**Companion to:** none existing — menu category
+`Radar/SAR Applications/Land`. Placed in
 `sar-op-feature-extraction` alongside the other thematic/application
 operators (`WaterExtentMappingOp`, `SeaIceClassificationOp`,
 `DamageProxyMapOp`, `BathymetryRetrievalOp`), not in `sar-op-insar`,
@@ -177,7 +177,7 @@ Optional:
 
 - `sar-op-feature-extraction/src/main/java/eu/esa/sar/fex/gpf/snow/WetSnowMappingOp.java`
   — main operator (`@OperatorMetadata` alias `"Wet-Snow-Mapping"`,
-  category `"Radar/SAR Applications/Snow"` — a new menu category).
+  category `"Radar/SAR Applications/Land"`).
 - `sar-op-feature-extraction/src/main/java/eu/esa/sar/fex/gpf/snow/WetSnowDetector.java`
   — §2.1-2.4 as a pure, GPF-free, independently unit-testable function
   (inputs: scalars/arrays; output: class + delta + confidence), the same
@@ -268,7 +268,7 @@ found and these were then fixed:
    `false` in Java — silently returning `NOT_WET_SNOW` instead of
    `NO_DATA`. Fixed: every raw sample (source and each reference band) is
    now explicitly checked for NaN in addition to `isPixelValid()`.
-4. **Cross-cutting, not fixed here**: this operator's dB-unit
+4. *(Fixed on 2026-12-29, see §8c.)* **Cross-cutting, not fixed here**: this operator's dB-unit
    generalization treats `AMPLITUDE_DB` as numerically equal to
    `INTENSITY_DB` (the convention this batch's other operators already
    share), but `ERSCalibrator` actually produces `AMPLITUDE_DB` at half
@@ -281,6 +281,14 @@ found and these were then fixed:
    being rejected), self-reference rejection, duplicate-reference
    rejection, and a raw-NaN-without-no-data-configured sample correctly
    producing `NO_DATA` are now all tested.
+
+## 8c. Changes from the 2026-12-29 branch review
+
+1. `AMPLITUDE_DB` is `10*log10(amplitude)`, so intensity in dB is twice the value. All five backscatter
+   operators convert through the shared `Backscatter` class. This resolves the open point in the notes above.
+2. Bands that are not amplitude or intensity are rejected.
+3. Samples that are infinite, or zero or negative in linear scale, are no-data. A zero fill used to be wet snow.
+4. Reference bands of another polarization than the source band are rejected.
 
 ## 9. Out of scope
 

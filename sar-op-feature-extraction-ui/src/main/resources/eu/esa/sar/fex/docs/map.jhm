@@ -16,4 +16,10 @@
     <mapID target="ReactivOp" url="operators/REACTIVChangeDetectionOp.html"/>
     <mapID target="RPCAOp" url="operators/RPCAChangeDetectionOp.html"/>
     <mapID target="GaborFilterOp" url="operators/GaborFilterOp.html"/>
+    <mapID target="WaterExtentMappingOp" url="operators/WaterExtentMappingOp.html"/>
+    <mapID target="BurnedAreaMappingOp" url="operators/BurnedAreaMappingOp.html"/>
+    <mapID target="WetSnowMappingOp" url="operators/WetSnowMappingOp.html"/>
+    <mapID target="SeaIceClassificationOp" url="operators/SeaIceClassificationOp.html"/>
+    <mapID target="BathymetryRetrievalOp" url="operators/BathymetryRetrievalOp.html"/>
+    <mapID target="DamageProxyMapOp" url="operators/DamageProxyMapOp.html"/>
 </map>

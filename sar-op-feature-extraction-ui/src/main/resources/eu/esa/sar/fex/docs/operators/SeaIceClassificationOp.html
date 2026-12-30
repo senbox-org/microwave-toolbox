@@ -1,0 +1,79 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN">
+<html>
+<head>
+<title>Help - Sea Ice Classification</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<table class="header">
+<tbody>
+<tr class="header">
+<td class="header">&nbsp;Sea Ice Classification</td>
+<td class="header" align="right"><a href="nbdocs://org.esa.snap.snap.help/org/esa/snap/snap/help/docs/general/overview/SnapOverview.html"><img src="../images/snap_header.jpg" border="0"></a></td>
+</tr>
+</tbody>
+</table>
+<h3>Sea Ice Classification</h3>
+<p>Classifies open water, level ice and deformed ice from dual-pol backscatter with fixed rules.</p>
+<h4>Method</h4>
+<ul>
+    <li>The co-pol and cross-pol backscatter are normalised to a reference incidence angle. This is on by default and is left out if the product has no incidence angle. Pixels with an angle outside 0 to 90&#176; are no data. The angle can come from a band or a tie-point grid.</li>
+    <li>Threshold rules on the co-pol and cross-pol backscatter assign the class. A GLCM contrast band is used in addition if the product has one and the contrast thresholds are set.</li>
+    <li>With a wind speed band, open water <b>and level ice</b> below the low-wind threshold become class 3, because calm water and smooth ice look alike.</li>
+</ul>
+<h4>Output bands</h4>
+<ul>
+    <li><code>ice_class</code>: -1 no data, 0 open water, 1 level ice, 2 deformed ice, 3 ambiguous because of low wind</li>
+    <li><code>ice_class_confidence</code>, and <code>co_pol_normalized</code> and <code>cross_pol_normalized</code> if the normalisation is active</li>
+</ul>
+<h4>Limits</h4>
+<p>This is a simple rule set, not an ice chart. The default thresholds are starting points and must be checked for the sensor, season and region. Rough open water can look like ice.</p>
+<h3>References</h3>
+<ol>
+    <li>Kwok, R., Rignot, E., Holt, B., Onstott, R. (1992). Identification of sea ice types in spaceborne synthetic aperture radar data. <i>Journal of Geophysical Research</i>, 97(C2), 2391&#8211;2402. doi:10.1029/91JC02652</li>
+    <li>Zakhvatkina, N., Smirnov, V., Bychkova, I. (2019). Satellite SAR data-based sea ice classification: an overview. <i>Geosciences</i>, 9(4), 152. doi:10.3390/geosciences9040152</li>
+</ol>
+
+<!-- params:begin op="Sea-Ice-Classification" -->
+<h3>Processing parameters (reference)</h3>
+<p>GPT operator: <code>Sea-Ice-Classification</code>. Generated from the operator source; parameter names are those used in GPT and graph XML.</p>
+<table border="1" cellpadding="3" cellspacing="0">
+<tr><th>Parameter</th><th>Type</th><th>Default</th><th>Allowed values</th><th>Unit</th><th>Description</th></tr>
+<tr><td><code>coPolBandName</code></td><td>String</td><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td><td>Co-pol (HH preferred, else VV) backscatter band. If empty, auto-detected.</td></tr>
+<tr><td><code>crossPolBandName</code></td><td>String</td><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td><td>Cross-pol (HV preferred, else VH) backscatter band. If empty, auto-detected.</td></tr>
+<tr><td><code>incidenceAngleBandName</code></td><td>String</td><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td><td>Local incidence angle band or tie-point grid. If empty, auto-detected; if none is found, incidence-angle normalization is disabled with a warning.</td></tr>
+<tr><td><code>incidenceAngleNormalization</code></td><td>boolean</td><td>true</td><td>&nbsp;</td><td>&nbsp;</td><td>Apply eq. 1 incidence-angle normalization before classification.</td></tr>
+<tr><td><code>normalizationExponent</code></td><td>double</td><td>1.0</td><td>&nbsp;</td><td>&nbsp;</td><td>Exponent n in eq. 1. Literature reports roughly 1-2 depending on ice type.</td></tr>
+<tr><td><code>referenceIncidenceAngle</code></td><td>double</td><td>30.0</td><td>&nbsp;</td><td>&nbsp;</td><td>Reference incidence angle (degrees) in eq. 1.</td></tr>
+<tr><td><code>hvOpenWaterMax</code></td><td>double</td><td>-24.0</td><td>&nbsp;</td><td>&nbsp;</td><td>Cross-pol threshold (dB) for the open-water rule.</td></tr>
+<tr><td><code>hhOpenWaterMax</code></td><td>double</td><td>-16.0</td><td>&nbsp;</td><td>&nbsp;</td><td>Co-pol threshold (dB) for the open-water rule.</td></tr>
+<tr><td><code>hvDeformedMin</code></td><td>double</td><td>-16.0</td><td>&nbsp;</td><td>&nbsp;</td><td>Cross-pol threshold (dB) for the deformed-ice rule.</td></tr>
+<tr><td><code>useTextureFeatures</code></td><td>boolean</td><td>true</td><td>&nbsp;</td><td>&nbsp;</td><td>Use an upstream GLCM Contrast band in the rule cascade.</td></tr>
+<tr><td><code>textureBandPrefix</code></td><td>String</td><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td><td>Prefix used to locate '&lt;prefix&gt;_Contrast'. If empty, the co-pol band name is used.</td></tr>
+<tr><td><code>contrastOpenWaterMax</code></td><td>Double</td><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td><td>GLCM Contrast threshold for the open-water rule. Inactive (null) until user-calibrated.</td></tr>
+<tr><td><code>contrastDeformedMin</code></td><td>Double</td><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td><td>GLCM Contrast threshold for the deformed-ice rule. Inactive (null) until user-calibrated.</td></tr>
+<tr><td><code>windSpeedBandName</code></td><td>String</td><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td><td>Optional pre-collocated wind-speed band (m/s), e.g. from Wind-Field-Estimation.</td></tr>
+<tr><td><code>lowWindThreshold</code></td><td>double</td><td>3.0</td><td>&nbsp;</td><td>&nbsp;</td><td>Below this wind speed (m/s), open-water/level-ice pixels are flagged ambiguous.</td></tr>
+<tr><td><code>confidenceNormDb</code></td><td>double</td><td>5.0</td><td>&nbsp;</td><td>&nbsp;</td><td>dB distance to a backscatter threshold mapped to confidence 1.0.</td></tr>
+<tr><td><code>confidenceNormContrast</code></td><td>double</td><td>20.0</td><td>&nbsp;</td><td>&nbsp;</td><td>GLCM-contrast-unit distance to a texture threshold mapped to confidence 1.0. Only matters when Contrast Open Water Max / Contrast Deformed Min are set: a separate normalizer is needed because contrast units are not dB and have no fixed physical scale (the literature notes absolute GLCM contrast is scene/quantization-dependent).</td></tr>
+<tr><td><code>outputConfidence</code></td><td>boolean</td><td>true</td><td>&nbsp;</td><td>&nbsp;</td><td>Emit the confidence band.</td></tr>
+</table>
+<!-- params:end -->
+<!-- footer:begin -->
+<h3>Background</h3>
+<ul>
+    <li><a href="nbdocs://eu.esa.microwavetbx.microwavetbx.rcp/eu/esa/microwave/dat/docs/concepts/ocean.html">Ocean SAR: wind, ships and oil</a></li>
+</ul>
+<h3>Prerequisites</h3>
+<ul>
+    <li>Calibrated backscatter bands: amplitude or intensity, linear or dB. One co-pol and one cross-pol band.</li>
+    <li>Thermal noise removal is recommended, because the cross-pol signal is close to the noise level.</li>
+</ul>
+<h3>Next step</h3>
+<ul>
+    <li>Export or analyse the result</li>
+</ul>
+<!-- footer:end -->
+<hr>
+</body>
+</html>

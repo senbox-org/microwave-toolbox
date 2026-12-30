@@ -1,6 +1,6 @@
 # Burned Area Mapping Operator — Spec
 
-**Status:** not yet implemented
+**Status:** implemented, not validated on real scenes
 **Owner:** sar-op-feature-extraction
 **Companion to:** `eu.esa.sar.fex.gpf.water.HysteresisRegionGrower` — this
 op reuses that class directly (cross-package import, not a reimplemented
@@ -8,8 +8,8 @@ copy) for its seeded region-growing step (§2.4); it is already a pure,
 general-purpose whole-scene two-threshold BFS grower with no
 water-specific coupling in its public API. Placed in
 `sar-op-feature-extraction` alongside the other thematic/application
-operators, in a new `eu.esa.sar.fex.gpf.fire` package and a new
-`Radar/SAR Applications/Fire` menu category.
+operators, in the `eu.esa.sar.fex.gpf.fire` package;
+the menu category is `Radar/SAR Applications/Land`.
 
 ## 1. Motivation
 
@@ -38,7 +38,7 @@ not re-derived here, see §9.
 ## 2. Algorithm
 
 Following the Radar Burn Difference (RBD) / logarithmic Radar Burn Ratio
-(LogRBR) change-detection methodology (Verhegghen et al. 2019; Zinke et
+(LogRBR) change-detection methodology (Verhegghen et al. 2016; Zinke et
 al. 2021's open Mediterranean workflow), with an optional dual-pol
 ΔRVI corroborating diagnostic.
 
@@ -107,7 +107,7 @@ adaptiveness as a standard k-sigma-above-background statistical
 threshold, not a guessed fixed constant:
 
 ```
-background = all valid pixels where hotspotMaskBandName is unset (or the whole valid scene, if not supplied)
+background = all valid pixels outside the hotspot mask (the whole valid scene, if no mask is supplied)
 backgroundMean, backgroundStdDev = mean/stddev of burnScore over background                    (eq. 5)
 seedThreshold = backgroundMean + kSigmaSeed * backgroundStdDev        (default kSigmaSeed = 3.0)
 growThreshold = backgroundMean + kSigmaGrow * backgroundStdDev        (default kSigmaGrow = 1.5)
@@ -119,11 +119,7 @@ against. `thresholdMode = "manual"` (§4) bypasses eq. 5 entirely and uses
 user-supplied `seedThreshold`/`growThreshold` directly in the burn
 index's native units, for a site a user has already calibrated.
 
-Seeding then reuses `HysteresisRegionGrower.grow()` unchanged: at every
-pixel flagged by `hotspotMaskBandName` (if supplied), the score is first
-clamped up to at least `seedThreshold` before calling `grow()` — a
-pre-processing step on the input array, not a modification to that
-class — so a thermal-anomaly hotspot (MODIS/VIIRS-derived, supplied by
+Every pixel flagged by `hotspotMaskBandName` (if supplied) is a seed, so a thermal-anomaly hotspot (MODIS/VIIRS-derived, supplied by
 the caller; this operator does not ingest thermal data itself) always
 seeds a region regardless of its own SAR burn-index value there, and the
 hysteresis step then grows outward from it using the local burn index.
@@ -185,7 +181,7 @@ Optional:
 | `seedThreshold` | double | — | manual mode only, required then |
 | `growThreshold` | double | — | manual mode only, required then; must be `< seedThreshold` |
 | `maxGrowIterations` | int | 50 | passed through to `HysteresisRegionGrower.grow()` |
-| `confidenceNorm` | double | 3.0 (dB) or scene-dependent for RBD — see §2.6 | eq. 6 |
+| `confidenceNorm` | double | null: `seedThreshold - growThreshold` | eq. 6 |
 | `outputConfidence` | boolean | true | |
 
 ## 5. Outputs (target product bands)
@@ -204,7 +200,7 @@ Optional:
 
 - `sar-op-feature-extraction/src/main/java/eu/esa/sar/fex/gpf/fire/BurnedAreaMappingOp.java`
   — main operator (`@OperatorMetadata` alias `"Burned-Area-Mapping"`,
-  category `"Radar/SAR Applications/Fire"`). Two-phase `doExecute`
+  category `"Radar/SAR Applications/Land"`). Two-phase `doExecute`
   (precompute the whole-scene burn-index/threshold/grown-mask arrays,
   then a plain `computeTileStack` copy-out) — the same split
   `BathymetryRetrievalOp`/`WaterExtentMappingOp` already use, since
@@ -334,6 +330,19 @@ item 1.
    clearly-burned pixel under the auto-scaled norm (guarding against a
    regression back to the near-zero default) are now both tested.
 
+## 8c. Changes from the 2026-12-29 branch review
+
+1. The scene is processed in tiles: one pass for the statistics, one for the pixel states. One state byte per pixel is kept. The seed state replaces the float clamping of §8a item 1.
+2. Bands that are not amplitude or intensity are rejected.
+3. `AMPLITUDE_DB` is `10*log10(amplitude)`, so intensity in dB is twice the value. All five backscatter
+   operators convert through the shared `Backscatter` class.
+4. LogRBR is no-data where an average is zero or negative. A floor of 1e-10 gave ratios of up to 80 dB there, which
+   made the automatic thresholds useless.
+5. In autoKSigma mode the source is read twice before the output is computed, once for the statistics and once for the
+   states.
+6. The bands before and after the fire must have the same polarization, and no band may be listed twice.
+7. The whole-scene arrays described in §6 were replaced by the state map of item 1.
+
 ## 9. Out of scope
 
 - Snow-covered-area-style change-detection preconditions (consistent
@@ -364,12 +373,11 @@ item 1.
 ## 10. References
 
 - Verhegghen, A., Eva, H., Ceccherini, G., Achard, F., Gond, V., Gourlet-Fleury,
-  S., & Cerutti, P. O. (2019). *The Potential of Sentinel Satellites for
+  S., & Cerutti, P. O. (2016). *The Potential of Sentinel Satellites for
   Burnt Area Mapping and Monitoring in the Congo Basin Forests.* Remote
-  Sensing of Environment (and the broader Sentinel-1/-2 RBD/LogRBR
-  methodology this spec follows).
+  Sensing, 8(12), 986. doi:10.3390/rs8120986
 - Zinke, R., et al. (2021). Open Mediterranean-ecosystem SAR burned-area
-  workflow. *GIScience & Remote Sensing.*
+  workflow. *GIScience & Remote Sensing.* (Incomplete: title and DOI not verified, not cited in the help.)
 - Trivedi, M. K., & Charbonneau, F. (dual-pol Radar Vegetation Index,
   `RVI = 4*VH/(VV+VH)`) — eq. 4's source formula, cross-checked against
   multiple independent secondary sources during this research pass.

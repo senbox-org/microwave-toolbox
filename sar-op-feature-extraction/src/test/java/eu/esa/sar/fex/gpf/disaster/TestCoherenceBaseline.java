@@ -43,16 +43,16 @@ public class TestCoherenceBaseline {
     }
 
     @Test
-    public void testFindCoherenceBandsOrdersMasterBeforeSlave() {
+    public void testFindCoherenceBandsOrdersReferenceBeforeSecondary() {
         final Product product = TestUtils.createProduct("GRD", 2, 2);
         // Dates in the band name are deliberately out of chronological order.
         addCohBand(product, "coh_IW1_VV_10Mar2023_01Jan2023");
 
-        final List<CoherenceBaseline.CoherencePair> pairs = CoherenceBaseline.findCoherenceBands(product);
+        final List<CoherenceBaseline.CoherencePair> pairs = CoherenceBaseline.findCoherenceBands(product, "");
         assertEquals(1, pairs.size());
-        assertEquals("01Jan2023", pairs.get(0).masterDate);
-        assertEquals("10Mar2023", pairs.get(0).slaveDate);
-        assertTrue(pairs.get(0).masterEpochMillis < pairs.get(0).slaveEpochMillis);
+        assertEquals("01Jan2023", pairs.get(0).referenceDate);
+        assertEquals("10Mar2023", pairs.get(0).secondaryDate);
+        assertTrue(pairs.get(0).referenceEpochMillis < pairs.get(0).secondaryEpochMillis);
     }
 
     @Test
@@ -63,22 +63,22 @@ public class TestCoherenceBaseline {
         amp.setUnit(Unit.INTENSITY_DB);
         product.addBand(amp);
 
-        final List<CoherenceBaseline.CoherencePair> pairs = CoherenceBaseline.findCoherenceBands(product);
+        final List<CoherenceBaseline.CoherencePair> pairs = CoherenceBaseline.findCoherenceBands(product, "");
         assertEquals(1, pairs.size());
     }
 
     @Test
-    public void testSelectCoEventPicksMostRecentSlaveWhenNoEventDateGiven() {
+    public void testSelectCoEventPicksMostRecentSecondaryWhenNoEventDateGiven() {
         final Product product = TestUtils.createProduct("GRD", 2, 2);
         addCohBand(product, "coh_IW1_VV_01Jan2023_01Feb2023"); // pre-event baseline
-        addCohBand(product, "coh_IW1_VV_01Jan2023_15Mar2023"); // co-event (most recent slave)
+        addCohBand(product, "coh_IW1_VV_01Jan2023_15Mar2023"); // co-event (most recent secondary date)
 
-        final List<CoherenceBaseline.CoherencePair> pairs = CoherenceBaseline.findCoherenceBands(product);
+        final List<CoherenceBaseline.CoherencePair> pairs = CoherenceBaseline.findCoherenceBands(product, "");
         final CoherenceBaseline.Selection selection = CoherenceBaseline.selectCoEvent(pairs, null);
 
-        assertEquals("15Mar2023", selection.coEvent.slaveDate);
+        assertEquals("15Mar2023", selection.coEvent.secondaryDate);
         assertEquals(1, selection.preEvent.size());
-        assertEquals("01Feb2023", selection.preEvent.get(0).slaveDate);
+        assertEquals("01Feb2023", selection.preEvent.get(0).secondaryDate);
     }
 
     @Test
@@ -87,10 +87,10 @@ public class TestCoherenceBaseline {
         addCohBand(product, "coh_IW1_VV_01Jan2023_01Feb2023"); // pre-event baseline
         addCohBand(product, "coh_IW1_VV_01Feb2023_15Mar2023"); // co-event
 
-        final List<CoherenceBaseline.CoherencePair> pairs = CoherenceBaseline.findCoherenceBands(product);
+        final List<CoherenceBaseline.CoherencePair> pairs = CoherenceBaseline.findCoherenceBands(product, "");
         final CoherenceBaseline.Selection selection = CoherenceBaseline.selectCoEvent(pairs, "2023-03-01");
 
-        assertEquals("15Mar2023", selection.coEvent.slaveDate);
+        assertEquals("15Mar2023", selection.coEvent.secondaryDate);
     }
 
     @Test
@@ -99,7 +99,7 @@ public class TestCoherenceBaseline {
         addCohBand(product, "coh_IW1_VV_01Jan2023_15Mar2023");
         addCohBand(product, "coh_IW1_VV_01Feb2023_20Mar2023"); // also after eventDate -> ambiguous
 
-        final List<CoherenceBaseline.CoherencePair> pairs = CoherenceBaseline.findCoherenceBands(product);
+        final List<CoherenceBaseline.CoherencePair> pairs = CoherenceBaseline.findCoherenceBands(product, "");
         try {
             CoherenceBaseline.selectCoEvent(pairs, "2023-03-01");
             fail("Expected IllegalArgumentException for an ambiguous co-event match");
@@ -113,12 +113,91 @@ public class TestCoherenceBaseline {
         final Product product = TestUtils.createProduct("GRD", 2, 2);
         addCohBand(product, "coh_IW1_VV_01Jan2023_01Feb2023");
 
-        final List<CoherenceBaseline.CoherencePair> pairs = CoherenceBaseline.findCoherenceBands(product);
+        final List<CoherenceBaseline.CoherencePair> pairs = CoherenceBaseline.findCoherenceBands(product, "");
         try {
             CoherenceBaseline.selectCoEvent(pairs, null);
             fail("Expected IllegalArgumentException with only 1 coherence pair");
         } catch (IllegalArgumentException e) {
             // expected
         }
+    }
+
+    /** A normal time series continues after the event: later pairs belong neither to the event nor to the baseline. */
+    @Test
+    public void testPairsAfterTheEventAreIgnored() {
+        final Product product = TestUtils.createProduct("GRD", 2, 2);
+        addCohBand(product, "coh_IW1_VV_01Jan2023_01Feb2023");
+        addCohBand(product, "coh_IW1_VV_01Feb2023_15Mar2023"); // spans the event
+        addCohBand(product, "coh_IW1_VV_15Mar2023_20Apr2023");
+
+        final CoherenceBaseline.Selection selection = CoherenceBaseline.selectCoEvent(
+                CoherenceBaseline.findCoherenceBands(product, ""), "2023-03-01");
+        assertEquals("01Feb2023", selection.coEvent.referenceDate);
+        assertEquals("15Mar2023", selection.coEvent.secondaryDate);
+        assertEquals(1, selection.preEvent.size());
+        assertEquals("01Feb2023", selection.preEvent.get(0).secondaryDate);
+    }
+
+    @Test
+    public void testPairEntirelyAfterTheEventIsNotTheCoEventPair() {
+        final Product product = TestUtils.createProduct("GRD", 2, 2);
+        addCohBand(product, "coh_IW1_VV_01Jan2023_01Feb2023");
+        addCohBand(product, "coh_IW1_VV_15Mar2023_20Apr2023");
+        try {
+            CoherenceBaseline.selectCoEvent(CoherenceBaseline.findCoherenceBands(product, ""), "2023-03-01");
+            fail("Expected IllegalArgumentException: no pair spans the event");
+        } catch (IllegalArgumentException e) {
+            assertTrue(e.getMessage(), e.getMessage().contains("spans"));
+        }
+    }
+
+    @Test
+    public void testAcquisitionOnTheEventDateIsAfterTheEvent() {
+        final Product product = TestUtils.createProduct("GRD", 2, 2);
+        addCohBand(product, "coh_IW1_VV_01Jan2023_01Feb2023");
+        addCohBand(product, "coh_IW1_VV_01Feb2023_01Mar2023");
+        addCohBand(product, "coh_IW1_VV_01Mar2023_01Apr2023");
+        assertEquals("01Mar2023", CoherenceBaseline.selectCoEvent(
+                CoherenceBaseline.findCoherenceBands(product, ""), "2023-03-01").coEvent.secondaryDate);
+    }
+
+    private static void assertRejected(final String eventDate, final String... names) {
+        final Product product = TestUtils.createProduct("GRD", 4, 4);
+        for (final String name : names) {
+            addCohBand(product, name);
+        }
+        try {
+            CoherenceBaseline.selectCoEvent(CoherenceBaseline.findCoherenceBands(product, ""), eventDate);
+            fail(eventDate + " " + String.join(", ", names));
+        } catch (IllegalArgumentException e) {
+            // expected
+        }
+    }
+
+    @Test
+    public void testPairsEndingOnTheSameDateAreRejected() {
+        assertRejected(null, "coh_VV_01Jan2023_15Mar2023", "coh_VV_01Feb2023_15Mar2023");
+    }
+
+    @Test
+    public void testBaselineOfAnotherPolarizationIsRejected() {
+        assertRejected(null, "coh_VH_01Jan2023_01Feb2023", "coh_VV_01Feb2023_15Mar2023");
+        assertRejected("2023-03-01", "coh_VH_01Jan2023_01Feb2023", "coh_VV_01Feb2023_15Mar2023");
+    }
+
+    @Test
+    public void testInvalidEventDatesAreRejected() {
+        for (final String date : new String[]{"2023-02-30", "2023-03-01T10:00", "31Feb2023", "01/03/2023", "1Mar2023x"}) {
+            assertRejected(date, "coh_VV_01Jan2023_01Feb2023", "coh_VV_01Feb2023_15Mar2023");
+        }
+    }
+
+    /** Such a name has no usable polarization, which must not stop the search. */
+    @Test
+    public void testBandWithTwoPolarizationsIsNoError() {
+        final Product product = TestUtils.createProduct("GRD", 4, 4);
+        addCohBand(product, "coh_HH_VV");
+        addCohBand(product, "coh_VV_01Jan2023_01Feb2023");
+        assertEquals(1, CoherenceBaseline.findCoherenceBands(product, "VV").size());
     }
 }

@@ -16,9 +16,15 @@
 package eu.esa.sar.fex.gpf.oceantools;
 
 import com.bc.ceres.core.ProgressMonitor;
-import eu.esa.sar.fex.gpf.oceantools.bathymetry.DispersionInversion;
-import eu.esa.sar.fex.gpf.oceantools.bathymetry.IDWInterpolator;
+import com.bc.ceres.core.SubProgressMonitor;
+import eu.esa.sar.fex.gpf.Backscatter;
+import eu.esa.sar.fex.gpf.BandSelector;
+import eu.esa.sar.fex.gpf.SampleReader;
+import eu.esa.sar.fex.gpf.ScenePass;
+import eu.esa.snap.core.util.ProgressMonitorContext;
+import eu.esa.sar.fex.gpf.oceantools.bathymetry.SampleIndex;
 import eu.esa.sar.fex.gpf.oceantools.bathymetry.SpectralEstimator;
+import eu.esa.sar.fex.gpf.oceantools.bathymetry.SpectrumMatcher;
 import org.esa.snap.core.datamodel.Band;
 import org.esa.snap.core.datamodel.GeoCoding;
 import org.esa.snap.core.datamodel.GeoPos;
@@ -43,44 +49,27 @@ import org.esa.snap.engine_utilities.gpf.OperatorUtils;
 
 import java.awt.Rectangle;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * Nearshore bathymetry (10-60 m) from SAR wave-dispersion inversion: wave
- * wavelength shortens as swell shoals into shallow water, and the linear
- * dispersion relation inverts that shortening back to depth. See
- * {@code docs/SAR-Bathymetry-Op-Spec.md} for the full algorithm
- * specification; section references below match that document. This is
- * explicitly the highest-effort, least-certain of the four specs in its
- * batch (see that spec's §1) — a tiled 2-D spectral pipeline plus an
- * iterative non-linear solve, not a thresholding/classification operator.
+ * Water depth of the shelf (up to about 60 m) from the way swell gets shorter in shallow water. The spectrum of the
+ * swell in deep water of the same scene is transformed to each depth and compared with the local spectrum. See
+ * {@code docs/SAR-Bathymetry-Op-Spec.md}; section references below match that document.
  * <p>
- * <b>Compute model:</b> two passes, documented explicitly because it is NOT
- * the usual single {@code computeTileStack} pattern. {@link #doExecute}
- * runs the full tile-grid spectral-estimation + dispersion-inversion
- * pipeline (§2.1-2.4) to produce a sparse set of per-tile depth/quality
- * estimates, then {@link #doExecute} itself runs the IDW interpolation
- * (§2.5) to a full-raster array — the interpolation step needs the
- * complete sparse result set before it can run, so it cannot be split
- * across tiles the way {@link #computeTileStack} is called. Only the
- * final copy-out is a plain {@link #computeTileStack}, the same
- * precompute/copy split {@code WaterExtentMappingOp} uses.
- * <p>
- * <b>No unit conversion on the source band:</b> unlike the other three ops
- * in this batch, the source amplitude/intensity band is read and processed
- * in whatever unit it is natively in (no dB conversion). Detrending,
- * windowing, and FFT peak-picking only need the *relative* modulation
- * pattern the wave field imprints on backscatter, not an absolutely
- * calibrated value — converting to dB would needlessly compress that
- * modulation's dynamic range.
+ * {@link #doExecute} computes the spectra and depths on a grid of tiles. {@link #computeTileStack} interpolates them
+ * for each output tile, so no scene-sized raster is held in memory.
  */
 @OperatorMetadata(alias = "SAR-Bathymetry",
-        category = "Radar/SAR Applications/Ocean/Bathymetry",
+        category = "Radar/SAR Applications/Ocean",
         authors = "SAR Toolbox Team",
         version = "1.0",
         copyright = "Copyright (C) 2026 by Array Systems Computing Inc.",
-        description = "Nearshore bathymetry from SAR wave-dispersion inversion.")
+        description = "Shelf bathymetry from the change of the swell spectrum in shallow water.")
 public final class BathymetryRetrievalOp extends Operator {
 
     @SourceProduct(alias = "source")
@@ -92,53 +81,40 @@ public final class BathymetryRetrievalOp extends Operator {
             defaultValue = "", label = "Source Band")
     private String sourceBandName = "";
 
-    @Parameter(description = "Tile size (meters) for per-tile spectral estimation.",
-            defaultValue = "400.0", label = "Tile Size (m)")
-    private double tileSize = 400.0;
-
-    @Parameter(description = "Tile overlap fraction.", defaultValue = "0.5", label = "Tile Overlap",
-            interval = "[0,1)")
-    private double tileOverlap = 0.5;
-
-    @Parameter(description = "Lower bound (meters) of the ocean-swell wavenumber search annulus.",
-            defaultValue = "50.0", label = "Min Wavelength (m)")
-    private double minWavelength = 50.0;
-
-    @Parameter(description = "Upper bound (meters) of the ocean-swell wavenumber search annulus.",
-            defaultValue = "500.0", label = "Max Wavelength (m)")
-    private double maxWavelength = 500.0;
-
-    @Parameter(description = "Depth (meters) above which an inverted estimate is rejected as outside the method's validity range.",
-            defaultValue = "60.0", label = "Depth Max (m)")
-    private double depthMax = 60.0;
-
-    @Parameter(description = "A simplified, fixed (not per-scene-estimated) azimuth-cutoff compensation "
-            + "wavelength (meters). <= 0 disables compensation.",
-            defaultValue = "200.0", label = "Azimuth Cutoff Wavelength (m)")
-    private double azimuthCutoffWavelength = 200.0;
-
-    @Parameter(valueSet = {"deepWaterReference", "userSupplied"}, defaultValue = "deepWaterReference",
-            label = "Wave Period Mode")
-    private String wavePeriodMode = "deepWaterReference";
-
-    @Parameter(description = "Wave period (seconds), used only when Wave Period Mode is 'userSupplied'.",
-            defaultValue = "10.0", label = "Wave Period (s)")
-    private double wavePeriod = 10.0;
-
-    @Parameter(description = "Optional binary mask flagging deep-water reference tiles for 'deepWaterReference' mode.",
-            defaultValue = "", label = "Deep Water Region Band")
-    private String deepWaterRegionBandName = "";
-
-    @Parameter(description = "Required binary mask restricting computation to the nearshore AOI.",
+    @Parameter(description = "Binary mask of the water to map. The depths are averages over several kilometres, so the "
+            + "area should be at least two tiles wide.",
             defaultValue = "", label = "Coastal Mask Band")
     private String coastalMaskBandName = "";
 
-    @Parameter(description = "Newton-Raphson stop criterion on the dispersion-relation residual.",
-            defaultValue = "1e-4", label = "Convergence Tolerance")
-    private double convergenceTol = 1e-4;
+    @Parameter(description = "Binary mask of deep water with visible swell in the same scene. The water must be deeper "
+            + "than half the wavelength there. Its spectrum is the reference for all depths.",
+            defaultValue = "", label = "Deep Water Region Band")
+    private String deepWaterRegionBandName = "";
 
-    @Parameter(description = "Newton-Raphson iteration cap.", defaultValue = "20", label = "Max Newton Iterations")
-    private int maxNewtonIterations = 20;
+    @Parameter(description = "Size (meters) of the tiles whose spectra are computed, at least 3 times Max Wavelength.",
+            defaultValue = "2560.0", label = "Tile Size (m)")
+    private double tileSize = 2560.0;
+
+    @Parameter(description = "Tile overlap fraction. The spectra of adjacent tiles are averaged.", defaultValue = "0.75",
+            label = "Tile Overlap", interval = "[0,0.9]")
+    private double tileOverlap = 0.75;
+
+    @Parameter(description = "Shortest wavelength (meters) that is compared, at least two pixels.",
+            defaultValue = "60.0", label = "Min Wavelength (m)")
+    private double minWavelength = 60.0;
+
+    @Parameter(description = "Longest wavelength (meters) that is compared.",
+            defaultValue = "700.0", label = "Max Wavelength (m)")
+    private double maxWavelength = 700.0;
+
+    @Parameter(description = "Larger depths (meters) are left empty. At most 100.", defaultValue = "60.0",
+            interval = "(3,100]", label = "Depth Max (m)")
+    private double depthMax = 60.0;
+
+    @Parameter(description = "Optional peak period (seconds) from a wave model or buoy, to check the period of the swell "
+            + "in the Deep Water Region Band. A difference above 10 % gives a warning. It does not change the depths.",
+            label = "Wave Period Check (s)")
+    private Double wavePeriodCheck = null;
 
     @Parameter(valueSet = {"IDW", "nearest"}, defaultValue = "IDW", label = "Interpolation Method")
     private String interpolationMethod = "IDW";
@@ -147,15 +123,44 @@ public final class BathymetryRetrievalOp extends Operator {
             label = "Output Quality")
     private boolean outputQuality = true;
 
-    private static final double SEARCH_RADIUS_FACTOR = 3.0; // x tileSize, per spec §2.5
-    private static final double MIN_TILE_QUALITY = 0.0; // tiles below this quality are excluded from the sample set
+    private static final double IDW_POWER = 2.0;
+
+    // §2.3: the spectra of adjacent tiles are averaged with a Gaussian
+    private static final double SMOOTHING_SIGMA = 0.5; // x tileSize
+    private static final double SMOOTHING_CUT = 2.5;   // x sigma
+    private static final double MIN_SMOOTHING_WEIGHT = 0.3; // share of the Gaussian that must be covered by tiles
+
+    private static final double MIN_COVERAGE = 0.99; // of a tile by a mask
+    private static final double MAX_EMPTY = 0.05;    // share of zeros in a tile; more are a fill value, not dark water
+
+    private static final double MAX_OVERLAP = 0.9;   // the number of tiles grows with 1 / (1 - overlap)^2
+    private static final double MAX_DEPTH = 100.0;   // no swell feels the bottom enough there
+
+    // Between the parts of a scene. A tile has the same number of pixels everywhere.
+    private static final double MAX_SPACING_CHANGE = 0.1;
+
+    // Share of the tiles in the deep-water region that get a depth. More means that a part of it is not deep.
+    private static final double MAX_DEEP_REGION_WITH_DEPTH = 0.05;
+
+    private static final double MIN_SAMPLES_PER_WAVELENGTH = 10.0;
+
+    private static final int NUM_PARTS = 32; // of the deep-water pass; each holds one spectrum
+
+    // More than that means that the region is not deep, or that it is another swell. Up to 7 % occur in good scenes.
+    private static final double MAX_PERIOD_DIFFERENCE = 0.1;
+
+    // Four tiles in each direction, 10 km with the default size, hold 8 to 16, depending on their position and overlap. The spectrum of a smaller region can be that of another swell.
+    private static final double MIN_INDEPENDENT_DEEP_TILES = 8.0;
+
+    // Swell gets about half as long before it reaches the depths that the method cannot tell from zero.
+    private static final double MIN_PEAK_TO_MIN_WAVELENGTH = 2.0;
 
     public static final String BATHYMETRY_BAND_NAME = "bathymetry";
     public static final String BATHYMETRY_QUALITY_BAND_NAME = "bathymetry_quality";
 
     private Band sourceBand;
     private Band coastalMaskBand;
-    private Band deepWaterRegionBand; // nullable
+    private Band deepWaterRegionBand;
 
     private Band bathymetryTargetBand;
     private Band qualityTargetBand; // nullable
@@ -164,99 +169,104 @@ public final class BathymetryRetrievalOp extends Operator {
     private int height;
     private double pixelSpacingX;
     private double pixelSpacingY;
-    private int tileSizePx;
-    private int tileStepPx;
+    private int tileWidth;  // pixels
+    private int tileHeight;
 
-    private float[] bathymetryArray;
-    private float[] qualityArray;
+    // Filled once in doExecute(), read-only during computeTileStack().
+    private SampleIndex depthIndex;      // tiles with a depth
+    private float[][] depthValues;       // depth, quality
+    private SampleIndex allIndex;        // the same tiles in the same order, then those without a depth
 
     @Override
     public void initialize() throws OperatorException {
         try {
-            if (coastalMaskBandName.isEmpty()) {
+            if (coastalMaskBandName == null || coastalMaskBandName.isEmpty()) {
                 throw new OperatorException("Coastal Mask Band is required.");
+            }
+            if (deepWaterRegionBandName == null || deepWaterRegionBandName.isEmpty()) {
+                throw new OperatorException("Deep Water Region Band is required.");
             }
             if (!(minWavelength > 0) || !(maxWavelength > minWavelength)) {
                 throw new OperatorException("Min/Max Wavelength must satisfy 0 < Min Wavelength < Max Wavelength.");
             }
-            if (!(depthMax > 0)) {
-                throw new OperatorException("Depth Max must be > 0.");
+            if (!(tileSize >= SpectrumMatcher.MIN_WAVES_PER_TILE * maxWavelength)) {
+                throw new OperatorException("Tile Size must be at least " + SpectrumMatcher.MIN_WAVES_PER_TILE
+                        + " times Max Wavelength.");
             }
-            if (!(tileSize > 0)) {
-                throw new OperatorException("Tile Size must be > 0.");
+            if (SpectrumMatcher.countRings(tileSize, minWavelength, maxWavelength) < SpectrumMatcher.MIN_RINGS) {
+                throw new OperatorException("The range from Min Wavelength to Max Wavelength is too narrow. Tile Size / "
+                        + "Min Wavelength must exceed Tile Size / Max Wavelength by about " + SpectrumMatcher.MIN_RINGS + ".");
             }
-            if (tileOverlap < 0 || tileOverlap >= 1) {
-                throw new OperatorException("Tile Overlap must be in [0, 1).");
+            if (!(depthMax > SpectrumMatcher.MIN_DEPTH && depthMax <= MAX_DEPTH)) {
+                throw new OperatorException("Depth Max must be > " + SpectrumMatcher.MIN_DEPTH + " and <= " + MAX_DEPTH + ".");
             }
-            if (!(convergenceTol > 0)) {
-                throw new OperatorException("Convergence Tolerance must be > 0.");
+            if (!(tileOverlap >= 0 && tileOverlap <= MAX_OVERLAP)) {
+                throw new OperatorException("Tile Overlap must be in [0, " + MAX_OVERLAP + "].");
             }
-            if (maxNewtonIterations < 1) {
-                throw new OperatorException("Max Newton Iterations must be >= 1.");
+            if (coastalMaskBandName.equals(deepWaterRegionBandName)) {
+                throw new OperatorException("Coastal Mask Band and Deep Water Region Band are the same band. The first is "
+                        + "the water to map, the second only its deep part.");
             }
-            if ("userSupplied".equals(wavePeriodMode) && !(wavePeriod > 0)) {
-                throw new OperatorException("Wave Period must be > 0 when Wave Period Mode is 'userSupplied'.");
+            if (wavePeriodCheck != null && !(wavePeriodCheck > 0)) {
+                throw new OperatorException("Wave Period Check must be > 0, or empty.");
             }
 
             width = sourceProduct.getSceneRasterWidth();
             height = sourceProduct.getSceneRasterHeight();
 
             final MetadataElement absRoot = AbstractMetadata.getAbstractedMetadata(sourceProduct);
-            sourceBand = sourceBandName.isEmpty()
+            sourceBand = sourceBandName == null || sourceBandName.isEmpty()
                     ? findAmplitudeBand(sourceProduct, absRoot)
                     : getRequiredBand(sourceBandName, "Source Band");
             if (sourceBand == null) {
-                throw new OperatorException("SAR-Bathymetry requires a calibrated amplitude/intensity band.");
+                throw new OperatorException("SAR-Bathymetry requires a calibrated amplitude or intensity band. No band has "
+                        + "the unit amplitude, intensity, amplitude_db or intensity_db.");
+            }
+            if (!Backscatter.isBackscatter(sourceBand)) {
+                throw new OperatorException("Source Band '" + sourceBand.getName() + "' is not an amplitude or intensity "
+                        + "band: its unit is '" + sourceBand.getUnit() + "'.");
             }
 
             coastalMaskBand = getRequiredBand(coastalMaskBandName, "Coastal Mask Band");
             validateCollocated(coastalMaskBand, "Coastal Mask Band");
 
-            if (!deepWaterRegionBandName.isEmpty()) {
-                deepWaterRegionBand = getRequiredBand(deepWaterRegionBandName, "Deep Water Region Band");
-                validateCollocated(deepWaterRegionBand, "Deep Water Region Band");
-            }
+            validateCollocated(sourceBand, "Source Band");
+            deepWaterRegionBand = getRequiredBand(deepWaterRegionBandName, "Deep Water Region Band");
+            validateCollocated(deepWaterRegionBand, "Deep Water Region Band");
 
             computePixelSpacing();
-            tileSizePx = Math.max(8, (int) Math.round(tileSize / ((pixelSpacingX + pixelSpacingY) / 2.0)));
-            tileStepPx = Math.max(1, (int) Math.round(tileSizePx * (1.0 - tileOverlap)));
+            if (minWavelength < 2.0 * Math.max(pixelSpacingX, pixelSpacingY)) {
+                throw new OperatorException(String.format(Locale.ROOT, "Min Wavelength must be at least two pixels (%.1f m).",
+                        2.0 * Math.max(pixelSpacingX, pixelSpacingY)));
+            }
+            tileWidth = Math.max(8, (int) Math.round(tileSize / pixelSpacingX));
+            tileHeight = Math.max(8, (int) Math.round(tileSize / pixelSpacingY));
 
             createTargetProduct();
 
             SystemUtils.LOG.info("SAR-Bathymetry: source=" + sourceBand.getName() + ", coastalMask="
                     + coastalMaskBand.getName() + ", deepWaterRegion="
-                    + (deepWaterRegionBand != null ? deepWaterRegionBand.getName() : "<none, will bootstrap>")
-                    + ", pixelSpacing=(" + pixelSpacingX + "," + pixelSpacingY + ") m, tileSizePx=" + tileSizePx);
+                    + deepWaterRegionBand.getName()
+                    + ", pixelSpacing=(" + pixelSpacingX + "," + pixelSpacingY + ") m, tile=" + tileWidth + "x" + tileHeight + " pixels");
 
         } catch (Throwable e) {
             OperatorUtils.catchOperatorException(getId(), e);
         }
     }
 
-    /** Prefers VV then HH then any calibrated amplitude/intensity band (ocean scenes may be single-pol/unlabeled). */
+    /** Prefers VV, then HH, then any other backscatter band (ocean scenes may be single-pol and unlabeled). */
     private static Band findAmplitudeBand(final Product product, final MetadataElement absRoot) {
-        Band fallback = null;
-        for (final String wantedPol : new String[]{"vv", "hh"}) {
-            for (final Band band : product.getBands()) {
-                if (!isCalibratedUnit(band)) {
-                    continue;
-                }
-                if (fallback == null) {
-                    fallback = band;
-                }
-                final String pol = OperatorUtils.getBandPolarization(band.getName(), absRoot);
-                if (pol != null && pol.equalsIgnoreCase(wantedPol)) {
-                    return band;
-                }
+        final Band coPolBand = BandSelector.findByPolarization(product, absRoot, "vv", "hh");
+        if (coPolBand != null) {
+            return coPolBand;
+        }
+        final List<Band> candidates = new ArrayList<>();
+        for (final Band band : product.getBands()) {
+            if (Backscatter.isBackscatter(band) && !BandSelector.isInterferogramBand(band)) {
+                candidates.add(band);
             }
         }
-        return fallback;
-    }
-
-    private static boolean isCalibratedUnit(final Band band) {
-        final Unit.UnitType unitType = Unit.getUnitType(band);
-        return unitType == Unit.UnitType.INTENSITY || unitType == Unit.UnitType.INTENSITY_DB
-                || unitType == Unit.UnitType.AMPLITUDE || unitType == Unit.UnitType.AMPLITUDE_DB;
+        return candidates.isEmpty() ? null : BandSelector.selectPreferred(candidates);
     }
 
     private Band getRequiredBand(final String bandName, final String paramLabel) {
@@ -275,29 +285,44 @@ public final class BathymetryRetrievalOp extends Operator {
         }
     }
 
-    /** Scene-center Vincenty distance over a short pixel span, same approach {@code ComputeSlopeAspectOp} uses. */
+    /** Mean of nine parts of the scene. It must be nearly the same everywhere. */
     private void computePixelSpacing() {
         final GeoCoding geoCoding = sourceProduct.getSceneGeoCoding();
         if (geoCoding == null) {
             throw new OperatorException("SAR-Bathymetry requires a source product with a geo-coding "
                     + "(needed to convert Tile Size from meters to pixels).");
         }
-        final int cx = width / 2;
-        final int cy = height / 2;
-        final int halfX = Math.min(200, Math.max(1, width / 4));
-        final int halfY = Math.min(200, Math.max(1, height / 4));
+        pixelSpacingX = getMeanSpacing(geoCoding, true);
+        pixelSpacingY = getMeanSpacing(geoCoding, false);
+    }
 
-        final GeoPos p1x = geoCoding.getGeoPos(new PixelPos(cx - halfX, cy), null);
-        final GeoPos p2x = geoCoding.getGeoPos(new PixelPos(cx + halfX, cy), null);
-        pixelSpacingX = GeoUtils.vincenty_inverse(p1x, p2x).distance / (2.0 * halfX);
-
-        final GeoPos p1y = geoCoding.getGeoPos(new PixelPos(cx, cy - halfY), null);
-        final GeoPos p2y = geoCoding.getGeoPos(new PixelPos(cx, cy + halfY), null);
-        pixelSpacingY = GeoUtils.vincenty_inverse(p1y, p2y).distance / (2.0 * halfY);
-
-        if (!(pixelSpacingX > 0) || !(pixelSpacingY > 0)) {
+    private double getMeanSpacing(final GeoCoding geoCoding, final boolean alongX) {
+        double min = Double.MAX_VALUE, max = 0.0, sum = 0.0;
+        int count = 0;
+        final int half = Math.min(200, Math.max(1, (alongX ? width : height) / 4));
+        for (int i = 0; i < 9; i++) {
+            // from border to border along the axis, and a tenth inside it across
+            final double partX = i % 3 / 2.0, partY = i / 3 / 2.0;
+            final double x = alongX ? half + partX * (width - 2 * half) : (0.1 + 0.8 * partX) * width;
+            final double y = alongX ? (0.1 + 0.8 * partY) * height : half + partY * (height - 2 * half);
+            final GeoPos before = geoCoding.getGeoPos(new PixelPos(alongX ? x - half : x, alongX ? y : y - half), null);
+            final GeoPos after = geoCoding.getGeoPos(new PixelPos(alongX ? x + half : x, alongX ? y : y + half), null);
+            if (before.isValid() && after.isValid()) {
+                final double spacing = GeoUtils.vincenty_inverse(before, after).distance / (2.0 * half);
+                min = Math.min(min, spacing);
+                max = Math.max(max, spacing);
+                sum += spacing;
+                count++;
+            }
+        }
+        if (!(min > 0.0) || count == 0) {
             throw new OperatorException("Could not determine a usable pixel spacing from the source product's geo-coding.");
         }
+        if (max - min > MAX_SPACING_CHANGE * min) {
+            throw new OperatorException(String.format(Locale.ROOT, "The pixel spacing changes from %.1f to %.1f m within the "
+                    + "scene. Use a ground-range or map-projected product, or a subset.", min, max));
+        }
+        return sum / count;
     }
 
     private void createTargetProduct() {
@@ -307,8 +332,8 @@ public final class BathymetryRetrievalOp extends Operator {
 
         bathymetryTargetBand = new Band(BATHYMETRY_BAND_NAME, ProductData.TYPE_FLOAT32, width, height);
         bathymetryTargetBand.setUnit(Unit.METERS);
-        bathymetryTargetBand.setDescription("Nearshore depth from SAR wave-dispersion inversion, valid in [0, "
-                + depthMax + "] m within the coastal AOI only.");
+        bathymetryTargetBand.setDescription("Water depth from the change of the swell spectrum, averaged over several "
+                + "kilometres, up to " + depthMax + " m.");
         bathymetryTargetBand.setNoDataValue(Double.NaN);
         bathymetryTargetBand.setNoDataValueUsed(true);
         targetProduct.addBand(bathymetryTargetBand);
@@ -316,86 +341,60 @@ public final class BathymetryRetrievalOp extends Operator {
         if (outputQuality) {
             qualityTargetBand = new Band(BATHYMETRY_QUALITY_BAND_NAME, ProductData.TYPE_FLOAT32, width, height);
             qualityTargetBand.setUnit(Unit.INDEX);
-            qualityTargetBand.setDescription("Peak-to-background spectral quality [0,1], NOT a calibrated "
-                    + "probability; low values flag unreliable depth estimates.");
+            qualityTargetBand.setDescription("How sharply the spectrum singles out one depth, from 0.5 to 1. Only a weak "
+                    + "indicator of the error.");
             qualityTargetBand.setNoDataValue(Double.NaN);
             qualityTargetBand.setNoDataValueUsed(true);
             targetProduct.addBand(qualityTargetBand);
         }
     }
 
-    /** One tile's raw spectral-peak result, before the wave period (and therefore depth) is known. */
-    private static final class TileSpectrum {
-        final int centerX;
-        final int centerY;
-        final SpectralEstimator.PeakResult peak;
-
-        TileSpectrum(final int centerX, final int centerY, final SpectralEstimator.PeakResult peak) {
-            this.centerX = centerX;
-            this.centerY = centerY;
-            this.peak = peak;
-        }
-    }
-
     @Override
     public void doExecute(final ProgressMonitor pm) throws OperatorException {
+        pm.beginTask("Computing SAR bathymetry...", 100);
         try {
-            pm.beginTask("Computing SAR bathymetry...", 100);
+            final int[] startX = getTileStarts(width, tileWidth, getStep(tileWidth));
+            final int[] startY = getTileStarts(height, tileHeight, getStep(tileHeight));
+            final boolean[] inDeepRegion = new boolean[startX.length * startY.length];
+            final SpectrumMatcher matcher = createMatcher(startX, startY, inDeepRegion, SubProgressMonitor.create(pm, 45));
 
-            final List<TileSpectrum> tileSpectra = computeTileSpectra();
-            pm.worked(40);
-            if (tileSpectra.isEmpty()) {
-                throw new OperatorException("SAR-Bathymetry: no tile within the coastal mask produced a usable "
-                        + "spectral peak. Check Coastal Mask Band, Min/Max Wavelength, and that the scene actually "
-                        + "shows wave-visible swell.");
-            }
-
-            final double period = resolveWavePeriod(tileSpectra);
-            final double omega = 2.0 * Math.PI / period;
-            targetProduct.getMetadataRoot().setAttributeString("wave_period_used", String.valueOf(period));
-            pm.worked(10);
-
-            final List<Integer> sampleXList = new ArrayList<>();
-            final List<Integer> sampleYList = new ArrayList<>();
-            final List<Float> depthList = new ArrayList<>();
-            final List<Float> qualityList = new ArrayList<>();
-            for (final TileSpectrum ts : tileSpectra) {
-                final DispersionInversion.Result r = DispersionInversion.solve(
-                        ts.peak.wavenumber, omega, depthMax, convergenceTol, maxNewtonIterations);
-                if (!r.valid) {
-                    continue;
+            final float[][] spectra = new float[startX.length * startY.length][]; // null: not enough water
+            final float[][] deepSpectra = new float[spectra.length][]; // of the deep-water region
+            final int[] centerX = new int[spectra.length];
+            final int[] centerY = new int[spectra.length];
+            final TileCounts counts = new TileCounts();
+            ScenePass.run(startY.length, SubProgressMonitor.create(pm, 50), row -> {
+                for (int col = 0; col < startX.length; col++) {
+                    ProgressMonitorContext.checkCanceled();
+                    final Rectangle r = getTile(startX[col], startY[row]);
+                    final Samples s = readSamples(r, coastalMaskBand, counts);
+                    final double[][] spectrum = getSpectrum(s, counts);
+                    if (spectrum != null) {
+                        final int i = row * startX.length + col;
+                        spectra[i] = matcher.reduce(spectrum);
+                        centerX[i] = s.centerX;
+                        centerY[i] = s.centerY;
+                    }
+                    if (inDeepRegion[row * startX.length + col]) { // also if it is outside the coastal mask
+                        deepSpectra[row * startX.length + col] = spectrum != null ? matcher.reduce(spectrum)
+                                : matcher.reduce(readSpectrum(r, deepWaterRegionBand, new TileCounts()));
+                    }
                 }
-                sampleXList.add(ts.centerX);
-                sampleYList.add(ts.centerY);
-                depthList.add((float) r.depth);
-                qualityList.add((float) ts.peak.quality);
-            }
-            pm.worked(10);
+            });
 
-            if (sampleXList.isEmpty()) {
-                throw new OperatorException("SAR-Bathymetry: every tile's dispersion inversion diverged or fell "
-                        + "outside [0, Depth Max]. The resolved wave period (" + period + " s) may be wrong - "
-                        + "check Wave Period Mode / Deep Water Region Band, or supply Wave Period directly.");
-            }
-
-            final int[] sampleX = toIntArray(sampleXList);
-            final int[] sampleY = toIntArray(sampleYList);
-            final float[] depthValues = toFloatArray(depthList);
-            final float[] qualityValues = toFloatArray(qualityList);
-            final boolean[] aoiMask = buildAoiMask();
-            final double searchRadiusPx = SEARCH_RADIUS_FACTOR * tileSizePx;
-            final boolean nearest = "nearest".equals(interpolationMethod);
-
-            bathymetryArray = nearest
-                    ? IDWInterpolator.interpolateNearest(width, height, sampleX, sampleY, depthValues, aoiMask, searchRadiusPx)
-                    : IDWInterpolator.interpolate(width, height, sampleX, sampleY, depthValues, aoiMask, searchRadiusPx, 2.0);
-            if (qualityTargetBand != null) {
-                qualityArray = nearest
-                        ? IDWInterpolator.interpolateNearest(width, height, sampleX, sampleY, qualityValues, aoiMask, searchRadiusPx)
-                        : IDWInterpolator.interpolate(width, height, sampleX, sampleY, qualityValues, aoiMask, searchRadiusPx, 2.0);
-            }
-
-            pm.worked(40);
+            final SpectrumMatcher.Match[] matches = new SpectrumMatcher.Match[spectra.length]; // null: no depth
+            final boolean[] averaged = new boolean[spectra.length];
+            ScenePass.run(startY.length, SubProgressMonitor.create(pm, 3), row -> {
+                for (int col = 0; col < startX.length; col++) {
+                    final float[] mean = averageAround(spectra, startX.length, startY.length, row, col);
+                    matches[row * startX.length + col] = mean == null ? null : matcher.match(mean);
+                    averaged[row * startX.length + col] = mean != null;
+                }
+            });
+            checkDeepRegion(matcher, deepSpectra, startX.length, startY.length, SubProgressMonitor.create(pm, 2));
+            createIndices(matches, averaged, centerX, centerY, counts);
+        } catch (CancellationException e) {
+            throw e; // the dialogs report this type as cancelled, not as an error
         } catch (Throwable e) {
             OperatorUtils.catchOperatorException(getId(), e);
         } finally {
@@ -403,191 +402,445 @@ public final class BathymetryRetrievalOp extends Operator {
         }
     }
 
-    /** §2.1/2.2: the tile grid, restricted to tiles overlapping the coastal mask with usable (valid) source data. */
-    private List<TileSpectrum> computeTileSpectra() {
-        final List<TileSpectrum> results = new ArrayList<>();
-        for (int ty = 0; ty < height; ty += tileStepPx) {
-            final int th = Math.min(tileSizePx, height - ty);
-            if (th < 8) {
-                continue;
-            }
-            for (int tx = 0; tx < width; tx += tileStepPx) {
-                final int tw = Math.min(tileSizePx, width - tx);
-                if (tw < 8) {
-                    continue;
-                }
-                final int centerX = tx + tw / 2;
-                final int centerY = ty + th / 2;
-                if (!coastalMaskBand.isPixelValid(centerX, centerY)
-                        || getMaskSample(coastalMaskBand, centerX, centerY) == 0) {
-                    continue;
-                }
-
-                final TileData tileData = readTile(tx, ty, tw, th);
-                if (tileData == null) {
-                    continue; // too much invalid/no-data source coverage to trust this tile
-                }
-
-                final SpectralEstimator.PeakResult peak = SpectralEstimator.findDominantWave(
-                        tileData.samples, tileData.valid, pixelSpacingX, pixelSpacingY, minWavelength,
-                        maxWavelength, azimuthCutoffWavelength);
-                if (peak.valid && peak.quality > MIN_TILE_QUALITY) {
-                    results.add(new TileSpectrum(centerX, centerY, peak));
+    /** Deep water gets no depth. If parts of the region do, it is not all deep, and the template and all depths are wrong. */
+    private void checkDeepRegion(final SpectrumMatcher matcher, final float[][] deepSpectra, final int columns,
+                                 final int rows, final ProgressMonitor pm) throws Exception {
+        final AtomicInteger count = new AtomicInteger();
+        final AtomicInteger withDepth = new AtomicInteger();
+        ScenePass.run(rows, pm, row -> {
+            for (int col = 0; col < columns; col++) {
+                ProgressMonitorContext.checkCanceled();
+                final float[] mean = averageAround(deepSpectra, columns, rows, row, col);
+                if (mean != null) {
+                    count.incrementAndGet();
+                    if (hasDepth(matcher.match(mean))) {
+                        withDepth.incrementAndGet();
+                    }
                 }
             }
+        });
+        if (count.get() == 0) {
+            SystemUtils.LOG.warning("SAR-Bathymetry: the Deep Water Region Band is too narrow to check that it is deep "
+                    + "everywhere. Use a region that is at least four tiles of " + tileSize + " m wide and long.");
+            return;
         }
-        return results;
-    }
-
-    /** One tile's raw source samples plus a matching per-pixel validity mask (see {@link #readTile}). */
-    private static final class TileData {
-        final double[][] samples;
-        final boolean[][] valid;
-
-        TileData(final double[][] samples, final boolean[][] valid) {
-            this.samples = samples;
-            this.valid = valid;
+        final double share = withDepth.doubleValue() / count.get();
+        targetProduct.getMetadataRoot().setAttributeDouble("deep_region_with_depth_percent", 100.0 * share);
+        if (share > MAX_DEEP_REGION_WITH_DEPTH) {
+            SystemUtils.LOG.warning(String.format(Locale.ROOT, "SAR-Bathymetry: %.0f %% of the Deep Water Region Band seems "
+                    + "to be shallower than Depth Max. Do not trust the depths. Limit the region to water that is deeper "
+                    + "than half the wavelength.", 100.0 * share));
         }
     }
 
-    /**
-     * Reads one tile's source samples and per-pixel validity, or null if too much of it is
-     * invalid/no-data to trust. The validity mask is passed through to {@code SpectralEstimator} so
-     * that a minority-invalid tile (e.g. one straddling a coastal-mask/land boundary, which this
-     * operator's nearshore AOI makes routine, not rare) doesn't let invalid samples - commonly a
-     * no-data fill such as 0 - pollute the tile mean/FFT as if they were real data.
-     */
-    private TileData readTile(final int tx, final int ty, final int tw, final int th) {
-        final Tile srcTile = getSourceTile(sourceBand, new Rectangle(tx, ty, tw, th));
-        final double[][] samples = new double[th][tw];
-        final boolean[][] valid = new boolean[th][tw];
-        int invalidCount = 0;
-        for (int y = 0; y < th; y++) {
-            for (int x = 0; x < tw; x++) {
-                final int ax = tx + x;
-                final int ay = ty + y;
-                final boolean pixelValid = sourceBand.isPixelValid(ax, ay);
-                valid[y][x] = pixelValid;
-                if (!pixelValid) {
-                    invalidCount++;
-                }
-                samples[y][x] = srcTile.getSampleDouble(ax, ay);
-            }
-        }
-        final int total = tw * th;
-        if (invalidCount > total / 2) {
-            return null; // majority invalid - not a usable tile
-        }
-        return new TileData(samples, valid);
+    private boolean hasDepth(final SpectrumMatcher.Match match) {
+        return match != null && match.depth <= depthMax;
     }
 
-    private static int getMaskSample(final Band band, final int x, final int y) {
-        return (int) Math.round(band.getSampleFloat(x, y));
-    }
-
-    /**
-     * §2.4: resolves the scene-wide wave period. {@code userSupplied} is a direct parameter read;
-     * {@code deepWaterReference} derives it from the longest-wavelength (lowest-k) valid tiles -
-     * either those under an explicit {@code deepWaterRegionBandName} mask, or, if none is supplied,
-     * the top decile by wavelength among all valid tiles as a bootstrap proxy for "least shoaled,
-     * most likely deep water" (the spec's own text left this fallback's exact selection rule
-     * ambiguous; this is the resolution, documented here rather than left implicit in code - see
-     * docs/SAR-Bathymetry-Op-Spec.md §8a).
-     */
-    private double resolveWavePeriod(final List<TileSpectrum> tileSpectra) {
-        if ("userSupplied".equals(wavePeriodMode)) {
-            return wavePeriod;
-        }
-
-        final List<TileSpectrum> candidates = new ArrayList<>();
-        if (deepWaterRegionBand != null) {
-            for (final TileSpectrum ts : tileSpectra) {
-                if (deepWaterRegionBand.isPixelValid(ts.centerX, ts.centerY)
-                        && getMaskSample(deepWaterRegionBand, ts.centerX, ts.centerY) != 0) {
-                    candidates.add(ts);
+    private void createIndices(final SpectrumMatcher.Match[] matches, final boolean[] averaged, final int[] centerX,
+                               final int[] centerY, final TileCounts counts) {
+        final int[] order = new int[matches.length]; // tiles with a depth, then those that are too deep or without swell
+        int numDepths = 0;
+        int numUnclear = 0;
+        int count = 0;
+        for (final boolean withDepth : new boolean[]{true, false}) {
+            for (int i = 0; i < matches.length; i++) {
+                if (averaged[i] && hasDepth(matches[i]) == withDepth) {
+                    order[count++] = i;
+                    numUnclear += matches[i] == null ? 1 : 0;
                 }
             }
-            if (candidates.isEmpty()) {
-                throw new OperatorException("SAR-Bathymetry: Deep Water Region Band was supplied but no tile "
-                        + "center falls within it with a usable spectral peak.");
+            numDepths = withDepth ? count : numDepths;
+        }
+        if (count == 0) {
+            throw new OperatorException("SAR-Bathymetry: " + counts.explain("Coastal Mask Band",
+                    "It should be at least two tiles (" + 2.0 * tileSize + " m) wide."));
+        }
+        reportCoverage(numDepths, count - numDepths - numUnclear, numUnclear);
+        if (numDepths == 0) {
+            throw new OperatorException(String.format(Locale.ROOT, "SAR-Bathymetry: no depth was found. In the Coastal Mask "
+                    + "Band, %d tiles are deeper than Depth Max. %d tiles have no visible swell, fit many depths equally well, or "
+                    + "are shallower than 3 m.",
+                    count - numUnclear, numUnclear));
+        }
+        final int[] x = new int[count];
+        final int[] y = new int[count];
+        depthValues = new float[2][numDepths];
+        for (int i = 0; i < count; i++) {
+            x[i] = centerX[order[i]];
+            y[i] = centerY[order[i]];
+            if (i < numDepths) {
+                depthValues[0][i] = (float) matches[order[i]].depth;
+                depthValues[1][i] = (float) matches[order[i]].quality;
             }
+        }
+        // half a tile, or as far as the next tile
+        final double radius = tileSize * Math.max(0.5, 0.75 * (1.0 - tileOverlap));
+        depthIndex = new SampleIndex(width, height, Arrays.copyOf(x, numDepths), Arrays.copyOf(y, numDepths),
+                pixelSpacingX, pixelSpacingY, radius);
+        allIndex = new SampleIndex(width, height, x, y, pixelSpacingX, pixelSpacingY, radius);
+    }
+
+    /** Pixels without a depth look the same, whatever the reason is. */
+    private void reportCoverage(final int numDepths, final int numTooDeep, final int numUnclear) {
+        final double percent = 100.0 / (numDepths + numTooDeep + numUnclear);
+        final MetadataElement root = targetProduct.getMetadataRoot();
+        root.setAttributeDouble("coastal_tiles_with_depth_percent", percent * numDepths);
+        root.setAttributeDouble("coastal_tiles_too_deep_percent", percent * numTooDeep);
+        root.setAttributeDouble("coastal_tiles_unclear_percent", percent * numUnclear);
+        final String message = String.format(Locale.ROOT, "SAR-Bathymetry: %.0f %% of the tiles in the Coastal Mask Band have "
+                + "a depth, %.0f %% are deeper than Depth Max, and %.0f %% have no clear swell or are shallower than 3 m.",
+                percent * numDepths, percent * numTooDeep, percent * numUnclear);
+        if (numUnclear > numDepths) {
+            SystemUtils.LOG.warning(message);
         } else {
-            final List<TileSpectrum> sorted = new ArrayList<>(tileSpectra);
-            sorted.sort((a, b) -> Double.compare(a.peak.wavenumber, b.peak.wavenumber)); // ascending k = descending wavelength
-            final int n = Math.max(1, sorted.size() / 10);
-            candidates.addAll(sorted.subList(0, n));
-            SystemUtils.LOG.info("SAR-Bathymetry: no Deep Water Region Band supplied; bootstrapping wave period "
-                    + "from the " + n + " longest-wavelength tile(s) out of " + sorted.size() + " as a deep-water "
-                    + "proxy - supply Deep Water Region Band explicitly for a more reliable result.");
+            SystemUtils.LOG.info(message);
         }
-
-        double omegaSum = 0.0;
-        for (final TileSpectrum ts : candidates) {
-            omegaSum += Math.sqrt(DispersionInversion.GRAVITY * ts.peak.wavenumber); // deep-water limit, omega^2=g*k
-        }
-        final double meanOmega = omegaSum / candidates.size();
-        return 2.0 * Math.PI / meanOmega;
     }
 
-    private boolean[] buildAoiMask() {
-        final boolean[] mask = new boolean[width * height];
-        for (int y = 0; y < height; y++) {
-            for (int x = 0; x < width; x++) {
-                mask[y * width + x] = coastalMaskBand.isPixelValid(x, y) && getMaskSample(coastalMaskBand, x, y) != 0;
+    private int getStep(final int size) {
+        return Math.max(1, (int) Math.round(size * (1.0 - tileOverlap)));
+    }
+
+    private Rectangle getTile(final int x, final int y) {
+        return new Rectangle(x, y, Math.min(tileWidth, width), Math.min(tileHeight, height));
+    }
+
+    /** §2.2: the mean spectrum of the deep water, and the direction and period of its swell. */
+    private SpectrumMatcher createMatcher(final int[] startX, final int[] startY, final boolean[] inDeepRegion,
+                                          final ProgressMonitor pm) throws Exception {
+        // parts of fixed size, added in their order, so that the result does not depend on thread timing
+        final int numParts = Math.min(NUM_PARTS, startY.length);
+        final double[][][] sums = new double[numParts][][];
+        final int[] numSpectra = new int[numParts];
+        final TileCounts counts = new TileCounts();
+        ScenePass.run(numParts, pm, part -> {
+            for (int row = part * startY.length / numParts; row < (part + 1) * startY.length / numParts; row++) {
+                for (int col = 0; col < startX.length; col++) {
+                    ProgressMonitorContext.checkCanceled();
+                    final double[][] spectrum =
+                            readSpectrum(getTile(startX[col], startY[row]), deepWaterRegionBand, counts);
+                    if (spectrum != null) {
+                        inDeepRegion[row * startX.length + col] = true;
+                        sums[part] = add(sums[part], spectrum);
+                        numSpectra[part]++;
+                    }
+                }
+            }
+        });
+        double[][] mean = null;
+        int count = 0;
+        for (int part = 0; part < numParts; part++) {
+            if (sums[part] != null) {
+                mean = add(mean, sums[part]);
+                count += numSpectra[part];
             }
         }
-        return mask;
+        if (mean == null) {
+            throw new OperatorException("SAR-Bathymetry: " + counts.explain("Deep Water Region Band",
+                    "It should be at least four tiles of " + tileSize + " m wide and long."));
+        }
+        for (final double[] row : mean) {
+            for (int c = 0; c < row.length; c++) {
+                row[c] /= count;
+            }
+        }
+        final double spacingX = pixelSpacingX * getAveraging(pixelSpacingX);
+        final double spacingY = pixelSpacingY * getAveraging(pixelSpacingY);
+        final double numIndependent = Math.max(1.0, count * (1.0 - tileOverlap) * (1.0 - tileOverlap));
+        targetProduct.getMetadataRoot().setAttributeDouble("deep_region_independent_tiles", numIndependent);
+        if (numIndependent < MIN_INDEPENDENT_DEEP_TILES) {
+            SystemUtils.LOG.warning(String.format(Locale.ROOT, "SAR-Bathymetry: the Deep Water Region Band is small. Its "
+                    + "spectrum is not reliable, and the depths may be wrong. It should be at least %.1f km wide and long.",
+                    4.0 * tileSize / 1000.0));
+        }
+        final SpectralEstimator.Peak peak = SpectralEstimator.findPeak(mean, numIndependent, spacingX, spacingY,
+                minWavelength, maxWavelength);
+        if (peak == null) {
+            throw new OperatorException("SAR-Bathymetry: no swell was found in the Deep Water Region Band. The method "
+                    + "needs a scene with clearly visible swell.");
+        }
+        reportWavePeriod(peak);
+        return new SpectrumMatcher(mean, spacingX, spacingY, tileSize, peak, minWavelength, maxWavelength);
     }
 
-    private static int[] toIntArray(final List<Integer> list) {
-        final int[] result = new int[list.size()];
-        for (int i = 0; i < result.length; i++) {
-            result[i] = list.get(i);
+    /** §2.3: the mean spectrum of the tiles around one tile, or null if there are not enough. */
+    private float[] averageAround(final float[][] spectra, final int columns, final int rows, final int row,
+                                  final int col) {
+        if (spectra[row * columns + col] == null) {
+            return null;
         }
-        return result;
+        final double[] kernelX = createKernel((double) tileWidth / getStep(tileWidth));
+        final double[] kernelY = createKernel((double) tileHeight / getStep(tileHeight));
+        final int radiusX = kernelX.length / 2;
+        final int radiusY = kernelY.length / 2;
+        final double[] sum = new double[spectra[row * columns + col].length];
+        double weightSum = 0.0;
+        for (int r = Math.max(0, row - radiusY); r <= Math.min(rows - 1, row + radiusY); r++) {
+            for (int c = Math.max(0, col - radiusX); c <= Math.min(columns - 1, col + radiusX); c++) {
+                final float[] spectrum = spectra[r * columns + c];
+                if (spectrum != null) {
+                    final double weight = kernelY[r - row + radiusY] * kernelX[c - col + radiusX];
+                    weightSum += weight;
+                    for (int i = 0; i < sum.length; i++) {
+                        sum[i] += weight * spectrum[i];
+                    }
+                }
+            }
+        }
+        if (weightSum < MIN_SMOOTHING_WEIGHT) {
+            return null;
+        }
+        final float[] mean = new float[sum.length];
+        for (int i = 0; i < mean.length; i++) {
+            mean[i] = (float) (sum[i] / weightSum);
+        }
+        return mean;
     }
 
-    private static float[] toFloatArray(final List<Float> list) {
-        final float[] result = new float[list.size()];
-        for (int i = 0; i < result.length; i++) {
-            result[i] = list.get(i);
+    /** Gaussian weights with a sum of 1. */
+    private static double[] createKernel(final double tilesPerTileSize) {
+        final double sigma = SMOOTHING_SIGMA * tilesPerTileSize;
+        final int radius = (int) (SMOOTHING_CUT * sigma + 0.5);
+        final double[] kernel = new double[2 * radius + 1];
+        double sum = 0.0;
+        for (int i = 0; i < kernel.length; i++) {
+            kernel[i] = Math.exp(-0.5 * (i - radius) * (i - radius) / (sigma * sigma));
+            sum += kernel[i];
         }
-        return result;
+        for (int i = 0; i < kernel.length; i++) {
+            kernel[i] /= sum;
+        }
+        return kernel;
+    }
+
+    /** Tile positions along one axis. The last tile is moved back to end at the border, so that all have full size. */
+    private static int[] getTileStarts(final int size, final int tileSize, final int step) {
+        if (size <= tileSize) {
+            return new int[]{0};
+        }
+        final int count = (size - tileSize + step - 1) / step + 1;
+        final int[] starts = new int[count];
+        for (int i = 0; i < count; i++) {
+            starts[i] = Math.min(i * step, size - tileSize);
+        }
+        return starts;
+    }
+
+    private double[][] readSpectrum(final Rectangle r, final Band maskBand, final TileCounts counts) {
+        return getSpectrum(readSamples(r, maskBand, counts), counts);
+    }
+
+    private double[][] getSpectrum(final Samples s, final TileCounts counts) {
+        if (s == null) {
+            return null;
+        }
+        final double[][] spectrum = SpectralEstimator.normalizedSpectrum(s.values, s.valid, s.spacingX, s.spacingY,
+                minWavelength, maxWavelength);
+        if (spectrum == null) { // the same value everywhere
+            counts.withoutImage.incrementAndGet();
+        }
+        return spectrum;
+    }
+
+    /** Why tiles of one mask are not used. */
+    private static final class TileCounts {
+        final AtomicInteger inMask = new AtomicInteger();
+        final AtomicInteger withoutImage = new AtomicInteger(); // of those
+
+        String explain(final String maskLabel, final String size) {
+            final String tiles = withoutImage.get() == 0 ? "" : String.format(Locale.ROOT,
+                    " %d of its %d tiles have no usable data in the Source Band.", withoutImage.get(), inMask.get());
+            return 2 * withoutImage.get() > inMask.get()
+                    ? "the Source Band has no data in the area of the " + maskLabel + "." + tiles
+                    + " A tile is only used if 99 % of it has data."
+                    : "the area of the " + maskLabel + " is too small. " + size
+                    + " A tile is only used if 99 % of it is in the mask." + tiles;
+        }
+    }
+
+    /** The pixels of a tile inside a mask, averaged in blocks: finer pixels than needed cost memory and add nothing. */
+    static final class Samples {
+        final double[][] values;
+        final boolean[][] valid;
+        private final int[][] counts;
+        private final int averageX;
+        private final int averageY;
+        double spacingX;
+        double spacingY;
+        int centerX; // of the valid pixels
+        int centerY;
+
+        Samples(final int width, final int height, final int averageX, final int averageY) {
+            this.averageX = averageX;
+            this.averageY = averageY;
+            values = new double[height / averageY][width / averageX];
+            valid = new boolean[values.length][values[0].length];
+            counts = new int[values.length][values[0].length];
+        }
+
+        void add(final int x, final int y, final double value) {
+            final int row = y / averageY, col = x / averageX;
+            if (row < counts.length && col < counts[row].length) { // the last pixels may not fill a block
+                values[row][col] += value;
+                counts[row][col]++;
+            }
+        }
+
+        void finish() {
+            for (int row = 0; row < counts.length; row++) {
+                for (int col = 0; col < counts[row].length; col++) {
+                    valid[row][col] = 2 * counts[row][col] >= averageX * averageY; // at least half of the block
+                    values[row][col] /= Math.max(1, counts[row][col]);
+                }
+            }
+        }
+    }
+
+    /** Null if the mask or the image does not cover the tile. */
+    private Samples readSamples(final Rectangle r, final Band maskBand, final TileCounts counts) {
+        if (r.width < 8 || r.height < 8) {
+            return null;
+        }
+        final SampleReader mask = new SampleReader(this, maskBand, r);
+        if (countSet(mask, r) < MIN_COVERAGE * tileWidth * tileHeight) {
+            return null;
+        }
+        counts.inMask.incrementAndGet();
+        final SampleReader source = new SampleReader(this, sourceBand, r);
+        final Unit.UnitType unitType = Unit.getUnitType(sourceBand);
+        final int averageX = getAveraging(pixelSpacingX);
+        final int averageY = getAveraging(pixelSpacingY);
+        final Samples s = new Samples(r.width, r.height, averageX, averageY);
+        s.spacingX = pixelSpacingX * averageX;
+        s.spacingY = pixelSpacingY * averageY;
+        long count = 0;
+        long empty = 0;
+        long sumX = 0;
+        long sumY = 0;
+        for (int y = 0; y < r.height; y++) {
+            for (int x = 0; x < r.width; x++) {
+                // land has a different brightness: its edge would be the strongest "wave" of the tile
+                final double sample = mask.isSet(r.x + x, r.y + y) ? source.read(r.x + x, r.y + y) : Double.NaN;
+                if (!Double.isNaN(sample)) {
+                    empty += Backscatter.isEmpty(sample, unitType) ? 1 : 0;
+                    count++;
+                    sumX += x;
+                    sumY += y;
+                    s.add(x, y, Backscatter.toLinearIntensity(sample, unitType));
+                }
+            }
+        }
+        if (count < MIN_COVERAGE * tileWidth * tileHeight || empty > MAX_EMPTY * count) {
+            counts.withoutImage.incrementAndGet();
+            return null;
+        }
+        s.finish();
+        s.centerX = r.x + (int) (sumX / count);
+        s.centerY = r.y + (int) (sumY / count);
+        return s;
+    }
+
+    private static long countSet(final SampleReader mask, final Rectangle r) {
+        long count = 0;
+        for (int y = r.y; y < r.y + r.height; y++) {
+            for (int x = r.x; x < r.x + r.width; x++) {
+                count += mask.isSet(x, y) ? 1 : 0;
+            }
+        }
+        return count;
+    }
+
+    private int getAveraging(final double pixelSpacing) {
+        final int wanted = (int) (minWavelength / MIN_SAMPLES_PER_WAVELENGTH / pixelSpacing);
+        return Math.max(1, Math.min(wanted, Math.min(width, height) / 8));
+    }
+
+    private static double[][] add(final double[][] sum, final double[][] values) {
+        if (sum == null) {
+            return values;
+        }
+        for (int r = 0; r < sum.length; r++) {
+            for (int c = 0; c < sum[r].length; c++) {
+                sum[r][c] += values[r][c];
+            }
+        }
+        return sum;
+    }
+
+    /** For the user to check that the region is deep and shows the expected swell. The depths do not depend on it. */
+    private void reportWavePeriod(final SpectralEstimator.Peak peak) {
+        final MetadataElement root = targetProduct.getMetadataRoot();
+        if (wavePeriodCheck != null) {
+            root.setAttributeString("wave_period_check", String.valueOf(wavePeriodCheck));
+        }
+        if (peak.beyondRange) {
+            final double expected = wavePeriodCheck == null ? Double.NaN
+                    : SpectrumMatcher.GRAVITY * wavePeriodCheck * wavePeriodCheck / (2.0 * Math.PI);
+            SystemUtils.LOG.warning(String.format(Locale.ROOT, "SAR-Bathymetry: the strongest pattern in the Deep Water "
+                    + "Region Band is longer than Max Wavelength (%.0f m). It may be wind streaks instead of swell. Do not trust "
+                    + "the depths, unless the swell is known to be that long.%s", maxWavelength, expected <= maxWavelength
+                    ? String.format(Locale.ROOT, " Wave Period Check (%.1f s, %.0f m) does not fit.", wavePeriodCheck, expected)
+                    : ""));
+            return;
+        }
+        final double wavelength = 2.0 * Math.PI / peak.wavenumber;
+        if (wavelength < MIN_PEAK_TO_MIN_WAVELENGTH * minWavelength) {
+            SystemUtils.LOG.warning(String.format(Locale.ROOT, "SAR-Bathymetry: the swell in the Deep Water Region Band is "
+                    + "only %.0f m long. In shallow water it is shorter than Min Wavelength. Reduce Min Wavelength.", wavelength));
+        }
+        final double period = 2.0 * Math.PI / Math.sqrt(SpectrumMatcher.GRAVITY * peak.wavenumber); // omega^2 = g*k
+        SystemUtils.LOG.info("SAR-Bathymetry: wave period " + period + " s in the deep-water region");
+        root.setAttributeString("wave_period", String.valueOf(period));
+        if (wavePeriodCheck == null) {
+            return;
+        }
+        final double difference = period / wavePeriodCheck - 1.0;
+        root.setAttributeString("wave_period_difference_percent", String.valueOf(100.0 * difference));
+        if (Math.abs(difference) > MAX_PERIOD_DIFFERENCE) {
+            SystemUtils.LOG.warning(String.format(Locale.ROOT, "SAR-Bathymetry: the wave period in the "
+                    + "deep-water region is %.1f s, but Wave Period Check is %.1f s (%+.0f %%). Do not trust the depths "
+                    + "before this is resolved. Check that the region is deeper than half the wavelength, and that "
+                    + "the given value is the peak period of the same swell.", period, wavePeriodCheck, 100.0 * difference));
+        }
     }
 
     @Override
     public void computeTileStack(final Map<Band, Tile> targetTiles, final Rectangle targetRectangle,
                                   final ProgressMonitor pm) throws OperatorException {
         try {
-            final int x0 = targetRectangle.x;
-            final int y0 = targetRectangle.y;
-            final int w = targetRectangle.width;
-            final int h = targetRectangle.height;
+            final Tile depthTile = targetTiles.get(bathymetryTargetBand);
+            final Tile qualityTile = qualityTargetBand != null ? targetTiles.get(qualityTargetBand) : null;
+            final SampleReader mask = new SampleReader(this, coastalMaskBand, targetRectangle);
+            final boolean nearest = "nearest".equals(interpolationMethod);
+            final int numDepths = depthValues[0].length;
+            final double[] values = new double[depthValues.length];
 
-            for (final Map.Entry<Band, Tile> entry : targetTiles.entrySet()) {
-                final Band targetBand = entry.getKey();
-                final Tile targetTile = entry.getValue();
-                final ProductData targetData = targetTile.getDataBuffer();
-                final float[] src = (targetBand == bathymetryTargetBand) ? bathymetryArray
-                        : (targetBand == qualityTargetBand) ? qualityArray : null;
-                if (src == null) {
-                    continue;
-                }
-                for (int y = y0; y < y0 + h; y++) {
-                    for (int x = x0; x < x0 + w; x++) {
-                        targetData.setElemFloatAt(targetTile.getDataBufferIndex(x, y), src[y * width + x]);
+            for (int y = targetRectangle.y; y < targetRectangle.y + targetRectangle.height; y++) {
+                for (int x = targetRectangle.x; x < targetRectangle.x + targetRectangle.width; x++) {
+                    Arrays.fill(values, Double.NaN);
+                    // where the nearest tile is too deep or has no swell, other tiles farther away say nothing
+                    final int tile = mask.isSet(x, y) ? allIndex.findNearest(x, y) : -1;
+                    if (tile >= 0 && tile < numDepths) {
+                        if (nearest) {
+                            for (int v = 0; v < values.length; v++) {
+                                values[v] = depthValues[v][tile];
+                            }
+                        } else {
+                            depthIndex.interpolate(x, y, IDW_POWER, depthValues, values);
+                        }
+                    }
+                    if (depthTile != null) {
+                        depthTile.setSample(x, y, values[0]);
+                    }
+                    if (qualityTile != null) {
+                        qualityTile.setSample(x, y, values[1]);
                     }
                 }
             }
         } catch (Throwable e) {
             OperatorUtils.catchOperatorException(getId(), e);
         }
-    }
-
-    @Override
-    public void dispose() {
-        bathymetryArray = null;
-        qualityArray = null;
     }
 
     /**

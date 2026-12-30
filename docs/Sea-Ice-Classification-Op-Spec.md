@@ -156,11 +156,13 @@ Optional:
 | `contrastDeformedMin` | Double | null | inactive until user-calibrated |
 | `windSpeedBandName` | string | null | optional, §2.4 |
 | `lowWindThreshold` | double | 3.0 | m/s |
+| `confidenceNormDb` | double | 5.0 | §2.5 |
+| `confidenceNormContrast` | double | see §8b | §2.5 |
 | `outputConfidence` | boolean | true | §2.5 |
 
 ## 5. Outputs (target product bands)
 
-- `ice_class` (byte, `Unit.CLASS`, values `0 = OPEN_WATER`,
+- `ice_class` (byte, `Unit.CLASS`, values `-1 = NO_DATA`, `0 = OPEN_WATER`,
   `1 = LEVEL_ICE`, `2 = DEFORMED_ICE`, `3 = AMBIGUOUS_LOW_WIND`).
 - `ice_class_confidence` (float, [0,1], when `outputConfidence=true`).
 - `co_pol_normalized`, `cross_pol_normalized` (float, dB, diagnostic, when
@@ -221,12 +223,8 @@ Optional:
 2. **`confidenceNormDb` parameter added** (default 5.0) — §2.5 describes the
    confidence heuristic only as "normalized distance... clamped to [0,1]"
    without specifying the dB scale that maps to 1.0; this parameter supplies
-   it, analogous to `Damage-Proxy-Map-Op-Spec.md`'s `ampNormDb`. When GLCM
-   Contrast thresholds are active, the same normalizer is applied to
-   contrast-unit distances too — a known, documented dimensional
-   inconsistency (contrast has no natural dB scale), acceptable only
-   because §2.5 already scopes this confidence value as an approximate
-   heuristic, not a calibrated probability.
+   it, analogous to `Damage-Proxy-Map-Op-Spec.md`'s `ampNormDb`. Contrast has its own
+   normalizer since §8b.
 3. **Input units generalized**: §3 names only `Unit.INTENSITY_DB`/
    `Unit.AMPLITUDE_DB` as accepted co-/cross-pol units. The implementation
    also accepts linear `Unit.INTENSITY`/`Unit.AMPLITUDE` and converts
@@ -301,6 +299,14 @@ Optional:
    terrain-correction incidence-angle Band fallback, and the fixed
    confidence normalizer (both in isolation and as the binding term when
    it's lower than the dB sub-confidence) are now all tested.
+
+## 8c. Changes from the 2026-12-29 branch review
+
+1. Pixels with NaN backscatter or incidence angle are no-data. They used to be classified as level ice. A missing contrast or wind value only switches off the rule that uses it.
+2. `AMPLITUDE_DB` is `10*log10(amplitude)`, so intensity in dB is twice the value. All five backscatter
+   operators convert through the shared `Backscatter` class.
+3. Pixels with an incidence angle outside [0, 90) degrees are no-data, and invalid thresholds are rejected.
+4. The cross-pol band is the one that belongs to the co-pol band (same name except for the polarization).
 
 ## 9. Out of scope
 

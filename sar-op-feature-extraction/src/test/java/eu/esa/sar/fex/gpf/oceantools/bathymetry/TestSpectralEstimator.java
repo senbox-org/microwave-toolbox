@@ -17,206 +17,200 @@ package eu.esa.sar.fex.gpf.oceantools.bathymetry;
 
 import org.junit.Test;
 
+import java.util.Random;
+
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 /**
- * Unit tests for {@link SpectralEstimator}, test-plan item 3 of
- * {@code docs/SAR-Bathymetry-Op-Spec.md} §7.
+ * Unit tests for {@link SpectralEstimator}, {@code docs/SAR-Bathymetry-Op-Spec.md} §7.
  */
 public class TestSpectralEstimator {
 
     private static final int N = 64;
     private static final double SPACING = 10.0; // meters/pixel -> 640m tile
 
-    /** A single plane wave at a known wavelength/direction; recovered values must land within one FFT bin. */
-    private static double[][] planeWave(final double wavelengthM, final double directionRad) {
-        final double k = 2.0 * Math.PI / wavelengthM;
-        final double kx = k * Math.cos(directionRad);
-        final double ky = k * Math.sin(directionRad);
+    private static double[][] planeWave(final double wavelength, final double direction) {
+        final double kx = 2.0 * Math.PI / wavelength * Math.cos(direction) * SPACING;
+        final double ky = 2.0 * Math.PI / wavelength * Math.sin(direction) * SPACING;
         final double[][] tile = new double[N][N];
         for (int y = 0; y < N; y++) {
             for (int x = 0; x < N; x++) {
-                tile[y][x] = 1.0 + 0.5 * Math.cos(kx * x * SPACING + ky * y * SPACING);
+                tile[y][x] = 1.0 + 0.5 * Math.cos(kx * x + ky * y);
             }
         }
         return tile;
     }
 
-    private static double kBinWidth() {
-        return 2.0 * Math.PI / (N * SPACING);
+    private static SpectralEstimator.Peak peakOf(final double[][] tile, final boolean[][] valid) {
+        final double[][] spectrum = SpectralEstimator.normalizedSpectrum(tile, valid, SPACING, SPACING, 50.0, 500.0);
+        assertNotNull(spectrum);
+        return SpectralEstimator.findPeak(spectrum, 1.0, SPACING, SPACING, 50.0, 500.0);
     }
 
+    private static void assertWave(final double wavelength, final double direction, final SpectralEstimator.Peak peak,
+                                   final double tolerance) {
+        assertNotNull(peak);
+        assertEquals(wavelength, 2.0 * Math.PI / peak.wavenumber, tolerance);
+        // a spectrum does not tell a direction from its opposite
+        assertEquals(0.0, Math.IEEEremainder(peak.direction - direction, Math.PI), Math.toRadians(3.0));
+        assertFalse(peak.beyondRange);
+    }
+
+    /** FFT bins near 120 m are more than 15 m apart here. */
     @Test
-    public void testRecoversWavelengthWithinOneBin() {
-        final double trueWavelength = 150.0;
-        final double[][] tile = planeWave(trueWavelength, Math.toRadians(0.0));
-
-        final SpectralEstimator.PeakResult result = SpectralEstimator.findDominantWave(
-                tile, SPACING, SPACING, 50.0, 500.0, 0.0);
-
-        assertTrue(result.valid);
-        final double trueK = 2.0 * Math.PI / trueWavelength;
-        assertEquals("recovered wavenumber must be within one FFT bin of the true value",
-                trueK, result.wavenumber, kBinWidth());
-    }
-
-    @Test
-    public void testRecoversDirectionWithinOneBin() {
-        final double trueWavelength = 150.0;
-        final double trueDirection = Math.toRadians(35.0);
-        final double[][] tile = planeWave(trueWavelength, trueDirection);
-
-        final SpectralEstimator.PeakResult result = SpectralEstimator.findDominantWave(
-                tile, SPACING, SPACING, 50.0, 500.0, 0.0);
-
-        assertTrue(result.valid);
-        // Direction has a pi ambiguity for a real-valued plane wave (the power spectrum is
-        // symmetric about the origin), so compare modulo pi.
-        final double diff = Math.abs(normalizeModPi(result.direction) - normalizeModPi(trueDirection));
-        assertTrue("recovered direction (mod pi) must be close to the true direction, was off by "
-                + Math.toDegrees(diff) + " deg", diff < Math.toRadians(10.0));
-    }
-
-    private static double normalizeModPi(final double angle) {
-        double a = angle % Math.PI;
-        if (a < 0) {
-            a += Math.PI;
+    public void testPeakIsNotQuantizedToFftBins() {
+        for (double wavelength = 80.0; wavelength <= 160.0; wavelength += 7.0) {
+            assertWave(wavelength, 0.4, peakOf(planeWave(wavelength, 0.4), null), 2.0);
         }
-        return a;
     }
 
+    /** A brightness trend across the tile, stronger than the wave, does not change the result. */
     @Test
-    public void testQualityIsHighForACleanPlaneWave() {
-        final double[][] tile = planeWave(150.0, 0.0);
-        final SpectralEstimator.PeakResult result = SpectralEstimator.findDominantWave(
-                tile, SPACING, SPACING, 50.0, 500.0, 0.0);
-        assertTrue(result.valid);
-        assertTrue("a single clean plane wave should score a high peak-to-background quality",
-                result.quality > 0.8);
+    public void testTrendIsRemoved() {
+        final double[][] tile = planeWave(150.0, 0.4);
+        for (int y = 0; y < N; y++) {
+            for (int x = 0; x < N; x++) {
+                tile[y][x] += 0.05 * x + 0.03 * y;
+            }
+        }
+        assertWave(150.0, 0.4, peakOf(tile, null), 4.0);
     }
 
+    /** Land or no-data in a part of the tile would otherwise be the strongest "wave". */
     @Test
-    public void testInvalidWhenAnnulusExcludesEverything() {
-        // wavelength range far outside anything representable at this tile size/spacing.
-        final double[][] tile = planeWave(150.0, 0.0);
-        final SpectralEstimator.PeakResult result = SpectralEstimator.findDominantWave(
-                tile, SPACING, SPACING, 1.0, 2.0, 0.0);
-        assertFalse(result.valid);
-    }
-
-    @Test
-    public void testInvalidForDegenerateTileSize() {
-        final SpectralEstimator.PeakResult result = SpectralEstimator.findDominantWave(
-                new double[4][4], SPACING, SPACING, 50.0, 500.0, 0.0);
-        assertFalse("a tile smaller than the minimum usable FFT size must be rejected, not crash", result.valid);
-    }
-
-    /**
-     * A no-data region (left quarter of the tile, forced to 0 - the standard SAR border/invalid
-     * fill value) masked invalid must not corrupt recovery of a clean wave occupying the rest of
-     * the tile: without the mask, the tile mean is diluted by the zero-filled region, creating a
-     * spurious step at the mask boundary that a Hann window (which only tapers the tile's outer
-     * edge, not an internal boundary) cannot suppress.
-     */
-    @Test
-    public void testInvalidRegionMaskedOutDoesNotCorruptRecovery() {
-        final double trueWavelength = 150.0;
-        final double[][] tile = planeWave(trueWavelength, Math.toRadians(0.0));
+    public void testInvalidPixelsAreLeftOut() {
+        final double[][] tile = planeWave(150.0, 0.4);
         final boolean[][] valid = new boolean[N][N];
         for (int y = 0; y < N; y++) {
             for (int x = 0; x < N; x++) {
-                valid[y][x] = x >= N / 4; // left quarter invalid
+                valid[y][x] = x >= N / 4;
                 if (!valid[y][x]) {
-                    tile[y][x] = 0.0; // the standard no-data/border fill value
+                    tile[y][x] = 100.0;
                 }
             }
         }
-
-        final SpectralEstimator.PeakResult result = SpectralEstimator.findDominantWave(
-                tile, valid, SPACING, SPACING, 50.0, 500.0, 0.0);
-
-        assertTrue("must still recover a valid peak despite the masked invalid region", result.valid);
-        final double trueK = 2.0 * Math.PI / trueWavelength;
-        assertEquals("recovered wavenumber must still be within one FFT bin of the true value",
-                trueK, result.wavenumber, kBinWidth());
+        assertWave(150.0, 0.4, peakOf(tile, valid), 8.0);
     }
 
-    /** A null mask must behave identically to the original all-valid overload (no behavior change). */
+    /** One ship outshines the whole sea and has power at all wavelengths. */
     @Test
-    public void testNullMaskEquivalentToAllValid() {
-        final double[][] tile = planeWave(150.0, 0.0);
-        final SpectralEstimator.PeakResult withoutMask = SpectralEstimator.findDominantWave(
-                tile, SPACING, SPACING, 50.0, 500.0, 0.0);
-        final SpectralEstimator.PeakResult withNullMask = SpectralEstimator.findDominantWave(
-                tile, null, SPACING, SPACING, 50.0, 500.0, 0.0);
-        assertEquals(withoutMask.wavenumber, withNullMask.wavenumber, 0.0);
-        assertEquals(withoutMask.quality, withNullMask.quality, 0.0);
+    public void testBrightTargetIsClipped() {
+        final double[][] tile = planeWave(150.0, 0.4);
+        tile[N / 2][N / 2] = 1000.0;
+        assertWave(150.0, 0.4, peakOf(tile, null), 8.0);
     }
 
-    /**
-     * The azimuth-cutoff compensation path (inactive in every other test here, all of which pass
-     * {@code azimuthCutoffWavelength=0.0}) must still recover a clean wave correctly when active,
-     * including at a moderate azimuth wavenumber where the compensation factor is substantial but
-     * below the cap.
-     */
     @Test
-    public void testAzimuthCompensationActiveStillRecoversCleanWave() {
-        final double trueWavelength = 100.0;
-        final double[][] tile = planeWave(trueWavelength, Math.toRadians(90.0)); // pure azimuth (ky-only)
-
-        final SpectralEstimator.PeakResult result = SpectralEstimator.findDominantWave(
-                tile, SPACING, SPACING, 50.0, 500.0, 120.0);
-
-        assertTrue(result.valid);
-        final double trueK = 2.0 * Math.PI / trueWavelength;
-        assertEquals("recovered wavenumber must be within one FFT bin of the true value even with "
-                        + "azimuth-cutoff compensation active",
-                trueK, result.wavenumber, kBinWidth());
-        assertTrue("a single clean wave should still score a high confidence with compensation active",
-                result.quality > 0.8);
+    public void testSpectrumSumsToOneAtAnyBrightness() {
+        for (final double brightness : new double[]{0.01, 1.0, 300.0}) {
+            final double[][] tile = planeWave(150.0, 0.4);
+            for (final double[] row : tile) {
+                for (int x = 0; x < N; x++) {
+                    row[x] *= brightness;
+                }
+            }
+            final double[][] spectrum = SpectralEstimator.normalizedSpectrum(tile, null, SPACING, SPACING, 50.0, 500.0);
+            double sum = 0.0;
+            for (int r = 0; r < N; r++) {
+                for (int c = 0; c < N; c++) {
+                    final double k = SpectralEstimator.wavenumberAt(r, c, N, SPACING, SPACING);
+                    sum += k >= 2.0 * Math.PI / 500.0 && k <= 2.0 * Math.PI / 50.0 ? spectrum[r][c] : 0.0;
+                }
+            }
+            assertEquals(1.0, sum, 1e-9);
+        }
     }
 
-    /**
-     * Confidence must be scored on RAW (uncompensated) power, not compensated power: constructs a
-     * tile with a strong, low-azimuth-wavenumber wave plus a much weaker, high-azimuth-wavenumber
-     * wave whose azimuth-cutoff compensation factor (within the 100x cap) is large enough to make
-     * it win the compensated-power peak search over the strong wave. If confidence were computed
-     * from compensated power (the bug this test guards against), this would report high confidence
-     * for what is, in raw physical terms, the much weaker of the two signals - exactly the
-     * "confidently wrong" failure an amplified-noise bin could produce in practice. Scored on raw
-     * power, the weak bin's true low power relative to the strong bin elsewhere in the same
-     * annulus must report low confidence instead.
-     */
+    /** A swell that is too weak for single tiles shows in the mean of many, and speckle alone does not. */
     @Test
-    public void testConfidenceReflectsRawPowerNotCompensatedPower() {
-        final double strongWavelength = 300.0; // low k, no compensation boost (direction has ky=0)
-        final double weakWavelength = 60.0;    // higher k, large compensation boost (direction has kx=0)
-        final double strongAmplitude = 0.5;
-        final double weakAmplitude = strongAmplitude / 9.0; // 9x weaker in amplitude -> 81x weaker in power
-        final double azimuthCutoffWavelength = 200.0; // saturates the 100x compensation cap at weakWavelength's
-        // ky, comfortably overtaking the strong wave's 81x raw power advantage
-
-        final double kStrong = 2.0 * Math.PI / strongWavelength;
-        final double kWeak = 2.0 * Math.PI / weakWavelength;
-        final double[][] tile = new double[N][N];
-        for (int y = 0; y < N; y++) {
-            for (int x = 0; x < N; x++) {
-                tile[y][x] = 1.0
-                        + strongAmplitude * Math.cos(kStrong * x * SPACING)   // range-only (kx), no ky
-                        + weakAmplitude * Math.cos(kWeak * y * SPACING);      // azimuth-only (ky), no kx
+    public void testPeakOfMeanSpectrum() {
+        final int tiles = 80;
+        final Random random = new Random(11);
+        for (final double amplitude : new double[]{0.12, 0.0}) {
+            final double[][] sum = new double[N][N];
+            for (int t = 0; t < tiles; t++) {
+                final double phase = 2.0 * Math.PI * random.nextDouble(); // the tiles lie apart
+                final double[][] tile = new double[N][N];
+                for (int y = 0; y < N; y++) {
+                    for (int x = 0; x < N; x++) {
+                        tile[y][x] = -Math.log(1.0 - random.nextDouble())
+                                * (1.0 + amplitude * Math.cos(2.0 * Math.PI / 200.0 * SPACING * x + phase));
+                    }
+                }
+                final double[][] spectrum = SpectralEstimator.normalizedSpectrum(tile, null, SPACING, SPACING, 50.0, 500.0);
+                for (int r = 0; r < N; r++) {
+                    for (int c = 0; c < N; c++) {
+                        sum[r][c] += spectrum[r][c] / tiles;
+                    }
+                }
+            }
+            final SpectralEstimator.Peak peak = SpectralEstimator.findPeak(sum, tiles, SPACING, SPACING, 50.0, 500.0);
+            if (amplitude > 0.0) {
+                assertNotNull(peak);
+                assertEquals(200.0, 2.0 * Math.PI / peak.wavenumber, 12.0);
+            } else {
+                assertNull(peak);
             }
         }
+    }
 
-        final SpectralEstimator.PeakResult result = SpectralEstimator.findDominantWave(
-                tile, SPACING, SPACING, 50.0, 500.0, azimuthCutoffWavelength);
+    /** Speckle of a single tile, the smallest region that is possible. */
+    @Test
+    public void testSpeckleOfOneTileIsNoSwell() {
+        int found = 0;
+        for (int seed = 0; seed < 300; seed++) {
+            final Random random = new Random(seed);
+            final double[][] tile = new double[N][N];
+            for (double[] row : tile) {
+                for (int c = 0; c < N; c++) {
+                    row[c] = -Math.log(1.0 - random.nextDouble());
+                }
+            }
+            final double[][] spectrum = SpectralEstimator.normalizedSpectrum(tile, null, SPACING, SPACING, 25.0, 500.0);
+            found += SpectralEstimator.findPeak(spectrum, 1.0, SPACING, SPACING, 25.0, 500.0) != null ? 1 : 0;
+        }
+        assertTrue(found + " of 300", found <= 6);
+    }
 
-        assertTrue(result.valid);
-        assertEquals("the compensated-power search must have picked the weak/high-ky wave, confirming "
-                        + "this test actually exercises the scenario it's designed to",
-                kWeak, result.wavenumber, kBinWidth());
-        assertTrue("confidence must reflect the weak wave's true low raw power, not the compensated "
-                        + "value that won the peak search - was " + result.quality, result.quality < 0.5);
+    /** The wavelength at the edge of the range is not that of a longer swell. */
+    @Test
+    public void testPeakBeyondMaxWavelength() {
+        final double[][] spectrum = SpectralEstimator.normalizedSpectrum(planeWave(320.0, 0.0), null, SPACING, SPACING,
+                50.0, 250.0);
+        assertTrue(SpectralEstimator.findPeak(spectrum, 1.0, SPACING, SPACING, 50.0, 250.0).beyondRange);
+        assertWave(320.0, 0.0, SpectralEstimator.findPeak(spectrum, 1.0, SPACING, SPACING, 50.0, 500.0), 15.0);
+    }
+
+    /** Many bright pixels, as in a harbour or a wind park, raise the mean of the tile above the sea. */
+    @Test
+    public void testManyBrightTargetsAreClipped() {
+        final double[][] tile = planeWave(150.0, 0.4);
+        final Random random = new Random(3);
+        for (int i = 0; i < 40; i++) {
+            tile[random.nextInt(N)][random.nextInt(N)] = 1000.0;
+        }
+        assertWave(150.0, 0.4, peakOf(tile, null), 8.0);
+    }
+
+    /** The mean of a constant is not always exactly that constant. */
+    @Test
+    public void testConstantTileOfAnyBrightness() {
+        for (final double brightness : new double[]{0.1, 1.0, 37.3, 1e-4}) {
+            final double[][] tile = new double[N][N];
+            for (final double[] row : tile) {
+                java.util.Arrays.fill(row, brightness);
+            }
+            assertNull("" + brightness, SpectralEstimator.normalizedSpectrum(tile, null, SPACING, SPACING, 50.0, 500.0));
+        }
+    }
+
+    @Test
+    public void testConstantOrTinyTile() {
+        assertNull(SpectralEstimator.normalizedSpectrum(new double[N][N], null, SPACING, SPACING, 50.0, 500.0));
+        assertNull(SpectralEstimator.normalizedSpectrum(new double[4][4], null, SPACING, SPACING, 50.0, 500.0));
     }
 }

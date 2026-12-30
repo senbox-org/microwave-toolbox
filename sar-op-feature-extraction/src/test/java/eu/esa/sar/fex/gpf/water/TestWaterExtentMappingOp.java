@@ -16,6 +16,7 @@
 package eu.esa.sar.fex.gpf.water;
 
 import com.bc.ceres.core.ProgressMonitor;
+import eu.esa.sar.fex.gpf.NullParameter;
 import org.esa.snap.core.datamodel.Band;
 import org.esa.snap.core.datamodel.Product;
 import org.esa.snap.core.datamodel.ProductData;
@@ -190,41 +191,15 @@ public class TestWaterExtentMappingOp {
     }
 
     /**
-     * Flooded vegetation (elevated VH, double-bounce) is only reachable past
-     * the seed/grow fuzzy-score gate when VH is down-weighted relative to
-     * the defaults — otherwise its own elevated VH drags the fuzzy score
-     * below growThreshold before the post-hoc flooded-vegetation delta rule
-     * ever gets a chance to run. This is a real, documented parameter
-     * interaction (see the note added to
-     * docs/Water-Extent-Mapping-Op-Spec.md), not a test artifact: it
-     * reflects the genuine difficulty of flooded-vegetation detection from
-     * backscatter alone that the wider literature also flags.
+     * Row 0: open water, then flooded vegetation next to it (bright VV, VV/VH ratio 10 dB), then land. Row 2: the
+     * same bright signature without water nearby, as dry bare soil can show. Default weights.
      */
     @Test
-    public void testFloodedVegetationClassificationWithDownweightedVH() throws Exception {
-        final int w = 6, h = 6;
+    public void testFloodedVegetationNextToWater() throws Exception {
+        final int w = 9, h = 1;
         final Product srcProduct = TestUtils.createProduct("GRD", w, h);
-
-        final float[] vv = new float[w * h];
-        final float[] vh = new float[w * h];
-        for (int y = 0; y < h; y++) {
-            for (int x = 0; x < w; x++) {
-                final int idx = y * w + x;
-                final boolean isWaterRow = y == 2 || y == 3;
-                final boolean isFloodedVegCol = x >= 3;
-                if (isWaterRow && !isFloodedVegCol) {
-                    vv[idx] = -22f; // open water
-                    vh[idx] = -28f;
-                } else if (isWaterRow) {
-                    vv[idx] = -20f; // flooded vegetation: VH elevated relative to VV
-                    vh[idx] = -14f;
-                } else {
-                    vv[idx] = -5f; // dry land
-                    vh[idx] = -10f;
-                }
-            }
-        }
-
+        final float[] vv = {-22, -22, -8, -6, -6, -8, -8, -8, -6}; // one land-like pixel between water and vegetation
+        final float[] vh = {-28, -28, -13, -16, -16, -13, -13, -13, -16};
         addFloatBand(srcProduct, "Sigma0_VV", Unit.INTENSITY_DB, w, h, vv);
         addFloatBand(srcProduct, "Sigma0_VH", Unit.INTENSITY_DB, w, h, vh);
         addFloatBand(srcProduct, "slope", Unit.DEGREES, w, h, constant(w * h, 0f));
@@ -233,19 +208,75 @@ public class TestWaterExtentMappingOp {
         op.setSourceProduct(srcProduct);
         op.setParameter("slopeBandName", "slope");
         op.setParameter("outputFloodedVegetation", true);
-        op.setParameter("wVV", 0.65);
-        op.setParameter("wVH", 0.05);
-        op.setParameter("wSlope", 0.30);
 
-        final Product target = op.getTargetProduct();
-        final Band classBand = target.getBand(WaterExtentMappingOp.CLASS_BAND_NAME);
+        final Band classBand = op.getTargetProduct().getBand(WaterExtentMappingOp.CLASS_BAND_NAME);
+        assertEquals(WaterExtentMappingOp.CLASS_WATER, readIntPixel(classBand, 0, 0));
+        assertEquals(WaterExtentMappingOp.CLASS_NO_WATER, readIntPixel(classBand, 2, 0));
+        assertEquals(WaterExtentMappingOp.CLASS_FLOODED_VEGETATION, readIntPixel(classBand, 3, 0));
+        assertEquals(WaterExtentMappingOp.CLASS_FLOODED_VEGETATION, readIntPixel(classBand, 4, 0));
+        assertEquals("ordinary vegetation has a low ratio",
+                WaterExtentMappingOp.CLASS_NO_WATER, readIntPixel(classBand, 5, 0));
+        assertEquals("a high ratio away from water is not evidence of flooding",
+                WaterExtentMappingOp.CLASS_NO_WATER, readIntPixel(classBand, 8, 0));
+    }
 
-        assertEquals("open-water sub-region must stay classified as plain water",
-                WaterExtentMappingOp.CLASS_WATER, readIntPixel(classBand, 1, 2));
-        assertEquals("flooded-vegetation sub-region must be classified as flooded vegetation",
-                WaterExtentMappingOp.CLASS_FLOODED_VEGETATION, readIntPixel(classBand, 4, 2));
-        assertEquals("dry land must stay classified no-water",
-                WaterExtentMappingOp.CLASS_NO_WATER, readIntPixel(classBand, 1, 0));
+    /** A NaN that no no-data value declares must neither stop the operator nor get a class. */
+    @Test
+    public void testUndeclaredNaNIsNoData() throws Exception {
+        final int w = 3, h = 1;
+        final Product srcProduct = TestUtils.createProduct("GRD", w, h);
+        addFloatBand(srcProduct, "Sigma0_VV", Unit.INTENSITY_DB, w, h, new float[]{-22f, Float.NaN, -5f});
+        addFloatBand(srcProduct, "slope", Unit.DEGREES, w, h, constant(w * h, 0f));
+
+        final WaterExtentMappingOp op = new WaterExtentMappingOp();
+        op.setSourceProduct(srcProduct);
+        op.setParameter("slopeBandName", "slope");
+
+        final Band classBand = op.getTargetProduct().getBand(WaterExtentMappingOp.CLASS_BAND_NAME);
+        assertEquals(WaterExtentMappingOp.CLASS_WATER, readIntPixel(classBand, 0, 0));
+        assertEquals(WaterExtentMappingOp.CLASS_NO_DATA, readIntPixel(classBand, 1, 0));
+        assertEquals(WaterExtentMappingOp.CLASS_NO_WATER, readIntPixel(classBand, 2, 0));
+    }
+
+    /** Amplitude in dB is half the intensity in dB: -5 is bright land (-10 dB), -11 is water (-22 dB). */
+    @Test
+    public void testAmplitudeDbScale() throws Exception {
+        final int w = 2, h = 1;
+        final Product srcProduct = TestUtils.createProduct("GRD", w, h);
+        addFloatBand(srcProduct, "Amplitude_VV_db", Unit.AMPLITUDE_DB, w, h, new float[]{-11f, -5f});
+        addFloatBand(srcProduct, "slope", Unit.DEGREES, w, h, constant(w * h, 0f));
+
+        final WaterExtentMappingOp op = new WaterExtentMappingOp();
+        op.setSourceProduct(srcProduct);
+        op.setParameter("slopeBandName", "slope");
+
+        final Band classBand = op.getTargetProduct().getBand(WaterExtentMappingOp.CLASS_BAND_NAME);
+        assertEquals(WaterExtentMappingOp.CLASS_WATER, readIntPixel(classBand, 0, 0));
+        assertEquals(WaterExtentMappingOp.CLASS_NO_WATER, readIntPixel(classBand, 1, 0));
+    }
+
+    /** The scene is reduced in 512-pixel tiles; a region must still grow across their border. */
+    @Test
+    public void testRegionGrowsAcrossSceneTiles() throws Exception {
+        final int w = 530, h = 3;
+        final Product srcProduct = TestUtils.createProduct("GRD", w, h);
+        final float[] vv = constant(w * h, -5f);
+        for (int x = 500; x < 525; x++) {
+            vv[w + x] = x == 500 ? -22f : -15.5f; // one seed, then pixels between the grow and fuzzy thresholds
+        }
+        addFloatBand(srcProduct, "Sigma0_VV", Unit.INTENSITY_DB, w, h, vv);
+        addFloatBand(srcProduct, "slope", Unit.DEGREES, w, h, constant(w * h, 0f));
+
+        final WaterExtentMappingOp op = new WaterExtentMappingOp();
+        op.setSourceProduct(srcProduct);
+        op.setParameter("slopeBandName", "slope");
+        op.setParameter("maxGrowIterations", 20);
+
+        final Band classBand = op.getTargetProduct().getBand(WaterExtentMappingOp.CLASS_BAND_NAME);
+        assertEquals(WaterExtentMappingOp.CLASS_WATER, readIntPixel(classBand, 520, 1));
+        assertEquals("one pixel beyond the iteration cap",
+                WaterExtentMappingOp.CLASS_NO_WATER, readIntPixel(classBand, 521, 1));
+        assertEquals(WaterExtentMappingOp.CLASS_NO_WATER, readIntPixel(classBand, 515, 0));
     }
 
     /**
@@ -333,6 +364,147 @@ public class TestWaterExtentMappingOp {
                 WaterExtentMappingOp.CLASS_WATER, readIntPixel(classBand, 20, 12));
         assertEquals("dry-land pixel in a non-origin tile must still classify correctly",
                 WaterExtentMappingOp.CLASS_NO_WATER, readIntPixel(classBand, 20, 3));
+    }
+
+    /** Vegetation is limited by the slope, but not by the number of growing steps, which is meant for water. */
+    @Test
+    public void testFloodedVegetationLimits() throws Exception {
+        final int w = 200, h = 1;
+        final float[] vv = constant(w, -6f);
+        final float[] vh = constant(w, -16f);
+        final float[] slope = constant(w, 0f);
+        vv[0] = -22f;
+        vh[0] = -28f;
+        slope[150] = 30f;
+        final Product srcProduct = TestUtils.createProduct("GRD", w, h);
+        addFloatBand(srcProduct, "Sigma0_VV", Unit.INTENSITY_DB, w, h, vv);
+        addFloatBand(srcProduct, "Sigma0_VH", Unit.INTENSITY_DB, w, h, vh);
+        addFloatBand(srcProduct, "slope", Unit.DEGREES, w, h, slope);
+
+        final WaterExtentMappingOp op = new WaterExtentMappingOp();
+        op.setSourceProduct(srcProduct);
+        op.setParameter("slopeBandName", "slope");
+        op.setParameter("outputFloodedVegetation", true);
+        final Band classBand = op.getTargetProduct().getBand(WaterExtentMappingOp.CLASS_BAND_NAME);
+        assertEquals(WaterExtentMappingOp.CLASS_FLOODED_VEGETATION, readIntPixel(classBand, 149, 0));
+        assertEquals("steep", WaterExtentMappingOp.CLASS_NO_WATER, readIntPixel(classBand, 150, 0));
+        assertEquals("behind the steep pixel", WaterExtentMappingOp.CLASS_NO_WATER, readIntPixel(classBand, 151, 0));
+    }
+
+    /** Stands in for Compute-Slope-Aspect without a DEM download: no height for x < 2, as over the sea. */
+    @OperatorMetadata(alias = "Compute-Slope-Aspect")
+    public static final class SlopeWithoutSeaOp extends org.esa.snap.core.gpf.Operator {
+        @org.esa.snap.core.gpf.annotations.SourceProduct
+        private Product sourceProduct;
+        @org.esa.snap.core.gpf.annotations.TargetProduct
+        private Product target;
+        @org.esa.snap.core.gpf.annotations.Parameter
+        private String demName;
+        @org.esa.snap.core.gpf.annotations.Parameter
+        private String demResamplingMethod;
+
+        @Override
+        public void initialize() {
+            final int w = sourceProduct.getSceneRasterWidth(), h = sourceProduct.getSceneRasterHeight();
+            target = new Product("slope", "slope", w, h);
+            final float[] slope = new float[w * h];
+            for (int i = 0; i < slope.length; i++) {
+                slope[i] = i % w < 2 ? Float.NaN : 0f;
+            }
+            addFloatBand(target, "slope", Unit.DEGREES, w, h, slope);
+        }
+
+        public static final class Spi extends org.esa.snap.core.gpf.OperatorSpi {
+            public Spi() {
+                super(SlopeWithoutSeaOp.class);
+            }
+        }
+    }
+
+    /** Most DEMs have no height over the sea: the backscatter alone decides there. */
+    @Test
+    public void testSeaWithoutElevation() throws Exception {
+        final org.esa.snap.core.gpf.OperatorSpiRegistry registry =
+                org.esa.snap.core.gpf.GPF.getDefaultInstance().getOperatorSpiRegistry();
+        final org.esa.snap.core.gpf.OperatorSpi original = registry.getOperatorSpi("Compute-Slope-Aspect");
+        final org.esa.snap.core.gpf.OperatorSpi replacement = new SlopeWithoutSeaOp.Spi();
+        if (original != null) {
+            registry.removeOperatorSpi(original);
+        }
+        registry.addOperatorSpi("Compute-Slope-Aspect", replacement);
+        try {
+            final Product srcProduct = TestUtils.createProduct("GRD", 4, 1);
+            addFloatBand(srcProduct, "Sigma0_VV", Unit.INTENSITY_DB, 4, 1, new float[]{-22f, -5f, -22f, -5f});
+            final WaterExtentMappingOp op = new WaterExtentMappingOp();
+            op.setSourceProduct(srcProduct);
+            final Band classBand = op.getTargetProduct().getBand(WaterExtentMappingOp.CLASS_BAND_NAME);
+            assertEquals(WaterExtentMappingOp.CLASS_WATER, readIntPixel(classBand, 0, 0));
+            assertEquals(WaterExtentMappingOp.CLASS_NO_WATER, readIntPixel(classBand, 1, 0));
+            assertEquals(WaterExtentMappingOp.CLASS_WATER, readIntPixel(classBand, 2, 0));
+        } finally {
+            registry.removeOperatorSpi(replacement);
+            if (original != null) {
+                registry.addOperatorSpi(original);
+            }
+        }
+    }
+
+    /** Undeclared zero fill is no-data; a single empty cross-pol sample is no sign of flooded vegetation. */
+    @Test
+    public void testZeroSamplesAndMissingAuxiliaryValues() throws Exception {
+        final int w = 5, h = 1;
+        final Product srcProduct = TestUtils.createProduct("GRD", w, h);
+        addFloatBand(srcProduct, "Sigma0_VV", Unit.INTENSITY, w, h, new float[]{0.005f, 0.3f, 0.3f, 0f, 0.005f});
+        addFloatBand(srcProduct, "Sigma0_VH", Unit.INTENSITY, w, h, new float[]{0.001f, 0f, 0.1f, 0f, 0.001f});
+        addFloatBand(srcProduct, "slope", Unit.DEGREES, w, h, constant(w, 0f));
+        addFloatBand(srcProduct, "hand", Unit.METERS, w, h, new float[]{0f, 0f, 0f, 0f, Float.NaN});
+        addFloatBand(srcProduct, "occurrence", Unit.INDEX, w, h, new float[]{100f, 0f, 0f, 0f, Float.NaN});
+        final WaterExtentMappingOp op = new WaterExtentMappingOp();
+        op.setSourceProduct(srcProduct);
+        op.setParameter("slopeBandName", "slope");
+        op.setParameter("handBandName", "hand");
+        op.setParameter("referenceWaterBandName", "occurrence");
+        op.setParameter("outputFloodedVegetation", true);
+        final Band classBand = op.getTargetProduct().getBand(WaterExtentMappingOp.CLASS_BAND_NAME);
+        final int[] expected = {WaterExtentMappingOp.CLASS_PERMANENT_WATER, 0, 0, -1, WaterExtentMappingOp.CLASS_WATER};
+        for (int x = 0; x < w; x++) {
+            assertEquals("x=" + x, expected[x], readIntPixel(classBand, x, 0));
+        }
+    }
+
+    /** The parameter dialogs hand over null for empty fields. */
+    @Test
+    public void testNullBandNames() throws Exception {
+        final Product srcProduct = TestUtils.createProduct("GRD", 1, 1);
+        addFloatBand(srcProduct, "Sigma0_VV", Unit.INTENSITY_DB, 1, 1, constant(1, -22f));
+        addFloatBand(srcProduct, "slope", Unit.DEGREES, 1, 1, constant(1, 0f));
+        final WaterExtentMappingOp op = new WaterExtentMappingOp();
+        op.setSourceProduct(srcProduct);
+        op.setParameter("slopeBandName", "slope");
+        NullParameter.set(op, "handBandName");
+        NullParameter.set(op, "referenceWaterBandName");
+        assertEquals(WaterExtentMappingOp.CLASS_WATER, readIntPixel(
+                op.getTargetProduct().getBand(WaterExtentMappingOp.CLASS_BAND_NAME), 0, 0));
+    }
+
+    @Test
+    public void testRejectsNaNParameters() {
+        for (final String name : new String[]{"fuzzyThreshold", "growThreshold", "floodedVegDeltaDb",
+                "floodedVegCoPolMinDb", "slopeMax", "handMax", "permanentWaterMinPct"}) {
+            final Product srcProduct = TestUtils.createProduct("GRD", 1, 1);
+            addFloatBand(srcProduct, "Sigma0_VV", Unit.INTENSITY_DB, 1, 1, constant(1, -22f));
+            addFloatBand(srcProduct, "slope", Unit.DEGREES, 1, 1, constant(1, 0f));
+            final WaterExtentMappingOp op = new WaterExtentMappingOp();
+            op.setSourceProduct(srcProduct);
+            op.setParameter("slopeBandName", "slope");
+            op.setParameter(name, Double.NaN);
+            try {
+                op.getTargetProduct();
+                fail(name);
+            } catch (OperatorException e) {
+                // expected
+            }
+        }
     }
 
     private static Band addFloatBand(final Product product, final String name, final String unit,
