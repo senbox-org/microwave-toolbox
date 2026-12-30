@@ -201,4 +201,87 @@ public class TestHorizontalVerticalMotionOp {
         assertEquals("up (mm)", 10.0, read(target, "verticalMotion")[2 * W + 2], 1e-3);
         assertEquals("east (mm)", 5.0, read(target, "horizontalMotion")[2 * W + 2], 1e-3);
     }
+
+    // ---- look side -----------------------------------------------------------------------------
+
+    /** LOS displacement towards the satellite, from the azimuth in which the antenna looks. */
+    private static double losTowardsSatellite(final double east, final double up, final double headingDeg,
+                                              final double incDeg, final boolean left) {
+        final double t = Math.toRadians(incDeg);
+        final double lookAzimuth = Math.toRadians(headingDeg + (left ? -90.0 : 90.0));
+        return up * Math.cos(t) - east * Math.sin(t) * Math.sin(lookAzimuth);
+    }
+
+    /** 5 mm eastward + 10 mm uplift, with the look side of each pass written as the readers and Collocate do. */
+    private static Product newPairWithLookSides(final boolean referenceDescending,
+                                                final String referencePointing, final String secondaryPointing,
+                                                final boolean copySecondaryMetadata) {
+        final double headingRef = referenceDescending ? HEADING_DSC : HEADING_ASC;
+        final double headingSec = referenceDescending ? HEADING_ASC : HEADING_DSC;
+        final double incRef = referenceDescending ? INC_DSC : INC_ASC;
+        final double incSec = referenceDescending ? INC_ASC : INC_DSC;
+
+        final Product p = new Product("hvm", "SLC", W, H);
+        final MetadataElement abs = AbstractMetadata.addAbstractedMetadataHeader(p.getMetadataRoot());
+        abs.setAttributeDouble(AbstractMetadata.radar_frequency, FREQ_MHZ);
+        abs.setAttributeString(AbstractMetadata.PASS, referenceDescending ? "DESCENDING" : "ASCENDING");
+        abs.setAttributeString(AbstractMetadata.antenna_pointing, referencePointing);
+        abs.setAttributeDouble("centre_heading", headingRef);
+        final MetadataElement headings = new MetadataElement("Secondary_Heading_Angles");
+        headings.setAttributeDouble("centre_heading_0", headingSec);
+        abs.addElement(headings);
+        if (copySecondaryMetadata) {
+            final MetadataElement secondary = new MetadataElement("secondary");
+            AbstractMetadata.addAbstractedMetadataHeader(secondary)
+                    .setAttributeString(AbstractMetadata.antenna_pointing, secondaryPointing);
+            final MetadataElement secondaryMetadata = new MetadataElement("SecondaryMetadata");
+            secondaryMetadata.addElement(secondary);
+            p.getMetadataRoot().addElement(secondaryMetadata);
+        }
+
+        final double phiRef = phaseOf(losTowardsSatellite(0.005, 0.010, headingRef, incRef,
+                referencePointing.equalsIgnoreCase("left")));
+        final double phiSec = phaseOf(losTowardsSatellite(0.005, 0.010, headingSec, incSec,
+                secondaryPointing.equalsIgnoreCase("left")));
+        addConstBand(p, "Unw_Phase_ifg_M", Unit.ABS_PHASE, phiRef, 0.0);
+        addConstBand(p, "Unw_Phase_ifg_S", Unit.ABS_PHASE, phiSec, 0.0);
+        addConstBand(p, "incidenceAngleFromEllipsoid_M", Unit.DEGREES, incRef, incRef);
+        addConstBand(p, "incidenceAngleFromEllipsoid_S", Unit.DEGREES, incSec, incSec);
+        return p;
+    }
+
+    private static void assertEastAndUpRecovered(final Product src) throws Exception {
+        final HorizontalVerticalMotionOp op = new HorizontalVerticalMotionOp();
+        op.setSourceProduct(src);
+        final Product target = op.getTargetProduct();
+        assertEquals("up (mm)", 10.0, read(target, "verticalMotion")[2 * W + 2], 1e-3);
+        assertEquals("east (mm)", 5.0, read(target, "horizontalMotion")[2 * W + 2], 1e-3);
+    }
+
+    /** NISAR looks left on both passes: eastward motion must not come out westward. */
+    @Test
+    public void testLeftLookingPairKeepsEastPositive() throws Exception {
+        for (boolean referenceDescending : new boolean[]{true, false}) {
+            assertEastAndUpRecovered(newPairWithLookSides(referenceDescending, "left", "left", false));
+            assertEastAndUpRecovered(newPairWithLookSides(referenceDescending, "left", "left", true));
+            assertEastAndUpRecovered(newPairWithLookSides(referenceDescending, "LEFT", "LEFT", false));
+        }
+    }
+
+    @Test
+    public void testRightLookingPairUnchangedByLookSideMetadata() throws Exception {
+        for (boolean referenceDescending : new boolean[]{true, false}) {
+            assertEastAndUpRecovered(newPairWithLookSides(referenceDescending, "right", "right", false));
+            assertEastAndUpRecovered(newPairWithLookSides(referenceDescending, "right", "right", true));
+        }
+    }
+
+    /** One pass looks left and the other right: each needs its own sign, taken from the copied secondary metadata. */
+    @Test
+    public void testMixedLookSidesUseSecondaryMetadata() throws Exception {
+        for (boolean referenceDescending : new boolean[]{true, false}) {
+            assertEastAndUpRecovered(newPairWithLookSides(referenceDescending, "right", "left", true));
+            assertEastAndUpRecovered(newPairWithLookSides(referenceDescending, "left", "right", true));
+        }
+    }
 }

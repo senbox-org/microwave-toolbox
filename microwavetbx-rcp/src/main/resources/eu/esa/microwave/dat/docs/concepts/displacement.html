@@ -57,6 +57,7 @@ D<sub>U</sub>) onto the unit vector <b>e</b> that points from the ground to the 
 SAR with incidence angle &theta; and platform heading &alpha; (measured clockwise from north):</p>
 <p class="eq">d = &#8722;sin&theta; cos&alpha; &middot; D<sub>E</sub> + sin&theta; sin&alpha; &middot; D<sub>N</sub>
     + cos&theta; &middot; D<sub>U</sub></p>
+<p>For a left-looking SAR, such as NISAR, the east and north terms change sign.</p>
 <p>Polar-orbiting satellites fly close to north&#8211;south: &alpha; is about &#8722;10&deg; to &#8722;15&deg;
 ascending and about 190&deg; to 195&deg; descending, so sin&alpha; is about &#8722;0.2 on both passes. At
 &theta; = 39&deg; the north coefficient is therefore about 0.13, against 0.62 for east and 0.78 for up.
@@ -100,8 +101,9 @@ independent look direction, for example along-track (azimuth) offsets or GNSS.</
     <li><b>Horizontal/Vertical Motion</b> needs one collocated product holding ascending and descending unwrapped
         phase (bands containing <code>Phase_ifg</code>, told apart by the Collocate <code>_M</code>/<code>_S</code>
         suffixes) and <code>incidenceAngleFromEllipsoid</code> bands from Terrain Correction. Keep only the unwrapped
-        bands: a wrapped <code>Phase_ifg</code> band also matches, and the last matching band wins. The headings come from
-        the product metadata. It subtracts the phase at <code>refPixelX</code>, <code>refPixelY</code> (default
+        bands: a wrapped <code>Phase_ifg</code> band also matches, and the last matching band wins. The headings and
+        look sides come from the product metadata; the look side of the secondary is known only if Collocate copied its
+        metadata, otherwise both passes are taken to look to the same side. It subtracts the phase at <code>refPixelX</code>, <code>refPixelY</code> (default
         0, 0, the image corner, which is often no-data; choose a stable pixel) and assumes no north&#8211;south
         motion. Its LOS step uses the same sign as the two operators above, so positive <code>verticalMotion</code>
         means upward and positive <code>horizontalMotion</code> means eastward motion.</li>
