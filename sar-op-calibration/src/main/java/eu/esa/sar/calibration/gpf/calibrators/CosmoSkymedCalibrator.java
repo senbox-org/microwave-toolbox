@@ -343,7 +343,7 @@ public class CosmoSkymedCalibrator extends BaseCalibrator implements Calibrator 
 
         double Ks = 1.0;
         if (applyConstantCorrection) {
-            Ks = calibrationFactor.get(bandPolar.toUpperCase());
+            Ks = constantFor(bandPolar == null ? null : bandPolar.toUpperCase());
         }
 
         double sigma;
@@ -378,13 +378,6 @@ public class CosmoSkymedCalibrator extends BaseCalibrator implements Calibrator 
         }
         sigma *= Math.sin(localIncidenceAngle * Constants.DTOR) / Math.sin(ellipsoidAngle * Constants.DTOR);
 
-        if (outputImageScaleInDb) { // convert calibration result to dB
-            if (sigma < underFlowFloat) {
-                sigma = -underFlowFloat;
-            } else {
-                sigma = 10.0 * Math.log10(sigma);
-            }
-        }
         return sigma;
     }
 
@@ -429,10 +422,11 @@ public class CosmoSkymedCalibrator extends BaseCalibrator implements Calibrator 
             return;
         }
 
-        final String pol = OperatorUtils.getBandPolarization(srcBandNames[0], absRoot).toUpperCase();
+        final String bandPol = OperatorUtils.getBandPolarization(srcBandNames[0], absRoot);
+        final String pol = bandPol == null ? null : bandPol.toUpperCase();
         double Ks = 1.0;
-        if (pol != null && !pol.isEmpty() && applyConstantCorrection) {
-            Ks = calibrationFactor.get(pol);
+        if (applyConstantCorrection) {
+            Ks = constantFor(pol);
         }
 
         final ProductData trgData = targetTile.getDataBuffer();
@@ -503,12 +497,8 @@ public class CosmoSkymedCalibrator extends BaseCalibrator implements Calibrator 
 
                 sigma = sigma0ToTargetQuantity(sigma, quantity, x, y);
 
-                if (outputImageScaleInDb) { // convert calibration result to dB
-                    if (sigma < underFlowFloat) {
-                        sigma = -underFlowFloat;
-                    } else {
-                        sigma = 10.0 * Math.log10(sigma);
-                    }
+                if (outputImageScaleInDb) { // no-data where there is no power: 0 and noise-clipped pixels
+                    sigma = linearToDb(sigma, targetBand.getNoDataValue());
                 }
 
                 trgData.setElemDoubleAt(tgtIdx, sigma);
@@ -521,5 +511,17 @@ public class CosmoSkymedCalibrator extends BaseCalibrator implements Calibrator 
         Band sourceBand = sourceProduct.getBand(targetBand.getName());
         Tile sourceTile = calibrationOp.getSourceTile(sourceBand, targetTile.getRectangle());
         targetTile.setRawSamples(sourceTile.getRawSamples());
+    }
+
+    /** A polarisation missing from the map was a null pointer, unboxed. */
+    private double constantFor(final String pol) {
+        Double ks = pol == null ? null : calibrationFactor.get(pol);
+        if (ks == null && (pol == null || pol.isEmpty()) && calibrationFactor.size() == 1) {
+            ks = calibrationFactor.values().iterator().next(); // a band without a polarisation, one constant
+        }
+        if (ks == null) {
+            throw new OperatorException("The product has no calibration constant for polarisation " + pol);
+        }
+        return ks;
     }
 }

@@ -24,7 +24,14 @@
     <li><strong>Polarisations:</strong> A list of polarisations to include in the output product.</li>
     <li><strong>Sub-Images:</strong> A list of sub-images or imagettes to include in the output product.</li>
     <li><strong>Source Bands:</strong> A list of source bands to include in the output product.</li>
-    <li><strong>Band Name Pattern:</strong> A regular expression pattern to filter bands by name.</li>
+    <li><strong>Band Name Pattern:</strong> A regular expression pattern to filter bands by name; the whole name must
+        match.</li>
+    <li><strong>Source Masks:</strong> The masks to include. Without the parameter, every mask whose bands are
+        included is kept; an empty list (no mask selected in the dialog) keeps only the masks the selected bands
+        read.</li>
+    <li><strong>Include References:</strong> Whether the bands and masks that the selected bands' expressions and
+        valid-pixel expressions read are included too (default true). Without them, a valid-pixel expression that
+        reads something not included is dropped, with a warning.</li>
 </ul>
 
 <br><img style="width: 500px; height: 500px;" alt="" src="images/band_select.png"><br>
@@ -47,6 +54,21 @@
             &lt;/parameters&gt;
         &lt;/node&gt;
     </pre>
+
+<h4>Behaviour (updated 2026-12-29)</h4>
+<ul>
+    <li>A band named that the product does not have, or a band name pattern that is not a valid regular
+        expression, is an error.</li>
+    <li>The bands and masks that the selected bands' expressions and valid-pixel expressions read are added, also
+        for bands selected by pattern; virtual bands keep their valid-pixel expression.</li>
+    <li>A band of two polarisations is not dropped by a polarisation filter for failing to name one.</li>
+    <li>The band metadata of the product is kept; only for WV imagettes is that of the imagettes not selected
+        removed.</li>
+    <li>When the selected bands are on their own grid with a geocoding different from the scene's, the target
+        scene takes that grid: the tie-point grids and corner metadata follow.</li>
+    <li>In the dialog, clearing a list clears the parameter it shows.</li>
+    <li>With several WV imagettes selected, the abstracted swath and times are those of the last one.</li>
+</ul>
 
 <!-- params:begin op="BandSelect" -->
 <h3>Processing parameters (reference)</h3>

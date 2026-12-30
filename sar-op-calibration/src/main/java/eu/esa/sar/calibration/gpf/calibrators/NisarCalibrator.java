@@ -45,11 +45,11 @@ import java.util.Map;
 /**
  * Radiometric calibration for NASA-ISRO SAR (NISAR) Level-1 products.
  * <p>
- * NISAR Level-1 RSLC products carry an absolute calibration constant per polarisation
- * in the HDF5 metadata at
- * {@code /science/{LSAR|SSAR}/RSLC/metadata/calibrationInformation/frequency{A,B}/<pol>/radiometricCalibrationConstant}.
- * The reader surfaces this as {@code calibration_factor} on each band's abstract
- * metadata element; this operator consumes those values.
+ * NISAR Level-1 RSLC pixels are calibrated to beta nought by the processor: |s|^2 = beta0. The per-channel
+ * {@code calibrationInformation/frequency{A,B}/<pol>/scaleFactor} is applied to the complex amplitude already.
+ * The reader writes the constant K of {@code beta0 = K |s|^2}, 1, as {@code calibration_factor} on each band's
+ * abstract metadata element, and this calibrator gives
+ * sigma0 = K |s|^2 sin(theta), beta0 = K |s|^2 and gamma0 = K |s|^2 tan(theta), on the ellipsoid incidence angle.
  * <p>
  * Geocoded products (GSLC, GCOV, GUNW, GOFF, GUNW) are rejected — GCOV is already in
  * calibrated intensity units (covariance terms), and the rest are derived products
@@ -126,6 +126,12 @@ public final class NisarCalibrator extends BaseCalibrator implements Calibrator 
 
             getTiePointGrids();
 
+            if (!doRetroCalibration && sigma0TPG == null && calibrationConstants.isEmpty()) {
+                // K = 1 was used without a word, and the output was the input
+                throw new OperatorException("The NISAR product has no radiometric calibration constant "
+                        + "(calibration_factor of the band metadata) and no LUT: open it again with the current reader");
+            }
+
             if (mustUpdateMetadata) {
                 updateTargetProductMetadata();
             }
@@ -142,15 +148,22 @@ public final class NisarCalibrator extends BaseCalibrator implements Calibrator 
 
         // Read per-polarization calibration constants from band metadata. The NISAR
         // reader populates these from the HDF5 calibrationInformation group. If they
-        // are missing (older product / partial metadata) we fall back to K=1.0 in
-        // getLutValue, which leaves the data uncalibrated but consistent.
+        // are missing (older product / partial metadata) the calibration refuses the product.
         final MetadataElement[] bandMetadataList = AbstractMetadata.getBandAbsMetadataList(absRoot);
         for (MetadataElement bandMeta : bandMetadataList) {
             final String pol = bandMeta.getAttributeString(AbstractMetadata.polarization, "");
             final double calFactor = bandMeta.getAttributeDouble(AbstractMetadata.calibration_factor,
                     AbstractMetadata.NO_METADATA);
             if (!pol.isEmpty() && calFactor != AbstractMetadata.NO_METADATA) {
-                calibrationConstants.put(pol.toUpperCase(), calFactor);
+                if (!(calFactor > 0) || Double.isInfinite(calFactor)) {
+                    throw new OperatorException("The NISAR calibration constant of " + pol + " is " + calFactor);
+                }
+                final Double other = calibrationConstants.put(pol.toUpperCase(), calFactor);
+                if (other != null && other != calFactor) {
+                    // the constants are keyed by polarisation: frequency B's replaced A's
+                    throw new OperatorException("The NISAR frequencies A and B have different calibration constants"
+                            + " for " + pol + ": calibrate them one at a time");
+                }
             }
         }
     }
@@ -284,7 +297,10 @@ public final class NisarCalibrator extends BaseCalibrator implements Calibrator 
             final int maxX = x0 + w;
 
             final CALTYPE calType = getCalibrationType(targetBandName);
-            final String bandPol = OperatorUtils.getPolarizationFromBandName(targetBandName);
+            // the quantity of this band: band 0's was taken for all
+            final CALTYPE sourceType = doRetroCalibration ? getCalibrationType(srcBandNames[0]) : null;
+            final String polName = OperatorUtils.getPolarizationFromBandName(targetBandName);
+            final String bandPol = polName == null ? null : polName.toUpperCase(); // once, not per pixel
             final TiePointGrid incidenceAngle = incidenceAngleFor(sourceBand1);
             final double srcNodataValue = sourceBand1.getNoDataValue();
             final double trgNodataValue = targetBand.getNoDataValue();
@@ -298,7 +314,9 @@ public final class NisarCalibrator extends BaseCalibrator implements Calibrator 
                     final int srcIdx = srcIndex.getIndex(x);
 
                     double dn = srcData1.getElemDoubleAt(srcIdx);
-                    if (dn == srcNodataValue) {
+                    // complex: no-data when i and q both are; i = 0 with q != 0 is a valid sample
+                    if (dn == srcNodataValue && (!isUnitReal || srcData2 == null
+                            || srcData2.getElemDoubleAt(srcIdx) == srcNodataValue)) {
                         tgtData.setElemDoubleAt(trgIndex.getIndex(x), trgNodataValue);
                         continue;
                     }
@@ -308,8 +326,8 @@ public final class NisarCalibrator extends BaseCalibrator implements Calibrator 
                         calibrationFactor = getLutValue(calType, x, y, bandPol, incidenceAngle);
                     }
 
-                    if (doRetroCalibration && dataType != null) {
-                        final double inv = getLutValue(dataType, x, y, bandPol, incidenceAngle);
+                    if (doRetroCalibration && sourceType != null) {
+                        final double inv = getLutValue(sourceType, x, y, bandPol, incidenceAngle);
                         if (inv != 0.0) calibrationFactor /= inv;
                     }
 
@@ -340,6 +358,8 @@ public final class NisarCalibrator extends BaseCalibrator implements Calibrator 
 
                     if (isComplex && outputImageInComplex) {
                         calValue = Math.sqrt(calValue) * phaseTerm;
+                    } else if (outputImageScaleInDb) { // dB was selectable and the output stayed linear
+                        calValue = linearToDb(calValue, trgNodataValue);
                     }
 
                     tgtData.setElemDoubleAt(trgIndex.getIndex(x), calValue);
@@ -391,29 +411,27 @@ public final class NisarCalibrator extends BaseCalibrator implements Calibrator 
         }
 
         // Fallback: per-polarisation absolute constant from the HDF5 calibrationInformation.
-        final double K = calibrationConstants.getOrDefault(
-                bandPol != null ? bandPol.toUpperCase() : "", 1.0);
+        if (calType == CALTYPE.DN) {
+            return 1.0;
+        }
+        final Double constant = bandPol == null ? null : calibrationConstants.get(bandPol.toUpperCase());
+        if (constant == null) { // 1.0 left the band uncalibrated
+            throw new OperatorException("The NISAR product has no calibration constant for " + bandPol);
+        }
+        final double K = constant; // beta0 per |s|^2
 
-        if (calType == CALTYPE.SIGMA0) {
-            return K;
-        }
         if (calType == CALTYPE.BETA0) {
-            if (incidenceAngleTPG != null) {
-                final double incAngleRad = Math.toRadians(incidenceAngleTPG.getPixelDouble(x, y));
-                final double sinInc = Math.sin(incAngleRad);
-                return sinInc > 0 ? K / sinInc : K;
-            }
             return K;
         }
-        if (calType == CALTYPE.GAMMA) {
-            if (incidenceAngleTPG != null) {
-                final double incAngleRad = Math.toRadians(incidenceAngleTPG.getPixelDouble(x, y));
-                final double cosInc = Math.cos(incAngleRad);
-                return cosInc > 0 ? K / cosInc : K;
-            }
-            return K;
+        if (incidenceAngleTPG == null) {
+            throw new OperatorException("Sigma0 and Gamma0 need the incidence angle grid of the product");
         }
-        return 1.0; // DN
+        final double incAngleRad = Math.toRadians(incidenceAngleTPG.getPixelDouble(x, y));
+        if (calType == CALTYPE.SIGMA0) {
+            return K * Math.sin(incAngleRad);
+        }
+        final double cosInc = Math.cos(incAngleRad);
+        return cosInc > 0 ? K * Math.tan(incAngleRad) : Double.NaN;
     }
 
     public double applyCalibration(
@@ -430,7 +448,8 @@ public final class NisarCalibrator extends BaseCalibrator implements Calibrator 
             final double satelliteHeight, final double sceneToEarthCentre, final double localIncidenceAngle,
             final String bandName, final String bandPolar, final Unit.UnitType bandUnit, int[] subSwathIndex,
             final String sourceBandName) {
-        final CALTYPE calType = getCalibrationType(bandName);
+        // terrain correction normalises sigma0: a band name with Beta or Gamma in it gave another quantity
+        final CALTYPE calType = CALTYPE.SIGMA0;
         final Band band = sourceProduct == null ? null : sourceProduct.getBand(sourceBandName);
         final TiePointGrid angle = band != null ? incidenceAngleFor(band) : incidenceAngleTPG;
         final double lutVal = getLutValue(calType, rangeIndex, azimuthIndex, bandPolar, angle);
@@ -446,8 +465,7 @@ public final class NisarCalibrator extends BaseCalibrator implements Calibrator 
         } else {
             throw new OperatorException("Unknown band unit");
         }
-        return calType == CALTYPE.SIGMA0 ?
-                toProjectedLocalAngle(calibrated, angle, rangeIndex, azimuthIndex, localIncidenceAngle) : calibrated;
+        return toProjectedLocalAngle(calibrated, angle, rangeIndex, azimuthIndex, localIncidenceAngle);
     }
 
     public double applyRetroCalibration(

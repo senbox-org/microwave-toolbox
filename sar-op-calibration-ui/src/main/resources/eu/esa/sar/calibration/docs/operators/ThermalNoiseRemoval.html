@@ -32,7 +32,7 @@ be used to derive calibrated noise profiles matching the calibrated GRD data.</p
         calibrated input); pixels where the noise is unknown are no-data (NaN). With both Remove and Re-Introduce
         unchecked, the image is passed through unchanged and only the noise band is added.</li>
     <li><b>Re-Introduce Thermal Noise</b> &ndash; Add back the thermal noise that was previously removed. Cannot be
-        combined with Remove Thermal Noise.</li>
+        combined with Remove Thermal Noise: selecting both is an error.</li>
     <li><b>Clip Negative Values</b> &ndash; When enabled (default), negative values resulting from the noise
         subtraction are replaced by a small positive floor value. When disabled, negative values are preserved
         in the output. See the guidance below on when to use each option.</li>
@@ -50,7 +50,13 @@ be used to derive calibrated noise profiles matching the calibrated GRD data.</p
 <p>The noise annotation describes the original Level-1 raster. Apply the operator before TOPS Deburst,
 multilooking or any resampling, subsampling included; such products are rejected. A subset by pixel region or by
 bands is fine. An SLC subset by geographic region or reference band does not record its position in the original
-image and is rejected. Products processed with IPF versions before 2.50
+image and is rejected. A product whose annotation has no <i>thermalNoiseCorrectionPerformed</i> flag, or a GRD
+without azimuth noise vectors where its IPF version requires them, is rejected rather than processed with a guess.
+Uncalibrated (Intensity, Amplitude, i/q) bands give the noise as power (<i>NEP</i>); Sigma0, Beta0 or Gamma0 input
+bands give it in those units. The noise of a band named DN cannot be output. dB bands are not corrected; a product
+with dB bands only is refused. Remove and Re-Introduce cannot both be selected: to re-introduce the noise from gpt,
+also set <i>removeThermalNoise=false</i>.
+Products processed with IPF versions before 2.50
 (2014&ndash;2015) are also rejected: their noise vectors are not usable even after the rescaling described in
 ESA MPC-0243, which leaves the noise level about 20 dB too low for IW products.</p>
 

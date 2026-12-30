@@ -422,7 +422,9 @@ public class RCMCalibrator extends BaseCalibrator implements Calibrator {
                 }
                 targetBand.setUnit(targetUnit);
                 targetBand.setNoDataValueUsed(true);
-                targetBand.setNoDataValue(srcBand.getNoDataValue());
+                // 0 dB is a valid value: no-data 0 masked it
+                targetBand.setNoDataValue(outputImageScaleInDb && !targetUnit.equals(Unit.PHASE)
+                        ? Double.NaN : srcBand.getNoDataValue());
                 targetProduct.addBand(targetBand);
             }
         }
@@ -569,8 +571,8 @@ public class RCMCalibrator extends BaseCalibrator implements Calibrator {
                     throw new OperatorException("RCM Calibration: unhandled unit");
                 }
 
-                if (outputImageScaleInDb) { // convert calibration result to dB
-                    sigma = sigma < underFlowFloat ? -underFlowFloat : 10.0 * Math.log10(sigma);
+                if (outputImageScaleInDb) { // no-data, not -underFlowFloat (about 0 dB), where there is no power
+                    sigma = linearToDb(sigma, targetBand.getNoDataValue());
                 }
                 trgData.setElemDoubleAt(tgtIdx, sigma);
             }
@@ -672,12 +674,8 @@ public class RCMCalibrator extends BaseCalibrator implements Calibrator {
                     }
                 }
 
-                if (outputImageScaleInDb) { // convert calibration result to dB
-                    if (sigma < underFlowFloat) {
-                        sigma = -underFlowFloat;
-                    } else {
-                        sigma = 10.0 * Math.log10(sigma);
-                    }
+                if (outputImageScaleInDb) { // no-data, not -underFlowFloat (about 0 dB), where there is no power
+                    sigma = linearToDb(sigma, targetBand.getNoDataValue());
                 }
 
                 trgData.setElemDoubleAt(tgtIdx, sigma);

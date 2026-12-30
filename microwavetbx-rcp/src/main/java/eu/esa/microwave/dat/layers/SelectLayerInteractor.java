@@ -52,6 +52,9 @@ public class SelectLayerInteractor extends SelectionInteractor {
             super.end(event);
 
             final ProductSceneView view = SnapApp.getDefault().getSelectedProductSceneView();
+            if (view == null) { // the view was closed during the drag
+                return;
+            }
             final List<Layer> layers = findLayerSelections(view);
 
             for (Layer layer : layers) {
@@ -81,6 +84,9 @@ public class SelectLayerInteractor extends SelectionInteractor {
             }
 
             final ProductSceneView view = SnapApp.getDefault().getSelectedProductSceneView();
+            if (view == null) { // the view was closed during the drag
+                return;
+            }
             final List<Layer> layers = findLayerSelections(view);
 
             for (Layer layer : layers) {
@@ -93,7 +99,9 @@ public class SelectLayerInteractor extends SelectionInteractor {
         public void end(MouseEvent event) {
             super.end(event);
             final ProductSceneView view = SnapApp.getDefault().getSelectedProductSceneView();
-            view.repaint();
+            if (view != null) {
+                view.repaint();
+            }
         }
     }
 

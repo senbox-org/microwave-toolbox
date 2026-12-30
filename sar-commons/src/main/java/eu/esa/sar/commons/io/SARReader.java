@@ -145,10 +145,22 @@ public abstract class SARReader extends AbstractProductReader {
     }
 
     /**
+     * The near range is on the left when the incidence angle grows to the right, or when there is no incidence grid.
+     */
+    public static boolean isNearRangeOnLeftOf(final Product product) {
+        return isNearRangeOnLeft(product);
+    }
+
+    /**
      * snap-engine's ProductSubsetBuilder updates the abstracted metadata for a region but not for sub-sampling: the
      * line time interval, pixel spacings and last line time keep their full-resolution values, and with near range on
      * the right the slant range to the first pixel is not moved to the sub-sampled near-range column.
      */
+    public static void updateSubSampledMetadata(final Product source, final Product target, final int stepX,
+                                                final int stepY) {
+        updateSubSampledMetadata(source, target, stepX, stepY, isNearRangeOnLeft(source));
+    }
+
     static void updateSubSampledMetadata(final Product source, final Product target, final int stepX, final int stepY,
                                          final boolean nearRangeOnLeft) {
         final MetadataElement srcAbs = source.getMetadataRoot().getElement(AbstractMetadata.ABSTRACT_METADATA_ROOT);
@@ -490,9 +502,15 @@ public abstract class SARReader extends AbstractProductReader {
         }
         final GeoCoding geoCoding = reference.getGeoCoding();
         subset.setSceneGeoCoding(geoCoding);
+        setCorners(full, subset, geoCoding);
+        return reference;
+    }
+
+    /** The corner coordinates of the subset's scene, by its geocoding. */
+    private static void setCorners(final Product full, final Product subset, final GeoCoding geoCoding) {
         final MetadataElement abs = subset.getMetadataRoot().getElement(AbstractMetadata.ABSTRACT_METADATA_ROOT);
-        if (abs == null) {
-            return reference;
+        if (abs == null || geoCoding == null) {
+            return;
         }
         final double left = 0.5, right = subset.getSceneRasterWidth() - 0.5, bottom = subset.getSceneRasterHeight() - 0.5;
         final boolean nearOnLeft = isNearRangeOnLeft(full);
@@ -501,7 +519,35 @@ public abstract class SARReader extends AbstractProductReader {
         setCorner(abs, geoCoding, far, 0.5, AbstractMetadata.first_far_lat, AbstractMetadata.first_far_long);
         setCorner(abs, geoCoding, near, bottom, AbstractMetadata.last_near_lat, AbstractMetadata.last_near_long);
         setCorner(abs, geoCoding, far, bottom, AbstractMetadata.last_far_lat, AbstractMetadata.last_far_long);
-        return reference;
+    }
+
+    /**
+     * An operator that keeps whole bands (BandSelect) gives its target the grid of the selected bands for the scene
+     * when all of them are on one grid other than the source scene's: NISAR frequency B alone, one Sentinel-1 swath.
+     * This describes that scene as a subset read with the same bands would: the corner coordinates, the spacings and
+     * line interval, a swath's offsets, line times and near range, the scene's tie-point grids, and the line and
+     * sample counts. The target's scene geocoding must already be the reference band's.
+     *
+     * @param full      the product the bands were selected from
+     * @param target    the product of the selected bands
+     * @param reference one of the selected bands, in either product
+     */
+    public static void describeBandGridAsScene(final Product full, final Product target, final Band reference) {
+        final Band targetReference = target.getBand(reference.getName());
+        if (targetReference == null || full.getBand(reference.getName()) == null) {
+            throw new IllegalArgumentException("Band " + reference.getName() + " is not in both products");
+        }
+        final SceneSubsetDef cut = new SceneSubsetDef();
+        setWholeRasters(cut, full);
+        setCorners(full, target, target.getSceneGeoCoding());
+        scaleToSceneBands(full, target, targetReference);
+        describeSceneRaster(full, target, cut, targetReference);
+        replaceSceneGrids(full, target, cut, targetReference);
+        final MetadataElement abs = target.getMetadataRoot().getElement(AbstractMetadata.ABSTRACT_METADATA_ROOT);
+        if (abs != null) {
+            AbstractMetadata.setAttribute(abs, AbstractMetadata.num_samples_per_line, target.getSceneRasterWidth());
+            AbstractMetadata.setAttribute(abs, AbstractMetadata.num_output_lines, target.getSceneRasterHeight());
+        }
     }
 
     /**

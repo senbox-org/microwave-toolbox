@@ -56,10 +56,15 @@ public class TestRemoveAntennaPatternOp extends ProcessorTest {
     }
 
     private String[] productTypeExemptions = {"_BP", "XCA", "WVW", "WVI", "WVS", "WSS", "DOR", "GeoTIFF", "SCS_U"};
+    // the refusals of products the operator cannot correct (slant range, calibrated, pattern removed or not applied)
     private String[] exceptionExemptions = {"not supported",
-            "Derived from (ASA_IMS_1P) is not a valid ASAR product type for the operator",
+            "is not a valid ASAR product type for the operator",
             "calibration has already been applied",
-            "Cannot apply calibration to coregistered product"};
+            "Cannot apply calibration to coregistered product",
+            "The product is calibrated",
+            "has been removed from the product already",
+            "The antenna pattern was not applied",
+            "Cannot apply the operator to multilooked product"};
 
     @Test
     public void testProcessingASAR_WSM() throws Exception {

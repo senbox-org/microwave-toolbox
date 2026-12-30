@@ -21,7 +21,6 @@ import org.esa.snap.core.datamodel.GeoCoding;
 import org.esa.snap.core.datamodel.GeoPos;
 import org.esa.snap.core.datamodel.PixelPos;
 import org.esa.snap.core.datamodel.RasterDataNode;
-import org.esa.snap.engine_utilities.eo.Constants;
 import org.esa.snap.engine_utilities.eo.GeoUtils;
 
 import java.awt.*;
@@ -31,7 +30,6 @@ import java.awt.*;
  */
 public class NorthArrowComponent implements MapToolsComponent {
 
-    private double angle;
     private ArrowOverlay arrow;
     private PixelPos tail;
     private PixelPos head;
@@ -39,57 +37,68 @@ public class NorthArrowComponent implements MapToolsComponent {
     public NorthArrowComponent(final RasterDataNode raster) {
         final int rasterWidth = raster.getRasterWidth();
         final int rasterHeight = raster.getRasterHeight();
-        final int margin = (int) (0.05 * Math.hypot(rasterWidth, rasterHeight));
-        PixelPos point1 = new PixelPos(margin, margin);
+        // from the shorter side: from the diagonal the tail was outside a thin strip
+        final int margin = Math.max(1, (int) (0.05 * Math.min(rasterWidth, rasterHeight)));
 
         final GeoCoding geoCoding = raster.getGeoCoding();
-        if (geoCoding == null) {
-            angle = Double.NaN;
+        if (geoCoding == null || !geoCoding.canGetGeoPos() || !geoCoding.canGetPixelPos()) {
             return;
         }
 
-        final GeoPos point1Geo = geoCoding.getGeoPos(point1, null);
-        final GeoPos centrePointGeo = geoCoding.getGeoPos(new PixelPos(rasterWidth / 2, rasterHeight / 2), null);
-        PixelPos point2 = geoCoding.getPixelPos(new GeoPos(centrePointGeo.getLat(), point1Geo.getLon()), null);
-
-        if (Double.isNaN(point2.getX()) || Double.isNaN(point2.getY())) {
-
-            // point2 falls outside the raster
-
-            // So set new point2 to be the centre point
-            point2 = new PixelPos(rasterWidth / 2, rasterHeight / 2);
-
-            // Set new point1 to be in the same longitude of centre point but latitude of the old point1
-            final PixelPos oldPoint1 = point1;
-            final GeoPos oldPoint1Geo = geoCoding.getGeoPos(oldPoint1, null);
-            point1 = geoCoding.getPixelPos(new GeoPos(oldPoint1Geo.getLat(), centrePointGeo.getLon()), null);
+        PixelPos point1 = new PixelPos(margin, margin);
+        GeoPos point1Geo = geoCoding.getGeoPos(point1, null);
+        final GeoPos centrePointGeo = geoCoding.getGeoPos(new PixelPos(rasterWidth / 2.0, rasterHeight / 2.0), null);
+        if (!isValid(centrePointGeo)) {
+            return;
+        }
+        if (!isValid(point1Geo) || !isValid(geoCoding.getPixelPos(
+                new GeoPos(centrePointGeo.getLat(), point1Geo.getLon()), null))) {
+            // the corner's meridian leaves the raster: the tail goes on the centre's meridian, at the corner's
+            // latitude. Its geo position is taken again: the corner's was kept, and the arrow started at a point
+            // that was not the tail.
+            if (!isValid(point1Geo)) {
+                return;
+            }
+            point1 = geoCoding.getPixelPos(new GeoPos(point1Geo.getLat(), centrePointGeo.getLon()), null);
+            if (!isValid(point1)) {
+                return;
+            }
+            point1Geo = geoCoding.getGeoPos(point1, null);
+            if (!isValid(point1Geo)) {
+                return;
+            }
         }
 
-        final double op = point1.x - point2.x;
-        final double hyp = Math.hypot(op, point1.y - point2.y);
-        angle = Math.asin(op / hyp);
-
-        if (point1Geo.getLat() < centrePointGeo.getLat()) {
-            angle += Constants.PI;
+        // the length: half a margin of the image, in metres
+        final GeoPos x5Geo = geoCoding.getGeoPos(new PixelPos(point1.x + margin * 0.5, point1.y), null);
+        if (!isValid(x5Geo)) {
+            return;
         }
-
-        // determine distance
-        final GeoPos x5Geo = geoCoding.getGeoPos(new PixelPos((int) (margin * 1.5), margin), null);
         final GeoUtils.DistanceHeading dist = GeoUtils.vincenty_inverse(point1Geo, x5Geo);
+        if (!(dist.distance > 0)) {
+            return;
+        }
 
         // the arrow head is the point due north of the tail (heading 0 degrees); projected back to pixels it gives the
-        // direction of north in the image. (The image-space angle in radians used to be passed here as a heading in
-        // degrees: up to 3.14 degrees off north.)
-        GeoUtils.LatLonHeading coord = GeoUtils.vincenty_direct(point1Geo, dist.distance, 0.0);
+        // direction of north in the image.
+        final GeoUtils.LatLonHeading coord = GeoUtils.vincenty_direct(point1Geo, dist.distance, 0.0);
         final PixelPos point3 = geoCoding.getPixelPos(new GeoPos(coord.lat, coord.lon), null);
+        if (!isValid(point3)) {
+            return; // north of the tail is outside the geocoding (a pole, a strip)
+        }
 
-        final PixelPos dispTail = point1;
-        final PixelPos dispHead = point3;
-        tail = dispTail;
-        head = dispHead;
-
-        arrow = new ArrowOverlay((int) dispTail.getX(), (int) dispTail.getY(), (int) dispHead.getX(), (int) dispHead.getY());
+        tail = point1;
+        head = point3;
+        arrow = new ArrowOverlay((int) tail.getX(), (int) tail.getY(), (int) head.getX(), (int) head.getY());
         arrow.setText("N");
+    }
+
+    private static boolean isValid(final GeoPos p) {
+        return p != null && p.isValid() && !Double.isNaN(p.getLat()) && !Double.isNaN(p.getLon());
+    }
+
+    private static boolean isValid(final PixelPos p) {
+        return p != null && p.isValid() && !Double.isNaN(p.getX()) && !Double.isNaN(p.getY());
     }
 
     /** the arrow's tail and head in image pixels (null without geocoding) */
@@ -102,7 +111,7 @@ public class NorthArrowComponent implements MapToolsComponent {
     }
 
     public void render(final Graphics2D g, final ScreenPixelConverter screenPixel) {
-        if (Double.isNaN(angle))
+        if (arrow == null)
             return;
 
         arrow.drawArrow(g, screenPixel);

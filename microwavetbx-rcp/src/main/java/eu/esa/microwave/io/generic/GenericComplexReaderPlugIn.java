@@ -33,7 +33,7 @@ public class GenericComplexReaderPlugIn implements ProductReaderPlugIn {
     final static String[] FORMAT_NAMES = {"Complex Binary"};
     final static String[] FORMAT_FILE_EXTENSIONS = {"bin", "raw", "cpx", "cr4", "ci2"};
     final static String PLUGIN_DESCRIPTION = "Complex Binary";
-    Class[] VALID_INPUT_TYPES = new Class[]{File.class, String.class};
+    private final Class[] VALID_INPUT_TYPES = new Class[]{File.class, String.class, java.nio.file.Path.class};
 
     /**
      * Checks whether the given object is an acceptable input for this product reader and if so, the method checks if it

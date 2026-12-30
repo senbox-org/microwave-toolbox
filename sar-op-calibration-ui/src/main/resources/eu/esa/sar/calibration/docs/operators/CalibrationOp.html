@@ -28,9 +28,9 @@ radiometric correction is also necessary for the comparison of SAR
 images acquired with different sensors, or acquired from the same
 sensor but at different times, in different modes, or processed by
 different processors.</p>
-<p>This Operator performs different calibrations for ASAR, ERS,
-ALOS and Radarsat-2 products deriving the sigma nought images.
-Optionally gamma nought and beta nought images can also be created.</p>
+<p>This Operator applies the radiometric calibration of each supported mission (listed below), deriving
+sigma nought images. Gamma nought and beta nought images can also be written as real bands, or created as virtual
+bands from sigma nought. A band of a dB source keeps its name without "_dB" when the output is linear.</p>
 <h4>Products Supported</h4>
 <ul>
 <li>
@@ -53,6 +53,7 @@ supported</p>
   <li>&nbsp; RISAT-1 products</li>
   <li>&nbsp; Iceye SLC products<br>
   </li>
+  <li>&nbsp; Capella, Umbra, SAOCOM, StriX, Spacety, NISAR (RSLC) and BIOMASS products</li>
 
 
 <li>
@@ -373,16 +374,41 @@ correction. The following options are available: Latest Auxiliary File,
 Product Auxiliary File (for detected product only) and External
 Auxiliary File. By default,&nbsp;the Latest Auxiliary
 File&nbsp;is used. </li>
+<li>Polarisations: the polarisations to calibrate. None selected is all of them.</li>
+<li>Output sigma0 / gamma0 / beta0 band: the quantities written as real bands, for every mission. Each is
+computed from the calibration of the mission, on the ellipsoid incidence angle (on the GIM angle where the
+product has one).</li>
+<li>Output image in complex: the calibrated i and q of a complex product. Not with dB, nor with gamma0 or beta0,
+which are refused: they are powers.</li>
 <li>Scale in dB: Checkbox indicating that the calibrated
 product is saved in dB scale. If&nbsp;not checkmarked, then the
-product is saved in linear scale. </li>
+product is saved in linear scale. A pixel without power (0, or clipped by noise removal) is written as
+no-data, not as a very low dB value. The no-data value of a dB band is NaN: 0 dB is a valid value.</li>
 <li>Create gamma0 virtual band: Checkbox indicating that gamma0
-image is created as a virtual band.&nbsp;If&nbsp;not
-checkmarked, no gamma0 image is created. </li>
+image is created as a virtual band, sigma0 / cos(incidence angle), next to each real sigma0 band.&nbsp;If&nbsp;not
+checkmarked, no gamma0 image is created. For Sentinel-1 the real band is written instead.</li>
 <li>Create beta0 virtual band: Checkbox indicating that beta0
-image is created as a virtual band.&nbsp;If&nbsp;not
-checkmarked, no beta0 image is created. </li>
+image is created as a virtual band, sigma0 / sin(incidence angle).&nbsp;If&nbsp;not
+checkmarked, no beta0 image is created. For Sentinel-1 the real band is written instead.</li>
 </ol>
+<h4>Calibrated input</h4>
+<p>A product that is calibrated already is converted: each band is taken for the quantity its name says
+(Sigma0, Gamma0 or Beta0) and converted to the selected outputs. Umbra products, whose scales are for DN, are
+refused. Terrain correction with radiometric normalisation refuses a calibrated product, except for
+COSMO-SkyMed, ICEYE, SAOCOM, BIOMASS and RCM.</p>
+<h4>Products refused instead of calibrated wrongly</h4>
+<ul>
+<li>A product without a calibration constant or factor (StriX GRD, ICEYE or NISAR without one, RISAT-1
+without <code>Calibration_Constant_&lt;pol&gt;</code>, SAOCOM with neither a LUT nor a factor), or with a
+constant of 0. They were calibrated with a factor of 1, or gave Infinity.</li>
+<li>A Sentinel-1 or Spacety product that is map projected, and a debursted Sentinel-1 SLC.</li>
+<li>A NISAR RSLC opened by an older reader, which gave no calibration constant: open it again. NISAR RSLC
+pixels are beta0 (|s|&sup2; = beta0), so Sigma0 = beta0 &middot; sin&theta; and Gamma0 = beta0 &middot; tan&theta;,
+on the incidence angle of the product.</li>
+<li>A SAOCOM product subset before calibration, where its calibration LUT spans the full swath.</li>
+<li>A Kompsat-5, TerraSAR-X or PAZ GIM that is not of the product's raster: the incidence angle grid is used
+instead, with a warning.</li>
+</ul>
 <p><img style="width: 500px; height: 500px;" alt="" src="images/calibrator_dlg.jpg"></p>
 <p></p>
 <h3>References</h3>

@@ -72,7 +72,8 @@ more easily mistaken for border noise after Thermal Noise Removal, so apply this
         to the band's no-data value; dB bands without a no-data value get NaN, since 0 dB is a valid value.</li>
     <li><b>Border margin limit</b> &ndash; Maximum border width searched at each edge (default 2000 pixels, at least
         12).</li>
-    <li><b>Threshold</b> &ndash; Denoised amplitude below which edge pixels are border noise (ESA method, default 0.5).</li>
+    <li><b>Threshold</b> &ndash; Denoised amplitude below which edge pixels are border noise (ESA method, default 0.5),
+        in the DN amplitude of the product. It must be 0 or more.</li>
     <li><b>Border detection method</b> &ndash; Auto, ESA or Bidirectional.</li>
     <li><b>Also process products from IPF 2.90 and later</b> &ndash; With Auto, run the Bidirectional detection on
         products from IPF 2.90 on as well. It has no effect on an explicit choice: Bidirectional always runs and ESA is
@@ -82,7 +83,8 @@ more easily mistaken for border noise after Thermal Noise Removal, so apply this
 <h4>Usage</h4>
 <p>Apply the operator to the uncalibrated product, before Thermal Noise Removal and Calibration:
 Apply-Orbit-File &rarr; Remove-GRD-Border-Noise &rarr; ThermalNoiseRemoval &rarr; Calibration. Applying it before
-subsetting is recommended.</p>
+subsetting is recommended. Multilooked, resampled, subsampled and map-projected products are refused: the cuts are
+searched at the edges of the original raster, where the noise vectors are given.</p>
 
 <h3>References</h3>
 <ol>

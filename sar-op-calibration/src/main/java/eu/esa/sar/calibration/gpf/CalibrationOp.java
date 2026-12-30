@@ -29,7 +29,10 @@ import org.esa.snap.core.gpf.annotations.OperatorMetadata;
 import org.esa.snap.core.gpf.annotations.Parameter;
 import org.esa.snap.core.gpf.annotations.SourceProduct;
 import org.esa.snap.core.gpf.annotations.TargetProduct;
+import org.esa.snap.core.dataop.barithm.BandArithmetic;
+import org.esa.snap.core.util.ProductUtils;
 import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
+import org.esa.snap.engine_utilities.datamodel.Unit;
 import org.esa.snap.engine_utilities.gpf.InputProductValidator;
 import org.esa.snap.engine_utilities.gpf.OperatorUtils;
 import org.esa.snap.engine_utilities.gpf.StackUtils;
@@ -135,12 +138,20 @@ public class CalibrationOp extends Operator {
             }
 
             if(outputImageInComplex && !validator.isComplex()) {
+                getLogger().info("Calibration: the product is not complex, the output is detected");
                 outputImageInComplex = false;
             }
+            checkOutputSelection();
 
             calibrator = CalibrationFactory.createCalibrator(sourceProduct);
+            if (calibrator instanceof Sentinel1Calibrator) {
+                // Sentinel-1 has tables of its own for beta0 and gamma0: the virtual bands were left out silently
+                outputBetaBand |= createBetaBand;
+                outputGammaBand |= createGammaBand;
+            }
             calibrator.setAuxFileFlag(auxFile);
-            calibrator.setExternalAuxFile(externalAuxFile);
+            // a file kept in the graph from an ENVISAT product made other missions refuse "Latest"
+            calibrator.setExternalAuxFile(EXTERNAL_AUX.equals(auxFile) ? externalAuxFile : null);
             calibrator.setOutputImageInComplex(outputImageInComplex);
             calibrator.setOutputImageIndB(outputImageScaleInDb);
 
@@ -148,6 +159,10 @@ public class CalibrationOp extends Operator {
                         selectedPolarisations, outputSigmaBand, outputGammaBand, outputBetaBand, outputDNBand);
 
             targetProduct = calibrator.createTargetProduct(sourceProduct, sourceBandNames);
+            if (targetProduct.getNumBands() == 0) {
+                throw new OperatorException("No band of the product is calibrated: none of the selected bands "
+                        + "or polarisations " + java.util.Arrays.toString(selectedPolarisations) + " is in it");
+            }
             calibrator.initialize(this, sourceProduct, targetProduct, false, true);
 
             if (!(calibrator instanceof Sentinel1Calibrator)) {
@@ -168,6 +183,23 @@ public class CalibrationOp extends Operator {
     }
 
     /**
+     * Complex output holds sigma0 i and q: beta0, gamma0 and dB of i and q were written as sigma0, or as the dB of
+     * signed samples.
+     */
+    private void checkOutputSelection() {
+        if (!outputImageInComplex) {
+            return;
+        }
+        if (outputImageScaleInDb) {
+            throw new OperatorException("Complex output cannot be in dB: select one of them");
+        }
+        if (outputBetaBand || outputGammaBand || createBetaBand || createGammaBand) {
+            throw new OperatorException("Complex output is sigma0 only: deselect the beta0 and gamma0 bands, or "
+                    + "the complex output");
+        }
+    }
+
+    /**
      * Update the metadata in the target product.
      */
     private void updateTargetProductMetadata() {
@@ -177,6 +209,18 @@ public class CalibrationOp extends Operator {
 
         if(!outputImageInComplex) {
             absRoot.setAttributeString(AbstractMetadata.SAMPLE_TYPE, "DETECTED");
+        }
+    }
+
+    /** Releases what the calibrator holds open (the GIM product of TerraSAR-X, PAZ and Kompsat-5). */
+    @Override
+    public void dispose() {
+        try {
+            if (calibrator != null) {
+                calibrator.dispose();
+            }
+        } finally {
+            super.dispose();
         }
     }
 
@@ -198,11 +242,6 @@ public class CalibrationOp extends Operator {
         }
     }
 
-    private static boolean isBeta0OrGamma0(final String bandName) {
-        final BaseCalibrator.CalibratedQuantity quantity = BaseCalibrator.quantityOf(bandName);
-        return quantity == BaseCalibrator.CalibratedQuantity.BETA0 || quantity == BaseCalibrator.CalibratedQuantity.GAMMA0;
-    }
-
     /**
      * Create Gamma image as a virtual band.
      *
@@ -210,56 +249,7 @@ public class CalibrationOp extends Operator {
      * @param outputImageScaleInDb flag if output is in dB
      */
     public static void createGammaVirtualBand(final Product trgProduct, final boolean outputImageScaleInDb) {
-
-        final Band[] bands = trgProduct.getBands();
-        for (Band trgBand : bands) {
-
-            final String unit = trgBand.getUnit();
-            if (trgBand instanceof VirtualBand || (unit != null && unit.contains("phase"))) {
-                continue;
-            }
-
-            final String trgBandName = trgBand.getName();
-            if (isBeta0OrGamma0(trgBandName)) {
-                continue; // the expression below assumes a sigma0 source band
-            }
-            final String expression;
-            if (outputImageScaleInDb) {
-                expression = "(pow(10," + trgBandName + "/10.0)" + " / cos(incident_angle * PI/180.0)) "
-                        + "==0 ? 0 : 10 * log10(abs("
-                        + "(pow(10," + trgBandName + "/10.0)" + " / cos(incident_angle * PI/180.0))"
-                        + "))";
-            } else {
-                expression = trgBandName + " / cos(incident_angle * PI/180.0)";
-            }
-            String gammeBandName = "Gamma0";
-
-            if (trgBandName.contains("_HH"))
-                gammeBandName += "_HH";
-            else if (trgBandName.contains("_VV"))
-                gammeBandName += "_VV";
-            else if (trgBandName.contains("_HV"))
-                gammeBandName += "_HV";
-            else if (trgBandName.contains("_VH"))
-                gammeBandName += "_VH";
-
-            if (outputImageScaleInDb) {
-                gammeBandName += "_dB";
-            }
-
-            if (trgProduct.getBand(gammeBandName) != null) {
-                continue;
-            }
-
-            final VirtualBand band = new VirtualBand(gammeBandName,
-                    ProductData.TYPE_FLOAT32,
-                    trgBand.getRasterWidth(),
-                    trgBand.getRasterHeight(),
-                    expression);
-            band.setUnit(unit);
-            band.setDescription("Gamma0 image");
-            trgProduct.addBand(band);
-        }
+        createVirtualBands(trgProduct, outputImageScaleInDb, "Gamma0", "cos");
     }
 
     /**
@@ -269,56 +259,92 @@ public class CalibrationOp extends Operator {
      * @param outputImageScaleInDb flag if output is in dB
      */
     public static void createBetaVirtualBand(final Product trgProduct, final boolean outputImageScaleInDb) {
+        createVirtualBands(trgProduct, outputImageScaleInDb, "Beta0", "sin");
+    }
 
-        final Band[] bands = trgProduct.getBands();
-        for (Band trgBand : bands) {
-
-            final String unit = trgBand.getUnit();
-            if (trgBand instanceof VirtualBand || (unit != null && unit.contains("phase"))) {
-                continue;
+    /**
+     * A virtual band of the quantity for every real Sigma0 band, named after it: Sigma0_IW1_VV_dB gives
+     * Gamma0_IW1_VV_dB. Every other band was converted too (i and q, elevation, another quantity), and names made of
+     * the polarisation alone kept one band of several swaths.
+     */
+    private static void createVirtualBands(final Product trgProduct, final boolean outputImageScaleInDb,
+                                           final String quantity, final String function) {
+        for (Band trgBand : trgProduct.getBands()) {
+            if (!(trgBand instanceof VirtualBand)
+                    && BaseCalibrator.quantityOf(trgBand.getName()) == BaseCalibrator.CalibratedQuantity.SIGMA0) {
+                createVirtualBand(trgBand, outputImageScaleInDb, quantity, function);
             }
-
-            final String trgBandName = trgBand.getName();
-            if (isBeta0OrGamma0(trgBandName)) {
-                continue; // the expression below assumes a sigma0 source band
-            }
-            final String expression;
-            if (outputImageScaleInDb) {
-                expression = "(pow(10," + trgBandName + "/10.0)" + " / sin(incident_angle * PI/180.0)) "
-                        + "==0 ? 0 : 10 * log10(abs("
-                        + "(pow(10," + trgBandName + "/10.0)" + " / sin(incident_angle * PI/180.0))"
-                        + "))";
-            } else {
-                expression = trgBandName + " / sin(incident_angle * PI/180.0)";
-            }
-            String betaBandName = "Beta0";
-
-            if (trgBandName.contains("_HH"))
-                betaBandName += "_HH";
-            else if (trgBandName.contains("_VV"))
-                betaBandName += "_VV";
-            else if (trgBandName.contains("_HV"))
-                betaBandName += "_HV";
-            else if (trgBandName.contains("_VH"))
-                betaBandName += "_VH";
-
-            if (outputImageScaleInDb) {
-                betaBandName += "_dB";
-            }
-
-            if (trgProduct.getBand(betaBandName) != null) {
-                continue;
-            }
-
-            final VirtualBand band = new VirtualBand(betaBandName,
-                    ProductData.TYPE_FLOAT32,
-                    trgBand.getRasterWidth(),
-                    trgBand.getRasterHeight(),
-                                                     expression);
-            band.setUnit(unit);
-            band.setDescription("Beta0 image");
-            trgProduct.addBand(band);
         }
+    }
+
+    /** The Beta0 virtual band of a Sigma0 band, null when there is one of that name already. */
+    public static VirtualBand createBetaVirtualBand(final Band sigma0Band) {
+        return createVirtualBand(sigma0Band, false, "Beta0", "sin");
+    }
+
+    /** The Gamma0 virtual band of a Sigma0 band, null when there is one of that name already. */
+    public static VirtualBand createGammaVirtualBand(final Band sigma0Band) {
+        return createVirtualBand(sigma0Band, false, "Gamma0", "cos");
+    }
+
+    private static VirtualBand createVirtualBand(final Band trgBand, final boolean outputImageScaleInDb,
+                                                 final String quantity, final String function) {
+        final Product trgProduct = trgBand.getProduct();
+        final String trgBandName = trgBand.getName();
+        if (BaseCalibrator.quantityOf(trgBandName) != BaseCalibrator.CalibratedQuantity.SIGMA0) {
+            throw new OperatorException(trgBandName + " is not a Sigma0 band");
+        }
+        final boolean inDb = outputImageScaleInDb || trgBandName.endsWith("_dB")
+                || Unit.INTENSITY_DB.equals(trgBand.getUnit());
+        final String ref = BandArithmetic.createExternalName(trgBandName);
+        final String angle = incidenceAngleGridOf(trgBand);
+        final String linear = "(" + (inDb ? "pow(10," + ref + "/10.0)" : ref) + " / " + function
+                + "(" + BandArithmetic.createExternalName(angle) + " * PI/180.0))";
+        final double noData = trgBand.getNoDataValue();
+        final String isNoData = Double.isNaN(noData) ? "nan(" + ref + ")" : ref + " == " + noData;
+        // the no-data test only where no-data is used: a valid 0 dB pixel became 0.0
+        final String expression = inDb && trgBand.isNoDataValueUsed()
+                ? "(" + isNoData + " ? " + (Double.isNaN(noData) ? "NaN" : noData) + " : 10 * log10(" + linear + "))"
+                : inDb ? "(10 * log10(" + linear + "))" : linear;
+        final String name = quantity + trgBandName.substring("Sigma0".length());
+        if (trgProduct.getBand(name) != null) {
+            return null;
+        }
+        final VirtualBand band = new VirtualBand(name, ProductData.TYPE_FLOAT32,
+                trgBand.getRasterWidth(), trgBand.getRasterHeight(), expression);
+        band.setUnit(trgBand.getUnit());
+        band.setNoDataValue(noData);
+        band.setNoDataValueUsed(trgBand.isNoDataValueUsed());
+        band.setDescription(quantity + " image");
+        trgProduct.addBand(band);
+        if (trgBand.getGeoCoding() != null && trgBand.getGeoCoding() != trgProduct.getSceneGeoCoding()) {
+            ProductUtils.copyGeoCoding(trgBand, band);
+        }
+        return band;
+    }
+
+    /**
+     * The incidence angle grid on the band's pixels: "incident_angle", or for a band on another grid (NISAR
+     * frequency B, geocoded by "latitude_S") the grid with the same tag. A product without one gave a band that
+     * failed only when computed.
+     */
+    private static String incidenceAngleGridOf(final Band band) {
+        final Product product = band.getProduct();
+        final GeoCoding geoCoding = band.getGeoCoding();
+        if (geoCoding instanceof TiePointGeoCoding) {
+            final String lat = ((TiePointGeoCoding) geoCoding).getLatGrid().getName();
+            if (lat.startsWith(OperatorUtils.TPG_LATITUDE) && !lat.equals(OperatorUtils.TPG_LATITUDE)) {
+                final String own = OperatorUtils.TPG_INCIDENT_ANGLE + lat.substring(OperatorUtils.TPG_LATITUDE.length());
+                if (product.getTiePointGrid(own) != null) {
+                    return own;
+                }
+            }
+        }
+        if (product.getTiePointGrid(OperatorUtils.TPG_INCIDENT_ANGLE) == null) {
+            throw new OperatorException("The product has no " + OperatorUtils.TPG_INCIDENT_ANGLE
+                    + " grid: Beta0 and Gamma0 virtual bands cannot be made from " + band.getName());
+        }
+        return OperatorUtils.TPG_INCIDENT_ANGLE;
     }
 
     /**

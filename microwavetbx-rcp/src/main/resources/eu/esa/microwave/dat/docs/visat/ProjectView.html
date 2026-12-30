@@ -40,11 +40,11 @@
 
 <br>
 
-The Project View is a ProjectView.html for managing your data products.
+The Project View is a tool for managing your data products.
 A Project will help organize your data by storing all related work in one
 folder. To create a project, select New Project from the File menu or Toolbar.
 A dialog will prompt you for a project folder location and project file
-name. By default a Project will be created with folders for ProductSets,
+name; the project is made in a new folder of that name. By default a Project will be created with folders for ProductSets,
 Graphs, External Product Links, Imported Products and Processed
 Products.<br>
 <br>
@@ -55,7 +55,17 @@ default to your project's Processed Products folder.<br>
 Within&nbsp;ProductSets, Graphs, Imported Products, Processed Products and any other user created
 folder, the project folders mirror the file structure of the physical
 hard disk. Therefore any change you make to the physical project
-folders on disk will be reflected in your project.<br>
+folders on disk will be reflected in your project, within a few seconds.
+An unpacked product folder (such as a Sentinel-1 .SAFE) shows as one product.<br>
+<br>
+The project file and the product sets store the paths inside the project folder relative to it, so a project
+folder can be moved or copied as a whole. A folder of the project lists only files inside it: in an older project
+file, a path to a project of the same layout elsewhere (the original of a copy) is taken to the same place in this
+project, and any other is left out. It is saved at every change; <b>Save Project</b> also saves the session (the open
+products and their views), which <b>Load Project</b> restores. <b>Save Project As</b> in the same folder writes a
+new project file; elsewhere it copies the project folder, with all its products, into a new folder named after the
+project (which must not exist or be empty) and opens the copy. If the project folder is deleted outside SNAP, the
+project is closed.<br>
 
 <br>
 
@@ -66,6 +76,19 @@ folders on disk will be reflected in your project.<br>
 <br>
 Right click on a folder to create a new sub-folder, rename or remove a folder. Right click on a file to open or remove
 the file.<br>
+<br>
+<b>Remove</b> does not do the same everywhere:
+<ul>
+    <li>In <b>External Product Links</b> it removes the link only; the product is not deleted. A link whose
+        product was moved or deleted is kept, marked <i>(missing)</i>, until you remove it.</li>
+    <li>In the project's own folders (ProductSets, Graphs, Imported Products, Processed Products and the folders
+        in them) it <b>deletes the file from disk</b>: a DIMAP product with its .data folder, a product folder
+        whole. An open product is not deleted; close it first.</li>
+    <li>Importing a product does not replace one of the same name in Imported Products: remove that one first.</li>
+    <li><b>Remove Folder</b> on a folder of the project deletes it from disk with everything in it; on a folder of
+        External Product Links it removes the folder and its links only.</li>
+</ul>
+Each asks first, and says which of the two it does.<br>
 <span style=""><br></span><span style=""></span><h4>External Product Links</h4>
 A Project can store links to other data related to your work including
 data projects, orbit files, auxiliary data, and DEMs. Files can be

@@ -176,8 +176,8 @@ public final class BiomassCalibrator extends BaseCalibrator implements Calibrato
 
         List<Band> sourceBandsList = new ArrayList<>();
         for(Band band : allBands) {
-            String unit = band.getUnit();
-            if(unit.contains(Unit.REAL) || unit.contains(Unit.IMAGINARY)) {
+            final String unit = band.getUnit();
+            if (unit != null && (unit.contains(Unit.REAL) || unit.contains(Unit.IMAGINARY))) {
                 sourceBandsList.add(band);
             }
         }
@@ -311,7 +311,9 @@ public final class BiomassCalibrator extends BaseCalibrator implements Calibrato
                     final int srcIdx = srcIndex.getIndex(x);
 
                     double dn = srcData1.getElemDoubleAt(srcIdx);
-                    if(dn == srcNodataValue) {
+                    // complex: no-data when i and q both are; i = 0 with q != 0 is a valid sample
+                    if (dn == srcNodataValue && (!isUnitReal || srcData2 == null
+                            || srcData2.getElemDoubleAt(srcIdx) == srcNodataValue)) {
                         tgtData.setElemDoubleAt(trgIndex.getIndex(x), trgNodataValue);
                         continue;
                     }
@@ -350,6 +352,8 @@ public final class BiomassCalibrator extends BaseCalibrator implements Calibrato
 
                     if (isComplex && outputImageInComplex) {
                         calValue = Math.sqrt(calValue) * phaseTerm;
+                    } else if (outputImageScaleInDb) { // dB was selectable and the output stayed linear
+                        calValue = linearToDb(calValue, trgNodataValue);
                     }
 
                     tgtData.setElemDoubleAt(trgIndex.getIndex(x), calValue);
@@ -446,6 +450,8 @@ public final class BiomassCalibrator extends BaseCalibrator implements Calibrato
             throw new OperatorException("Unknown band unit");
         }
 
+        // TODO if the sigmaNought LUT is computed on the DEM, this applies the terrain term twice and should be
+        //  beta0 * sin(local); the product specification decides (review 2026-12-29)
         return calType == CALTYPE.SIGMA0 ? toProjectedLocalAngle(sigma, incidenceAngleTPG, rangeIndex + 0.5,
                 azimuthIndex + 0.5, localIncidenceAngle) : sigma;
     }

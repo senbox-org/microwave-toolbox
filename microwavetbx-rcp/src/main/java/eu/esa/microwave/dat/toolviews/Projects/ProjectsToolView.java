@@ -25,6 +25,7 @@ import org.openide.windows.TopComponent;
 
 import javax.swing.JComponent;
 import javax.swing.JScrollPane;
+import javax.swing.SwingUtilities;
 import javax.swing.border.EmptyBorder;
 import javax.swing.tree.DefaultMutableTreeNode;
 import javax.swing.tree.DefaultTreeCellRenderer;
@@ -75,7 +76,7 @@ public class ProjectsToolView extends TopComponent implements Observer {
 
     @Override
     public HelpCtx getHelpCtx() {
-        return new HelpCtx("ProjectView");
+        return new HelpCtx("ProjectView"); // mapped in map.jhm; CTL_ProjectsToolView_HelpId is not used
     }
 
     public JComponent createControl() {
@@ -138,19 +139,21 @@ public class ProjectsToolView extends TopComponent implements Observer {
      * @param data    optional data
      */
     public void update(java.util.Observable subject, java.lang.Object data) {
-
-        rootNode.removeAllChildren();
+        if (!SwingUtilities.isEventDispatchThread()) { // the tree is a Swing component
+            SwingUtilities.invokeLater(() -> update(subject, data));
+            return;
+        }
+        // a new root each time: the tree compares it with the one shown to keep the folders the user expanded
+        rootNode = new DefaultMutableTreeNode("");
 
         final ProjectSubFolder projectFolders = project.getProjectSubFolders();
         if (projectFolders == null) {
             projectTree.setRootVisible(false);
             projectTree.populateTree(rootNode);
         } else {
-            rootNode.setUserObject(project.getProjectSubFolders());
+            rootNode.setUserObject(projectFolders);
             projectTree.setRootVisible(true);
-
-            final List<ProjectSubFolder> subFolders = project.getProjectSubFolders().getSubFolders();
-            PopulateNode(subFolders, rootNode);
+            PopulateNode(projectFolders.getSubFolders(), rootNode);
             projectTree.populateTree(rootNode);
         }
     }

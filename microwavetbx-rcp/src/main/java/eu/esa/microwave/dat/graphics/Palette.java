@@ -23,6 +23,7 @@ import java.awt.*;
 public class Palette {
 
     // predefined color maps
+    /** The standard maps; the array is shared, so a copy is returned by {@link #getStandardMaps()}. */
     public final static Palette[] STANDARD_MAPS =
             {
                     new Palette("Rainbow", new Color[]
@@ -36,16 +37,23 @@ public class Palette {
                                     Color.blue, new Color(255, 0, 255), Color.white})
             };
 
-    private Color[] colors;
+    private final Color[] colors;
     private final String name;
 
     public Palette(String name, Color[] colors) {
-        this.colors = colors;
+        if (colors == null || colors.length == 0) {
+            throw new IllegalArgumentException("A palette needs a colour");
+        }
+        this.colors = colors.clone(); // the caller's array could change the shared standard maps
         this.name = name;
     }
 
+    public static Palette[] getStandardMaps() {
+        return STANDARD_MAPS.clone();
+    }
+
     public Color[] getColors() {
-        return colors;
+        return colors.clone();
     }
 
     public String getName() {
@@ -64,7 +72,8 @@ public class Palette {
     public Color lookupColor(final float percent) {
         int length = colors.length - 1;
 
-        if (percent < 0.f)
+        // one colour: colors[pos + 1] was out of bounds; NaN: the start colour
+        if (length == 0 || !(percent > 0.f))
             return colors[0];
         if (percent >= 1.f)
             return colors[length];

@@ -263,4 +263,12 @@ public class TestBaseCalibrator {
         boolean isOutputDNBand() { return outputDNBand; }
         java.util.List<String> getSelectedPolList() { return selectedPolList; }
     }
+
+    /** dB of no power is no-data: -underFlowFloat (a large negative dB) was written as if measured. */
+    @Test
+    public void linearToDbGivesNoDataWithoutPower() {
+        assertEquals(10.0, BaseCalibrator.linearToDb(10.0, -1), 1e-12);
+        assertEquals(-1.0, BaseCalibrator.linearToDb(0.0, -1), 0);
+        assertEquals(-1.0, BaseCalibrator.linearToDb(-5.0, -1), 0);
+    }
 }

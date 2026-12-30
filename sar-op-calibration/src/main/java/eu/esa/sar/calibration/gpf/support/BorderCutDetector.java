@@ -35,10 +35,16 @@ public final class BorderCutDetector {
 
     /** Number of contiguous edge samples whose denoised amplitude sqrt(max(a^2 - eta, 0)) is below the threshold. */
     public static int esaCut(final double[] amplitude, final double[] noisePower, final double trimThreshold) {
+        return esaCut(amplitude, d -> noisePower[d], trimThreshold);
+    }
+
+    /** As above, the noise asked for only up to the cut: computing it for the whole depth was most of the work. */
+    public static int esaCut(final double[] amplitude, final java.util.function.IntToDoubleFunction noisePower,
+                             final double trimThreshold) {
         int n = 0;
         while (n < amplitude.length) {
             final double a = amplitude[n];
-            final double d = Math.sqrt(Math.max(a * a - noisePower[n], 0.0));
+            final double d = Math.sqrt(Math.max(a * a - noisePower.applyAsDouble(n), 0.0));
             if (!(d < trimThreshold || Double.isNaN(a))) {
                 break;
             }

@@ -45,6 +45,7 @@ public class BandSelectOpUI extends BaseOperatorUI {
     private final JTextField bandNamePattern = new JTextField();
     private final JList maskList = new JList();
     private final JLabel maskLabel = new JLabel("Source Masks:");
+    private boolean listening;
 
     @Override
     public JComponent CreateOpTab(String operatorName, Map<String, Object> parameterMap, AppContext appContext) {
@@ -69,12 +70,6 @@ public class BandSelectOpUI extends BaseOperatorUI {
             OperatorUIUtils.initParamList(polList, polarizations,
                     (String[])paramMap.get("selectedPolarisations"));
 
-            // Add ListSelectionListener to polList
-            polList.addListSelectionListener(e -> {
-                if (!e.getValueIsAdjusting()) {
-                    onUpdateBandList();
-                }
-            });
 
             final String[] subImages = BandSelectOp.getSubImages(srcBandNames);
 
@@ -85,20 +80,29 @@ public class BandSelectOpUI extends BaseOperatorUI {
             OperatorUIUtils.initParamList(subImageList, subImages,
                     (String[])paramMap.get("selectedSubImages"));
 
-            // Add ListSelectionListener to subImageList
-            subImageList.addListSelectionListener(e -> {
-                if (!e.getValueIsAdjusting()) {
-                    onUpdateBandList();
-                }
-            });
+            // initParameters runs again for each new source product: listen once
+            if (!listening) {
+                listening = true;
+                polList.addListSelectionListener(e -> {
+                    if (!e.getValueIsAdjusting()) {
+                        onUpdateBandList();
+                    }
+                });
+                subImageList.addListSelectionListener(e -> {
+                    if (!e.getValueIsAdjusting()) {
+                        onUpdateBandList();
+                    }
+                });
+            }
         }
 
-        OperatorUIUtils.initParamList(bandList, getBandNames(), (Object[])paramMap.get("sourceBands"));
+        // the bands of the selected polarisations and sub-images, as the lists' listeners give later
+        OperatorUIUtils.initParamList(bandList, filteredBandNames(), (Object[])param(OperatorUIUtils.SOURCE_BAND_NAMES, "sourceBands"));
 
         bandNamePattern.setText((String)paramMap.get("bandNamePattern"));
 
         String[] maskNames = (sourceProducts != null && sourceProducts.length > 0) ? sourceProducts[0].getMaskGroup().getNodeNames() : new String[0];
-        OperatorUIUtils.initParamList(maskList, maskNames, (String[])paramMap.get("sourceMasks"));
+        OperatorUIUtils.initParamList(maskList, maskNames, (String[])param("sourceMaskNames", "sourceMasks"));
 
         boolean hasMasks = maskNames.length > 0;
         maskList.setVisible(hasMasks);
@@ -106,42 +110,79 @@ public class BandSelectOpUI extends BaseOperatorUI {
     }
 
     private void onUpdateBandList() {
+        final Object[] selected = bandList.getSelectedValuesList().toArray();
+        OperatorUIUtils.initParamList(bandList, filteredBandNames(), selected);
+    }
+
+    private String[] filteredBandNames() {
         List<String> selectedPolarizations = polList.getSelectedValuesList();
         List<String> selectedSubImages = subImageList.getSelectedValuesList();
         List<String> bandNamesList = new ArrayList<>(Arrays.asList(getBandNames()));
 
         if (!selectedPolarizations.isEmpty()) {
-            bandNamesList.removeIf(name -> selectedPolarizations.stream().noneMatch(name::contains));
+            // as the operator selects: by the band name's polarisation, whatever its case
+            bandNamesList.removeIf(name -> {
+                final String pol = polarization(name);
+                return pol == null || selectedPolarizations.stream().noneMatch(pol::equalsIgnoreCase);
+            });
         }
         if (!selectedSubImages.isEmpty()) {
             bandNamesList.removeIf(name -> selectedSubImages.stream().noneMatch(name::contains));
         }
 
-        OperatorUIUtils.initParamList(bandList, bandNamesList.toArray(new String[0]));
+        return bandNamesList.toArray(new String[0]);
     }
 
     String[] getPolarizations(String[] bandNames) {
         final Set<String> pols = new TreeSet<>();
         for(String name : bandNames) {
-            final String pol = OperatorUtils.getPolarizationFromBandName(name);
+            final String pol = polarization(name);
             if(pol != null)
                 pols.add(pol.toUpperCase());
         }
         return pols.toArray(new String[0]);
     }
 
+    /** The band's polarisation, null for none or for a band of two (Sigma0_VV_VH_ratio), as the operator takes it. */
+    private static String polarization(final String bandName) {
+        try {
+            return OperatorUtils.getPolarizationFromBandName(bandName);
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    /** A value loaded from a graph is kept under the name it had there, the parameter's name or its alias. */
+    private Object param(final String name, final String alias) {
+        final Object value = paramMap.get(name);
+        return value != null ? value : paramMap.get(alias);
+    }
+
     @Override
     public UIValidation validateParameters() {
+        final String pattern = bandNamePattern.getText();
+        if (pattern != null && !pattern.isEmpty()) {
+            try {
+                java.util.regex.Pattern.compile(pattern);
+            } catch (java.util.regex.PatternSyntaxException e) {
+                return new UIValidation(UIValidation.State.ERROR, "Band name pattern is not a valid regular expression: "
+                        + e.getDescription());
+            }
+        }
         return new UIValidation(UIValidation.State.OK, "");
     }
 
     @Override
     public void updateParameters() {
 
-        OperatorUIUtils.updateParamList(polList, paramMap, "selectedPolarisations");
-        OperatorUIUtils.updateParamList(subImageList, paramMap, "selectedSubImages");
-        OperatorUIUtils.updateParamList(bandList, paramMap, OperatorUIUtils.SOURCE_BAND_NAMES);
-        OperatorUIUtils.updateParamList(maskList, paramMap, "sourceMaskNames");
+        // the lists show the loaded selection, so an empty one is the user's: it clears the parameter
+        OperatorUIUtils.updateParamList(polList, paramMap, "selectedPolarisations", true);
+        OperatorUIUtils.updateParamList(subImageList, paramMap, "selectedSubImages", true);
+        OperatorUIUtils.updateParamList(bandList, paramMap, OperatorUIUtils.SOURCE_BAND_NAMES, true);
+        OperatorUIUtils.updateParamList(maskList, paramMap, "sourceMaskNames", true);
+        // the edited values replace any loaded under the aliases
+        paramMap.remove("sourceBands");
+        paramMap.remove("sourceMasks");
 
         paramMap.put("bandNamePattern", bandNamePattern.getText());
     }

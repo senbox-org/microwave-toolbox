@@ -386,6 +386,9 @@ public class RangeDopplerGeocodingOp extends Operator {
         if (dem != null) {
             dem.dispose();
         }
+        if (calibrator != null) { // a TerraSAR-X, PAZ or Kompsat-5 calibrator holds the GIM product open
+            calibrator.dispose();
+        }
 
         if (!orthoDataProduced && processingStarted) {
             final String errMsg = getId() + " error: no valid output was produced. Please verify the DEM";

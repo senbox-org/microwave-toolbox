@@ -32,7 +32,7 @@ public class GraphicShape {
         final double[] ipts = new double[8];
         final double[] vpts = new double[8];
 
-        final int headSize = Math.max(5, (int) ((x2 - x) * 0.1));
+        final int headSize = headSize(x, y, x2, y2);
         createArrow(x, y, x2, y2, headSize, headlength, ipts);
 
         screenPixel.pixelToScreen(ipts, vpts);
@@ -48,6 +48,14 @@ public class GraphicShape {
         g.fill(head);
         //body
         g.draw(new Line2D.Double(vpts[0], vpts[1], vpts[2], vpts[3]));
+    }
+
+    /**
+     * A tenth of the length, at least 5: it was a tenth of the x extent, so an arrow pointing left or straight up or
+     * down had a 5-pixel head, unreadable when zoomed out (the look direction of half of the products).
+     */
+    static int headSize(final int x, final int y, final int x2, final int y2) {
+        return Math.max(5, (int) (Math.hypot(x2 - x, y2 - y) * 0.1));
     }
 
     private static void createArrow(int x, int y, int xx, int yy, int i1, int length, double[] ipts) {

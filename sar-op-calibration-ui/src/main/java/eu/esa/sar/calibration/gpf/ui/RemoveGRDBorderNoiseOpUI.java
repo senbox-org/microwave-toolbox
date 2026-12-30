@@ -109,7 +109,7 @@ public class RemoveGRDBorderNoiseOpUI extends BaseOperatorUI {
     @Override
     public void updateParameters() {
 
-        OperatorUIUtils.updateParamList(polList, paramMap, "selectedPolarisations");
+        OperatorUIUtils.updateParamList(polList, paramMap, "selectedPolarisations", true);
         // invalid text is reported by validateParameters; the previous value is kept
         final Integer limit = parseInteger(borderLimit.getText().trim());
         if (limit != null) {

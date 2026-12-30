@@ -15,6 +15,7 @@
  */
 package eu.esa.microwave.dat.toolviews.Projects;
 
+import com.bc.ceres.core.SubProgressMonitor;
 import com.bc.ceres.swing.progress.ProgressMonitorSwingWorker;
 import eu.esa.microwave.dat.dialogs.ProductSetDialog;
 import org.esa.snap.core.dataio.ProductIO;
@@ -23,7 +24,7 @@ import org.esa.snap.core.dataio.dimap.DimapProductConstants;
 import org.esa.snap.core.datamodel.Product;
 import org.esa.snap.core.datamodel.ProductManager;
 import org.esa.snap.core.datamodel.ProductNodeList;
-import org.esa.snap.core.dataop.downloadable.XMLSupport;
+import org.esa.snap.core.util.SystemUtils;
 import org.esa.snap.core.util.io.FileUtils;
 import org.esa.snap.core.util.io.SnapFileFilter;
 import org.esa.snap.engine_utilities.gpf.CommonReaders;
@@ -34,18 +35,15 @@ import org.esa.snap.graphbuilder.rcp.dialogs.PromptDialog;
 import org.esa.snap.rcp.SnapApp;
 import org.esa.snap.rcp.actions.file.OpenProductAction;
 import org.esa.snap.rcp.actions.file.SaveProductAsAction;
-import org.esa.snap.rcp.actions.file.WriteProductOperation;
 import org.esa.snap.rcp.session.OpenSessionAction;
 import org.esa.snap.rcp.session.SaveSessionAction;
 import org.esa.snap.rcp.util.Dialogs;
 import org.esa.snap.ui.ModelessDialog;
 import org.esa.snap.ui.NewProductDialog;
 import org.esa.snap.ui.product.ProductSubsetDialog;
-import org.jdom2.Attribute;
 import org.jdom2.Content;
 import org.jdom2.Document;
 import org.jdom2.Element;
-import org.netbeans.api.progress.ProgressUtils;
 import org.openide.windows.TopComponent;
 import org.openide.windows.WindowManager;
 
@@ -53,12 +51,24 @@ import javax.swing.*;
 import java.awt.*;
 import java.io.File;
 import java.io.IOException;
-import java.util.*;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
 import java.util.List;
-import java.util.Timer;
+import java.util.Locale;
+import java.util.Observable;
+import java.util.StringTokenizer;
+import java.util.concurrent.ExecutionException;
+import java.util.logging.Level;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * A Project helps to organize your data by storing all your work in one folder.
+ * <p>
+ * The project's state is changed on the event dispatch thread only: the refresh timer is a Swing timer, and the
+ * background work (reading, writing, copying) hands its results back to the EDT.
  * User: lveci
  * Date: Jan 23, 2008
  */
@@ -72,8 +82,12 @@ public class Project extends Observable {
     private ProductManager.Listener productManagerListener = null;
     private ProjectSubFolder projectSubFolders = null;
     private final static boolean SAVE_PROJECT = true;
-    private final Timer timer = new Timer("ProjectUpdateTimer", true);
-    private TimerTask updateTask = null;
+    /**
+     * Scans the project folders for outside changes, on the event dispatch thread. A java.util.Timer did it on its
+     * own thread, beside the EDT and on the same lists, and died at the first exception (New and Load Project then
+     * failed until a restart).
+     */
+    private javax.swing.Timer updateTimer = null;
 
     private final static SnapFileFilter projectFileFilter = new SnapFileFilter("Project", new String[]{".xml"}, "SNAP project files");
     private final static String LAST_PROJECT_DIR_KEY = "snap.lastProjectDir";
@@ -85,57 +99,66 @@ public class Project extends Observable {
         return _instance;
     }
 
-
+    /**
+     * Tells the tree and the actions, on the EDT, and with saveProject writes the project file. The session is
+     * written only by Save Project: at every change it could ask to save each unsaved product.
+     */
     void notifyEvent(boolean saveProject) {
+        if (!SwingUtilities.isEventDispatchThread()) {
+            SwingUtilities.invokeLater(() -> notifyEvent(saveProject));
+            return;
+        }
+        if (saveProject)
+            saveProjectFile();
+
         setChanged();
         notifyObservers();
         clearChanged();
-        if (saveProject)
-            SaveProject();
 
-        for (Listener listener : listeners) {
+        for (Listener listener : listeners.toArray(new Listener[0])) {
             listener.projectChanged();
         }
     }
 
     private static void showProjectsView() {
-        SwingUtilities.invokeLater(new Runnable() {
-            public void run() {
-                final TopComponent window = WindowManager.getDefault().findTopComponent("ProjectsToolView");
-                if (window != null) {
-                    window.open();
-                    window.requestActive();
-                }
+        SwingUtilities.invokeLater(() -> {
+            final TopComponent window = WindowManager.getDefault().findTopComponent("ProjectsToolView");
+            if (window != null) {
+                window.open();
+                window.requestActive();
             }
         });
     }
 
-    public void CreateNewProject() {
-        File file = Dialogs.requestFileForOpen("Create Project", false, projectFileFilter, LAST_PROJECT_DIR_KEY);
-
-        if (file != null) {
-            showProjectsView();
-
-            String prjName = file.getName();
-            final String extension = ".xml";
-            if (!prjName.toLowerCase().endsWith(extension)) {
-                prjName += extension;
-            }
-            final String folderName = FileUtils.getFilenameWithoutExtension(prjName);
-            final File prjFolder = new File(file.getParentFile(), folderName);
-            if (!prjFolder.exists())
-                prjFolder.mkdir();
-            final File newProjectFile = new File(prjFolder, prjName);
-
-            if (newProjectFile.exists()) {
-                Dialogs.showError("Project already exists!", "A project with the given name " + prjName + " already exists in this directory.");
-                return;
-            }
-
-            initProject(newProjectFile);
-            addExistingOpenedProducts();
-            notifyEvent(SAVE_PROJECT);
+    /** Asks for a name and makes the project in a folder of that name. Returns true when it was made. */
+    public boolean CreateNewProject() {
+        // a save dialog: the open dialog asked for an existing file
+        final File file = Dialogs.requestFileForSave("Create Project", false, projectFileFilter, ".xml",
+                "NewProject", null, LAST_PROJECT_DIR_KEY);
+        if (file == null) {
+            return false;
         }
+        String prjName = file.getName();
+        if (!prjName.toLowerCase().endsWith(".xml")) {
+            prjName += ".xml";
+        }
+        final String folderName = FileUtils.getFilenameWithoutExtension(prjName);
+        final File prjFolder = new File(file.getParentFile(), folderName);
+        final File newProjectFile = new File(prjFolder, prjName);
+        if (newProjectFile.exists()) { // checked before the folder is made
+            Dialogs.showError("Project already exists!", "A project with the given name " + prjName
+                    + " already exists in this directory.");
+            return false;
+        }
+        if (!prjFolder.exists() && !prjFolder.mkdirs()) {
+            Dialogs.showError("Unable to create the project folder " + prjFolder);
+            return false;
+        }
+        showProjectsView();
+        initProject(newProjectFile);
+        addExistingOpenedProducts();
+        notifyEvent(SAVE_PROJECT);
+        return true;
     }
 
     private void addExistingOpenedProducts() {
@@ -146,26 +169,61 @@ public class Project extends Observable {
         }
     }
 
+    /**
+     * The files found not to be products, with their modification time: each was probed again by every reader
+     * plug-in at every scan, every 5 s, on the EDT. Changed only on the EDT.
+     */
+    private static final java.util.Map<File, Long> NOT_PRODUCTS = new java.util.HashMap<>();
+
+    private static boolean isProduct(final File f) {
+        final long modified = f.lastModified();
+        final Long known = NOT_PRODUCTS.get(f);
+        if (known != null && known == modified) {
+            return false;
+        }
+        final boolean valid = ProductFunctions.isValidProduct(f);
+        if (valid) {
+            NOT_PRODUCTS.remove(f);
+        } else {
+            NOT_PRODUCTS.put(f, modified);
+        }
+        return valid;
+    }
+
     private static boolean findSubFolders(final File currentFolder, final ProjectSubFolder projSubFolder) {
         final File[] files = currentFolder.listFiles();
         boolean hasProducts = false;
         if (files == null) return false;
 
         for (File f : files) {
+            if (f.isDirectory() && Files.isSymbolicLink(f.toPath())) {
+                continue; // a link or junction may lead out of the project, or into a loop
+            }
             if (f.isDirectory()) {
-                if (!f.getName().endsWith(DimapProductConstants.DIMAP_DATA_DIRECTORY_EXTENSION)) {
-                    final ProjectSubFolder newProjFolder = projSubFolder.addSubFolder(f.getName());
-
-                    if (findSubFolders(f, newProjFolder))
-                        hasProducts = true;
-                    //else if(!newProjFolder.isCreatedByUser())
-                    //projSubFolder.removeSubFolder(newProjFolder);
+                if (f.getName().endsWith(DimapProductConstants.DIMAP_DATA_DIRECTORY_EXTENSION)) {
+                    continue;
                 }
-            } else if (!projSubFolder.containsFile(f)) {
+                if (projSubFolder.getFolderType() == ProjectSubFolder.FolderType.PRODUCT && isProductFolder(f)) {
+                    // an unpacked product (.SAFE): one product, not a folder tree of its parts
+                    if (!projSubFolder.containsOwnFile(f)) {
+                        projSubFolder.addFile(new ProjectFile(f, f.getName()));
+                        hasProducts = true;
+                    }
+                    continue;
+                }
+                final ProjectSubFolder newProjFolder;
+                try {
+                    newProjFolder = projSubFolder.addSubFolder(f.getName());
+                } catch (IllegalArgumentException e) {
+                    continue; // a name the project cannot hold
+                }
+                if (findSubFolders(f, newProjFolder))
+                    hasProducts = true;
+            } else if (!projSubFolder.containsOwnFile(f)) {
                 boolean found = false;
                 final ProjectSubFolder.FolderType folderType = projSubFolder.getFolderType();
                 if (folderType == ProjectSubFolder.FolderType.PRODUCT) {
-                    found = ProductFunctions.isValidProduct(f);
+                    found = isProduct(f);
                 } else if (folderType == ProjectSubFolder.FolderType.PRODUCTSET ||
                         folderType == ProjectSubFolder.FolderType.GRAPH) {
                     found = f.getName().toLowerCase().endsWith(".xml");
@@ -173,16 +231,17 @@ public class Project extends Observable {
 
                 if (found) {
                     hasProducts = true;
-                    final ProjectFile newFile = new ProjectFile(f, f.getName());
-                    boolean added = projSubFolder.addFile(newFile);
-
-                    if (added) {
-                        newFile.setFolderType(folderType);
-                    }
+                    // addFile sets the type: setting it again read every graph twice
+                    projSubFolder.addFile(new ProjectFile(f, f.getName()));
                 }
             }
         }
         return hasProducts;
+    }
+
+    private static boolean isProductFolder(final File dir) {
+        final String n = dir.getName().toUpperCase(Locale.ROOT);
+        return n.endsWith(".SAFE") || n.endsWith(".SEN3") || n.endsWith(".ZARR");
     }
 
     public File getProjectFolder() {
@@ -201,29 +260,30 @@ public class Project extends Observable {
     }
 
     protected void initProject(final File file) {
-        if (productManagerListener == null) {
+        if (productManagerListener == null && SnapApp.getDefault() != null) {
             productManagerListener = new ProductManager.Listener() {
                 @Override
                 public void productAdded(ProductManager.Event event) {
-                    if (projectSubFolders == null) return;
-                    addProductLink(event.getProduct());
-                    notifyEvent(SAVE_PROJECT);
+                    // a session restore adds its products from a worker thread: the tree was changed there,
+                    // beside the timer and the view on the EDT
+                    final Product product = event.getProduct();
+                    SwingUtilities.invokeLater(() -> {
+                        if (projectSubFolders == null) return;
+                        addProductLink(product);
+                        notifyEvent(SAVE_PROJECT);
+                    });
                 }
 
                 @Override
                 public void productRemoved(ProductManager.Event event) {
-                    Product product = event.getProduct();
-                    //if (getSelectedProduct() == product) {
-                    //    setSelectedProduct(product);
-                    //}
-                    //setProducts(VisatApp.getApp());
                 }
             };
             SnapApp.getDefault().getProductManager().addListener(productManagerListener);
         }
 
         projectFile = file;
-        projectFolder = file.getParentFile();
+        projectFolder = file.getAbsoluteFile().getParentFile();
+        NOT_PRODUCTS.clear();
 
         projectSubFolders = new ProjectSubFolder(projectFolder, getProjectName(), false,
                                                  ProjectSubFolder.FolderType.ROOT);
@@ -259,12 +319,18 @@ public class Project extends Observable {
 
         final String[] defaultFolders = getDefaultProjectFolders();
         for (String folderName : defaultFolders) {
-            final ProjectSubFolder newFolder = processedFolder.addSubFolder(folderName);
-            newFolder.setCreatedByUser(true);
+            try {
+                final ProjectSubFolder newFolder = processedFolder.addSubFolder(folderName);
+                newFolder.setCreatedByUser(true);
+            } catch (IllegalArgumentException e) {
+                SystemUtils.LOG.warning("Default project folder skipped: " + e.getMessage());
+            }
         }
 
-        SnapApp.getDefault().getPreferences().put(
-                SaveProductAsAction.PREFERENCES_KEY_LAST_PRODUCT_DIR, processedFolder.getPath().getAbsolutePath());
+        if (SnapApp.getDefault() != null) {
+            SnapApp.getDefault().getPreferences().put(
+                    SaveProductAsAction.PREFERENCES_KEY_LAST_PRODUCT_DIR, processedFolder.getPath().getAbsolutePath());
+        }
 
         // start refresh timer for any outside changes to project folder
         startUpdateTimer();
@@ -287,82 +353,98 @@ public class Project extends Observable {
 
     private void startUpdateTimer() {
         stopUpdateTimer();
-
-        updateTask = new TimerTask() {
-            @Override
-            public void run() {
-                if (IsProjectOpen()) {
-                    if (refreshProjectTree())
-                        notifyEvent(SAVE_PROJECT);
+        updateTimer = new javax.swing.Timer(5000, e -> {
+            try {
+                if (IsProjectOpen() && refreshProjectTree()) {
+                    notifyEvent(SAVE_PROJECT);
                 }
+            } catch (RuntimeException ex) {
+                SystemUtils.LOG.log(Level.WARNING, "Project refresh failed", ex);
             }
-        };
-        timer.scheduleAtFixedRate(updateTask, 2000, 1000 * 5);
+        });
+        updateTimer.setInitialDelay(2000);
+        updateTimer.setCoalesce(true);
+        updateTimer.start();
     }
 
     private void stopUpdateTimer() {
-        if (updateTask != null) {
-            updateTask.cancel();
-            timer.purge();
-            updateTask = null;
+        if (updateTimer != null) {
+            updateTimer.stop();
+            updateTimer = null;
         }
+    }
+
+    /** For tests: true while the refresh timer runs. */
+    boolean isUpdateTimerRunning() {
+        return updateTimer != null && updateTimer.isRunning();
     }
 
     private void addProductLink(final Product product) {
         final File productFile = product.getFileLocation();
-        if (productFile == null)
+        if (productFile == null || projectSubFolders == null)
             return;
         if (projectSubFolders.containsFile(productFile))
             return;
 
-        refreshProjectTree();
-        if (projectSubFolders.containsFile(productFile))
-            return;
+        // a product written into the project shows by a scan; for one outside it the scan was for nothing
+        if (productFile.getAbsoluteFile().toPath().startsWith(projectFolder.getAbsoluteFile().toPath())) {
+            refreshProjectTree();
+            if (projectSubFolders.containsFile(productFile))
+                return;
+        }
 
         final ProjectSubFolder productLinksFolder = projectSubFolders.addSubFolder("External Product Links");
         ProjectSubFolder destFolder = productLinksFolder;
-        final String[] formats = product.getProductReader().getReaderPlugIn().getFormatNames();
-        if (formats.length > 0)
-            destFolder = productLinksFolder.addSubFolder(formats[0]);
+        // a product with a file and no reader (a subset, a product being written) was a null pointer
+        final ProductReader reader = product.getProductReader();
+        final String[] formats = reader == null || reader.getReaderPlugIn() == null ? new String[0]
+                : reader.getReaderPlugIn().getFormatNames();
+        if (formats.length > 0) {
+            try {
+                destFolder = productLinksFolder.addSubFolder(formats[0]);
+            } catch (IllegalArgumentException e) {
+                destFolder = productLinksFolder; // a format name with a / in it
+            }
+        }
 
         final ProjectFile newFile = new ProjectFile(productFile, product.getName());
         destFolder.addFile(newFile);
-        newFile.setFolderType(ProjectSubFolder.FolderType.PRODUCT);
     }
 
     public boolean refreshProjectTree() {
+        if (projectSubFolders == null) {
+            return false;
+        }
         boolean found = false;
-        final ProjectSubFolder productSetsFolder = projectSubFolders.findFolder("ProductSets");
-        if (findSubFolders(productSetsFolder.getPath(), productSetsFolder))
-            found = true;
-        pruneNonExistantFiles(productSetsFolder);
-        final ProjectSubFolder graphsFolder = projectSubFolders.findFolder("Graphs");
-        if (findSubFolders(graphsFolder.getPath(), graphsFolder))
-            found = true;
-        pruneNonExistantFiles(graphsFolder);
-        final ProjectSubFolder importedFolder = projectSubFolders.findFolder("Imported Products");
-        if (findSubFolders(importedFolder.getPath(), importedFolder))
-            found = true;
-        pruneNonExistantFiles(importedFolder);
-        final ProjectSubFolder processedFolder = projectSubFolders.findFolder("Processed Products");
-        if (findSubFolders(processedFolder.getPath(), processedFolder))
-            found = true;
-        pruneNonExistantFiles(processedFolder);
+        // every physical folder of the root: a folder the user made there was deleted by Remove Folder but never
+        // scanned, so what was put in it never showed
+        for (ProjectSubFolder folder : projectSubFolders.getSubFolders().toArray(new ProjectSubFolder[0])) {
+            if (!folder.isPhysical()) {
+                continue;
+            }
+            if (findSubFolders(folder.getPath(), folder))
+                found = true;
+            if (pruneNonExistantFiles(folder))
+                found = true; // a file deleted outside: the tree and the project file change too
+        }
         return found;
     }
 
-    private static void pruneNonExistantFiles(final ProjectSubFolder projSubFolder) {
-        // check for files to remove
+    private static boolean pruneNonExistantFiles(final ProjectSubFolder projSubFolder) {
+        boolean removed = false;
         final ProjectFile[] fileList = projSubFolder.getFileList().toArray(new ProjectFile[0]);
         for (ProjectFile projFile : fileList) {
             final File f = projFile.getFile();
             if (!f.exists() || f.getName().endsWith(DimapProductConstants.DIMAP_DATA_DIRECTORY_EXTENSION)) {
                 projSubFolder.removeFile(f);
+                removed = true;
             }
         }
         for (ProjectSubFolder subFolder : projSubFolder.getSubFolders()) {
-            pruneNonExistantFiles(subFolder);
+            if (pruneNonExistantFiles(subFolder))
+                removed = true;
         }
+        return removed;
     }
 
     public void createNewFolder(final ProjectSubFolder subFolder) {
@@ -370,7 +452,18 @@ public class Project extends Observable {
         dlg.show();
         if (dlg.IsOK()) {
             try {
-                final ProjectSubFolder newFolder = subFolder.addSubFolder(dlg.getValue("Name"));
+                final String name = ProjectXml.checkName(dlg.getValue("Name"));
+                if (subFolder.findFolder(name) != null) {
+                    Dialogs.showError("A folder " + name + " exists already");
+                    return;
+                }
+                if ((subFolder == projectSubFolders || subFolder.isPhysical())
+                        && new File(subFolder.getPath(), name).isFile()) {
+                    // the folder was the file, and Remove Folder deleted it
+                    Dialogs.showError("A file " + name + " exists already in " + subFolder.getName());
+                    return;
+                }
+                final ProjectSubFolder newFolder = subFolder.addSubFolder(name);
                 newFolder.setCreatedByUser(true);
                 if (subFolder == projectSubFolders || subFolder.isPhysical())
                     newFolder.setPhysical(true);
@@ -381,18 +474,17 @@ public class Project extends Observable {
         }
     }
 
+    /**
+     * Opens a new product set; it is added to the tree when it is saved. The dialog is modeless: IsOK() was tested
+     * just after show(), so the set was added only by the next scan, and its default name ("ProductSet" + count + 1)
+     * could be that of an existing set, overwritten without a warning.
+     */
     public void createNewProductSet(final ProjectSubFolder subFolder) {
-        final String name = "ProductSet" + (subFolder.getFileList().size() + 1);
-        final ProductSet prodSet = new ProductSet(new File(subFolder.getPath(), name));
-        final ProductSetDialog dlg = new ProductSetDialog("New ProductSet", prodSet);
-        dlg.show();
-        if (dlg.IsOK()) {
-            final ProjectFile newFile = new ProjectFile(prodSet.getFile(), prodSet.getName());
-            newFile.setFolderType(ProjectSubFolder.FolderType.PRODUCTSET);
-            subFolder.addFile(newFile);
-            notifyEvent(SAVE_PROJECT);
+        final ProductSet prodSet = ProductSet.createNew(subFolder.getPath());
+        ProductSetDialog.open("New ProductSet", prodSet, () -> {
             refreshProjectTree();
-        }
+            notifyEvent(SAVE_PROJECT);
+        });
     }
 
     public static void createNewGraph(final ProjectSubFolder subFolder) {
@@ -401,6 +493,10 @@ public class Project extends Observable {
     }
 
     public static void openFile(final ProjectSubFolder parentFolder, final File file) {
+        if (!file.exists()) {
+            Dialogs.showError(file + " does not exist (moved or deleted)");
+            return;
+        }
         if (parentFolder.getFolderType() == ProjectSubFolder.FolderType.PRODUCTSET) {
             ProductSet.OpenProductSet(file);
         } else if (parentFolder.getFolderType() == ProjectSubFolder.FolderType.GRAPH) {
@@ -416,33 +512,52 @@ public class Project extends Observable {
     }
 
     public static void openSubset(final ProjectSubFolder parentFolder, final File prodFile) {
-
+        Product product = null;
         try {
-            final Product product = CommonReaders.readProduct(prodFile);
+            product = CommonReaders.readProduct(prodFile);
             if (product != null) {
                 final Product subsetProduct = getProductSubset(product);
-                if (subsetProduct != null)
+                if (subsetProduct != null) {
+                    // the subset reads from the product: it stays open with it
                     SnapApp.getDefault().getProductManager().addProduct(subsetProduct);
+                    product = null;
+                }
             }
         } catch (Exception e) {
             Dialogs.showError(e.getMessage());
+        } finally {
+            if (product != null) { // cancelled or failed: the product read for it was left open
+                product.dispose();
+            }
         }
     }
 
     public void importSubset(final ProjectSubFolder parentFolder, final File prodFile) {
         final ProductReader reader = ProductIO.getProductReaderForInput(prodFile);
-        if (reader != null) {
-            final ProjectSubFolder importedFolder = projectSubFolders.findFolder("Imported Products");
-            try {
-                final Product product = reader.readProductNodes(prodFile, null);
-
-                final Product subsetProduct = getProductSubset(product);
-                if (subsetProduct != null) {
-                    final File destFile = new File(importedFolder.getPath(), subsetProduct.getName());
-                    writeProduct(subsetProduct, destFile);
+        if (reader == null) {
+            Dialogs.showError("No reader found for " + prodFile.getName());
+            return;
+        }
+        final ProjectSubFolder importedFolder = projectSubFolders.findFolder("Imported Products");
+        Product product = null;
+        try {
+            product = reader.readProductNodes(prodFile, null);
+            final Product subsetProduct = getProductSubset(product);
+            if (subsetProduct != null) {
+                final File destFile = new File(importedFolder.getPath(), subsetProduct.getName());
+                if (dimapExists(destFile)) {
+                    subsetProduct.dispose();
+                    Dialogs.showError(subsetProduct.getName() + " exists already in " + importedFolder.getName());
+                    return;
                 }
-            } catch (Exception e) {
-                Dialogs.showError("Unable to import product:" + e.getMessage());
+                writeProduct(subsetProduct, product, destFile);
+                product = null; // disposed by the writer
+            }
+        } catch (Exception e) {
+            Dialogs.showError("Unable to import product:" + e.getMessage());
+        } finally {
+            if (product != null) { // the product read for the subset was left open
+                product.dispose();
             }
         }
     }
@@ -460,7 +575,8 @@ public class Project extends Observable {
                     final Product subsetProduct = newProductDialog.getResultProduct();
                     if (subsetProduct == null || newProductDialog.getException() != null) {
                         Dialogs.showError("The product subset could not be created:\n" +
-                                                  newProductDialog.getException().getMessage());
+                                (newProductDialog.getException() == null ? "no product"
+                                        : newProductDialog.getException().getMessage()));
                     } else {
                         return subsetProduct;
                     }
@@ -470,72 +586,108 @@ public class Project extends Observable {
         return null;
     }
 
-    private static class ImportProducts extends ProgressMonitorSwingWorker {
+    /**
+     * Writes the products as DIMAP into Imported Products, in the background. Each product read is disposed (they
+     * were left open), and the failures are reported once, at the end, from the EDT (an error dialog was shown from
+     * the worker thread for each). The tree is refreshed when the import is done, not when it starts.
+     */
+    private class ImportProducts extends ProgressMonitorSwingWorker<List<String>, Void> {
         final File[] productFilesToOpen;
         final ProjectSubFolder importedFolder;
 
         ImportProducts(final File[] productFilesToOpen, final ProjectSubFolder importedFolder) {
-            super(SnapApp.getDefault().getMainFrame(), "Writing...");
+            super(SnapApp.getDefault().getMainFrame(), "Importing...");
             this.productFilesToOpen = productFilesToOpen;
             this.importedFolder = importedFolder;
         }
 
         @Override
-        protected Object doInBackground(com.bc.ceres.core.ProgressMonitor pm) throws Exception {
+        protected List<String> doInBackground(com.bc.ceres.core.ProgressMonitor pm) {
+            final List<String> errors = new ArrayList<>();
             pm.beginTask("Importing", productFilesToOpen.length);
-            if (importedFolder.getFolderType() == ProjectSubFolder.FolderType.PRODUCT) {
+            try {
                 for (File prodFile : productFilesToOpen) {
+                    if (pm.isCanceled()) {
+                        break;
+                    }
                     final ProductReader reader = ProductIO.getProductReaderForInput(prodFile);
-                    if (reader != null) {
-                        try {
-                            final Product product = reader.readProductNodes(prodFile, null);
-                            if (product != null) {
-                                // special case for WSS products
-                                if (product.getProductType().equals("ASA_WSS_1P")) {
-                                    throw new Exception("WSS products need to be debursted before saving as DIMAP");
-                                }
-                                final File destFile = new File(importedFolder.getPath(), product.getName());
-
-                                WriteProductOperation operation = new WriteProductOperation(product, destFile, "BEAM-DIMAP", false);
-                                ProgressUtils.runOffEventThreadWithProgressDialog(operation,
-                                                                                  "Writing...",
-                                                                                  operation.getProgressHandle(),
-                                                                                  true,
-                                                                                  50,
-                                                                                  1000);
-
-                                SnapApp.getDefault().setStatusBarMessage("");
+                    if (reader == null) {
+                        errors.add(prodFile.getName() + ": no reader found");
+                        pm.worked(1);
+                        continue;
+                    }
+                    Product product = null;
+                    try {
+                        product = reader.readProductNodes(prodFile, null);
+                        if (product != null) {
+                            if (product.getProductType().equals("ASA_WSS_1P")) {
+                                throw new IOException("WSS products need to be debursted before saving as DIMAP");
                             }
-                        } catch (Exception e) {
-                            Dialogs.showError(e.getMessage());
+                            final File destFile = new File(importedFolder.getPath(), product.getName());
+                            if (dimapExists(destFile)) { // it was written over, open or not
+                                throw new IOException(product.getName() + " exists already in "
+                                        + importedFolder.getName());
+                            }
+                            ProductIO.writeProduct(product, destFile, "BEAM-DIMAP", false,
+                                    SubProgressMonitor.create(pm, 1));
+                        } else {
+                            pm.worked(1);
+                        }
+                    } catch (Exception e) {
+                        errors.add(prodFile.getName() + ": " + e.getMessage());
+                    } finally {
+                        if (product != null) {
+                            product.dispose();
                         }
                     }
-                    pm.worked(1);
                 }
+            } finally {
+                pm.done();
             }
-            pm.done();
-            return true;
+            return errors;
+        }
+
+        @Override
+        protected void done() {
+            try {
+                final List<String> errors = get();
+                if (!errors.isEmpty()) {
+                    Dialogs.showError("Unable to import:\n" + String.join("\n", errors));
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            } catch (ExecutionException e) {
+                Dialogs.showError("Unable to import: " + e.getCause().getMessage());
+            }
+            refreshProjectTree();
+            notifyEvent(SAVE_PROJECT);
         }
     }
 
-    private void writeProduct(final Product product, final File destFile) {
-
-        final SwingWorker worker = new SwingWorker() {
+    /** Writes a subset in the background; a failure was lost (done() never asked the worker for its result). */
+    private void writeProduct(final Product product, final Product source, final File destFile) {
+        final ProgressMonitorSwingWorker<Void, Void> worker = new ProgressMonitorSwingWorker<Void, Void>(
+                SnapApp.getDefault().getMainFrame(), "Writing...") {
             @Override
-            protected Object doInBackground() throws Exception {
-
-                WriteProductOperation operation = new WriteProductOperation(product, destFile, "BEAM-DIMAP", false);
-                ProgressUtils.runOffEventThreadWithProgressDialog(operation,
-                                                                  "Writing...",
-                                                                  operation.getProgressHandle(),
-                                                                  true,
-                                                                  50,
-                                                                  1000);
+            protected Void doInBackground(com.bc.ceres.core.ProgressMonitor pm) throws Exception {
+                try {
+                    ProductIO.writeProduct(product, destFile, "BEAM-DIMAP", false, pm);
+                } finally {
+                    product.dispose();
+                    source.dispose();
+                }
                 return null;
             }
 
             @Override
-            public void done() {
+            protected void done() {
+                try {
+                    get();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                } catch (ExecutionException e) {
+                    Dialogs.showError("Unable to write " + destFile.getName() + ": " + e.getCause().getMessage());
+                }
                 refreshProjectTree();
                 notifyEvent(SAVE_PROJECT);
             }
@@ -543,20 +695,37 @@ public class Project extends Observable {
         worker.execute();
     }
 
-    public void ImportFileList(final File[] productFilesToOpen) {
-        if (!IsProjectOpen()) {
-            CreateNewProject();
-        }
-        final ProjectSubFolder importedFolder = projectSubFolders.findFolder("Imported Products");
-
-        final ImportProducts worker = new ImportProducts(productFilesToOpen, importedFolder);
-        worker.execute();
-
-        refreshProjectTree();
-        notifyEvent(SAVE_PROJECT);
+    private static boolean dimapExists(final File destFile) {
+        return new File(destFile.getPath() + DimapProductConstants.DIMAP_HEADER_FILE_EXTENSION).exists()
+                || new File(destFile.getPath() + DimapProductConstants.DIMAP_DATA_DIRECTORY_EXTENSION).exists();
     }
 
+    public void ImportFileList(final File[] productFilesToOpen) {
+        // a cancelled New Project left no project: a null pointer
+        if (!IsProjectOpen() && !CreateNewProject()) {
+            return;
+        }
+        final ProjectSubFolder importedFolder = projectSubFolders.findFolder("Imported Products");
+        new ImportProducts(productFilesToOpen, importedFolder).execute();
+    }
+
+    /**
+     * Removes a folder; a physical one is deleted from disk with what it holds (the caller asks first). It was
+     * removed from the tree only, and the next scan put it back.
+     */
     public void deleteFolder(final ProjectSubFolder parentFolder, final ProjectSubFolder subFolder) {
+        if (subFolder.isPhysical()) {
+            // every open product below the folder on disk: those of the tree only were checked, and the folder
+            // was then deleted with whatever else was in it
+            final Product open = findOpenProduct(subFolder.getPath());
+            if (open != null) {
+                Dialogs.showError("Close " + open.getDisplayName() + " first: it is in " + subFolder.getName());
+                return;
+            }
+            if (subFolder.getPath().exists() && !deleteTree(subFolder.getPath())) {
+                Dialogs.showError("Unable to delete " + subFolder.getPath() + " completely");
+            }
+        }
         parentFolder.removeSubFolder(subFolder);
         notifyEvent(SAVE_PROJECT);
     }
@@ -566,12 +735,26 @@ public class Project extends Observable {
         notifyEvent(SAVE_PROJECT);
     }
 
-    public void renameFolder(final ProjectSubFolder subFolder) {
-        final PromptDialog dlg = new PromptDialog("Rename Folder", "Name", "", PromptDialog.TYPE.TEXTFIELD);
+    public void renameFolder(final ProjectSubFolder parentFolder, final ProjectSubFolder subFolder) {
+        final PromptDialog dlg = new PromptDialog("Rename Folder", "Name", subFolder.getName(),
+                PromptDialog.TYPE.TEXTFIELD);
         dlg.show();
         if (dlg.IsOK()) {
             try {
-                subFolder.renameTo(dlg.getValue("Name"));
+                final String name = ProjectXml.checkName(dlg.getValue("Name"));
+                if (name.equals(subFolder.getName())) {
+                    return;
+                }
+                if (parentFolder != null && parentFolder.findFolder(name) != null) {
+                    Dialogs.showError("A folder " + name + " exists already");
+                    return;
+                }
+                final Product open = subFolder.isPhysical() ? findOpenProduct(subFolder.getPath()) : null;
+                if (open != null) { // on Linux the rename succeeded under an open product
+                    Dialogs.showError("Close " + open.getDisplayName() + " first: it is in " + subFolder.getName());
+                    return;
+                }
+                subFolder.renameTo(name);
                 notifyEvent(SAVE_PROJECT);
             } catch (Exception ex) {
                 Dialogs.showError(ex.getMessage());
@@ -579,24 +762,76 @@ public class Project extends Observable {
         }
     }
 
-    public void removeFile(final ProjectSubFolder parentFolder, final File file) {
-        parentFolder.removeFile(file);
-        if (parentFolder.getFolderType() == ProjectSubFolder.FolderType.PRODUCTSET ||
-                parentFolder.getFolderType() == ProjectSubFolder.FolderType.GRAPH)
-            file.delete();
-        else if (parentFolder.getFolderType() == ProjectSubFolder.FolderType.PRODUCT) {
-            if (file.getName().endsWith(DimapProductConstants.DIMAP_HEADER_FILE_EXTENSION)) {
-                final String pathStr = file.getAbsolutePath();
-                final File dataDir = new File(pathStr.substring(0, pathStr.length() - 4) + DimapProductConstants.DIMAP_DATA_DIRECTORY_EXTENSION);
-                if (dataDir.exists()) {
-                    ResourceUtils.deleteFile(dataDir);
-                    file.delete();
-                }
-            } else {
-                file.delete();
+    /** True when removing a file of that folder deletes it from disk; false when only the link is removed. */
+    static boolean removeDeletesFromDisk(final ProjectSubFolder parentFolder) {
+        return parentFolder.isPhysical();
+    }
+
+    private static Product findOpenProduct(final File file) {
+        if (SnapApp.getDefault() == null) {
+            return null;
+        }
+        final Path path = file.toPath().toAbsolutePath();
+        final Path dimapData = ProjectXml.isDimap(file)
+                ? FileUtils.exchangeExtension(file, DimapProductConstants.DIMAP_DATA_DIRECTORY_EXTENSION).toPath().toAbsolutePath()
+                : null;
+        for (Product product : SnapApp.getDefault().getProductManager().getProducts()) {
+            final File location = product.getFileLocation();
+            if (location == null) {
+                continue;
+            }
+            final Path loc = location.toPath().toAbsolutePath();
+            if (loc.startsWith(path) || (dimapData != null && loc.startsWith(dimapData))) {
+                return product;
             }
         }
+        return null;
+    }
+
+    /**
+     * Removes a file from the project. A link (External Product Links) is only removed: the user's own product was
+     * deleted from disk, of a SAFE or ENVI product only the file named, which broke it. A file of the project's own
+     * folders is deleted, a DIMAP product with its .data folder (a .dim without one was kept on disk), unless it is
+     * open; a failure is reported, not ignored.
+     */
+    public void removeFile(final ProjectSubFolder parentFolder, final File file) {
+        if (removeDeletesFromDisk(parentFolder)) {
+            final Product open = findOpenProduct(file);
+            if (open != null) {
+                Dialogs.showError("Close " + open.getDisplayName() + " before deleting it");
+                return;
+            }
+            final List<File> failed = deleteFromDisk(parentFolder, file);
+            if (!failed.isEmpty()) {
+                Dialogs.showError("Unable to delete " + failed);
+                if (file.exists()) {
+                    return; // still there: it stays in the tree
+                }
+            }
+        }
+        parentFolder.removeFile(file);
         notifyEvent(SAVE_PROJECT);
+    }
+
+    /** Deletes a file of a physical folder; returns what could not be deleted. */
+    static List<File> deleteFromDisk(final ProjectSubFolder parentFolder, final File file) {
+        final List<File> failed = new ArrayList<>();
+        if (parentFolder.getFolderType() == ProjectSubFolder.FolderType.PRODUCT && ProjectXml.isDimap(file)) {
+            final File dataDir = FileUtils.exchangeExtension(file, DimapProductConstants.DIMAP_DATA_DIRECTORY_EXTENSION);
+            if (dataDir.exists() && !deleteTree(dataDir)) {
+                failed.add(dataDir);
+            }
+        }
+        if (file.exists() && !deleteTree(file)) {
+            failed.add(file);
+        }
+        return failed;
+    }
+
+    /** Deletes a file or a folder with its contents; true when it is gone (the result was ignored). */
+    static boolean deleteTree(final File file) {
+        ResourceUtils.deleteFile(file);
+        return !file.exists();
     }
 
     public ProjectSubFolder getProjectSubFolders() {
@@ -605,6 +840,9 @@ public class Project extends Observable {
 
     public void CloseProject() {
         stopUpdateTimer();
+        if (projectSubFolders != null) {
+            saveProjectFile(); // the tree as it is now; the session only by Save Project
+        }
         projectSubFolders = null;
         notifyEvent(false);
     }
@@ -613,38 +851,148 @@ public class Project extends Observable {
         return projectSubFolders != null;
     }
 
+    /**
+     * Saves the project under another name. In its folder that is a new project file; elsewhere the project folder
+     * is copied there and the copy opened. Only the project file and folder variables were changed: every folder
+     * still pointed at the old project, whose files the copy then showed, scanned and deleted.
+     */
     public void SaveProjectAs() {
-        File file = Dialogs.requestFileForSave("Save Project", false, projectFileFilter, ".xml", getProjectName(), null, LAST_PROJECT_DIR_KEY);
+        if (projectSubFolders == null) {
+            return;
+        }
+        File file = Dialogs.requestFileForSave("Save Project", false, projectFileFilter, ".xml", getProjectName(),
+                null, LAST_PROJECT_DIR_KEY);
         if (file == null) return;
+        if (!file.getName().toLowerCase().endsWith(".xml")) {
+            file = new File(file.getParentFile(), file.getName() + ".xml");
+        }
+        final File oldFolder = projectFolder.getAbsoluteFile();
+        if (file.getAbsoluteFile().getParentFile().equals(oldFolder)) {
+            projectFile = file;
+            SaveProject();
+            notifyEvent(false);
+            return;
+        }
+        // a folder of its own, as for New Project: the copy was merged into the folder chosen, whose products the
+        // copy then owned (and deleted)
+        final File newFolder = new File(file.getAbsoluteFile().getParentFile(),
+                FileUtils.getFilenameWithoutExtension(file.getName()));
+        file = new File(newFolder, file.getName());
+        if (newFolder.toPath().startsWith(oldFolder.toPath())) {
+            Dialogs.showError("The project cannot be saved in a folder of its own");
+            return;
+        }
+        final String[] existing = newFolder.list();
+        if (newFolder.exists() && (existing == null || existing.length > 0)) {
+            Dialogs.showError("The folder " + newFolder + " exists already and is not empty");
+            return;
+        }
+        final Dialogs.Answer answer = Dialogs.requestDecision("Save Project As", "The project folder "
+                + oldFolder + " is copied to " + newFolder + ", with all its products. Continue?", false, null);
+        if (answer != Dialogs.Answer.YES) {
+            return;
+        }
+        final File newFile = file;
+        final File oldProjectFile = projectFile;
+        final Document doc = createProjectDocument(oldFolder); // relative paths: they resolve in the copy
+        new ProgressMonitorSwingWorker<Void, Void>(SnapApp.getDefault().getMainFrame(), "Copying project") {
+            @Override
+            protected Void doInBackground(com.bc.ceres.core.ProgressMonitor pm) throws Exception {
+                try {
+                    copyProjectFolder(oldFolder.toPath(), newFolder.toPath(), oldProjectFile, pm);
+                    ProjectXml.save(doc, newFile);
+                } catch (Exception e) {
+                    deleteTree(newFolder); // no half copy left behind
+                    throw e;
+                }
+                return null;
+            }
 
-        projectFile = file;
-        projectFolder = file.getParentFile();
-
-        SaveProject();
+            @Override
+            protected void done() {
+                try {
+                    get();
+                    LoadProject(newFile);
+                    SaveProject();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                } catch (ExecutionException e) {
+                    Dialogs.showError("Unable to save the project as " + newFile + ": " + e.getCause().getMessage());
+                }
+            }
+        }.execute();
     }
 
-    public void SaveProject() {
-        if (projectSubFolders == null)
-            return;
+    /** Copies the project folder, without its project and session files. */
+    static void copyProjectFolder(final Path from, final Path to, final File projectFile,
+                                  final com.bc.ceres.core.ProgressMonitor pm) throws IOException {
+        Files.createDirectories(to);
+        final Path skipProject = projectFile.toPath().toAbsolutePath();
+        final Path skipSession = FileUtils.exchangeExtension(projectFile, ".session.snap").toPath().toAbsolutePath();
+        final List<Path> paths;
+        try (Stream<Path> walk = Files.walk(from)) {
+            paths = walk.collect(Collectors.toList());
+        }
+        pm.beginTask("Copying", paths.size());
+        try {
+            for (Path p : paths) {
+                if (pm.isCanceled()) {
+                    throw new IOException("Cancelled");
+                }
+                final Path abs = p.toAbsolutePath();
+                if (abs.equals(skipProject) || abs.equals(skipSession)) {
+                    pm.worked(1);
+                    continue;
+                }
+                final Path target = to.resolve(from.relativize(p).toString());
+                if (Files.isDirectory(p)) {
+                    Files.createDirectories(target);
+                } else {
+                    Files.copy(p, target, StandardCopyOption.COPY_ATTRIBUTES);
+                }
+                pm.worked(1);
+            }
+        } finally {
+            pm.done();
+        }
+    }
 
+    Document createProjectDocument(final File relativeTo) {
         final Element root = new Element("Project");
         root.setAttribute("name", getProjectName());
         final Document doc = new Document(root);
-
-        final List<ProjectSubFolder> subFolders = projectSubFolders.getSubFolders();
-        for (Object subFolder : subFolders) {
-            final ProjectSubFolder folder = (ProjectSubFolder) subFolder;
-            final Element elem = folder.toXML();
-            root.addContent(elem);
+        for (ProjectSubFolder folder : projectSubFolders.getSubFolders()) {
+            root.addContent(folder.toXML(relativeTo));
         }
+        return doc;
+    }
 
+    /** Writes the project file (UTF-8, through a temporary file: it was rewritten in place at every change). */
+    private void saveProjectFile() {
+        if (projectSubFolders == null)
+            return;
+        if (!projectFolder.isDirectory()) {
+            // deleted outside SNAP: it was made again, with the project file, at the next scan
+            stopUpdateTimer();
+            projectSubFolders = null;
+            Dialogs.showError("The project folder " + projectFolder + " no longer exists: the project is closed");
+            notifyEvent(false);
+            return;
+        }
         try {
-            XMLSupport.SaveXML(doc, projectFile.getAbsolutePath());
-
-            saveSession(projectFile);
+            ProjectXml.save(createProjectDocument(projectFolder), projectFile);
         } catch (IOException e) {
+            SystemUtils.LOG.log(Level.WARNING, "Unable to save the project " + projectFile, e);
             Dialogs.showError("Unable to save project: " + e.getMessage());
         }
+    }
+
+    /** Saves the project file and the session (the products open and their views). */
+    public void SaveProject() {
+        if (projectSubFolders == null)
+            return;
+        saveProjectFile();
+        saveSession(projectFile);
     }
 
     public void LoadProject() {
@@ -657,59 +1005,81 @@ public class Project extends Observable {
 
     public void LoadProject(final File file) {
 
-        showProjectsView();
-
-        Document doc;
+        final Document doc;
         try {
-            doc = XMLSupport.LoadXML(file.getAbsolutePath());
+            doc = ProjectXml.load(file);
         } catch (IOException e) {
             Dialogs.showError("Unable to load " + file.toString() + ": " + e.getMessage());
             return;
         }
+        if (!"Project".equals(doc.getRootElement().getName())) {
+            Dialogs.showError(file.getName() + " is not a project file");
+            return;
+        }
 
+        showProjectsView();
         initProject(file);
 
         final List<ProjectSubFolder> folderList = new ArrayList<>();
         final List<ProjectFile> prodList = new ArrayList<>();
+        readProjectFolders(doc, projectSubFolders, projectFolder, folderList, prodList);
 
-        final Element root = doc.getRootElement();
-
-        final List<Content> children = root.getContent();
-        for (Object aChild : children) {
-            if (aChild instanceof Element) {
-                final Element child = (Element) aChild;
-                if (child.getName().equals("subFolder")) {
-                    final Attribute attrib = child.getAttribute("name");
-                    final ProjectSubFolder subFolder = projectSubFolders.addSubFolder(attrib.getValue());
-                    subFolder.fromXML(child, folderList, prodList);
-                }
-            }
-        }
-
+        // the timer ticked in the progress dialog's event loop and saved the file before the links were back
+        stopUpdateTimer();
         loadProducts(folderList, prodList);
+        startUpdateTimer();
 
         loadSession(file);
 
-        notifyEvent(false);
+        notifyEvent(SAVE_PROJECT);
     }
 
+    /** The folders and files of a project document; entries that cannot be read are skipped. */
+    static void readProjectFolders(final Document doc, final ProjectSubFolder root, final File projectFolder,
+                                   final List<ProjectSubFolder> folderList, final List<ProjectFile> prodList) {
+        for (Content aChild : doc.getRootElement().getContent()) {
+            if (aChild instanceof Element && ((Element) aChild).getName().equals("subFolder")) {
+                final Element child = (Element) aChild;
+                final String name = child.getAttributeValue("name");
+                if (name == null) {
+                    continue;
+                }
+                final ProjectSubFolder subFolder;
+                try {
+                    subFolder = root.addSubFolder(name);
+                } catch (IllegalArgumentException e) {
+                    SystemUtils.LOG.warning("Project folder skipped: " + e.getMessage());
+                    continue;
+                }
+                if ("true".equals(child.getAttributeValue("user"))) {
+                    subFolder.setCreatedByUser(true);
+                }
+                if ("true".equals(child.getAttributeValue("physical")) && !subFolder.isPhysical()) {
+                    subFolder.setPhysical(true); // a root folder of the user's: before its files, confined to it
+                }
+                subFolder.fromXML(child, projectFolder, folderList, prodList);
+            }
+        }
+    }
+
+    /**
+     * Adds the files of the project file to their folders: in the project's own folders those that are products
+     * (tested in the background), in the others (links) every one, a missing one too. Links of moved or deleted
+     * products were dropped, and the next save erased them.
+     */
     private static void loadProducts(final List<ProjectSubFolder> folderList,
                                      final List<ProjectFile> prodList) {
-
-        final ProgressMonitorSwingWorker worker = new ProgressMonitorSwingWorker(SnapApp.getDefault().getMainFrame(), "Opening Project") {
+        final boolean[] keep = new boolean[prodList.size()];
+        final ProgressMonitorSwingWorker<Void, Void> worker = new ProgressMonitorSwingWorker<Void, Void>(
+                SnapApp.getDefault().getMainFrame(), "Opening Project") {
             @Override
-            protected Object doInBackground(com.bc.ceres.core.ProgressMonitor pm) throws Exception {
+            protected Void doInBackground(com.bc.ceres.core.ProgressMonitor pm) {
                 pm.beginTask("Opening Project...", prodList.size());
                 try {
                     for (int i = 0; i < prodList.size(); ++i) {
-
-                        final ProjectSubFolder subFolder = folderList.get(i);
-                        final ProjectFile projFile = prodList.get(i);
-                        final File prodFile = projFile.getFile();
-
-                        if (ProductFunctions.isValidProduct(prodFile)) {
-                            subFolder.addFile(projFile);
-                        }
+                        final File prodFile = prodList.get(i).getFile();
+                        keep[i] = !folderList.get(i).isPhysical()
+                                || (prodFile.exists() && ProductFunctions.isValidProduct(prodFile));
                         pm.worked(1);
                     }
                 } finally {
@@ -719,9 +1089,25 @@ public class Project extends Observable {
             }
         };
         worker.executeWithBlocking();
+        try {
+            worker.get();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (ExecutionException e) {
+            SystemUtils.LOG.log(Level.WARNING, "Checking the project's products failed", e.getCause());
+        }
+        // the folders are changed here, on the EDT: the worker thread added to lists the tree was reading
+        for (int i = 0; i < prodList.size(); ++i) {
+            if (keep[i]) {
+                folderList.get(i).addFile(prodList.get(i));
+            }
+        }
     }
 
     private static void saveSession(final File projectFile) {
+        if (SnapApp.getDefault() == null) {
+            return;
+        }
         File sessionFile = FileUtils.exchangeExtension(projectFile, ".session.snap");
         SaveSessionAction sessionAction = new SaveSessionAction();
         sessionAction.saveSessionAsQuitely(sessionFile);
@@ -739,6 +1125,10 @@ public class Project extends Observable {
         if (!listeners.contains(listener)) {
             listeners.add(listener);
         }
+    }
+
+    public void removeListener(Listener listener) {
+        listeners.remove(listener);
     }
 
     public interface Listener {

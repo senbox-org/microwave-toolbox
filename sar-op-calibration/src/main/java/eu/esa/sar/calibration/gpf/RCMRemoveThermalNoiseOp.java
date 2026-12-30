@@ -269,10 +269,16 @@ public class RCMRemoveThermalNoiseOp extends Operator {
                 throw new OperatorException("No noise levels for polarisation " + info.pol +
                         (legacy ? "; the product was saved with an older RCM reader, re-open the original RCM product" : ""));
             }
-            if (isComplex && noise.getElement("referenceNoiseLevel") == null) {
+            // complexCalibration: a detected SLC (GRC, or an SLC after detection) has no burst map either, and
+            // isComplex let it through to a noise of 0
+            if (complexCalibration && noise.getElement("referenceNoiseLevel") == null) {
                 throw new OperatorException("RCM ScanSAR SLC noise removal is not supported");
             }
-            models.put(info.pol, RCMNoiseModel.parse(noise, lut, burstMap, complexCalibration));
+            try {
+                models.put(info.pol, RCMNoiseModel.parse(noise, lut, burstMap, complexCalibration));
+            } catch (IllegalArgumentException e) {
+                throw new OperatorException(info.pol + ": " + e.getMessage(), e);
+            }
         }
         for (BandInfo info : imageBands.values()) {
             if (info.inputType == InputType.SIGMA0 || info.inputType == InputType.GAMMA0) {

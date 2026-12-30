@@ -18,7 +18,7 @@ package eu.esa.microwave.dat.toolviews.Projects;
 import com.thoughtworks.xstream.io.xml.xppdom.XppDom;
 import org.esa.snap.core.gpf.graph.Graph;
 import org.esa.snap.graphbuilder.rcp.dialogs.support.GPFProcessor;
-import org.esa.snap.rcp.util.Dialogs;
+import org.esa.snap.core.util.SystemUtils;
 
 import java.io.File;
 
@@ -28,23 +28,31 @@ import java.io.File;
  * Date: Aug 28, 2008
  */
 public class ProjectFile {
-    private final File file;
+    private File file;
     private final String displayName;
     private String tooltipText;
     private ProjectSubFolder.FolderType folderType;
 
     ProjectFile(File f, String name) {
         file = f;
-        displayName = name.trim();
+        displayName = name == null || name.trim().isEmpty() ? f.getName() : name.trim();
         tooltipText = displayName;
     }
 
+    /**
+     * Sets the type; for a graph, reads its description for the tooltip. A graph that cannot be read showed an
+     * error dialog, from the refresh timer's thread, at every scan that added it, and twice per scan.
+     */
     void setFolderType(ProjectSubFolder.FolderType folder) {
+        if (folderType == folder) {
+            return;
+        }
         folderType = folder;
         if (folderType == ProjectSubFolder.FolderType.GRAPH) {
-            try {
-                // graphs are written in UTF-8 by the Graph Builder
-                Graph graph = GPFProcessor.readGraph(new java.io.InputStreamReader(new java.io.FileInputStream(file), java.nio.charset.StandardCharsets.UTF_8), null);
+            // graphs are written in UTF-8 by the Graph Builder
+            try (java.io.Reader reader = new java.io.InputStreamReader(new java.io.FileInputStream(file),
+                    java.nio.charset.StandardCharsets.UTF_8)) {
+                Graph graph = GPFProcessor.readGraph(reader, null);
                 if (graph != null) {
                     XppDom presXML = graph.getApplicationData("Presentation");
                     if (presXML != null) {
@@ -55,7 +63,8 @@ public class ProjectFile {
                     }
                 }
             } catch (Exception e) {
-                Dialogs.showError("Unable to read graph " + file);
+                tooltipText = displayName + " (not a readable graph: " + e.getMessage() + ")";
+                SystemUtils.LOG.warning("Unable to read graph " + file + ": " + e.getMessage());
             }
         }
     }
@@ -68,12 +77,22 @@ public class ProjectFile {
         return file;
     }
 
+    /** The file moved with its folder (a folder renamed). */
+    void moveTo(final File newFile) {
+        file = newFile;
+    }
+
+    /** A link whose file is gone: it is kept, shown as missing, rather than dropped and erased by the next save. */
+    public boolean isMissing() {
+        return !file.exists();
+    }
+
     public String getDisplayName() {
         return displayName;
     }
 
     public String getToolTipText() {
-        return tooltipText;
+        return isMissing() ? "Missing: " + file : tooltipText;
     }
 
     void setToolTipText(String text) {

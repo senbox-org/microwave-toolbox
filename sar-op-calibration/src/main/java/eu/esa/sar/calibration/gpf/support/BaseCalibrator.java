@@ -59,6 +59,14 @@ public class BaseCalibrator {
     protected MetadataElement origMetadataRoot = null;
 
     protected static final double underFlowFloat = 1.0e-30;
+
+    /**
+     * The dB of a linear power, or the no-data value where there is no power: 0, negative after noise subtraction,
+     * NaN. Writing -1e-30 dB there, as the calibrators did, made those pixels 0 dB, a power of 1, and valid.
+     */
+    public static double linearToDb(final double linear, final double noDataValue) {
+        return linear > underFlowFloat ? 10.0 * Math.log10(linear) : noDataValue;
+    }
     protected static final String PRODUCT_SUFFIX = "_Cal";
 
     protected final HashMap<String, String[]> targetBandNameToSourceBandName = new HashMap<>(2);
@@ -286,10 +294,13 @@ public class BaseCalibrator {
                             srcBand.getRasterWidth(),
                             srcBand.getRasterHeight());
 
-                    targetBand.setUnit(Unit.INTENSITY);
+                    // a dB band said intensity: multilook, filters and terrain correction took its dB for power
+                    targetBand.setUnit(outputImageScaleInDb ? Unit.INTENSITY_DB : Unit.INTENSITY);
                     targetBand.setDescription(srcBand.getDescription());
-                    targetBand.setNoDataValue(srcBand.getNoDataValue());
-                    targetBand.setNoDataValueUsed(srcBand.isNoDataValueUsed());
+                    // 0 dB is a valid value: a dB band took the source's no-data, usually 0, and masked it
+                    targetBand.setNoDataValue(outputImageScaleInDb ? Double.NaN : srcBand.getNoDataValue());
+                    // pixels without power are written as no-data in dB (linearToDb)
+                    targetBand.setNoDataValueUsed(srcBand.isNoDataValueUsed() || outputImageScaleInDb);
                     targetProduct.addBand(targetBand);
 
                     if(srcBand.hasGeoCoding()) {
@@ -329,6 +340,11 @@ public class BaseCalibrator {
         List<String> targetBandNames = new ArrayList<>();
 
         String pol = srcBandName.contains("_") ? srcBandName.substring(srcBandName.indexOf("_")) : "";
+        if (pol.endsWith("_dB")) {
+            // a dB source (Sigma0_VV_dB) gave a linear Sigma0_VV_dB, which the virtual bands then took for dB, and
+            // dB output gave Sigma0_VV_dB_dB
+            pol = pol.substring(0, pol.length() - "_dB".length());
+        }
         if(pol.isEmpty()) {
             pol = "_" + OperatorUtils.getBandPolarization(srcBandName, absRoot).toUpperCase();
         }

@@ -5,6 +5,7 @@ import com.bc.ceres.core.ProgressMonitor;
 import eu.esa.sar.calibration.gpf.support.BaseCalibrator;
 import eu.esa.sar.calibration.gpf.support.Calibrator;
 import org.esa.snap.core.datamodel.Band;
+import org.esa.snap.core.datamodel.MetadataAttribute;
 import org.esa.snap.core.datamodel.MetadataElement;
 import org.esa.snap.core.datamodel.Product;
 import org.esa.snap.core.datamodel.ProductData;
@@ -98,7 +99,9 @@ public class StriXCalibrator extends BaseCalibrator implements Calibrator {
 
             getSampleType();
 
-            getCalibrationFactor();
+            if (!inputSigma0) {
+                getCalibrationFactor();
+            }
 
             getTiePointGridData(sourceProduct);
 
@@ -116,13 +119,19 @@ public class StriXCalibrator extends BaseCalibrator implements Calibrator {
      */
     private void getCalibrationFactor() {
 
-        calibrationFactor = absRoot.getAttributeDouble(AbstractMetadata.calibration_factor);
-
-        //if (isComplex) {
-        //    calibrationFactor -= 32.0; // calibration factor offset is 32 dB
-        //}
-
-        //calibrationFactor = Math.pow(10.0, calibrationFactor / 10.0); // dB to linear scale
+        final MetadataAttribute attribute = absRoot.getAttribute(AbstractMetadata.calibration_factor);
+        calibrationFactor = attribute == null ? AbstractMetadata.NO_METADATA : attribute.getData().getElemDouble();
+        // the GRD reader sets no factor: the default, 99999, was taken for a linear factor
+        if (calibrationFactor == AbstractMetadata.NO_METADATA || !Double.isFinite(calibrationFactor)) {
+            throw new OperatorException("The product has no calibration factor: "
+                    + absRoot.getAttributeString(AbstractMetadata.PRODUCT, "") + " cannot be calibrated");
+        }
+        // the CEOS reader gives the radiometric record's factor in dB, and a factor of about -80 made every sigma0
+        // negative. sigma0 = DN^2 * 10^(CF/10), as for the other CEOS missions; whether a 32 dB offset applies to
+        // the SLC, as for ALOS, is not documented for StriX. The unit cannot tell dB from linear: the abstracted
+        // header gives calibration_factor the unit dB in every product. The CEOS reader is the only one that sets
+        // the factor (the GRD reader does not), so it is taken in dB
+        calibrationFactor = Math.pow(10.0, calibrationFactor / 10.0);
     }
 
     /**
@@ -199,6 +208,8 @@ public class StriXCalibrator extends BaseCalibrator implements Calibrator {
 
         double sigma, dn, i, q, phaseTerm = 0.0;
         final CalibratedQuantity quantity = getTargetQuantity(targetBand);
+        // a calibrated band holds the quantity its name says: Beta0 or Gamma0 taken for sigma0 was high by 1/sin
+        final CalibratedQuantity sourceQuantity = inputSigma0 ? getQuantity(srcBandNames[0]) : CalibratedQuantity.SIGMA0;
         int srcIdx, tgtIdx;
 
         for (int y = y0; y < maxY; ++y) {
@@ -234,7 +245,7 @@ public class StriXCalibrator extends BaseCalibrator implements Calibrator {
                 }
 
                 if (inputSigma0) {
-                    sigma = dn;
+                    sigma = calibratedToSigma0(dn, sourceQuantity, x + 0.5, y + 0.5);
                 } else {
                     sigma = dn * calibrationFactor;
                 }
@@ -245,12 +256,8 @@ public class StriXCalibrator extends BaseCalibrator implements Calibrator {
 
                 sigma = sigma0ToTargetQuantity(sigma, quantity, x, y);
 
-                if (outputImageScaleInDb) { // convert calibration result to dB
-                    if (sigma < underFlowFloat) {
-                        sigma = -underFlowFloat;
-                    } else {
-                        sigma = 10.0 * Math.log10(sigma);
-                    }
+                if (outputImageScaleInDb) { // no-data where there is no power: 0 and noise-clipped pixels
+                    sigma = linearToDb(sigma, targetBand.getNoDataValue());
                 }
 
                 trgData.setElemDoubleAt(tgtIdx, sigma);

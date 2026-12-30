@@ -88,6 +88,17 @@ public class UmbraCalibrator extends BaseCalibrator implements Calibrator {
 
             getSampleType();
 
+            // the readers never set the flag: a product calibrated by SNAP has it, whatever its bands are named
+            final org.esa.snap.core.datamodel.MetadataElement absIn = AbstractMetadata.getAbstractedMetadata(sourceProduct);
+            if (absIn != null && AbstractMetadata.getAttributeBoolean(absIn, AbstractMetadata.abs_calibration_flag)) {
+                throw new OperatorException("The product is calibrated already (abs_calibration_flag)");
+            }
+            for (Band band : sourceProduct.getBands()) { // the scales are for DN: a Sigma0 band was scaled again
+                if (quantityOf(band.getName()) != CalibratedQuantity.OTHER) {
+                    throw new OperatorException("The product is calibrated already (band " + band.getName() + ")");
+                }
+            }
+
             sigma0Scale = sourceProduct.getTiePointGrid("sigma0_scale");
             beta0Scale  = sourceProduct.getTiePointGrid("beta0_scale");
             gamma0Scale = sourceProduct.getTiePointGrid("gamma0_scale");
@@ -103,6 +114,10 @@ public class UmbraCalibrator extends BaseCalibrator implements Calibrator {
                             "ensure the reader exposes calibration_factor.");
                 }
                 incidenceAngle = OperatorUtils.getIncidenceAngle(sourceProduct);
+                if (incidenceAngle == null && (outputSigmaBand || outputGammaBand)) {
+                    // refused here, not when the first tile is written
+                    throw new OperatorException("The product has no incidence_angle grid: only Beta0 can be computed");
+                }
             }
 
             if (mustUpdateMetadata) {
@@ -152,6 +167,10 @@ public class UmbraCalibrator extends BaseCalibrator implements Calibrator {
         final int maxX = x0 + w;
 
         double dn, i, q, phaseTerm = 0.0;
+        if (!tpgPath && incidenceAngle == null && !isBeta0Target(targetBand.getName())) {
+            // beta0 was written into the Sigma0 and Gamma0 bands
+            throw new OperatorException("The product has no incidence_angle grid: only Beta0 can be computed");
+        }
 
         for (int y = y0; y < maxY; ++y) {
             srcIndex.calculateStride(y);
@@ -204,7 +223,7 @@ public class UmbraCalibrator extends BaseCalibrator implements Calibrator {
                 }
 
                 if (outputImageScaleInDb) {
-                    sigma = sigma < underFlowFloat ? -underFlowFloat : 10.0 * Math.log10(sigma);
+                    sigma = linearToDb(sigma, targetBand.getNoDataValue());
                 }
 
                 trgData.setElemDoubleAt(tgtIdx, sigma);
