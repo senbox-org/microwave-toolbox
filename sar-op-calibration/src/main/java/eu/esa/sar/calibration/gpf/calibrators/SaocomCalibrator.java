@@ -26,6 +26,7 @@ import org.esa.snap.core.util.SystemUtils;
 import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import org.esa.snap.engine_utilities.datamodel.Unit;
 import org.esa.snap.engine_utilities.gpf.OperatorUtils;
+import eu.esa.sar.calibration.gpf.support.OriginalRaster;
 import org.esa.snap.engine_utilities.gpf.TileIndex;
 
 import java.awt.*;
@@ -50,6 +51,8 @@ public class SaocomCalibrator extends BaseCalibrator implements Calibrator {
     private boolean inputSigma0 = false;
     private TiePointGrid incidenceAngle = null;
     private double scalarCalibrationFactor = 1.0;
+    /** The scalar factor came from the metadata; 1.0 is no factor at all. */
+    private boolean hasScalarFactor = false;
 
     // Per-pixel calibration LUT, keyed by polarization
     private final Map<String, CalibrationLut> calibrationLuts = new HashMap<>();
@@ -75,10 +78,13 @@ public class SaocomCalibrator extends BaseCalibrator implements Calibrator {
          */
         double getSigma0Value(int rangePixel, int imageWidth) {
             if (sigmaNought == null || numPixels == 0) {
-                return 1.0;
+                throw new OperatorException("SAOCOM: empty calibration LUT"); // 1.0 left the product uncalibrated
             }
-            // Map image pixel to LUT index (LUT may be subsampled)
-            double lutIndex = (double) rangePixel / imageWidth * (numPixels - 1);
+            if (numPixels == 1) { // a scalar constant: index 1 was read for every pixel
+                return sigmaNought[0];
+            }
+            // first and last samples on the first and last pixels: /width left the last pixel short of the end
+            final double lutIndex = imageWidth > 1 ? (double) rangePixel / (imageWidth - 1) * (numPixels - 1) : 0;
             int idx0 = Math.max(0, Math.min((int) lutIndex, numPixels - 2));
             int idx1 = idx0 + 1;
             double frac = lutIndex - idx0;
@@ -156,12 +162,16 @@ public class SaocomCalibrator extends BaseCalibrator implements Calibrator {
                         // Extract polarization from filename (e.g., calibrationLut_HH.xml -> HH)
                         String pol = extractPolFromName(calFileElem.getName());
                         if (pol != null) {
-                            calibrationLuts.put(pol, lut);
+                            if (calibrationLuts.put(pol, lut) != null) { // one silently replaced the other
+                                throw new OperatorException("SAOCOM: several calibration LUTs for " + pol
+                                        + "; calibrate each swath on its own");
+                            }
                             hasPerPixelLut = true;
                         }
                     }
-                } catch (Exception e) {
-                    SystemUtils.LOG.warning("Error parsing SAOCOM calibration LUT: " + e.getMessage());
+                } catch (Exception e) { // logged only, the calibration went on with a factor of 1
+                    throw new OperatorException("SAOCOM: the calibration LUT " + calFileElem.getName()
+                            + " cannot be read: " + e.getMessage(), e);
                 }
             }
         }
@@ -174,6 +184,18 @@ public class SaocomCalibrator extends BaseCalibrator implements Calibrator {
         final double metaCal = absRoot.getAttributeDouble(AbstractMetadata.calibration_factor, AbstractMetadata.NO_METADATA);
         if (metaCal != AbstractMetadata.NO_METADATA && metaCal != 0) {
             scalarCalibrationFactor = metaCal;
+            hasScalarFactor = true;
+        } else if (!hasPerPixelLut && !inputSigma0) {
+            // the factor stayed 1: every product was "calibrated" without an error
+            throw new OperatorException("The SAOCOM product has neither a calibration LUT nor a calibration factor");
+        }
+        boolean perPixel = false; // a scalar constant does not depend on the position
+        for (CalibrationLut lut : calibrationLuts.values()) {
+            perPixel |= lut.numPixels > 1;
+        }
+        if (perPixel && !inputSigma0) {
+            // the LUT spans the full swath, and the pixels of a subset were mapped onto all of it
+            OriginalRaster.checkSaocomFullSwath(sourceProduct, "SAOCOM: calibrate the product");
         }
     }
 
@@ -181,7 +203,17 @@ public class SaocomCalibrator extends BaseCalibrator implements Calibrator {
      * Parse a calibration LUT from a metadata element.
      * Tries multiple XML structures that SAOCOM products may use.
      */
-    private CalibrationLut parseCalibrationLut(MetadataElement elem) {
+    private CalibrationLut parseCalibrationLut(MetadataElement fileElem) {
+        // the reader puts the file's XML root inside the file element (AbstractMetadataIO.AddXMLMetadata): the LUT
+        // was looked for one level too high and never found
+        CalibrationLut lut = parseCalibrationLutAt(fileElem);
+        for (int i = 0; lut == null && i < fileElem.getNumElements(); i++) {
+            lut = parseCalibrationLutAt(fileElem.getElementAt(i));
+        }
+        return lut;
+    }
+
+    private CalibrationLut parseCalibrationLutAt(MetadataElement elem) {
         // Try: direct sigmaNought element with space-delimited values
         float[] sigma = tryParseVector(elem, "sigmaNought");
         if (sigma == null) sigma = tryParseVector(elem, "SigmaNought");
@@ -236,19 +268,24 @@ public class SaocomCalibrator extends BaseCalibrator implements Calibrator {
         return parseFloatString(elem.getAttributeString(attrName, ""));
     }
 
-    private float[] parseFloatString(String str) {
-        if (str == null || str.trim().isEmpty()) return null;
-        try {
-            String[] tokens = str.trim().split("[\\s,;]+");
-            if (tokens.length < 2) return null;  // Need at least 2 values for interpolation
-            float[] values = new float[tokens.length];
-            for (int i = 0; i < tokens.length; i++) {
-                values[i] = Float.parseFloat(tokens[i]);
-            }
-            return values;
-        } catch (NumberFormatException e) {
-            return null;
+    /** The values of a LUT; an unreadable or non-positive value raises (it was skipped, leaving a factor of 1). */
+    static float[] parseFloatString(String str) {
+        if (str == null || str.trim().isEmpty()) {
+            throw new OperatorException("SAOCOM: the calibration LUT is empty");
         }
+        final String[] tokens = str.trim().split("[\\s,;]+");
+        final float[] values = new float[tokens.length]; // one value is a constant
+        for (int i = 0; i < tokens.length; i++) {
+            try {
+                values[i] = Float.parseFloat(tokens[i]);
+            } catch (NumberFormatException e) {
+                throw new OperatorException("SAOCOM: the calibration LUT value " + tokens[i] + " is not a number", e);
+            }
+            if (!(values[i] > 0) || Float.isInfinite(values[i])) {
+                throw new OperatorException("SAOCOM: the calibration LUT value " + tokens[i] + " is not positive");
+            }
+        }
+        return values;
     }
 
     private String extractPolFromName(String filename) {
@@ -274,10 +311,13 @@ public class SaocomCalibrator extends BaseCalibrator implements Calibrator {
      * Uses per-pixel LUT if available, otherwise scalar fallback.
      */
     private double getCalibrationValue(int x, String bandPol, int imageWidth) {
-        if (hasPerPixelLut && bandPol != null) {
-            CalibrationLut lut = calibrationLuts.get(bandPol.toUpperCase());
+        if (hasPerPixelLut) {
+            final CalibrationLut lut = bandPol == null ? null : calibrationLuts.get(bandPol.toUpperCase());
             if (lut != null) {
                 return lut.getSigma0Value(x, imageWidth);
+            }
+            if (!hasScalarFactor) { // the other polarisations have a LUT; this one was calibrated with 1
+                throw new OperatorException("SAOCOM: no calibration LUT for " + bandPol);
             }
         }
         return scalarCalibrationFactor;
@@ -330,6 +370,8 @@ public class SaocomCalibrator extends BaseCalibrator implements Calibrator {
 
         double sigma, dn, i, q, phaseTerm = 0.0;
         final CalibratedQuantity quantity = getTargetQuantity(targetBand);
+        // a calibrated band holds the quantity its name says: Beta0 or Gamma0 taken for sigma0 was high by 1/sin
+        final CalibratedQuantity sourceQuantity = inputSigma0 ? getQuantity(srcBandNames[0]) : CalibratedQuantity.SIGMA0;
         int srcIdx, tgtIdx;
 
         for (int y = y0; y < maxY; ++y) {
@@ -366,7 +408,7 @@ public class SaocomCalibrator extends BaseCalibrator implements Calibrator {
                 }
 
                 if (inputSigma0) {
-                    sigma = dn;
+                    sigma = calibratedToSigma0(dn, sourceQuantity, x + 0.5, y + 0.5);
                 } else {
                     // Apply per-pixel calibration LUT
                     final double calValue = getCalibrationValue(x, bandPol, imageWidth);
@@ -379,12 +421,8 @@ public class SaocomCalibrator extends BaseCalibrator implements Calibrator {
 
                 sigma = sigma0ToTargetQuantity(sigma, quantity, x, y);
 
-                if (outputImageScaleInDb) {
-                    if (sigma < underFlowFloat) {
-                        sigma = -underFlowFloat;
-                    } else {
-                        sigma = 10.0 * Math.log10(sigma);
-                    }
+                if (outputImageScaleInDb) { // no-data where there is no power: 0 and noise-clipped pixels
+                    sigma = linearToDb(sigma, targetBand.getNoDataValue());
                 }
 
                 trgData.setElemDoubleAt(tgtIdx, sigma);

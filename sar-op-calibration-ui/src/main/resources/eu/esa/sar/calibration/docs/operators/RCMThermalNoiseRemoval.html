@@ -38,7 +38,9 @@ Open it from <b>Radar &gt; Radiometric &gt; RCM Thermal Noise Removal</b>, or us
         Calibrate afterwards with the Calibration operator.</li>
     <li><b>Complex (SLC, GRC) input</b>: the noise is removed from the detected power |i + jq|<sup>2</sup>, using
         the complex calibration convention |DN|<sup>2</sup>/A<sup>2</sup>; the output is an intensity band and the
-        product sample type becomes <i>DETECTED</i>. ScanSAR SLC products are not supported.</li>
+        product sample type becomes <i>DETECTED</i>. ScanSAR SLC products, and their detected or GRC versions, are
+        not supported: they have no burst map to place the per-beam vectors. Any product with per-beam (ScanSAR)
+        noise vectors and no burst map is refused, also when its noise file has a reference vector.</li>
     <li><b>Calibrated input</b> (Beta0, Sigma0, Gamma0): the noise is subtracted in the same units and the band
         name is kept. A calibrated product whose bands are not named Sigma0, Gamma0 or Beta0 is refused, since its
         calibration type cannot be determined. Calibrated complex input is refused.</li>

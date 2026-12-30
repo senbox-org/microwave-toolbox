@@ -100,7 +100,9 @@ public class IceyeCalibrator extends BaseCalibrator implements Calibrator {
 
             getSampleType();
 
-            getCalibrationFactor();
+            if (!inputSigma0) {
+                getCalibrationFactor();
+            }
 
             getTiePointGridData(sourceProduct);
 
@@ -119,6 +121,11 @@ public class IceyeCalibrator extends BaseCalibrator implements Calibrator {
     private void getCalibrationFactor() {
 
         calibrationFactor = absRoot.getAttributeDouble(AbstractMetadata.calibration_factor);
+        // NO_METADATA (99999) is the placeholder of the abstracted header: taken for the factor, by +50 dB
+        if (calibrationFactor == AbstractMetadata.NO_METADATA || !(calibrationFactor > 0)
+                || !Double.isFinite(calibrationFactor)) {
+            throw new OperatorException("The product has no calibration factor");
+        }
     }
 
     /**
@@ -270,12 +277,8 @@ public class IceyeCalibrator extends BaseCalibrator implements Calibrator {
 
                 sigma = sigma0ToTargetQuantity(sigma, quantity, x, y);
 
-                if (outputImageScaleInDb) { // convert calibration result to dB
-                    if (sigma < underFlowFloat) {
-                        sigma = -underFlowFloat;
-                    } else {
-                        sigma = 10.0 * Math.log10(sigma);
-                    }
+                if (outputImageScaleInDb) { // no-data where there is no power: 0 and noise-clipped pixels
+                    sigma = linearToDb(sigma, targetBand.getNoDataValue());
                 }
 
                 tgtData.setElemDoubleAt(tgtIdx, sigma);

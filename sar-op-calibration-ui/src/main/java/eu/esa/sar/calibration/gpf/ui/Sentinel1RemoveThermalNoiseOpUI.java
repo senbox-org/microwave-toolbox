@@ -109,7 +109,8 @@ public class Sentinel1RemoveThermalNoiseOpUI extends BaseOperatorUI {
             final String[] polarisations = Sentinel1Utils.getProductPolarizations(absRoot);
             polList.setListData(polarisations);
 
-            OperatorUIUtils.initParamList(polList, polarisations);
+            // with the saved selection: a graph saved with VH reopened with nothing selected and still applied VH
+            OperatorUIUtils.initParamList(polList, polarisations, (String[]) paramMap.get("selectedPolarisations"));
         }
 
         Boolean paramVal;
@@ -169,7 +170,7 @@ public class Sentinel1RemoveThermalNoiseOpUI extends BaseOperatorUI {
     @Override
     public void updateParameters() {
 
-        OperatorUIUtils.updateParamList(polList, paramMap, "selectedPolarisations");
+        OperatorUIUtils.updateParamList(polList, paramMap, "selectedPolarisations", true);
 
         paramMap.put("removeThermalNoise", removeThermalNoise);
         paramMap.put("reIntroduceThermalNoise", reIntroduceThermalNoise);

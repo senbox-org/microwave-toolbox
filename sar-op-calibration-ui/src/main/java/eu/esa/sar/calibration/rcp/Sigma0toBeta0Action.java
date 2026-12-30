@@ -17,6 +17,8 @@ package eu.esa.sar.calibration.rcp;
 
 import eu.esa.sar.calibration.gpf.CalibrationOp;
 import org.esa.snap.core.datamodel.Band;
+import org.esa.snap.core.datamodel.VirtualBand;
+import eu.esa.sar.calibration.gpf.support.BaseCalibrator;
 import org.esa.snap.core.datamodel.ProductNode;
 import org.esa.snap.engine_utilities.datamodel.Unit;
 import org.esa.snap.rcp.actions.AbstractSnapAction;
@@ -68,22 +70,31 @@ public class Sigma0toBeta0Action extends AbstractSnapAction implements ContextAw
 
     @Override
     public void actionPerformed(ActionEvent event) {
+        // the selected band only: every band of the product was converted, elevation and i/q as well
         final ProductNode productNode = lkp.lookup(ProductNode.class);
-        if (productNode != null) {
-            CalibrationOp.createBetaVirtualBand(productNode.getProduct(), false);
+        if (productNode instanceof Band && isSigma0OnTheEllipsoidGrid((Band) productNode)) {
+            if (CalibrationOp.createBetaVirtualBand((Band) productNode) == null) {
+                // it did nothing, silently
+                org.esa.snap.rcp.util.Dialogs.showInformation("Beta0", "Beta0 of " + productNode.getName()
+                        + " exists already in the product", null);
+            }
         }
     }
 
     public void setEnableState() {
         final ProductNode productNode = lkp.lookup(ProductNode.class);
-        if (productNode != null && productNode instanceof Band) {
-            final Band band = (Band) productNode;
-            final String unit = band.getUnit();
-            if (unit != null && unit.contains(Unit.INTENSITY) && band.getName().toLowerCase().contains("sigma")) {
-                setEnabled(true);
-                return;
-            }
-        }
-        setEnabled(false);
+        setEnabled(productNode instanceof Band && isSigma0OnTheEllipsoidGrid((Band) productNode));
+    }
+
+    /**
+     * A real Sigma0 band, linear or dB, of a product with the incidence angle grid the expression reads. A
+     * terrain-corrected product has none, and its Sigma0 is not on the ellipsoid's angle.
+     */
+    static boolean isSigma0OnTheEllipsoidGrid(final Band band) {
+        final String unit = band.getUnit();
+        return !(band instanceof VirtualBand)
+                && (Unit.INTENSITY.equals(unit) || Unit.INTENSITY_DB.equals(unit))
+                && BaseCalibrator.quantityOf(band.getName()) == BaseCalibrator.CalibratedQuantity.SIGMA0
+                && band.getProduct() != null && band.getProduct().getTiePointGrid("incident_angle") != null;
     }
 }

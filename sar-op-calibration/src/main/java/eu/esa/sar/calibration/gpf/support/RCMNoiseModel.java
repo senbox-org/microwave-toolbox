@@ -174,6 +174,14 @@ public final class RCMNoiseModel {
             }
         }
 
+        if (!perBeam.isEmpty() && bursts.isEmpty()) {
+            // per-beam (ScanSAR) vectors with no burst map to place them: every pixel got the reference vector, or a
+            // noise of 0, without the beam's vector or azimuth scaling, and was flagged denoised. A ScanSAR SLC has
+            // no burst map; its noise file has a reference vector as well
+            throw new IllegalArgumentException("RCM noise levels have per-beam (ScanSAR) vectors, and the product has "
+                    + "no burst map to place them");
+        }
+
         final Vector gain = new Vector(intAttr(lutBeta, "pixelFirstLutValue"), intAttr(lutBeta, "stepSize"),
                 parseNumbers(lutBeta.getAttributeString("gains")));
 

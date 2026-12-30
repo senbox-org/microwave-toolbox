@@ -204,6 +204,39 @@ public final class OriginalRaster {
         }
     }
 
+    /**
+     * A SAOCOM vector (noise or calibration LUT) spans the full swath of the product as delivered. A subset with an
+     * x offset, or cropped from x = 0 to a smaller width, mapped the whole vector onto its own pixels. The delivered
+     * width is the largest {@code nCols} in the original metadata, which a subset keeps; an offset in y only is fine,
+     * since the vectors do not vary along azimuth. Without that metadata only the offset is checked.
+     */
+    public static void checkSaocomFullSwath(final Product product, final String step) {
+        final MetadataElement absRoot = AbstractMetadata.getAbstractedMetadata(product);
+        if (absRoot != null && absRoot.getAttributeInt(AbstractMetadata.subset_offset_x, 0) != 0) {
+            throw new OperatorException(step + ": apply it before taking a subset of the product");
+        }
+        final int delivered = saocomDeliveredWidth(AbstractMetadata.getOriginalProductMetadata(product));
+        if (delivered > 0 && product.getSceneRasterWidth() != delivered) {
+            throw new OperatorException(step + ": the product is " + product.getSceneRasterWidth()
+                    + " pixels wide and was delivered " + delivered + " wide; apply it before taking a subset");
+        }
+    }
+
+    /** The largest nCols of Original_Product_Metadata/product/features/imageAttributes/bands, or 0. */
+    static int saocomDeliveredWidth(final MetadataElement origRoot) {
+        MetadataElement e = origRoot;
+        for (String name : new String[]{"product", "features", "imageAttributes", "bands"}) {
+            e = e == null ? null : e.getElement(name);
+        }
+        int width = 0;
+        if (e != null) {
+            for (MetadataElement band : e.getElements()) {
+                width = Math.max(width, band.getAttributeInt("nCols", 0));
+            }
+        }
+        return width;
+    }
+
     private static boolean differs(final double a, final double b) {
         return a > 0 && b > 0 && Math.abs(a - b) > 1e-3 * b;
     }

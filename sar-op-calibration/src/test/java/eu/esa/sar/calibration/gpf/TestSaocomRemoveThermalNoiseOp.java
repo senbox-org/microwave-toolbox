@@ -372,4 +372,115 @@ public class TestSaocomRemoveThermalNoiseOp extends ProcessorTest {
             // success
         }
     }
+
+    // ---- review 2026-12-29 ----
+
+    private static void assertRefused(final Product src, final String text) {
+        try {
+            process(src).getBand(src.getBandAt(0).getName());
+            fail("expected a refusal: " + text);
+        } catch (OperatorException e) {
+            assertTrue(e.getMessage(), e.getMessage().contains(text));
+        }
+    }
+
+    /** A dB band was passed through with its noise, and the product flagged as noise-free. */
+    @Test
+    public void testDbInputIsRefused() {
+        final Product src = createSaocom(false);
+        addConstantBand(src, "Intensity_db_HH", Unit.INTENSITY_DB, 10f);
+        addNoiseLut(src, "HH", "1 1 1");
+        assertRefused(src, "dB");
+    }
+
+    /** The vector spans the full swath: a subset's pixels were mapped onto all of it. */
+    @Test
+    public void testSubsetIsRefused() {
+        final Product src = createSaocom(false);
+        addConstantBand(src, "Intensity_HH", Unit.INTENSITY, 10f);
+        addNoiseLut(src, "HH", "1 1 1");
+        AbstractMetadata.getAbstractedMetadata(src).setAttributeInt(AbstractMetadata.subset_offset_x, 100);
+        assertRefused(src, "subset");
+    }
+
+    /** One band with a LUT and one without: the product-wide flag said both were noise-free. */
+    @Test
+    public void testBandWithoutLutAmongBandsWithIsRefused() {
+        final Product src = createSaocom(false);
+        addConstantBand(src, "Intensity_HH", Unit.INTENSITY, 10f);
+        addConstantBand(src, "Intensity_HV", Unit.INTENSITY, 10f);
+        addNoiseLut(src, "HH", "1 1 1");
+        assertRefused(src, "no noise LUT for band Intensity_HV");
+    }
+
+    /** Two LUTs of one polarisation (two swaths): one silently replaced the other. */
+    @Test
+    public void testTwoLutsOfOnePolarisationAreRefused() {
+        final Product src = createSaocom(false);
+        addConstantBand(src, "Intensity_HH", Unit.INTENSITY, 10f);
+        addNoiseLut(src, "HH", "1 1 1");
+        final MetadataElement second = new MetadataElement("noiseLut-s2-hh.xml");
+        second.setAttributeString("noiseLut", "2 2 2");
+        AbstractMetadata.getAbstractedMetadata(src).getElement("noise").addElement(second);
+        assertRefused(src, "several noise LUTs");
+    }
+
+    /** A value that is not a number skipped the file, and the band passed through with its noise. */
+    @Test
+    public void testUnreadableLutIsRefused() {
+        final Product src = createSaocom(false);
+        addConstantBand(src, "Intensity_HH", Unit.INTENSITY, 10f);
+        addNoiseLut(src, "HH", "1 x 1");
+        assertRefused(src, "is not a number");
+    }
+
+    /** A vector in dB (negative) added the noise, and the product was flagged noise-free. */
+    @Test
+    public void testNegativeLutIsRefused() {
+        final Product src = createSaocom(false);
+        addConstantBand(src, "Intensity_HH", Unit.INTENSITY, 10f);
+        addNoiseLut(src, "HH", "-25 -25 -25");
+        assertRefused(src, "not a linear power");
+    }
+
+    /** The reader nests the file's XML root in the file element; the vector is found there. */
+    @Test
+    public void testLutUnderTheFileRootIsRead() throws Exception {
+        final Product src = createSaocom(false);
+        addConstantBand(src, "Intensity_HH", Unit.INTENSITY, 10f);
+        final MetadataElement noise = new MetadataElement("noise");
+        AbstractMetadata.getAbstractedMetadata(src).addElement(noise);
+        final MetadataElement file = new MetadataElement("noiseLut-hh.xml");
+        noise.addElement(file);
+        final MetadataElement root = new MetadataElement("noiseLut");
+        file.addElement(root);
+        root.setAttributeString("noiseLut", "4 4 4");
+        assertEquals(6f, pixel(process(src), "Intensity_HH"), 1e-5f);
+    }
+
+    /** A crop from x = 0 has no offset: the full-swath vector was stretched over it. */
+    @Test
+    public void testCropFromTheFirstPixelIsRefused() {
+        final Product src = createSaocom(false);
+        addConstantBand(src, "Intensity_HH", Unit.INTENSITY, 10f);
+        addNoiseLut(src, "HH", "1 2 3");
+        MetadataElement e = AbstractMetadata.getOriginalProductMetadata(src);
+        for (String name : new String[]{"product", "features", "imageAttributes", "bands", "band"}) {
+            final MetadataElement child = new MetadataElement(name);
+            e.addElement(child);
+            e = child;
+        }
+        e.setAttributeInt("nCols", W * 3);
+        assertRefused(src, "delivered " + (W * 3) + " wide");
+    }
+
+    /** The vectors do not vary along azimuth: an offset in y only is fine. */
+    @Test
+    public void testAnAzimuthOnlySubsetIsAccepted() throws Exception {
+        final Product src = createSaocom(false);
+        addConstantBand(src, "Intensity_HH", Unit.INTENSITY, 10f);
+        addNoiseLut(src, "HH", "1 1 1");
+        AbstractMetadata.getAbstractedMetadata(src).setAttributeInt(AbstractMetadata.subset_offset_y, 100);
+        assertEquals(9f, pixel(process(src), "Intensity_HH"), 1e-5f);
+    }
 }

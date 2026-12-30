@@ -200,4 +200,21 @@ public class TestBorderCutDetector {
         Arrays.fill(a, 2);
         assertEquals(0, BorderCutDetector.jumpCut(a, 0.5, 0.1, 150, false));
     }
+
+    /** The noise is asked for only up to the cut, and the cut is that of the full array. */
+    @Test
+    public void lazyNoiseGivesTheSameCutAndStopsAtIt() {
+        final double[] amplitude = new double[200], noise = new double[200];
+        for (int d = 0; d < 200; d++) {
+            amplitude[d] = d < 30 ? 2 : 50;
+            noise[d] = 3;
+        }
+        final int[] highest = {-1};
+        final int lazy = BorderCutDetector.esaCut(amplitude, d -> {
+            highest[0] = Math.max(highest[0], d);
+            return noise[d];
+        }, 0.5);
+        assertEquals(BorderCutDetector.esaCut(amplitude, noise, 0.5), lazy);
+        assertTrue("noise asked for up to " + highest[0] + ", cut " + lazy, highest[0] <= lazy);
+    }
 }

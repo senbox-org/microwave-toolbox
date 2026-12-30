@@ -65,6 +65,7 @@ import java.text.ParseException;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Hashtable;
+import java.util.Locale;
 import java.util.StringTokenizer;
 import java.util.TimeZone;
 
@@ -108,15 +109,17 @@ public final class ERSCalibrator extends BaseCalibrator implements Calibrator {
     private boolean applyAntennaPatternCorrection = false;
     private boolean applyRangeSpreadingLossCorrection = false;
     private boolean applyReplicaPowerCorrection = false;
-    private boolean applyADCSaturationCorrection = false;
+    private volatile boolean applyADCSaturationCorrection = false; // changed by testADC, read by every tile
     private boolean isERS1Mission = false;
     private boolean isCEOSFormat = false;
-    private boolean isAntPattAvailable = false;
-    private boolean adcHasBeenTestedFlag = false;
+    private volatile boolean isAntPattAvailable = false;
+    private volatile boolean adcHasBeenTestedFlag = false;
     private boolean antennaPatternCorrectionFlag = false;
     private boolean rangeSpreadingLossCompFlag = false;
     private boolean useExtXCAFile = false;
     private boolean multilookFlag = false;
+    /** The full antenna pattern was removed (Remove Antenna Pattern): it is applied again, not corrected. */
+    private boolean patternRemoved = false;
 
     private double rangeSpacing; // m
     private double azimuthSpacing; // m
@@ -232,6 +235,13 @@ public final class ERSCalibrator extends BaseCalibrator implements Calibrator {
             getProductType(); // abs
             getCalibrationFlags(); // abs
             getMultilookFlag(); // abs
+            if (!isComplex && !inputSigma0
+                    && !AbstractMetadata.getAttributeBoolean(absRoot, AbstractMetadata.srgr_flag)) {
+                // a multilooked SLC is detected and in slant range: it was calibrated as a PRI, with the ground
+                // range geometry and without its antenna pattern and range spreading loss
+                throw new OperatorException("A detected ERS product in slant range (a multilooked SLC) cannot be "
+                        + "calibrated: calibrate the SLC before Multilook");
+            }
             getPixelSpacings(); // abs
             getProcessingTime(); // abs
             getProcessingSystemID();   // abs
@@ -250,9 +260,11 @@ public final class ERSCalibrator extends BaseCalibrator implements Calibrator {
                 getNumOfRecordsInMainProcParam(); // DSR.3
 
                 calibrationConstant = absRoot.getAttributeDouble(AbstractMetadata.calibration_factor);
+                checkCalibrationConstant();
             }
 
             if (absRoot.getAttribute("retro-calibration performed flag") != null) { // product from removeAntennaPatternOp
+                patternRemoved = !isComplex;
                 setCalibrationFlags();
             } else { // normal product
                 setCorrectionFlags();
@@ -366,6 +378,8 @@ public final class ERSCalibrator extends BaseCalibrator implements Calibrator {
 
             double sigma, dn, i, q, phaseTerm = 0.0;
             final CalibratedQuantity quantity = getTargetQuantity(targetBand);
+        // a calibrated band holds the quantity its name says: Beta0 or Gamma0 taken for sigma0 was high by 1/sin
+        final CalibratedQuantity sourceQuantity = inputSigma0 ? getQuantity(srcBandNames[0]) : CalibratedQuantity.SIGMA0;
             int index;
             int adcJ = 0;
 
@@ -404,12 +418,16 @@ public final class ERSCalibrator extends BaseCalibrator implements Calibrator {
                     }
 
                     if (inputSigma0) {
-                        sigma = dn;
+                        sigma = calibratedToSigma0(dn, sourceQuantity, x + 0.5, y + 0.5);
                     } else {
 
                         double calFactor = sinIncidenceAngleByK;
 
-                        if (applyAntennaPatternCorrection) {
+                        if (patternRemoved) {
+                            // the correction factor replaces an old pattern by the new one; the pattern removed
+                            // is applied whole, as terrain correction does
+                            calFactor /= getNewAntennaPatternGainSquare(x);
+                        } else if (applyAntennaPatternCorrection) {
                             calFactor *= antennaPatternCorrFactor[x];
                         }
 
@@ -435,12 +453,8 @@ public final class ERSCalibrator extends BaseCalibrator implements Calibrator {
 
                     sigma = sigma0ToTargetQuantity(sigma, quantity, x, y);
 
-                    if (outputImageScaleInDb) { // convert calibration result to dB
-                        if (sigma < underFlowFloat) {
-                            sigma = -underFlowFloat;
-                        } else {
-                            sigma = 10.0 * Math.log10(sigma);
-                        }
+                    if (outputImageScaleInDb) { // no-data where there is no power: 0 and noise-clipped pixels
+                        sigma = linearToDb(sigma, targetBand.getNoDataValue());
                     }
 
                     trgData.setElemDoubleAt(targetTile.getDataBufferIndex(x, y), sigma);
@@ -470,7 +484,9 @@ public final class ERSCalibrator extends BaseCalibrator implements Calibrator {
      */
     private void getImportantTimes() {
 
-        final SimpleDateFormat dateformat = new SimpleDateFormat("dd-MMM-yyyy HH:mm:ss.SSS");
+        // English month names and UTC: in another locale "Aug" failed to parse, and the local zone shifted the dates
+        final SimpleDateFormat dateformat = new SimpleDateFormat("dd-MMM-yyyy HH:mm:ss.SSS", Locale.ENGLISH);
+        dateformat.setTimeZone(TimeZone.getTimeZone("UTC"));
 
         try {
             time19910801 = dateformat.parse("01-Aug-1991 00:00:00.000");
@@ -523,9 +539,9 @@ public final class ERSCalibrator extends BaseCalibrator implements Calibrator {
         SimpleDateFormat simpledateformat;
 
         if (utcTime.length() == 23) {
-            simpledateformat = new SimpleDateFormat("dd-MM-yyyy HH:mm:ss.SSS");
+            simpledateformat = new SimpleDateFormat("dd-MM-yyyy HH:mm:ss.SSS", Locale.ENGLISH);
         } else if (utcTime.length() == 24) {
-            simpledateformat = new SimpleDateFormat("dd-MMM-yyyy HH:mm:ss.SSS");
+            simpledateformat = new SimpleDateFormat("dd-MMM-yyyy HH:mm:ss.SSS", Locale.ENGLISH);
         } else {
             throw new OperatorException("Incorrect UTC time string");
         }
@@ -786,7 +802,16 @@ public final class ERSCalibrator extends BaseCalibrator implements Calibrator {
         }
 
         calibrationConstant = calibrationConstantAttr.getData().getElemFloat();
+        checkCalibrationConstant();
         //System.out.println("Calibration constant is " + calibrationConstant);
+    }
+
+    /** K divides the power: 0 gave Infinity, the header default 99999 a level 50 dB low. */
+    private void checkCalibrationConstant() {
+        if (!(calibrationConstant > 0) || !Double.isFinite(calibrationConstant)
+                || calibrationConstant == AbstractMetadata.NO_METADATA) {
+            throw new OperatorException("The ERS calibration constant is " + calibrationConstant);
+        }
     }
 
     /**
@@ -850,7 +875,7 @@ public final class ERSCalibrator extends BaseCalibrator implements Calibrator {
                     extXCAFileName = "ER1_XCA_AXNXXX20050321_000000_19910101_000000_20100101_000000.zip";
                     useExtXCAFile = true;
                 } catch (Exception e) {
-                    throw new IOException("Unable to read ERS XCA file "+e.getMessage());
+                    throw new IOException("Unable to read ERS XCA file " + e.getMessage(), e);
                 }
             }
 
@@ -878,7 +903,7 @@ public final class ERSCalibrator extends BaseCalibrator implements Calibrator {
                     extXCAFileName = "ER2_XCA_AXNXXX20050321_000000_19950101_000000_20100101_000000.zip";
                     useExtXCAFile = true;
                 } catch (Exception e) {
-                    throw new IOException("Unable to read ERS XCA file "+e.getMessage());
+                    throw new IOException("Unable to read ERS XCA file " + e.getMessage(), e);
                 }
             }
         }
@@ -902,14 +927,36 @@ public final class ERSCalibrator extends BaseCalibrator implements Calibrator {
     }
 
     /**
+     * The processing version is before 6.8. Compared as text, "10.1" was before "6.8".
+     */
+    private boolean pvBefore68() {
+        return pvBefore68(pvID);
+    }
+
+    static boolean pvBefore68(final String pvID) {
+        // the first "major.minor" in the text: stripping the letters of "VMP2 6.8" gave 26.8
+        final String text = pvID == null ? "" : pvID;
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("(\\d+)\\.(\\d+)").matcher(text);
+        if (!m.find()) {
+            m = java.util.regex.Pattern.compile("(\\d+)()").matcher(text);
+            if (!m.find()) {
+                throw new OperatorException("ERS: the processing version " + pvID + " cannot be read");
+            }
+        }
+        final int major = Integer.parseInt(m.group(1));
+        final int minor = m.group(2).isEmpty() ? 0 : Integer.parseInt(m.group(2));
+        return major < 6 || major == 6 && minor < 8;
+    }
+
+    /**
      * Get the improved ERS-1 SAR antenna pattern (Appendix G2).
      */
     private void getImprovedERS1ElevAntPat() throws IOException {
 
         String fileName = "";
-        if (processingTime.compareTo(time19950716) >= 0 && pvID.compareTo("6.8") < 0) {
+        if (processingTime.compareTo(time19950716) >= 0 && pvBefore68()) {
             fileName = "Appendix_G2_b.txt";
-        } else if (pvID.compareTo("6.8") >= 0) {
+        } else if (!pvBefore68()) {
             fileName = "Appendix_G2_c.txt";
         } else {
             throw new OperatorException("The operator does not support VMP product processed before 1995-07-16");
@@ -941,9 +988,9 @@ public final class ERSCalibrator extends BaseCalibrator implements Calibrator {
     private void getERS2ElevAntPat() throws IOException {
 
         String fileName = "";
-        if (pvID.compareTo("6.8") < 0) {
+        if (pvBefore68()) {
             fileName = "Appendix_G3_b.txt";
-        } else if (pvID.compareTo("6.8") >= 0) {
+        } else if (!pvBefore68()) {
             fileName = "Appendix_G3_c.txt";
         }
 
@@ -1167,6 +1214,8 @@ public final class ERSCalibrator extends BaseCalibrator implements Calibrator {
         final double rt2 = rt * rt;
         final double deltaPsi = rangeSpacing / rt; // in radian
         final double r1 = Constants.halfLightSpeed * getSlantRangeTimeToFirstRangePixel();
+        // the leader gives the first range pixel of the full product: a range subset shifted every column
+        final int offsetX = absRoot.getAttributeInt(AbstractMetadata.subset_offset_x, 0);
 
         double psi = 0.0;
         double alpha = 0.0;
@@ -1180,10 +1229,10 @@ public final class ERSCalibrator extends BaseCalibrator implements Calibrator {
             final double psi1 = alpha1 - theta1;
             for (int i = 0; i < sourceImageWidth; i++) {
                 if (!isComplex) {
-                    psi = psi1 + i * deltaPsi;
+                    psi = psi1 + (i + offsetX) * deltaPsi;
                     ri = Math.sqrt(rt2 + rtPlusH2 - 2.0 * rt * rtPlusH * Math.cos(psi));
                 } else { // see Andrea's email dataed June 9, 2010
-                    ri = r1 + i * rangeSpacing;
+                    ri = r1 + (i + offsetX) * rangeSpacing;
                 }
                 alpha = Math.acos((rtPlusH2 - ri * ri - rt2) / (2.0 * ri * rt));
                 incidenceAngles[i] = alpha;
@@ -1209,10 +1258,10 @@ public final class ERSCalibrator extends BaseCalibrator implements Calibrator {
             final double psi1 = alpha1 - theta1;
             for (int i = 0; i < sourceImageWidth; i++) {
                 if (!isComplex) {
-                    psi = psi1 + Math.asin(i * deltaPsi);
+                    psi = psi1 + Math.asin((i + offsetX) * deltaPsi);
                     ri = Math.sqrt(rt2 + rtPlusH2 - 2.0 * rt * rtPlusH * Math.cos(psi));
                 } else { // see Andrea's email dataed June 9, 2010
-                    ri = r1 + i * rangeSpacing;
+                    ri = r1 + (i + offsetX) * rangeSpacing;
                 }
                 alpha = Math.acos((rtPlusH2 - ri * ri - rt2) / (2.0 * ri * rt));
                 incidenceAngles[i] = alpha;
@@ -1553,7 +1602,9 @@ public final class ERSCalibrator extends BaseCalibrator implements Calibrator {
         for (int x = x0; x < x0 + w; x++) {
 
             final double theta = lookAngles[x] * Constants.RTOD; // in degree
-            final int k = (int) ((theta - elevationAngle + 5.0) / delta);
+            // clamped to the table: a look angle beyond +-5 degrees of the reference read past its ends
+            final int k = Math.max(0, Math.min(antPatForPGS.length - 2,
+                    (int) ((theta - elevationAngle + 5.0) / delta)));
             final double theta1 = elevationAngle - 5.0 + k * delta;
             final double theta2 = theta1 + delta;
             final double gain1 = Math.pow(10.0, (double) antPatForPGS[k] / 10.0); // convert dB to linear scale
@@ -1805,6 +1856,17 @@ public final class ERSCalibrator extends BaseCalibrator implements Calibrator {
      * @param x0 The x coordinate for the pixel at the upper left corner
      * @param w  The width of the tile
      */
+    /** The antenna pattern gain of every column, computed once. */
+    private synchronized double[] antennaPatternGain() {
+        if (antennaPatternGain == null) {
+            if (!antennaPatternCorrectionFlag) {
+                throw new OperatorException("The antenna pattern was not applied to the product: there is none to remove");
+            }
+            computeAntennaPatternGain(0, sourceImageWidth);
+        }
+        return antennaPatternGain;
+    }
+
     private void computeAntennaPatternGain(final int x0, final int w) {
 
         antennaPatternGain = new double[w];
@@ -2185,7 +2247,7 @@ public final class ERSCalibrator extends BaseCalibrator implements Calibrator {
 
         double dnInDb;
         if (dn < underFlowFloat) {
-            return -underFlowFloat;
+            return 1.0; // a block without power has no power loss: -1e-30 multiplied the pixels by about 0
         } else {
             dnInDb = 10.0 * Math.log10(dn);
         }
@@ -2391,16 +2453,30 @@ public final class ERSCalibrator extends BaseCalibrator implements Calibrator {
         }
 
         if (multilookFlag && antennaPatternCorrectionFlag) { // calibration constant and incidence angle corrections only
-            return sigma * Math.sin(Math.abs(localIncidenceAngle) * Constants.DTOR) /
+            // and the replica power, as computeTile: without it the two disagreed by the replica factor for ERS-1
+            final double replica = applyReplicaPowerCorrection ? replicaPulseVariationsCorrectionFactor : 1.0;
+            // and the improved ERS-1 VMP pattern (1991-1995); the ADC power loss is computed on blocks of the
+            // image and is not applied here
+            double pattern = 1.0;
+            if (applyAntennaPatternCorrection) {
+                if (!isAntPattAvailable) {
+                    computeAntennaPatternCorrectionFactors(0, sourceImageWidth);
+                }
+                pattern = antennaPatternCorrFactor[Math.max(0, Math.min(antennaPatternCorrFactor.length - 1,
+                        (int) rangeIndex))];
+            }
+            return sigma * replica * pattern * Math.sin(Math.abs(localIncidenceAngle) * Constants.DTOR) /
                     Math.sin(referenceIncidenceAngle) / calibrationConstant;
         }
 
         sigma *= Math.sin(Math.abs(localIncidenceAngle) * Constants.DTOR) /
                 Math.sin(referenceIncidenceAngle);
 
-        sigma /= getNewAntennaPatternGainSquare((int) rangeIndex);
+        // terrain correction asks at sub-pixel positions, up to the last pixel's far edge
+        final int column = Math.max(0, Math.min(rangeSpreadingLoss.length - 1, (int) rangeIndex));
+        sigma /= getNewAntennaPatternGainSquare(column);
 
-        sigma *= rangeSpreadingLoss[(int) rangeIndex];
+        sigma *= rangeSpreadingLoss[column];
 
         sigma *= replicaPulseVariationsCorrectionFactor;
 
@@ -2441,7 +2517,8 @@ public final class ERSCalibrator extends BaseCalibrator implements Calibrator {
     private double getNewAntennaPatternGainSquareForPGSProduct(final int rangeIndex) {
         final double delta = 0.05;
         final double theta = lookAngles[rangeIndex] * Constants.RTOD; // in degree
-        final int k = (int) ((theta - elevationAngle + 5.0) / delta);
+        // clamped as the calibration's own table lookup: an angle off the table threw in terrain correction only
+        final int k = Math.max(0, Math.min(antPatForPGS.length - 2, (int) ((theta - elevationAngle + 5.0) / delta)));
         final double theta1 = elevationAngle - 5.0 + k * delta;
         final double theta2 = theta1 + delta;
         final double gain1 = Math.pow(10.0, (double) antPatForPGS[k] / 10.0); // convert dB to linear scale
@@ -2500,13 +2577,18 @@ public final class ERSCalibrator extends BaseCalibrator implements Calibrator {
                     sourceBand1, sourceBand2, tx0, ty0, tw, th, bandUnit);
         }
 
+        // computed by testADC only when ADC applies: a product without it failed with a NullPointerException
+        final double[] gain = isComplex ? null : antennaPatternGain();
+        final double noData = targetBand.getNoDataValue();
+        final boolean noDataUsed = sourceBand1.isNoDataValueUsed();
+        final double srcNoData = sourceBand1.getNoDataValue();
         double sigma = 0.0;
         int adcJ = 0;
         for (int x = tx0; x < tx0 + tw; x++) {
 
             double antennaPatternByRangeSpreadingLoss = 0.0;
             if (!isComplex) {
-                antennaPatternByRangeSpreadingLoss = antennaPatternGain[x] / rangeSpreadingLoss[x];
+                antennaPatternByRangeSpreadingLoss = gain[x] / rangeSpreadingLoss[x];
             }
 
             if (applyADCSaturationCorrectionToCurrentTile) {
@@ -2517,6 +2599,10 @@ public final class ERSCalibrator extends BaseCalibrator implements Calibrator {
 
                 final int srcIndex = sourceTile.getDataBufferIndex(x, y);
                 final int tgtIndex = targetTile.getDataBufferIndex(x, y);
+                if (noDataUsed && srcData.getElemDoubleAt(srcIndex) == srcNoData) { // was scaled into a value
+                    trgData.setElemDoubleAt(tgtIndex, noData);
+                    continue;
+                }
                 if (bandUnit == Unit.UnitType.AMPLITUDE) {
                     final double dn = srcData.getElemDoubleAt(srcIndex);
                     sigma = dn * dn;
@@ -2545,12 +2631,12 @@ public final class ERSCalibrator extends BaseCalibrator implements Calibrator {
 
                 if (bandUnit == Unit.UnitType.AMPLITUDE) {
                     trgData.setElemDoubleAt(tgtIndex, Math.sqrt(sigma));
-                } else if (bandUnit == Unit.UnitType.AMPLITUDE_DB) {
-                    trgData.setElemDoubleAt(tgtIndex, 5.0 * Math.log10(sigma));
+                } else if (bandUnit == Unit.UnitType.AMPLITUDE_DB) { // no-data, not -Infinity, where there is no power
+                    trgData.setElemDoubleAt(tgtIndex, sigma > 0 ? 5.0 * Math.log10(sigma) : noData);
                 } else if (bandUnit == Unit.UnitType.INTENSITY) {
                     trgData.setElemDoubleAt(tgtIndex, sigma);
                 } else if (bandUnit == Unit.UnitType.INTENSITY_DB) {
-                    trgData.setElemDoubleAt(tgtIndex, 10.0 * Math.log10(sigma));
+                    trgData.setElemDoubleAt(tgtIndex, linearToDb(sigma, noData));
                 }
             }
         }

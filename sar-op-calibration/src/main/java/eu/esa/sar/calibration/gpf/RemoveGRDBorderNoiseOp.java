@@ -17,6 +17,7 @@ package eu.esa.sar.calibration.gpf;
 
 import com.bc.ceres.core.ProgressMonitor;
 import eu.esa.sar.calibration.gpf.support.BorderCutDetector;
+import eu.esa.sar.calibration.gpf.support.OriginalRaster;
 import eu.esa.sar.calibration.gpf.support.S1IpfVersion;
 import eu.esa.sar.commons.Sentinel1Utils;
 import org.esa.snap.core.datamodel.Band;
@@ -163,8 +164,15 @@ public final class RemoveGRDBorderNoiseOp extends Operator {
             getIPFVersion();
             method = resolveMethod();
 
+            if (!(trimThreshold >= 0) || Double.isInfinite(trimThreshold)) {
+                // the dialog checked it; in a graph a negative one masked nothing, and Infinity masked everything
+                throw new OperatorException("The trim threshold must be a number of 0 or more: " + trimThreshold);
+            }
             if (method != null) {
-                checkRasterNotResampled();
+                // spacing, subsampling and the offset of a subset: the spacing alone missed a subsampled subset,
+                // whose right and bottom edges were then never searched
+                OriginalRaster.checkSentinel1(sourceProduct, "Border noise removal");
+                new InputProductValidator(sourceProduct).checkIfMapProjected(false);
                 getProductCoPolarization();
                 thermallyDenoised = isThermalNoiseCorrectionPerformed();
                 // after Thermal Noise Removal the noise is already subtracted: the ESA test uses eta = 0
@@ -292,43 +300,19 @@ public final class RemoveGRDBorderNoiseOp extends Operator {
         if (noiseVectors != null && noiseVectors.length == 0) {
             noiseVectors = null;
         }
+        if (noiseVectors != null) {
+            for (Sentinel1Utils.NoiseVector v : noiseVectors) {
+                // an empty vector was an ArrayIndexOutOfBoundsException in the first tile
+                if (v.pixels == null || v.pixels.length == 0 || v.noiseLUT == null
+                        || v.noiseLUT.length != v.pixels.length) {
+                    throw new OperatorException("The " + pol + " noise vector of line " + v.line
+                            + " has no pixels, or not one value per pixel");
+                }
+            }
+        }
         return noiseVectors != null;
     }
 
-    /**
-     * The cuts are searched at the edges of the original L1 raster and the noise vectors are given on it; a
-     * multilooked or resampled product changes the pixel spacing recorded in the abstracted metadata.
-     */
-    private void checkRasterNotResampled() {
-        final MetadataElement annotationElem = AbstractMetadata.getOriginalProductMetadata(sourceProduct).getElement("annotation");
-        if (annotationElem == null) {
-            return;
-        }
-        // the reader sets the abstracted spacings to the average over all annotation data sets
-        double rangeSum = 0, azimuthSum = 0;
-        int n = 0;
-        for (MetadataElement elem : annotationElem.getElements()) {
-            final MetadataElement info = getImageInformation(elem);
-            if (info == null || !info.containsAttribute("rangePixelSpacing") ||
-                    !info.containsAttribute("azimuthPixelSpacing")) {
-                return;
-            }
-            rangeSum += Double.parseDouble(info.getAttributeString("rangePixelSpacing").trim());
-            azimuthSum += Double.parseDouble(info.getAttributeString("azimuthPixelSpacing").trim());
-            n++;
-        }
-        if (n == 0) {
-            return;
-        }
-        if (differs(absRoot.getAttributeDouble(AbstractMetadata.range_spacing, 0), rangeSum / n) ||
-                differs(absRoot.getAttributeDouble(AbstractMetadata.azimuth_spacing, 0), azimuthSum / n)) {
-            throw new OperatorException("Border noise removal must be applied before multilooking or resampling");
-        }
-    }
-
-    private static boolean differs(final double a, final double b) {
-        return a > 0 && b > 0 && Math.abs(a - b) > 1e-3 * b;
-    }
 
     private void createTargetProduct() {
         targetProduct = new Product(sourceProduct.getName(), sourceProduct.getProductType(),
@@ -740,11 +724,10 @@ public final class RemoveGRDBorderNoiseOp extends Operator {
                     }
                     final double v = data.getElemDoubleAt(tile.getDataBufferIndex(x, y));
                     strip[d] = isIntensity ? Math.sqrt(Math.max(v, 0)) : v;
-                    if (noiseVectors != null) {
-                        noise[d] = noisePower(subsetOffsetX + x, subsetOffsetY + y);
-                    }
                 }
-                cuts[k] = method.equals(METHOD_ESA) ? BorderCutDetector.esaCut(strip, noise, trimThreshold) :
+                final int line = k;
+                cuts[k] = method.equals(METHOD_ESA) ? BorderCutDetector.esaCut(strip,
+                        d -> noiseVectors == null ? noise[d] : noiseAt(side, line, d), trimThreshold) :
                         BorderCutDetector.jumpCut(strip, RISE_FRACTION, VALID_EDGE_FRACTION, sceneLevel,
                                 !thermallyDenoised);
             }
@@ -752,15 +735,36 @@ public final class RemoveGRDBorderNoiseOp extends Operator {
         return cuts;
     }
 
+    /** The noise at depth d of strip k of a side, as the strips are read. */
+    private double noiseAt(final Side side, final int k, final int d) {
+        switch (side) {
+            case LEFT:
+                return noisePower(subsetOffsetX + d, subsetOffsetY + k);
+            case RIGHT:
+                return noisePower(subsetOffsetX + sourceImageWidth - 1 - d, subsetOffsetY + k);
+            case TOP:
+                return noisePower(subsetOffsetX + k, subsetOffsetY + d);
+            default:
+                return noisePower(subsetOffsetX + k, subsetOffsetY + sourceImageHeight - 1 - d);
+        }
+    }
+
     /** Noise power at a full-image pixel: linear in range within a vector, linear in line between vectors. */
     private double noisePower(final int x, final int y) {
         if (noiseVectors.length == 1) {
             return rangeValue(noiseVectors[0], x);
         }
-        int i = 0;
-        while (i < noiseVectors.length - 2 && y > noiseVectors[i + 1].line) {
-            i++;
+        // the vectors bracketing the line by bisection: a scan from the first, for every strip pixel
+        int lo = 0, hi = noiseVectors.length - 2;
+        while (lo < hi) {
+            final int mid = (lo + hi + 1) >>> 1;
+            if (y > noiseVectors[mid].line) {
+                lo = mid;
+            } else {
+                hi = mid - 1;
+            }
         }
+        final int i = lo;
         final Sentinel1Utils.NoiseVector v0 = noiseVectors[i];
         final Sentinel1Utils.NoiseVector v1 = noiseVectors[i + 1];
         final double mu = v1.line == v0.line ? 0 :

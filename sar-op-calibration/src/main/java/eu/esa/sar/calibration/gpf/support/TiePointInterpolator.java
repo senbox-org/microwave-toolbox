@@ -43,10 +43,11 @@ public class TiePointInterpolator {
 
         final double[][] sampleIndexArray = new double[width][numCoeff];
         for (int c = 0; c < width; c++) {
-            final int x = (int) (tpg.getOffsetX() + c * tpg.getSubSamplingX());
+            // the pixel index of the tie point, in double: x * x overflowed an int past 46340 pixels
+            final double x = Math.floor(tpg.getOffsetX() + c * tpg.getSubSamplingX());
             sampleIndexArray[c][0] = 1.0;
-            sampleIndexArray[c][1] = (double) (x);
-            sampleIndexArray[c][2] = (double) (x * x);
+            sampleIndexArray[c][1] = x;
+            sampleIndexArray[c][2] = x * x;
         }
         final Matrix A = new Matrix(sampleIndexArray);
 
@@ -80,17 +81,18 @@ public class TiePointInterpolator {
         // prepare matrix A
         final double[][] sampleIndexArray = new double[n][numCoeff];
         for (int i = 0; i < h; i++) {
-            final int y = (int) (i * tpg.getSubSamplingY());
+            // with the grid offset, as the quadratic: it was left out
+            final double y = Math.floor(tpg.getOffsetY() + i * tpg.getSubSamplingY());
             final double yy = y * y;
             final int iw = i * w;
             for (int j = 0; j < w; j++) {
                 final int k = iw + j;
-                final int x = (int) (j * tpg.getSubSamplingX());
+                final double x = Math.floor(tpg.getOffsetX() + j * tpg.getSubSamplingX());
                 sampleIndexArray[k][0] = 1.0;
-                sampleIndexArray[k][1] = (double) (x);
-                sampleIndexArray[k][2] = (double) (y);
-                sampleIndexArray[k][3] = (double) (x * x);
-                sampleIndexArray[k][4] = (double) (y * x);
+                sampleIndexArray[k][1] = x;
+                sampleIndexArray[k][2] = y;
+                sampleIndexArray[k][3] = x * x;
+                sampleIndexArray[k][4] = y * x;
                 sampleIndexArray[k][5] = yy;
             }
         }
@@ -134,9 +136,7 @@ public class TiePointInterpolator {
                 computeQuadraticInterpCoeffs();
             }
             int r = (int) ((y - tpg.getOffsetY()) / tpg.getSubSamplingY());
-            if (r >= quadraticInterpCoeffs.length) {
-                r = quadraticInterpCoeffs.length - 1;
-            }
+            r = Math.max(0, Math.min(r, quadraticInterpCoeffs.length - 1)); // a negative row failed
             return quadraticInterpCoeffs[r][0] + quadraticInterpCoeffs[r][1] * x + quadraticInterpCoeffs[r][2] * x * x;
 
         } else if (interpMethod == InterpMode.BIQUADRATIC) {

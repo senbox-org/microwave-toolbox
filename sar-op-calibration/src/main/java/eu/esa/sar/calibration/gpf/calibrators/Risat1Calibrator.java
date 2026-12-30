@@ -133,11 +133,42 @@ public class Risat1Calibrator extends BaseCalibrator implements Calibrator {
                 final String pol = elemName.substring(0, elemName.indexOf("_Metadata"));
                 final MetadataElement leader = elem.getElement("Leader");
                 final MetadataElement radiometric = leader.getElement("Radiometric");
-                final double factorDB = radiometric.getAttributeDouble("Calibration_constant");
-                final double factor = Math.pow(10.0, factorDB/10.0);
-                calibrationFactor.put(pol, factor);
+                if (radiometric != null && radiometric.containsAttribute("Calibration_constant")) {
+                    putFactor(pol, radiometric.getAttributeDouble("Calibration_constant"));
+                }
             }
         }
+        // GeoTIFF products have no Leader: the constants are in BAND_META, as Calibration_Constant_<pol>
+        final MetadataElement productMetadata = origMetadataRoot.getElement("ProductMetadata");
+        if (productMetadata != null) {
+            for (MetadataAttribute attribute : productMetadata.getAttributes()) {
+                final String name = attribute.getName();
+                if (name.toLowerCase().startsWith("calibration_constant_")) {
+                    final String pol = name.substring("Calibration_Constant_".length()).toUpperCase();
+                    if (!calibrationFactor.containsKey(pol)) {
+                        putFactor(pol, Double.parseDouble(productMetadata.getAttributeString(name).trim()));
+                    }
+                }
+            }
+        }
+        if (calibrationFactor.isEmpty()) { // every tile failed with a NullPointerException
+            throw new OperatorException("The product has no calibration constant");
+        }
+    }
+
+    private void putFactor(final String pol, final double factorDB) {
+        if (!Double.isFinite(factorDB) || factorDB == 0.0) { // 0 dB is the default of an absent field
+            throw new OperatorException("The calibration constant of " + pol + " is missing: " + factorDB);
+        }
+        calibrationFactor.put(pol, Math.pow(10.0, factorDB / 10.0));
+    }
+
+    private double calibrationFactor(final String pol) {
+        final Double factor = calibrationFactor.get(pol);
+        if (factor == null) {
+            throw new OperatorException("The product has no calibration constant for " + pol);
+        }
+        return factor;
     }
 
     /**
@@ -199,7 +230,7 @@ public class Risat1Calibrator extends BaseCalibrator implements Calibrator {
         }
 
         final String pol = srcBandNames[0].substring(srcBandNames[0].lastIndexOf("_") + 1);
-        final double Ks = calibrationFactor.get(pol);
+        final double Ks = calibrationFactor(pol);
 
         final Unit.UnitType tgtBandUnit = Unit.getUnitType(targetBand);
         final Unit.UnitType srcBandUnit = Unit.getUnitType(sourceBand1);
@@ -259,12 +290,8 @@ public class Risat1Calibrator extends BaseCalibrator implements Calibrator {
 
                 sigma = sigma0ToTargetQuantity(sigma, quantity, x, y);
 
-                if (outputImageScaleInDb) { // convert calibration result to dB
-                    if (sigma < underFlowFloat) {
-                        sigma = -underFlowFloat;
-                    } else {
-                        sigma = 10.0 * Math.log10(sigma);
-                    }
+                if (outputImageScaleInDb) { // no-data where there is no power: 0 and noise-clipped pixels
+                    sigma = linearToDb(sigma, targetBand.getNoDataValue());
                 }
 
                 tgtData.setElemDoubleAt(tgtIdx, sigma);
@@ -278,7 +305,7 @@ public class Risat1Calibrator extends BaseCalibrator implements Calibrator {
             final String bandName, final String bandPolar, final Unit.UnitType bandUnit, int[] subSwathIndex) {
 
         final String pol = bandName.substring(bandName.lastIndexOf("_") + 1);
-        final double Ks = calibrationFactor.get(pol);
+        final double Ks = calibrationFactor(pol);
 
         double sigma = 0.0;
         if (bandUnit == Unit.UnitType.AMPLITUDE) {

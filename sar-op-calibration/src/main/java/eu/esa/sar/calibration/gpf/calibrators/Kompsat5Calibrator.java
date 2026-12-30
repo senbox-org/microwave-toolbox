@@ -31,6 +31,8 @@ import org.esa.snap.engine_utilities.gpf.TileIndex;
 
 import java.awt.*;
 import java.io.File;
+import java.io.IOException;
+import org.esa.snap.core.util.SystemUtils;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -141,22 +143,13 @@ public class Kompsat5Calibrator extends BaseCalibrator implements Calibrator {
 
             // not use GIM in h5 format
             // get GIM file from source path
-            if (sourceProduct.getFileLocation() != null) {
-                final File[] files = sourceProduct.getFileLocation().getParentFile().listFiles();
-                if (files != null) {
-                    for (File file : files) {
-                        final String fname = file.getName().toUpperCase();
-                        if (fname.contains("GIM") && (fname.endsWith("TIF"))) {
-                            productGIM = ProductIO.readProduct(file, "GeoTiff");
-                            gimBand = productGIM.getBandAt(0);
-                            getGIMParameters();
-                        }
-                    }
-                }
-            }
+            readGIM();
 
             if (gimBand == null) {
                 incidenceAngleTPG = OperatorUtils.getIncidenceAngle(sourceProduct);
+                if (incidenceAngleTPG == null && !inputSigma0) { // every tile failed on a null pointer
+                    throw new OperatorException("Kompsat-5: the product has neither a GIM nor an incidence angle grid");
+                }
             }
 
             /*
@@ -169,8 +162,9 @@ public class Kompsat5Calibrator extends BaseCalibrator implements Calibrator {
             */
 
             rescalingFactor = absRoot.getAttributeDouble(AbstractMetadata.rescaling_factor);
-            if (rescalingFactor == 0.0) {
-                throw new OperatorException("Cannot calibrate the product because rescaling factor is 0");
+            if (rescalingFactor == 0.0 || rescalingFactor == AbstractMetadata.NO_METADATA
+                    || !Double.isFinite(rescalingFactor)) { // the header default, 99999, gave RF^2 = 1e10
+                throw new OperatorException("Cannot calibrate the product: its rescaling factor is " + rescalingFactor);
             }
 
             getCalibrationConstant();
@@ -227,11 +221,7 @@ public class Kompsat5Calibrator extends BaseCalibrator implements Calibrator {
 
     // get parameters from aux due to use both hdf & geotiff
     private void getGIMParameters() {
-        final MetadataElement auxElem = origMetadataRoot.getElement("Auxiliary");
-        final MetadataElement rootElem = auxElem.getElement("Root");
-        final MetadataElement subSwathsElem = rootElem.getElement("SubSwaths");
-        final MetadataElement subSwathElem = subSwathsElem.getElement("SubSwath");
-        final MetadataElement gimElem = subSwathElem.getElement("GIM");
+        final MetadataElement gimElem = auxElement("GIM", "Auxiliary", "Root", "SubSwaths", "SubSwath", "GIM");
         gimOffset = gimElem.getAttributeDouble("Offset");
         gimRescalingFactor = gimElem.getAttributeDouble("RescalingFactor");
 
@@ -243,13 +233,21 @@ public class Kompsat5Calibrator extends BaseCalibrator implements Calibrator {
     }
 
     // get parameters from aux due to use both hdf & geotiff
+    /** The element at the path in the original metadata; a missing one raises (it was a null pointer). */
+    private MetadataElement auxElement(final String what, final String... path) {
+        MetadataElement e = origMetadataRoot;
+        for (String name : path) {
+            e = e == null ? null : e.getElement(name);
+        }
+        if (e == null) {
+            throw new OperatorException("Kompsat-5: the metadata has no " + what + " (" + String.join("/", path) + ")");
+        }
+        return e;
+    }
+
     private double computeCellSize() {
-        final MetadataElement auxElem = origMetadataRoot.getElement("Auxiliary");
-        final MetadataElement rootElem = auxElem.getElement("Root");
-        final MetadataElement subSwathsElem = rootElem.getElement("SubSwaths");
-        final MetadataElement subSwathElem = subSwathsElem.getElement("SubSwath");
-        final MetadataElement sbiElem = subSwathElem.getElement("SBI");
-        final MetadataElement mbiElem = rootElem.getElement("MBI");
+        final MetadataElement sbiElem = auxElement("SBI", "Auxiliary", "Root", "SubSwaths", "SubSwath", "SBI");
+        final MetadataElement mbiElem = auxElement("MBI", "Auxiliary", "Root", "MBI");
 
         double columnSpacing;
         double lineSpacing;
@@ -280,14 +278,73 @@ public class Kompsat5Calibrator extends BaseCalibrator implements Calibrator {
     */
 
     /**
+     * The GIM of a GeoTIFF product, beside it: only when it is the only one in the folder and has the product's
+     * size. Any GIM of the folder was taken, the last listed, also for HDF5 products and subsets, and the others were
+     * left open.
+     */
+    private void readGIM() throws IOException {
+        final File location = sourceProduct.getFileLocation();
+        if (location == null || location.getName().toLowerCase().endsWith(".h5") || location.getParentFile() == null) {
+            return;
+        }
+        final File[] files = location.getParentFile().listFiles();
+        if (files == null) {
+            return;
+        }
+        File gim = null;
+        for (File file : files) {
+            final String fname = file.getName().toUpperCase();
+            if (fname.contains("GIM") && (fname.endsWith("TIF"))) {
+                if (gim != null) {
+                    SystemUtils.LOG.warning("Kompsat-5 calibration: several GIM files beside " + location.getName()
+                            + "; the incidence angle grid is used");
+                    return;
+                }
+                gim = file;
+            }
+        }
+        if (gim == null) {
+            return;
+        }
+        final Product product = ProductIO.readProduct(gim, "GeoTiff");
+        if (product == null) {
+            return;
+        }
+        final boolean subset = absRoot.getAttributeInt(AbstractMetadata.subset_offset_x, 0) != 0
+                || absRoot.getAttributeInt(AbstractMetadata.subset_offset_y, 0) != 0;
+        if (subset || product.getSceneRasterWidth() != sourceProduct.getSceneRasterWidth()
+                || product.getSceneRasterHeight() != sourceProduct.getSceneRasterHeight()) {
+            SystemUtils.LOG.warning("Kompsat-5 calibration: the GIM " + gim.getName() + " is not of the product's "
+                    + "raster; the incidence angle grid is used");
+            product.dispose();
+            return;
+        }
+        try {
+            getGIMParameters(); // before the product is kept: a failed initialize left it open
+        } catch (RuntimeException e) {
+            product.dispose();
+            throw e;
+        }
+        productGIM = product;
+        gimBand = productGIM.getBandAt(0);
+    }
+
+    /**
      * Get calibration constant from product original metadata.
      */
     private void getCalibrationConstant() {
         final MetadataElement auxElem = origMetadataRoot.getElement("Auxiliary");
-        final MetadataElement rootElem = auxElem.getElement("Root");
-        final MetadataElement subSwathsElem = rootElem.getElement("SubSwaths");
-        final MetadataElement subSwathElem = subSwathsElem.getElement("SubSwath");
+        final MetadataElement rootElem = auxElem == null ? null : auxElem.getElement("Root");
+        final MetadataElement subSwathsElem = rootElem == null ? null : rootElem.getElement("SubSwaths");
+        final MetadataElement subSwathElem = subSwathsElem == null ? null : subSwathsElem.getElement("SubSwath");
+        if (subSwathElem == null || !subSwathElem.containsAttribute("CalibrationConstant")) {
+            throw new OperatorException("Kompsat-5: the product has no calibration constant "
+                    + "(Auxiliary/Root/SubSwaths/SubSwath/CalibrationConstant)");
+        }
         calibrationConstant = subSwathElem.getAttributeDouble("CalibrationConstant");
+        if (!(calibrationConstant > 0) || !Double.isFinite(calibrationConstant)) {
+            throw new OperatorException("Kompsat-5: the calibration constant is not positive: " + calibrationConstant);
+        }
         if (calibrationConstant > 1.0) {
             calibrationConstant = 1.0 / calibrationConstant;
         }
@@ -335,15 +392,9 @@ public class Kompsat5Calibrator extends BaseCalibrator implements Calibrator {
             throw new OperatorException("Unknown band unit");
         }
 
-        sigma *= calibrationFactor * Math.sin(localIncidenceAngle * Constants.DTOR);
+        // with the rescaling factor squared, as computeTile: normalisation was off by RF^2
+        sigma *= calibrationFactor * rescalingFactor * rescalingFactor * Math.sin(localIncidenceAngle * Constants.DTOR);
 
-        if (outputImageScaleInDb) { // convert calibration result to dB
-            if (sigma < underFlowFloat) {
-                sigma = -underFlowFloat;
-            } else {
-                sigma = 10.0 * Math.log10(sigma);
-            }
-        }
         return sigma;
     }
 
@@ -381,10 +432,8 @@ public class Kompsat5Calibrator extends BaseCalibrator implements Calibrator {
         }
 
         Tile gimBandTile = null;
-        ProductData gimBandData = null;
         if (gimBand != null) {
             gimBandTile = calibrationOp.getSourceTile(gimBand, targetTileRectangle);
-            gimBandData = gimBandTile.getDataBuffer();
         }
 
         final Unit.UnitType tgtBandUnit = Unit.getUnitType(targetBand);
@@ -403,6 +452,7 @@ public class Kompsat5Calibrator extends BaseCalibrator implements Calibrator {
 
         double sigma, dn, i, q, phaseTerm = 0.0;
         final CalibratedQuantity quantity = getTargetQuantity(targetBand);
+        final CalibratedQuantity sourceQuantity = inputSigma0 ? getQuantity(srcBandNames[0]) : CalibratedQuantity.SIGMA0;
         int srcIdx, tgtIdx;
 
         for (int y = y0; y < maxY; ++y) {
@@ -413,8 +463,10 @@ public class Kompsat5Calibrator extends BaseCalibrator implements Calibrator {
                 srcIdx = srcIndex.getIndex(x);
                 tgtIdx = tgtIndex.getIndex(x);
 
+                double gimAngle = Double.NaN; // with a GIM, beta0 and gamma0 are on its angle, as sigma0 is
                 if (inputSigma0) {
-                    sigma = getSigma0(x, y, srcData1, srcData2, srcIndex, srcBandUnit);
+                    sigma = calibratedToSigma0(getSigma0(x, y, srcData1, srcData2, srcIndex, srcBandUnit),
+                            sourceQuantity, x + 0.5, y + 0.5);
                 } else {
 
                     dn = srcData1.getElemDoubleAt(srcIdx);
@@ -445,7 +497,11 @@ public class Kompsat5Calibrator extends BaseCalibrator implements Calibrator {
                     if (productType.equals("GEC_B") || productType.equals("GTC_B")) {
                         sigma = calibrationFactor * Math.abs(dn * rescalingFactor * rescalingFactor);
                     } else {
-                        final double incidenceAngle = Math.abs(Math.sin(Math.toRadians(getIncidenceAngle(x, y, gimBandData, srcIdx))));
+                        final double angle = getIncidenceAngle(x, y, gimBandTile);
+                        if (gimBand != null) {
+                            gimAngle = angle;
+                        }
+                        final double incidenceAngle = Math.abs(Math.sin(Math.toRadians(angle)));
                         sigma = calibrationFactor * Math.abs(dn * rescalingFactor * rescalingFactor) * incidenceAngle;
                     }
 
@@ -454,14 +510,11 @@ public class Kompsat5Calibrator extends BaseCalibrator implements Calibrator {
                     }
                 }
 
-                sigma = sigma0ToTargetQuantity(sigma, quantity, x, y);
+                sigma = Double.isNaN(gimAngle) ? sigma0ToTargetQuantity(sigma, quantity, x, y)
+                        : sigma0To(quantity, sigma, gimAngle);
 
-                if (outputImageScaleInDb) { // convert calibration result to dB
-                    if (sigma < underFlowFloat) {
-                        sigma = -underFlowFloat;
-                    } else {
-                        sigma = 10.0 * Math.log10(sigma);
-                    }
+                if (outputImageScaleInDb) { // no-data where there is no power: 0 and noise-clipped pixels
+                    sigma = linearToDb(sigma, targetBand.getNoDataValue());
                 }
 
                 tgtData.setElemDoubleAt(tgtIdx, sigma);
@@ -504,10 +557,8 @@ public class Kompsat5Calibrator extends BaseCalibrator implements Calibrator {
         }
 
         Tile gimBandTile = null;
-        ProductData gimBandData = null;
         if (gimBand != null) {
             gimBandTile = calibrationOp.getSourceTile(gimBand, sourceRectangle);
-            gimBandData = gimBandTile.getDataBuffer();
         }
 
         final Unit.UnitType tgtBandUnit = Unit.getUnitType(targetBand);
@@ -537,7 +588,7 @@ public class Kompsat5Calibrator extends BaseCalibrator implements Calibrator {
                     sigma = getSigma0(x, y, srcData1, srcData2, srcIndex, srcBandUnit);
                 } else {
 
-                    final double dn2Mean = getMeanDN2(x, y, srcData1, srcData2, gimBandData, srcIndex, srcBandUnit, noDataValue);
+                    final double dn2Mean = getMeanDN2(x, y, srcData1, srcData2, gimBandTile, srcIndex, srcBandUnit, noDataValue);
                     if(Double.isNaN(dn2Mean) || dn2Mean == noDataValue) {
                         tgtData.setElemDoubleAt(tgtIdx, noDataValue);
                         continue;
@@ -563,12 +614,8 @@ public class Kompsat5Calibrator extends BaseCalibrator implements Calibrator {
                     }
                 }
 
-                if (outputImageScaleInDb) { // convert calibration result to dB
-                    if (sigma < underFlowFloat) {
-                        sigma = -underFlowFloat;
-                    } else {
-                        sigma = 10.0 * Math.log10(sigma);
-                    }
+                if (outputImageScaleInDb) { // no-data where there is no power: 0 and noise-clipped pixels
+                    sigma = linearToDb(sigma, targetBand.getNoDataValue());
                 }
 
                 tgtData.setElemDoubleAt(tgtIdx, sigma);
@@ -587,7 +634,7 @@ public class Kompsat5Calibrator extends BaseCalibrator implements Calibrator {
     }
 
     private double getMeanDN2(final int x, final int y, final ProductData srcData1, ProductData srcData2,
-                              final ProductData gimBandData, final TileIndex srcIndex, final Unit.UnitType srcBandUnit,
+                              final Tile gimBandTile, final TileIndex srcIndex, final Unit.UnitType srcBandUnit,
                               final double noDataValue) {
 
         final int xMin = Math.max(0, x - halfWindowSize);
@@ -614,7 +661,7 @@ public class Kompsat5Calibrator extends BaseCalibrator implements Calibrator {
                     dn2 = Math.pow(10, srcData1.getElemDoubleAt(srcIdx) / 10.0);
                 }
 
-                final double incidenceAngle = getIncidenceAngle(xx, yy, gimBandData, srcIdx) * Constants.DTOR;
+                final double incidenceAngle = getIncidenceAngle(xx, yy, gimBandTile) * Constants.DTOR;
                 dn2Sum += dn2 * Math.sin(incidenceAngle);
                 count++;
             }
@@ -626,9 +673,10 @@ public class Kompsat5Calibrator extends BaseCalibrator implements Calibrator {
         return noDataValue;
     }
 
-    private double getIncidenceAngle(final int x, final int y, final ProductData gimBandData, final int srcIdx) {
+    private double getIncidenceAngle(final int x, final int y, final Tile gimBandTile) {
         if (gimBand != null) {
-            final double gim = gimBandData.getElemDoubleAt(srcIdx);
+            // the GIM is another product with its own tiles: the source tile's index read another pixel
+            final double gim = gimBandTile.getDataBuffer().getElemDoubleAt(gimBandTile.getDataBufferIndex(x, y));
             return gim * gimRescalingFactor - gimOffset;
         } else {
             //throw new OperatorException("Cannot calibrate the product because GIM file not exists");
@@ -642,6 +690,14 @@ public class Kompsat5Calibrator extends BaseCalibrator implements Calibrator {
             return incidenceAngleTPG.getPixelDouble(x, y);
         }
         */
+    }
+
+    @Override
+    public void dispose() {
+        if (productGIM != null) {
+            productGIM.dispose();
+            productGIM = null;
+        }
     }
 
     public void removeFactorsForCurrentTile(Band targetBand, Tile targetTile,

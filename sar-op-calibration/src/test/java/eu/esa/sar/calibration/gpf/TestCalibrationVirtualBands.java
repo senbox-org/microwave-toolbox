@@ -19,13 +19,17 @@ import com.bc.ceres.annotation.STTM;
 import org.esa.snap.core.datamodel.Band;
 import org.esa.snap.core.datamodel.Product;
 import org.esa.snap.core.datamodel.ProductData;
+import org.esa.snap.core.datamodel.TiePointGeoCoding;
+import org.esa.snap.core.datamodel.TiePointGrid;
 import org.esa.snap.core.datamodel.VirtualBand;
+import org.esa.snap.core.gpf.OperatorException;
 import org.esa.snap.engine_utilities.datamodel.Unit;
 import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 
 /**
  * The virtual Beta0/Gamma0 bands divide their source by sin/cos(incidence), which is only right
@@ -41,7 +45,12 @@ public class TestCalibrationVirtualBands {
             band.setUnit(Unit.INTENSITY);
             product.addBand(band);
         }
+        product.addTiePointGrid(grid("incident_angle"));
         return product;
+    }
+
+    private static TiePointGrid grid(final String name) {
+        return new TiePointGrid(name, 2, 2, 0, 0, 4, 4, new float[]{30, 30, 30, 30});
     }
 
     @Test
@@ -53,7 +62,7 @@ public class TestCalibrationVirtualBands {
 
         final Band beta0 = product.getBand("Beta0_VV");
         assertTrue(beta0 instanceof VirtualBand);
-        assertEquals("Sigma0_VV / sin(incident_angle * PI/180.0)", ((VirtualBand) beta0).getExpression());
+        assertEquals("(Sigma0_VV / sin(incident_angle * PI/180.0))", ((VirtualBand) beta0).getExpression());
     }
 
     @Test
@@ -65,7 +74,7 @@ public class TestCalibrationVirtualBands {
 
         final Band gamma0 = product.getBand("Gamma0_VV");
         assertTrue(gamma0 instanceof VirtualBand);
-        assertEquals("Sigma0_VV / cos(incident_angle * PI/180.0)", ((VirtualBand) gamma0).getExpression());
+        assertEquals("(Sigma0_VV / cos(incident_angle * PI/180.0))", ((VirtualBand) gamma0).getExpression());
     }
 
     @Test
@@ -79,5 +88,44 @@ public class TestCalibrationVirtualBands {
         final Product other = product("Beta0_VV");
         CalibrationOp.createGammaVirtualBand(other, false);
         assertNull(other.getBand("Gamma0_VV"));
+    }
+
+    /** Without the grid the band failed only when it was computed. */
+    @Test
+    public void aProductWithoutAnIncidenceGridIsRefused() {
+        final Product product = product("Sigma0_VV");
+        product.removeTiePointGrid(product.getTiePointGrid("incident_angle"));
+        try {
+            CalibrationOp.createBetaVirtualBand(product, false);
+            fail("no incident_angle grid");
+        } catch (OperatorException expected) {
+            assertTrue(expected.getMessage(), expected.getMessage().contains("incident_angle"));
+        }
+    }
+
+    /** A band on its own grid (NISAR frequency B, geocoded by latitude_S) uses incident_angle_S. */
+    @Test
+    public void aBandOnItsOwnGridUsesItsOwnIncidenceAngle() {
+        final Product product = product("Sigma0_HH_S");
+        product.addTiePointGrid(grid("latitude_S"));
+        product.addTiePointGrid(grid("longitude_S"));
+        product.addTiePointGrid(grid("incident_angle_S"));
+        product.getBand("Sigma0_HH_S").setGeoCoding(new TiePointGeoCoding(
+                product.getTiePointGrid("latitude_S"), product.getTiePointGrid("longitude_S")));
+        CalibrationOp.createBetaVirtualBand(product, false);
+        assertEquals("(Sigma0_HH_S / sin(incident_angle_S * PI/180.0))",
+                ((VirtualBand) product.getBand("Beta0_HH_S")).getExpression());
+    }
+
+    /** No no-data test when no-data is off: a valid 0 dB pixel became 0.0. */
+    @Test
+    public void aDbBandWithoutNoDataIsConvertedEverywhere() {
+        final Product product = product("Sigma0_VV_dB");
+        final Band sigma = product.getBand("Sigma0_VV_dB");
+        sigma.setUnit(Unit.INTENSITY_DB);
+        sigma.setNoDataValueUsed(false);
+        CalibrationOp.createBetaVirtualBand(product, false);
+        assertEquals("(10 * log10((pow(10,Sigma0_VV_dB/10.0) / sin(incident_angle * PI/180.0))))",
+                ((VirtualBand) product.getBand("Beta0_VV_dB")).getExpression());
     }
 }

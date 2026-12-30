@@ -184,11 +184,15 @@ public class ASARCalibrator extends BaseCalibrator implements Calibrator {
                 getOldAntennaPattern();
             }
 
-            if (applyAntennaPatternCorr) {
-
+            if (applyAntennaPatternCorr || applyRangeSpreadingCorr) {
+                // the range spreading loss without the antenna pattern needs the line times too: the SRGR
+                // coefficients of a line are found by its time
                 getFirstLineTime();
 
                 getLineTimeInterval();
+            }
+
+            if (applyAntennaPatternCorr) {
 
                 getAverageSceneHeight();
 
@@ -285,7 +289,13 @@ public class ASARCalibrator extends BaseCalibrator implements Calibrator {
             retroCalibrationFlag = !(multilookFlag || auxFile != null && auxFile.contains(CalibrationOp.PRODUCT_AUX));
         }
 
-        applyAntennaPatternCorr = !(auxFile != null && auxFile.contains(CalibrationOp.PRODUCT_AUX)) && (!srgrFlag || retroCalibrationFlag || !antElevCorrFlag);
+        final boolean productAux = auxFile != null && auxFile.contains(CalibrationOp.PRODUCT_AUX);
+        if (productAux && srgrFlag && !antElevCorrFlag && !inputSigma0) {
+            // the pattern removed (Remove Antenna Pattern) is not applied again with the product's own pattern
+            throw new OperatorException("The antenna pattern was removed from the product: calibrate it with the "
+                    + "Latest Auxiliary File or an External Auxiliary File, not the Product Auxiliary File");
+        }
+        applyAntennaPatternCorr = !productAux && (!srgrFlag || retroCalibrationFlag || !antElevCorrFlag);
         applyRangeSpreadingCorr = !rangeSpreadCompFlag;
     }
 
@@ -312,7 +322,10 @@ public class ASARCalibrator extends BaseCalibrator implements Calibrator {
      * @return The complete path to the XCA file.
      */
     private Path getOldXCAFilePath() throws Exception {
-        oldXCAFileName = absRoot.getAttributeString(AbstractMetadata.external_calibration_file);
+        oldXCAFileName = absRoot.getAttributeString(AbstractMetadata.external_calibration_file, "").trim();
+        if (oldXCAFileName.isEmpty() || oldXCAFileName.equals(AbstractMetadata.NO_METADATA_STRING)) {
+            throw new OperatorException("The product does not name the XCA file it was calibrated with");
+        }
 
         final File localFolder = SystemUtils.getAuxDataPath().resolve("AuxCal").resolve("ENVISAT").toFile();
         final URL remotePath = new URL(Settings.instance().get("AuxCal.ENVISAT.remotePath", "https://step.esa.int/auxdata/auxcal/ENVISAT/"));
@@ -329,7 +342,9 @@ public class ASARCalibrator extends BaseCalibrator implements Calibrator {
                 final DownloadableArchive archive = new DownloadableArchive(localFile, remotePath);
                 archive.getContentFiles();
             }
-            return xcaFile.toPath();
+            // the bare name: isFileExisting adds .gz and .zip, and <name>.zip found only zipped files, so the first
+            // run after the download fell back as if the file were missing
+            return new File(localFolder, oldXCAFileName).toPath();
         }
     }
 
@@ -412,14 +427,26 @@ public class ASARCalibrator extends BaseCalibrator implements Calibrator {
 
         String oldXCAFilePath = null;
         if (retroCalibrationFlag) {
-            oldXCAFilePath = getOldXCAFilePath().toString();
-            if (!isFileExisting(oldXCAFilePath)) {
+            try {
+                oldXCAFilePath = getOldXCAFilePath().toString();
+            } catch (Exception e) {
+                if (mustPerformRetroCalibration) {
+                    throw e;
+                }
+                // as a missing file: a product that names no XCA, or a failed download, keeps its own pattern
+                oldXCAFilePath = "";
+                SystemUtils.LOG.warning("ASAR calibration: the old XCA file is not available: " + e.getMessage());
+            }
+            if (oldXCAFilePath.isEmpty() || !isFileExisting(oldXCAFilePath)) {
                 if (mustPerformRetroCalibration) {
                     throw new OperatorException("Cannot find XCA file: " + oldXCAFilePath);
                 } else {
                     retroCalibrationFlag = false;
                     applyAntennaPatternCorr = false;
-                    // todo should warn the user that retro-calibration will not be performed
+                    oldXCAFilePath = null;
+                    SystemUtils.LOG.warning("ASAR calibration: the XCA file the product was calibrated with, "
+                            + oldXCAFilePath + ", is not available; the product's own antenna pattern is kept and "
+                            + "no retro-calibration is performed");
                 }
             }
         }
@@ -480,7 +507,8 @@ public class ASARCalibrator extends BaseCalibrator implements Calibrator {
 
             newXCAFileName = findXCAFile(localFolder, startDate, endDate);
             if(newXCAFileName == null) {
-                final URL remotePath = new URL(Settings.getPath("AuxCal.ENVISAT.remotePath"));
+                final URL remotePath = new URL(Settings.instance().get("AuxCal.ENVISAT.remotePath",
+                        "https://step.esa.int/auxdata/auxcal/ENVISAT/"));
                 final File localFile = new File(localFolder, "ENVISAT_XCA.zip");
                 final DownloadableArchive archive = new DownloadableArchive(localFile, remotePath);
                 archive.getContentFiles();
@@ -508,7 +536,9 @@ public class ASARCalibrator extends BaseCalibrator implements Calibrator {
             return null;
         }
 
-        final SimpleDateFormat dateformat = new SimpleDateFormat("yyyyMMdd_HHmmss");
+        // the file name times are UTC, as the product times they are compared with
+        final SimpleDateFormat dateformat = new SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.ENGLISH);
+        dateformat.setTimeZone(java.util.TimeZone.getTimeZone("UTC"));
         Date latestCreationDate = dateformat.parse("19000101_000000");
         String xcaFileName = null;
 
@@ -626,9 +656,8 @@ public class ASARCalibrator extends BaseCalibrator implements Calibrator {
             throw new OperatorException(e);
         }
 
-        if (Double.compare(calibrationFactor[0], 0.0) == 0 && Double.compare(calibrationFactor[1], 0.0) == 0) {
-            throw new OperatorException("Calibration factors in user provided auxiliary file are zero");
-        }
+        // each one in use: with one of the two at 0 (the second of an AP product) its band was Infinity
+        checkCalibrationConstants(calibrationFactor, productType, "the auxiliary file");
     }
 
     /**
@@ -639,8 +668,21 @@ public class ASARCalibrator extends BaseCalibrator implements Calibrator {
     private void getCalibrationFactorFromMetadata() {
 
         newCalibrationConstant[0] = absRoot.getAttributeDouble(AbstractMetadata.calibration_factor);
-        if(productType.startsWith("ASA_AP")) {
+        if(productType.contains("ASA_AP")) { // a subset is "Derived from (ASA_APP_1P)"
             newCalibrationConstant[1] = absRoot.getAttributeDouble(AbstractMetadata.calibration_factor+".2");
+        }
+        checkCalibrationConstants(newCalibrationConstant, productType, "the product metadata");
+    }
+
+    private static void checkCalibrationConstants(final double[] constants, final String productType,
+                                                  final String source) {
+        final int n = productType.contains("ASA_AP") ? 2 : 1;
+        for (int i = 0; i < n; i++) {
+            if (!(constants[i] > 0) || !Double.isFinite(constants[i])
+                    || constants[i] == AbstractMetadata.NO_METADATA) {
+                throw new OperatorException("The calibration constant " + (i + 1) + " in " + source
+                        + " is not usable: " + constants[i]);
+            }
         }
     }
 
@@ -848,6 +890,9 @@ public class ASARCalibrator extends BaseCalibrator implements Calibrator {
             AbstractMetadata.setAttribute(tgtAbsRoot, AbstractMetadata.external_calibration_file, newXCAFileName);
         }
         AbstractMetadata.setAttribute(tgtAbsRoot, AbstractMetadata.calibration_factor, newCalibrationConstant[0]);
+        if (productType.contains("ASA_AP") && tgtAbsRoot.getAttribute(AbstractMetadata.calibration_factor + ".2") != null) {
+            AbstractMetadata.setAttribute(tgtAbsRoot, AbstractMetadata.calibration_factor + ".2", newCalibrationConstant[1]);
+        }
     }
 
     /**
@@ -913,7 +958,6 @@ public class ASARCalibrator extends BaseCalibrator implements Calibrator {
         final int maxX = x0 + w;
 
         final double[] incidenceAnglesArray = new double[w];
-        final double[] slantRangeTimeArray = new double[w];
 
         double[][] targetTileOldAntPat = null; // old antenna pattern gains for row pixels in a tile, in linear scale
         double[][] targetTileNewAntPat = null; // new antenna pattern gains for row pixels in a tile, in linear scale
@@ -933,10 +977,16 @@ public class ASARCalibrator extends BaseCalibrator implements Calibrator {
                 computeSingleSwathAntennaPatternForCurrentTile(x0, y0, w, h,
                         targetTileOldAntPat, targetTileNewAntPat, targetTileSlantRange, prodBand, slantRangeTPGInterp);
             }
+        } else if (applyRangeSpreadingCorr && !inputSigma0) {
+            // with the product's antenna pattern (Product Auxiliary File) the range spreading loss was skipped,
+            // and the metadata said it was applied
+            targetTileSlantRange = computeSlantRangeForCurrentTile(x0, y0, w, h);
         }
 
         double sigma, dn, i, q, phaseTerm = 0.0;
         final CalibratedQuantity quantity = getTargetQuantity(targetBand);
+        // a calibrated band holds the quantity its name says: Beta0 or Gamma0 taken for sigma0 was high by 1/sin
+        final CalibratedQuantity sourceQuantity = inputSigma0 ? getQuantity(srcBandNames[0]) : CalibratedQuantity.SIGMA0;
         final double theCalibrationFactor = newCalibrationConstant[prodBand];
 
         int srcIdx, tgtIdx;
@@ -946,9 +996,6 @@ public class ASARCalibrator extends BaseCalibrator implements Calibrator {
 
             incidenceTPGInterp.getPixels(x0, y, w, 1, incidenceAnglesArray, pm, TiePointInterpolator.InterpMode.QUADRATIC);
 
-            if (applyRangeSpreadingCorr) {
-                slantRangeTPGInterp.getPixels(x0, y, w, 1, slantRangeTimeArray, pm, TiePointInterpolator.InterpMode.QUADRATIC);
-            }
 
             for (int x = x0, xx = 0; x < maxX; ++x, ++xx) {
                 srcIdx = srcIndex.getIndex(x);
@@ -979,7 +1026,7 @@ public class ASARCalibrator extends BaseCalibrator implements Calibrator {
                 }
 
                 if (inputSigma0) {
-                    sigma = dn;
+                    sigma = calibratedToSigma0(dn, sourceQuantity, x + 0.5, y + 0.5);
                 } else {
 
                     double calFactor = 1.0;
@@ -1007,12 +1054,8 @@ public class ASARCalibrator extends BaseCalibrator implements Calibrator {
 
                 sigma = sigma0ToTargetQuantity(sigma, quantity, x, y);
 
-                if (outputImageScaleInDb) { // convert calibration result to dB
-                    if (sigma < underFlowFloat) {
-                        sigma = -underFlowFloat;
-                    } else {
-                        sigma = 10.0 * Math.log10(sigma);
-                    }
+                if (outputImageScaleInDb) { // no-data where there is no power: 0 and noise-clipped pixels
+                    sigma = linearToDb(sigma, targetBand.getNoDataValue());
                 }
 
                 trgData.setElemDoubleAt(tgtIdx, sigma);
@@ -1246,6 +1289,19 @@ public class ASARCalibrator extends BaseCalibrator implements Calibrator {
      * @param srgrConvParam The SRGR coefficients.
      * @return The slant range (in meters).
      */
+    private double[][] computeSlantRangeForCurrentTile(final int x0, final int y0, final int w, final int h) {
+        final double[][] slantRange = new double[h][w];
+        for (int y = y0; y < y0 + h; y++) {
+            final double zeroDopplerTime = firstLineUTC + y * lineTimeInterval;
+            final AbstractMetadata.SRGRCoefficientList srgrConvParam =
+                    srgrFlag ? getSRGRCoefficientsForARangeLine(zeroDopplerTime) : null;
+            for (int x = x0; x < x0 + w; x++) {
+                slantRange[y - y0][x - x0] = computeSlantRange(x, y, srgrConvParam, slantRangeTPGInterp);
+            }
+        }
+        return slantRange;
+    }
+
     private double computeSlantRange(int x, int y, AbstractMetadata.SRGRCoefficientList srgrConvParam,
                                      final TiePointInterpolator slantRangeTPGInterp) {
 
@@ -1370,7 +1426,6 @@ public class ASARCalibrator extends BaseCalibrator implements Calibrator {
             srgrConvParam = getSRGRCoefficientsForARangeLine(zeroDopplerTime);
         }
 
-        final TiePointInterpolator slantRangeTPGInterp = new TiePointInterpolator(slantRangeTime);
         final double slantRange = computeSlantRange(x, y, srgrConvParam, slantRangeTPGInterp); // in m
         final double elevationAngle = computeElevationAngle(slantRange, satelitteHeight, avgSceneHeight + getEarthRadius(x, y));
 
@@ -1470,7 +1525,9 @@ public class ASARCalibrator extends BaseCalibrator implements Calibrator {
             return sigma;
         }
 
-        if (auxFile == null || !auxFile.contains(CalibrationOp.PRODUCT_AUX)) {
+        // as computeTile: with the Product Auxiliary File the range spreading loss is applied when the product
+        // says it was not compensated
+        if (auxFile == null || !auxFile.contains(CalibrationOp.PRODUCT_AUX) || applyRangeSpreadingCorr) {
             sigma *= Math.pow(slantRange / refSlantRange800km, rangeSpreadingCompPower);
         }
 
@@ -1480,7 +1537,6 @@ public class ASARCalibrator extends BaseCalibrator implements Calibrator {
             double gain;
             if (wideSwathProductFlag) {
                 if (subSwathIndex[0] == INVALID_SUB_SWATH_INDEX) { // Rem(AP+RSL)/ApplyADC Op is used
-                    final TiePointInterpolator slantRangeTPGInterp = new TiePointInterpolator(slantRangeTime);
                     computeSubSwathIndex(rangeIndex, azimuthIndex, newRefElevationAngle, subSwathIndex, slantRangeTPGInterp);
                 }
                 gain = getAntennaPatternGain(
@@ -1546,7 +1602,6 @@ public class ASARCalibrator extends BaseCalibrator implements Calibrator {
         final double[][] targetTileSlantRange = new double[h][w];
         final double[][] targetTileOldAntPat = new double[h][w];
 
-        final TiePointInterpolator slantRangeTPGInterp = new TiePointInterpolator(slantRangeTime);
 
         if (wideSwathProductFlag) {
             computeWideSwathAntennaPatternForCurrentTile(x0, y0, w, h,
@@ -1558,10 +1613,16 @@ public class ASARCalibrator extends BaseCalibrator implements Calibrator {
 
         final int maxY = y0 + h;
         final int maxX = x0 + w;
+        final boolean noDataUsed = sourceBand.isNoDataValueUsed();
+        final double noData = sourceBand.getNoDataValue();
         double gain, slantRange, v;
         for (int y = y0, yy = 0; y < maxY; ++y, ++yy) {
             for (int x = x0, xx = 0; x < maxX; ++x, ++xx) {
                 v = srcData.getElemDoubleAt(sourceTile.getDataBufferIndex(x, y));
+                if (noDataUsed && v == noData) { // a no-data pixel was scaled into a value
+                    trgData.setElemDoubleAt(targetTile.getDataBufferIndex(x, y), v);
+                    continue;
+                }
                 gain = targetTileOldAntPat[yy][xx];
                 slantRange = targetTileSlantRange[yy][xx];
 
