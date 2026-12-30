@@ -140,6 +140,21 @@ public final class JaxaGeoTiff implements Closeable {
                 candidates[0].getName());
     }
 
+    /** The summary's Pdi_CalibrationFactor in dB, or null when it is absent, blank or not a number. */
+    public static Double summaryCalibrationFactorDb(final Map<String, String> summary) {
+        final String value = summary.get("Pdi_CalibrationFactor");
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        try {
+            final double factor = Double.parseDouble(value.trim());
+            return Double.isFinite(factor) ? factor : null;
+        } catch (NumberFormatException e) {
+            SystemUtils.LOG.warning("Pdi_CalibrationFactor is not a number: " + value);
+            return null;
+        }
+    }
+
     static Double calibrationFactorDb(final List<String> lines, final String lutName) throws IOException {
         double min = Double.POSITIVE_INFINITY, max = 0, sum = 0;
         int n = 0;

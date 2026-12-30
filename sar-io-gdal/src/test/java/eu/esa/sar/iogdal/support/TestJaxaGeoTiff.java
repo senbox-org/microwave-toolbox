@@ -15,6 +15,7 @@
  */
 package eu.esa.sar.iogdal.support;
 
+import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
@@ -81,13 +82,34 @@ public class TestJaxaGeoTiff {
         final org.esa.snap.core.datamodel.MetadataElement absRoot =
                 org.esa.snap.engine_utilities.datamodel.AbstractMetadata.addAbstractedMetadataHeader(
                         new org.esa.snap.core.datamodel.MetadataElement("root"));
-        eu.esa.sar.iogdal.alos2.Alos2GeoTiffProductReader.setCalibrationFactor(absRoot, List.of(hh, hv));
+        eu.esa.sar.iogdal.alos2.Alos2GeoTiffProductReader.setCalibrationFactor(absRoot, List.of(hh, hv), java.util.Map.of());
         assertEquals(org.esa.snap.engine_utilities.datamodel.AbstractMetadata.NO_METADATA, absRoot.getAttributeDouble(
                 org.esa.snap.engine_utilities.datamodel.AbstractMetadata.calibration_factor), 0);
 
-        eu.esa.sar.iogdal.alos2.Alos2GeoTiffProductReader.setCalibrationFactor(absRoot, List.of(hh));
+        eu.esa.sar.iogdal.alos2.Alos2GeoTiffProductReader.setCalibrationFactor(absRoot, List.of(hh), java.util.Map.of());
         assertEquals(-80.0, absRoot.getAttributeDouble(
                 org.esa.snap.engine_utilities.datamodel.AbstractMetadata.calibration_factor), 1e-9);
+    }
+
+    /** ALOS-4 L2.1 comes without a LUT and states the factor in its summary. A LUT, when there is one, wins. */
+    @Test
+    public void calibrationFactorComesFromTheSummaryWithoutALut() throws IOException {
+        final File hh = folder.newFile("IMG-HH-ALOS40182900250502UWDPRD0107-2.1GU-.tif");
+        assertEquals(-83.0, factor(hh, "-83.000"), 1e-9);
+        assertEquals("not a number", AbstractMetadata.NO_METADATA, factor(hh, "n/a"), 0);
+        assertEquals("blank", AbstractMetadata.NO_METADATA, factor(hh, ""), 0);
+
+        Files.write(new File(folder.getRoot(), "LUT-HH-ALOS40182900250502UWDPRD0107-2.1GU-.txt").toPath(),
+                List.of("1.0E+08"));
+        assertEquals("the LUT wins", -80.0, factor(hh, "-83.000"), 1e-9);
+    }
+
+    private static double factor(final File image, final String summaryFactor) {
+        final org.esa.snap.core.datamodel.MetadataElement absRoot = AbstractMetadata.addAbstractedMetadataHeader(
+                new org.esa.snap.core.datamodel.MetadataElement("root"));
+        eu.esa.sar.iogdal.alos2.Alos2GeoTiffProductReader.setCalibrationFactor(absRoot, List.of(image),
+                java.util.Map.of("Pdi_CalibrationFactor", summaryFactor));
+        return absRoot.getAttributeDouble(AbstractMetadata.calibration_factor);
     }
 
     @Test

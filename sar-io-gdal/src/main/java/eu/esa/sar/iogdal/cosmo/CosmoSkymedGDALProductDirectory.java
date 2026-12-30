@@ -65,7 +65,7 @@ public class CosmoSkymedGDALProductDirectory extends XMLProductDirectory {
     }
 
     private final List<ImageFile> imageFiles = new ArrayList<>();
-    /** IMG's Line Time Interval: kept rather than recomputed from the scene sensing times */
+    /** true when IMG's Line Time Interval is kept, false when it is computed from the first and last line times */
     private boolean annotatedLineTimeInterval;
 
     public CosmoSkymedGDALProductDirectory(final File headerFile) {
@@ -370,7 +370,7 @@ public class CosmoSkymedGDALProductDirectory extends XMLProductDirectory {
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.last_line_time, stopTime);
         final double lineTimeInterval = img.containsAttribute("Line Time Interval")
                 ? getDouble(img, "Line Time Interval") : AbstractMetadata.NO_METADATA;
-        annotatedLineTimeInterval = lineTimeInterval > 0 && lineTimeInterval != AbstractMetadata.NO_METADATA;
+        annotatedLineTimeInterval = keepsAnnotatedLineTimeInterval(lineTimeInterval, zeroDoppler != null, productType);
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.line_time_interval, annotatedLineTimeInterval
                 ? lineTimeInterval
                 : ReaderUtils.getLineTimeInterval(startTime, stopTime,
@@ -577,6 +577,17 @@ public class CosmoSkymedGDALProductDirectory extends XMLProductDirectory {
                 convert(elem);
             }
         }
+    }
+
+    /**
+     * The GeoTIFF header rounds Line Time Interval to 6 decimals (0.000180 for 0.00018016 s): 5 to 10 ms, tens of
+     * metres in azimuth, by the last line. The zero-Doppler times of the first and last lines give it exactly, so it
+     * is kept only without them, or for a map grid, whose rows are not lines in time.
+     */
+    static boolean keepsAnnotatedLineTimeInterval(final double annotated, final boolean hasZeroDopplerTimes,
+                                                  final String productType) {
+        return annotated > 0 && annotated != AbstractMetadata.NO_METADATA
+                && (!hasZeroDopplerTimes || isMapProjectedProductType(productType));
     }
 
     /**

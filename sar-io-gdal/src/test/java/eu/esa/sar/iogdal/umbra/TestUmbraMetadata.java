@@ -16,6 +16,7 @@
 package eu.esa.sar.iogdal.umbra;
 
 import com.bc.ceres.annotation.STTM;
+import org.esa.snap.core.datamodel.MetadataElement;
 import org.esa.snap.core.datamodel.ProductData;
 import org.json.simple.JSONObject;
 import org.json.simple.parser.JSONParser;
@@ -164,5 +165,16 @@ public class TestUmbraMetadata {
         assertEquals(UmbraMetadata.ASCENDING, UmbraMetadata.passFromGeometry(Math.toRadians(-90), "R"));
         assertEquals(UmbraMetadata.DESCENDING, UmbraMetadata.passFromGeometry(Math.toRadians(-90), "L"));
         assertEquals(UmbraMetadata.ASCENDING, UmbraMetadata.passFromGeometry(Math.toRadians(90), "L"));
+    }
+
+    /** An empty string in the JSON failed the whole product: MetadataElement.setAttributeString refuses one. */
+    @Test
+    public void emptyJsonStringsBecomeMetadata() throws Exception {
+        final MetadataElement elem = UmbraProductDirectory.toElement("ProductMetadata", (JSONObject) new JSONParser().parse(
+                "{\"title\": \"\", \"names\": [\"\", \"b\"], \"sku\": \"SIDD\"}"));
+        assertEquals("-", elem.getAttributeString("title"));
+        assertEquals("-", elem.getElement("names").getAttributeString("names1"));
+        assertEquals("b", elem.getElement("names").getAttributeString("names2"));
+        assertEquals("SIDD", elem.getAttributeString("sku"));
     }
 }

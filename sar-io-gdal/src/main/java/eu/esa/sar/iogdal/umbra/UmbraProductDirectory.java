@@ -204,12 +204,13 @@ public class UmbraProductDirectory extends JSONProductDirectory {
                 if (o instanceof JSONObject || o instanceof JSONArray) {
                     addValue(list, key, o);
                 } else {
-                    list.setAttributeString(key + cnt++, String.valueOf(o));
+                    AbstractMetadata.setAttribute(list, key + cnt++, String.valueOf(o));
                 }
             }
             parent.addElement(list);
         } else {
-            parent.setAttributeString(key, String.valueOf(value));
+            // not setAttributeString, which refuses an empty string
+            AbstractMetadata.setAttribute(parent, key, String.valueOf(value));
         }
     }
 

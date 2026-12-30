@@ -245,22 +245,10 @@ public class Kompsat5Calibrator extends BaseCalibrator implements Calibrator {
         return e;
     }
 
+    /** From the SBI. Only WIDE SWATH products, refused in initialize, have their spacing in an MBI. */
     private double computeCellSize() {
         final MetadataElement sbiElem = auxElement("SBI", "Auxiliary", "Root", "SubSwaths", "SubSwath", "SBI");
-        final MetadataElement mbiElem = auxElement("MBI", "Auxiliary", "Root", "MBI");
-
-        double columnSpacing;
-        double lineSpacing;
-
-        if (acquisitionMode.equals("WIDE SWATH")) {
-            columnSpacing = mbiElem.getAttributeDouble("ColumnSpacing");
-            lineSpacing = mbiElem.getAttributeDouble("LineSpacing");
-        } else {
-            columnSpacing = sbiElem.getAttributeDouble("ColumnSpacing");
-            lineSpacing = sbiElem.getAttributeDouble("LineSpacing");
-        }
-
-        return columnSpacing * lineSpacing;
+        return sbiElem.getAttributeDouble("ColumnSpacing") * sbiElem.getAttributeDouble("LineSpacing");
     }
 
     //not use

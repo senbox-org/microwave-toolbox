@@ -15,6 +15,7 @@
  */
 package eu.esa.sar.iogdal.umbra;
 
+import eu.esa.sar.iogdal.support.GDALTileImages;
 import org.esa.snap.core.datamodel.CrsGeoCoding;
 import org.esa.snap.core.datamodel.GeoCoding;
 import org.esa.snap.core.datamodel.GeoPos;
@@ -50,6 +51,16 @@ import java.io.IOException;
 final class UmbraGeoCoding {
 
     private UmbraGeoCoding() {
+    }
+
+    /**
+     * As {@link #fromGdal}, or else from the four corners of a SIDD NITF. The NITF header rounds them to whole arc
+     * seconds (about 30 m), so they rarely fit an affine grid exactly, and GDAL then gives them as ground control
+     * points without a geotransform.
+     */
+    static GeoCoding fromGdalOrCorners(final File raster, final GDALTileImages images) throws IOException {
+        final GeoCoding geoCoding = fromGdal(raster, images.getWidth(), images.getHeight());
+        return geoCoding != null ? geoCoding : images.getGcpGeoCoding(null);
     }
 
     /** CrsGeoCoding from the raster's full GDAL geotransform, or null if it has no usable georeferencing. */

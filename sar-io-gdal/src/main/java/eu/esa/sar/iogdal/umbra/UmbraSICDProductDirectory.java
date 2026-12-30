@@ -125,12 +125,13 @@ public class UmbraSICDProductDirectory extends JSONProductDirectory {
             // the NITF header items, as the GDAL product reader listed them
             final MetadataElement nitf = new MetadataElement("NITF");
             for (Map.Entry<String, String> item : images.getMetadata("").entrySet()) {
-                nitf.setAttributeString(item.getKey(), item.getValue());
+                // many are blank, which setAttributeString refuses
+                AbstractMetadata.setAttribute(nitf, item.getKey(), item.getValue());
             }
             newRoot.getElement(AbstractMetadata.ORIGINAL_PRODUCT_METADATA).addElement(nitf);
 
             // GDAL's NITF geotransform is rotated; SNAP's GDAL reader dropped the rotation (see UmbraGeoCoding)
-            geoCoding = UmbraGeoCoding.fromGdal(nitfFile, images.getWidth(), images.getHeight());
+            geoCoding = UmbraGeoCoding.fromGdalOrCorners(nitfFile, images);
         } else {
             throw new IOException("Umbra NITF " + nitfFile + " is missing or empty");
         }

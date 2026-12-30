@@ -98,6 +98,10 @@ public class TestRemoveThermalNoiseOp extends ProcessorTest {
         }
     }
 
+    /**
+     * The product starts at line 148, past the end of the fixture's shortened azimuth noise vector (lines 0 to 9):
+     * its last value is held, e.g. 2 - 1.156195 * 0.570659. The values before were extrapolated over 139 lines.
+     */
     @Test
     @STTM("SNAP-3862")
     public void testProcessingS1_TOPS_SL2() throws Exception {
@@ -112,8 +116,8 @@ public class TestRemoveThermalNoiseOp extends ProcessorTest {
                 band.readPixels(0, 0, 4, 2, floatValues, ProgressMonitor.NULL);
 
                 assertEquals(0.0f, floatValues[0], 0.0001);
-                assertEquals(1.4611448f, floatValues[1], 0.0001);
-                assertEquals(7.4621906f, floatValues[2], 0.0001);
+                assertEquals(1.3402075f, floatValues[1], 0.0001);
+                assertEquals(7.3414881f, floatValues[2], 0.0001);
             }
         }
     }
@@ -196,8 +200,8 @@ public class TestRemoveThermalNoiseOp extends ProcessorTest {
                 // These are the same expected values as testProcessingS1_TOPS_SL2,
                 // confirming the default clipNegativeValues=true produces backward-compatible results.
                 assertEquals(0.0f, floatValues[0], 0.0001);
-                assertEquals(1.4611448f, floatValues[1], 0.0001);
-                assertEquals(7.4621906f, floatValues[2], 0.0001);
+                assertEquals(1.3402075f, floatValues[1], 0.0001);
+                assertEquals(7.3414881f, floatValues[2], 0.0001);
             }
         }
     }
