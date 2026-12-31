@@ -35,6 +35,7 @@ import org.esa.snap.engine_utilities.gpf.OperatorUtils;
 import org.esa.snap.engine_utilities.gpf.TileIndex;
 
 import java.awt.Rectangle;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -76,6 +77,8 @@ public class HorizontalVerticalMotionOp extends Operator {
     private double wavelength;
     private double headingDsc;
     private double headingAsc;
+    private boolean leftLookingDsc;
+    private boolean leftLookingAsc;
 
     // Values to be loaded during execution
     private double refOffsetDsc;
@@ -136,13 +139,38 @@ public class HorizontalVerticalMotionOp extends Operator {
         if (slavesHeadingAnglesElem == null) {
             throw new OperatorException("Heading angles are missing for secondary collocated images.");
         }
+        final String referenceSide = getLookSide(abs);
+        final String secondarySide = getLookSide(getSecondaryAbstractedMetadata());
+        // an unknown look side is taken from the other pass; if both are unknown, right-looking
+        final boolean leftLookingReference = "left".equals(referenceSide != null ? referenceSide : secondarySide);
+        final boolean leftLookingSecondary = "left".equals(secondarySide != null ? secondarySide : referenceSide);
         if (abs.getAttributeString("PASS").equals("DESCENDING")) { // if collocation master is DSC
             headingDsc = abs.getAttributeDouble("centre_heading");
             headingAsc = slavesHeadingAnglesElem.getAttributeDouble("centre_heading_0");
+            leftLookingDsc = leftLookingReference;
+            leftLookingAsc = leftLookingSecondary;
         } else {
             headingAsc = abs.getAttributeDouble("centre_heading");
             headingDsc = slavesHeadingAnglesElem.getAttributeDouble("centre_heading_0");
+            leftLookingAsc = leftLookingReference;
+            leftLookingDsc = leftLookingSecondary;
         }
+    }
+
+    /** Returns "left" or "right", or null if the look side is unknown. */
+    private static String getLookSide(final MetadataElement abs) {
+        if (abs == null) {
+            return null;
+        }
+        final String pointing = abs.getAttributeString(AbstractMetadata.antenna_pointing, "").trim().toLowerCase(Locale.ROOT);
+        return pointing.equals("left") || pointing.equals("right") ? pointing : null;
+    }
+
+    /** Collocate writes this element only when it copies the secondary metadata. */
+    private MetadataElement getSecondaryAbstractedMetadata() {
+        final MetadataElement secondary = sourceProduct.getMetadataRoot().getElement("SecondaryMetadata");
+        return secondary != null && secondary.getNumElements() > 0
+                ? secondary.getElementAt(0).getElement(AbstractMetadata.ABSTRACT_METADATA_ROOT) : null;
     }
 
     private void getSourceBands() {
@@ -244,6 +272,7 @@ public class HorizontalVerticalMotionOp extends Operator {
 
         // Compute motion components
         computeHorizontalVerticalMotion(wavelength, headingDsc, headingAsc,
+                                        leftLookingDsc, leftLookingAsc,
                                         refOffsetDsc, refOffsetAsc,
                                         unwrappedPhaseTileDsc, unwrappedPhaseTileAsc,
                                         incidenceAngleTileDsc, incidenceAngleTileAsc,
@@ -284,6 +313,7 @@ public class HorizontalVerticalMotionOp extends Operator {
     }
 
     private void computeHorizontalVerticalMotion(final double wavelength, final double headingDsc, final double headingAsc,
+                                                 final boolean leftLookingDsc, final boolean leftLookingAsc,
                                                  final double refOffsetDsc, final double refOffsetAsc,
                                                  final Tile unwrappedPhaseTileDsc, final Tile unwrappedPhaseTileAsc,
                                                  final Tile incidenceAngleTileDsc, final Tile incidenceAngleTileAsc,
@@ -335,8 +365,8 @@ public class HorizontalVerticalMotionOp extends Operator {
                 final double defoAsc = -(valueUnwPhaseAsc - refOffsetAsc) * wavelength / 4 / Constants.PI * 1E3;
 
                 // Perform inversion
-                final double a1 = -Math.cos(Math.toRadians(headingDsc)) * Math.sin(Math.toRadians(valueIncAngleDsc));
-                final double a2 = -Math.cos(Math.toRadians(headingAsc)) * Math.sin(Math.toRadians(valueIncAngleAsc));
+                final double a1 = eastCoefficient(headingDsc, valueIncAngleDsc, leftLookingDsc);
+                final double a2 = eastCoefficient(headingAsc, valueIncAngleAsc, leftLookingAsc);
                 final double b1 = Math.cos(Math.toRadians(valueIncAngleDsc));
                 final double b2 = Math.cos(Math.toRadians(valueIncAngleAsc));
 
@@ -352,6 +382,15 @@ public class HorizontalVerticalMotionOp extends Operator {
     }
 
     static final double MIN_DETERMINANT = 1e-3;
+
+    /**
+     * East component of the unit vector from the ground to the satellite. The satellite is to the left of
+     * the target, seen along the heading, for a right-looking SAR and to the right for a left-looking one.
+     */
+    private static double eastCoefficient(final double heading, final double incidenceAngle, final boolean leftLooking) {
+        final double rightLooking = -Math.cos(Math.toRadians(heading)) * Math.sin(Math.toRadians(incidenceAngle));
+        return leftLooking ? -rightLooking : rightLooking;
+    }
 
     private static boolean isValid(final double value, final Band band) {
         return !Double.isNaN(value) && !(band.isNoDataValueUsed() && value == band.getNoDataValue());

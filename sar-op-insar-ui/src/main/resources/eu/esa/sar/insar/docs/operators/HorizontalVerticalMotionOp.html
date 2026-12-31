@@ -91,6 +91,8 @@
 <ul>
     <li>A product that collocates an ascending and a descending terrain-corrected interferogram, with unwrapped Phase_ifg bands only (a wrapped Phase_ifg band also matches; the last match wins) and incidence-angle bands</li>
     <li>Secondary_Heading_Angles metadata, written by the collocation</li>
+    <li>If one pass looks left and the other right, collocation with "Copy metadata of secondary products" on. Without
+        it, both passes are taken to look to the side given in the reference metadata (<code>antenna_pointing</code>)</li>
     <li>A reference pixel inside the scene with a valid value</li>
 </ul>
 <h3>Next step</h3>
