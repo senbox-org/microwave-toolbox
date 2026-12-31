@@ -297,6 +297,13 @@ The bulk of the findings from this pass were fixed in-place. The items below are
 - **Confidence:** High.
 - **Effort:** S to compute halo from parameters; M to validate against test data.
 
+#### 52. `AMPLITUDE_DB` is read as intensity dB by some operators
+- **What:** `LinearTodBOp` writes `AMPLITUDE_DB` as `10*log10(amplitude)`, and `ERSCalibrator` and the ASAR calibrator read it as `sigma = 10^(v/5)`. Intensity in dB is therefore twice the `AMPLITUDE_DB` value. `ForestAreaDetectionOp`, `UndersamplingOp` and `MultilookOp` convert it with `10^(v/10)`, as if it were intensity dB.
+- **Status:** Fixed 2026-12-29 for `WaterExtentMappingOp`, `DamageProxyMapOp`, `SeaIceClassificationOp`, `WetSnowMappingOp` and `BurnedAreaMappingOp`, which now use `eu.esa.sar.fex.gpf.Backscatter`. Open for the three operators above.
+- **Severity:** Bug for `AMPLITUDE_DB` input only. The usual input, linear intensity from `Calibration`, is not affected.
+- **Confidence:** High.
+- **Effort:** S, plus a regression check of the three operators.
+
 ---
 
 ## sar-op-insar (review pass 2026-05-23)

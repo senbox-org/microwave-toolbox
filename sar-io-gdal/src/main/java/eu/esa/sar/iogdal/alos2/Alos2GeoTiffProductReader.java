@@ -209,15 +209,17 @@ public class Alos2GeoTiffProductReader extends SARReader {
         }
 
         // never set before, so ALOS calibration multiplied by 10^9999.9
-        setCalibrationFactor(absRoot, imageFiles);
+        setCalibrationFactor(absRoot, imageFiles, metadataSummary);
     }
 
     /**
      * From the LUT of the first polarisation; the others must agree. A LUT that cannot be read as this reader reads
      * PALSAR-2's, or LUTs that disagree, leave the factor unset: the product opens, and ALOSCalibrator refuses it.
-     * (They failed the open, also for viewing.)
+     * (They failed the open, also for viewing.) Without any LUT, as for ALOS-4 L2.1, it is the summary's
+     * Pdi_CalibrationFactor, in dB.
      */
-    public static void setCalibrationFactor(final MetadataElement absRoot, final List<File> imageFiles) {
+    public static void setCalibrationFactor(final MetadataElement absRoot, final List<File> imageFiles,
+                                            final Map<String, String> summary) {
         Double factor = null;
         for (File imageFile : imageFiles) {
             final Double cf;
@@ -240,8 +242,12 @@ public class Alos2GeoTiffProductReader extends SARReader {
             }
         }
         if (factor == null) {
+            factor = JaxaGeoTiff.summaryCalibrationFactorDb(summary);
+        }
+        if (factor == null) {
             org.esa.snap.core.util.SystemUtils.LOG.warning("ALOS GeoTIFF: no calibration LUT beside "
-                    + imageFiles.get(0).getName() + "; the product cannot be calibrated");
+                    + imageFiles.get(0).getName() + " and no calibration factor in the summary; "
+                    + "the product cannot be calibrated");
             return;
         }
         AbstractMetadata.setAttribute(absRoot, AbstractMetadata.calibration_factor, factor);

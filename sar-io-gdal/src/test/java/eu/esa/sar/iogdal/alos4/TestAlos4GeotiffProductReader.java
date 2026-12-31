@@ -20,6 +20,7 @@ import eu.esa.sar.commons.test.ProductValidator;
 import eu.esa.sar.commons.test.ReaderTest;
 import eu.esa.sar.commons.test.TestData;
 import org.esa.snap.core.dataio.DecodeQualification;
+import org.esa.snap.core.datamodel.MetadataElement;
 import org.esa.snap.core.datamodel.Product;
 import org.esa.snap.engine_utilities.datamodel.AbstractMetadata;
 import org.junit.Assert;
@@ -63,7 +64,21 @@ public class TestAlos4GeotiffProductReader extends ReaderTest {
 
         final ProductValidator validator = new ProductValidator(product);
         validator.validateProduct();
-        validator.validateMetadata();
+        // not validateMetadata: it requires a pass, PRF, frequency and orbit, and the summary has none of them
+        final MetadataElement absRoot = AbstractMetadata.getAbstractedMetadata(product);
+        assertEquals("ALOS4", absRoot.getAttributeString(AbstractMetadata.MISSION));
+        assertEquals("ALOS4-L2.1", absRoot.getAttributeString(AbstractMetadata.PRODUCT_TYPE));
+        assertEquals("ScanSAR", absRoot.getAttributeString(AbstractMetadata.ACQUISITION_MODE));
+        assertEquals("DETECTED", absRoot.getAttributeString(AbstractMetadata.SAMPLE_TYPE));
+        assertEquals("HH", absRoot.getAttributeString(AbstractMetadata.mds1_tx_rx_polar));
+        assertEquals("HV", absRoot.getAttributeString(AbstractMetadata.mds2_tx_rx_polar));
+        assertEquals(27087, absRoot.getAttributeInt(AbstractMetadata.num_samples_per_line));
+        assertEquals(31683, absRoot.getAttributeInt(AbstractMetadata.num_output_lines));
+        assertEquals(2.5, absRoot.getAttributeDouble(AbstractMetadata.range_spacing), 1e-6);
+        assertEquals(2.5, absRoot.getAttributeDouble(AbstractMetadata.azimuth_spacing), 1e-6);
+        assertEquals(-83.0, absRoot.getAttributeDouble(AbstractMetadata.calibration_factor), 1e-6);
+        assertEquals("the pass is not known, so not made up", AbstractMetadata.NO_METADATA_STRING,
+                absRoot.getAttributeString(AbstractMetadata.PASS));
         validator.validateBands(new String[] {"Amplitude_HH","Intensity_HH","Amplitude_HV","Intensity_HV"});
         validator.validateBandData();
     }

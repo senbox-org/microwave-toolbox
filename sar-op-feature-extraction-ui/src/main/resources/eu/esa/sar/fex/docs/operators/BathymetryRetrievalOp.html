@@ -1,0 +1,95 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN">
+<html>
+<head>
+<title>Help - SAR Bathymetry</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<table class="header">
+<tbody>
+<tr class="header">
+<td class="header">&nbsp;SAR Bathymetry</td>
+<td class="header" align="right"><a href="nbdocs://org.esa.snap.snap.help/org/esa/snap/snap/help/docs/general/overview/SnapOverview.html"><img src="../images/snap_header.jpg" border="0"></a></td>
+</tr>
+</tbody>
+</table>
+<h3>SAR Bathymetry</h3>
+<p>Estimates the water depth of the shelf from ocean swell, which gets shorter in shallow water.</p>
+<h4>Method</h4>
+<ul>
+    <li>The image is divided into overlapping tiles, and the spectrum of each tile is computed.</li>
+    <li>The mean spectrum of the deep water in the same scene shows the swell before it feels the bottom.</li>
+    <li>For each depth, the operator predicts how this spectrum changes: the waves get shorter and steeper and keep their period.</li>
+    <li>The spectra of adjacent tiles are averaged and compared with the predictions. The depth that fits best is the result.</li>
+    <li>The depths are interpolated to the image grid inside the coastal mask. Areas that are deeper than <i>Depth Max</i> or without clear swell stay empty. The log and the metadata attributes <code>coastal_tiles_with_depth_percent</code>, <code>coastal_tiles_too_deep_percent</code> and <code>coastal_tiles_unclear_percent</code> tell how much of the area that is.</li>
+</ul>
+<h4>Preparing the product</h4>
+<ol>
+    <li>Use a product in ground range, such as Sentinel-1 GRD, or in a map projection. In slant range the pixel spacing changes too much, and the operator stops.</li>
+    <li>Calibrate it first. The calibration drops other bands, so make the masks afterwards.</li>
+    <li>Draw a polygon around the water to map, and one around the deep water, each in its own vector data container, for example <code>coast</code> and <code>deep</code>.</li>
+    <li>A polygon is a mask and not yet a band. Turn both into bands with <i>Raster &gt; Band Maths</i>, for example with the expression <code>deep ? 1 : 0</code>. Untick <i>Virtual</i>, or save the product, before you use GPT.</li>
+    <li>Do the terrain correction after this operator, not before. By default it removes the sea, because the elevation models have no data there. If you need it, untick <i>Mask out areas without elevation</i>.</li>
+</ol>
+<h4>Settings</h4>
+<ul>
+    <li><i>Coastal Mask Band</i>: the water to map. It should be at least two tiles (5 km) wide. A tile is only used if 99 % of it is in the mask and has data.</li>
+    <li><i>Deep Water Region Band</i>: water in the same scene that is deeper than half the wavelength, for example 200 m for a swell of 16 s. Otherwise all depths are wrong. It should be at least four tiles (10.2 km) wide and long, because its spectra are averaged. Otherwise a warning is logged. It must not contain land. If more than 5 % of it comes out with a depth, a warning is logged, and their share is stored in the metadata as <code>deep_region_with_depth_percent</code>. This does not find a region that is evenly too shallow. The wave period only shows it if the region is much too shallow, so check the depth on a chart.</li>
+    <li><i>Wave Period Check</i>: the peak period of the swell from a wave model or buoy. If the period in the deep-water region differs by more than 10 %, a warning is logged. The metadata attributes <code>wave_period</code>, <code>wave_period_check</code> and <code>wave_period_difference_percent</code> hold the values. An operator that follows in the same graph does not pass them on. Many sources list the mean period, which is several seconds shorter than the peak period.</li>
+    <li><i>Tile Size</i> and <i>Max Wavelength</i>: the defaults are for long ocean swell. For a swell shorter than about 12 s, smaller values such as 1280 m and 400 m give more detail. This was only tested in simulations.</li>
+    <li><i>Source Band</i>: if empty, VV, then HH, then any other amplitude or intensity band is used. The product needs a geocoding.</li>
+</ul>
+<h4>Output bands</h4>
+<ul>
+    <li><code>bathymetry</code>: depth in metres, NaN where there is no estimate</li>
+    <li><code>bathymetry_quality</code>: how sharply the spectrum singles out one depth, from 0.5 to 1. It is only a weak indicator of the error.</li>
+</ul>
+<h4>Accuracy and limits</h4>
+<p>The operator was compared with charted depths in eight Sentinel-1 IW scenes of the US west coast and Portugal, with a swell of 11 to 20 s. For depths of 8 to 40 m the error (RMSE) of all pixels was 3 to 8 m. In the worst scene that is hardly better than one constant depth for the whole area. The settings were chosen on six of the scenes. In the other two the error was 4 and 6 m. The masks were made from the charted depths, so hand-drawn masks may give larger errors.</p>
+<p>In these scenes, 30 to 100 % of the area with depths of 8 to 40 m was filled. Up to 14 % of the water between 60 and 300 m deep got a depth that is too small. For swell above about 18 s the depths tend to be too large, in simulations by 10 to 30 % and in the worst case by 50 %. Swell below 11 s was only tested in simulations.</p>
+<p>The depths are averages over several kilometres, so narrow channels and banks do not show. Close to the coast, pixels get the depth of water farther out, which is mostly too large. <b>Water shallower than about 8 m has not been validated.</b> Where such water was filled in the test scenes, the result was about 9 to 15 m too deep. The scene must show clear swell and must contain deep water. The refraction of the waves is not modelled.</p>
+<p><b>Two situations can give wrong depths with a high quality.</b> Other waves may take the place of the swell, for example wind sea in a sheltered bay: the depth is then much too small, and there is no warning. Strong wind streaks in the deep-water region may hide the swell: if a warning says that the strongest pattern is longer than <i>Max Wavelength</i>, choose another region without streaks. Look at the image at full resolution before you use the depths.</p>
+<p> The depth is that below the water surface at the time of the image: tides, currents and breaking waves are not corrected. Do not use the depths for navigation.</p>
+<p>Radar does not look through the water at any wavelength, so a clearly visible swell matters more than the radar band. Fine resolution, a low orbit and swell that does not travel along azimuth help.</p>
+<h3>References</h3>
+<ol>
+    <li>Wiehle, S., Pleskachevsky, A., Gebhardt, C. (2019). Automatic bathymetry retrieval from SAR images. <i>CEAS Space Journal</i>, 11(1), 105&#8211;114. doi:10.1007/s12567-018-0234-4</li>
+    <li>Bell, P. S. (1999). Shallow water bathymetry derived from an analysis of X-band marine radar images of waves. <i>Coastal Engineering</i>, 37(3&#8211;4), 513&#8211;527. doi:10.1016/S0378-3839(99)00041-1</li>
+</ol>
+
+<!-- params:begin op="SAR-Bathymetry" -->
+<h3>Processing parameters (reference)</h3>
+<p>GPT operator: <code>SAR-Bathymetry</code>. Generated from the operator source; parameter names are those used in GPT and graph XML.</p>
+<table border="1" cellpadding="3" cellspacing="0">
+<tr><th>Parameter</th><th>Type</th><th>Default</th><th>Allowed values</th><th>Unit</th><th>Description</th></tr>
+<tr><td><code>sourceBandName</code></td><td>String</td><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td><td>Source amplitude/intensity band. If empty, auto-detected (VV/HH preferred).</td></tr>
+<tr><td><code>coastalMaskBandName</code></td><td>String</td><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td><td>Binary mask of the water to map. The depths are averages over several kilometres, so the area should be at least two tiles wide.</td></tr>
+<tr><td><code>deepWaterRegionBandName</code></td><td>String</td><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td><td>Binary mask of deep water with visible swell in the same scene. The water must be deeper than half the wavelength there. Its spectrum is the reference for all depths.</td></tr>
+<tr><td><code>tileSize</code></td><td>double</td><td>2560.0</td><td>&nbsp;</td><td>&nbsp;</td><td>Size (meters) of the tiles whose spectra are computed, at least 3 times Max Wavelength.</td></tr>
+<tr><td><code>tileOverlap</code></td><td>double</td><td>0.75</td><td>[0,0.9]</td><td>&nbsp;</td><td>Tile overlap fraction. The spectra of adjacent tiles are averaged.</td></tr>
+<tr><td><code>minWavelength</code></td><td>double</td><td>60.0</td><td>&nbsp;</td><td>&nbsp;</td><td>Shortest wavelength (meters) that is compared, at least two pixels.</td></tr>
+<tr><td><code>maxWavelength</code></td><td>double</td><td>700.0</td><td>&nbsp;</td><td>&nbsp;</td><td>Longest wavelength (meters) that is compared.</td></tr>
+<tr><td><code>depthMax</code></td><td>double</td><td>60.0</td><td>(3,100]</td><td>&nbsp;</td><td>Larger depths (meters) are left empty. At most 100.</td></tr>
+<tr><td><code>wavePeriodCheck</code></td><td>Double</td><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td><td>Optional peak period (seconds) from a wave model or buoy, to check the period of the swell in the Deep Water Region Band. A difference above 10 % gives a warning. It does not change the depths.</td></tr>
+<tr><td><code>interpolationMethod</code></td><td>String</td><td>IDW</td><td>IDW, nearest</td><td>&nbsp;</td><td>Interpolation Method</td></tr>
+<tr><td><code>outputQuality</code></td><td>boolean</td><td>true</td><td>&nbsp;</td><td>&nbsp;</td><td>Emit the bathymetry_quality diagnostic band.</td></tr>
+</table>
+<!-- params:end -->
+<!-- footer:begin -->
+<h3>Background</h3>
+<ul>
+    <li><a href="nbdocs://eu.esa.microwavetbx.microwavetbx.rcp/eu/esa/microwave/dat/docs/concepts/ocean.html">Ocean SAR: wind, ships and oil</a></li>
+</ul>
+<h3>Prerequisites</h3>
+<ul>
+    <li>A calibrated amplitude or intensity band, VV or HH.</li>
+    <li>A mask band that is non-zero over the coastal water to map, and one that is non-zero over deep water in the same scene.</li>
+</ul>
+<h3>Next step</h3>
+<ul>
+    <li>Export or analyse the result</li>
+</ul>
+<!-- footer:end -->
+<hr>
+</body>
+</html>

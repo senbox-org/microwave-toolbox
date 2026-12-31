@@ -56,6 +56,24 @@ public class TestS1NoiseLutBuilder {
         assertEquals(20.0, m[9][5], 1e-9);
     }
 
+    /** Extrapolated, the noise was 0 at line 14 and negative beyond, so removing it added power. */
+    @Test
+    public void vectorsAreHeldBeyondTheirEnds() {
+        // both vectors cover 4..9 and fall from 10 to 5 (range) and from 2 to 1 (azimuth); the block covers 0..19
+        final Sentinel1Utils.NoiseAzimuthVector az = new Sentinel1Utils.NoiseAzimuthVector(
+                "IW1", 0, 0, 19, 19, new int[]{4, 9}, new float[]{2, 1});
+        final Sentinel1Utils.NoiseVector range = new Sentinel1Utils.NoiseVector(new ProductData.UTC(0), 0,
+                new int[]{4, 9}, new float[]{10, 5});
+        final S1NoiseLutBuilder b = new S1NoiseLutBuilder(new Sentinel1Utils.NoiseVector[]{range},
+                new Sentinel1Utils.NoiseAzimuthVector[]{az}, 0.0, DT, new HashMap<>());
+        final double[][] m = b.buildTopsSLC(0, 0, 20, 20, 20);
+        assertEquals("before both", 2 * 10.0, m[0][0], 1e-9);
+        assertEquals("inside", 1.8 * 9.0, m[5][5], 1e-6);
+        assertEquals("beyond in azimuth", 1 * 9.0, m[19][5], 1e-6);
+        assertEquals("beyond in range", 1.8 * 5.0, m[5][19], 1e-6);
+        assertEquals("beyond both", 1 * 5.0, m[19][19], 1e-9);
+    }
+
     @Test(expected = IllegalStateException.class)
     public void slcWithoutAzimuthVectorFailsClearly() {
         new S1NoiseLutBuilder(new Sentinel1Utils.NoiseVector[]{rangeVector(0, 0, 1)},

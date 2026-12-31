@@ -1,0 +1,77 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN">
+<html>
+<head>
+<title>Help - Burned Area Mapping</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<table class="header">
+<tbody>
+<tr class="header">
+<td class="header">&nbsp;Burned Area Mapping</td>
+<td class="header" align="right"><a href="nbdocs://org.esa.snap.snap.help/org/esa/snap/snap/help/docs/general/overview/SnapOverview.html"><img src="../images/snap_header.jpg" border="0"></a></td>
+</tr>
+</tbody>
+</table>
+<h3>Burned Area Mapping</h3>
+<p>Maps burned vegetation from the drop in cross-pol backscatter between pre-fire and post-fire images.</p>
+<h4>Method</h4>
+<ul>
+    <li>The pre-fire bands and the post-fire bands are each averaged in linear intensity. Several dates per group reduce speckle.</li>
+    <li>The burn index is the difference (RBD) or the dB ratio (LogRBR) of the two averages. It is positive where the backscatter dropped. LogRBR has no value where an average is zero.</li>
+    <li>In <i>autoKSigma</i> mode the thresholds are the scene mean plus <i>k</i> standard deviations of the index, without the pixels of the hotspot mask. In <i>manual</i> mode they are given.</li>
+    <li>Burned regions start at the seed threshold and grow into connected pixels at or above the grow threshold. Valid pixels of the hotspot mask always start a region.</li>
+</ul>
+<h4>Output bands</h4>
+<ul>
+    <li><code>burned_class</code>: -1 no data, 0 not burned, 1 burned</li>
+    <li><code>rbd</code> and <code>log_rbr</code>: the two indices</li>
+        <li><code>delta_rvi</code>: the change of the radar vegetation index, if co-pol bands are given for both before and after the fire</li>
+        <li><code>burned_confidence</code>: between 0 and 1</li>
+</ul>
+<h4>Limits</h4>
+<p>All input bands need an amplitude or intensity unit (linear or dB). Harvest, drought and changes in soil moisture also lower the backscatter. Without a hotspot mask, the burned pixels are part of the statistics, and a large burned fraction raises the automatic thresholds. Use a hotspot mask or manual thresholds then.</p>
+<h3>References</h3>
+<ol>
+    <li>Verhegghen, A., Eva, H., Ceccherini, G., Achard, F., Gond, V., Gourlet-Fleury, S., Cerutti, P. O. (2016). The potential of Sentinel satellites for burnt area mapping and monitoring in the Congo Basin forests. <i>Remote Sensing</i>, 8(12), 986. doi:10.3390/rs8120986</li>
+</ol>
+
+<!-- params:begin op="Burned-Area-Mapping" -->
+<h3>Processing parameters (reference)</h3>
+<p>GPT operator: <code>Burned-Area-Mapping</code>. Generated from the operator source; parameter names are those used in GPT and graph XML.</p>
+<table border="1" cellpadding="3" cellspacing="0">
+<tr><th>Parameter</th><th>Type</th><th>Default</th><th>Allowed values</th><th>Unit</th><th>Description</th></tr>
+<tr><td><code>preCrossPolBandNames</code></td><td>String[]</td><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td><td>One or more collocated pre-fire cross-pol (VH/HV) bands.</td></tr>
+<tr><td><code>postCrossPolBandNames</code></td><td>String[]</td><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td><td>One or more collocated post-fire cross-pol (VH/HV) bands.</td></tr>
+<tr><td><code>preCoPolBandNames</code></td><td>String[]</td><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td><td>Optional collocated pre-fire co-pol (VV/HH) bands, for the delta_rvi diagnostic only.</td></tr>
+<tr><td><code>postCoPolBandNames</code></td><td>String[]</td><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td><td>Optional collocated post-fire co-pol (VV/HH) bands, for the delta_rvi diagnostic only.</td></tr>
+<tr><td><code>hotspotMaskBandName</code></td><td>String</td><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td><td>Optional pre-collocated thermal-anomaly hotspot mask (e.g. MODIS/VIIRS-derived). Flagged pixels always seed a grown region regardless of their own burn-index value.</td></tr>
+<tr><td><code>burnIndex</code></td><td>String</td><td>RBD</td><td>RBD, LogRBR</td><td>&nbsp;</td><td>Burn Index</td></tr>
+<tr><td><code>thresholdMode</code></td><td>String</td><td>autoKSigma</td><td>autoKSigma, manual</td><td>&nbsp;</td><td>Threshold Mode</td></tr>
+<tr><td><code>kSigmaSeed</code></td><td>double</td><td>3.0</td><td>&nbsp;</td><td>&nbsp;</td><td>autoKSigma mode: seed threshold = background mean + this many background std devs.</td></tr>
+<tr><td><code>kSigmaGrow</code></td><td>double</td><td>1.5</td><td>&nbsp;</td><td>&nbsp;</td><td>autoKSigma mode: grow threshold = background mean + this many background std devs. Must be &lt; k-Sigma Seed.</td></tr>
+<tr><td><code>seedThreshold</code></td><td>Double</td><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td><td>manual mode: seed threshold on the burn index, in its native units (dB for LogRBR, linear intensity for RBD). Required when Threshold Mode = manual.</td></tr>
+<tr><td><code>growThreshold</code></td><td>Double</td><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td><td>manual mode: grow threshold on the burn index. Must be &lt; Seed Threshold. Required when Threshold Mode = manual.</td></tr>
+<tr><td><code>maxGrowIterations</code></td><td>int</td><td>50</td><td>&nbsp;</td><td>&nbsp;</td><td>Cap on the number of region-growing BFS layers.</td></tr>
+<tr><td><code>confidenceNorm</code></td><td>Double</td><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td><td>Burn-index distance above Grow Threshold (eq. 6) mapped to a normalized burned_confidence of 1.0, in the burn index's native units. If empty (the default), auto-derived as (Seed Threshold - Grow Threshold) so it always matches the burn index's own scale regardless of Burn Index/Threshold Mode - a fixed default would otherwise be meaningless for RBD's linear-intensity-sized values vs. LogRBR's dB-sized ones.</td></tr>
+<tr><td><code>outputConfidence</code></td><td>boolean</td><td>true</td><td>&nbsp;</td><td>&nbsp;</td><td>Emit the burned_confidence band.</td></tr>
+</table>
+<!-- params:end -->
+<!-- footer:begin -->
+<h3>Background</h3>
+<ul>
+    <li><a href="nbdocs://eu.esa.microwavetbx.microwavetbx.rcp/eu/esa/microwave/dat/docs/concepts/change_detection.html">Change detection</a></li>
+</ul>
+<h3>Prerequisites</h3>
+<ul>
+    <li>Calibrated backscatter bands: amplitude or intensity, linear or dB. At least one cross-pol band before and one after the fire.</li>
+    <li>All bands on the same grid (collocated or coregistered, best after terrain correction).</li>
+</ul>
+<h3>Next step</h3>
+<ul>
+    <li>Export or analyse the result</li>
+</ul>
+<!-- footer:end -->
+<hr>
+</body>
+</html>

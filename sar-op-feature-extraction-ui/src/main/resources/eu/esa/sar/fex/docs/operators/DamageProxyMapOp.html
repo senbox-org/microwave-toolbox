@@ -1,0 +1,80 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN">
+<html>
+<head>
+<title>Help - Damage Proxy Map</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<table class="header">
+<tbody>
+<tr class="header">
+<td class="header">&nbsp;Damage Proxy Map</td>
+<td class="header" align="right"><a href="nbdocs://org.esa.snap.snap.help/org/esa/snap/snap/help/docs/general/overview/SnapOverview.html"><img src="../images/snap_header.jpg" border="0"></a></td>
+</tr>
+</tbody>
+</table>
+<h3>Damage Proxy Map</h3>
+<p>Maps likely building damage after an earthquake or other sudden event from the loss of coherence and the change of backscatter.</p>
+<h4>Method</h4>
+<ul>
+    <li>The coherence of image pairs before the event is averaged. The loss is the relative drop of the pair that spans the event.</li>
+    <li>The absolute change of the backscatter in dB is scaled to 0 to 1.</li>
+    <li>The score is the weighted sum of both.</li>
+</ul>
+<h4>Selecting the image pairs</h4>
+<p>The dates are read from the band names, as in <code>coh_IW1_VV_01Feb2023_15Mar2023</code> and <code>Sigma0_VV_15Mar2023</code>. The product needs coherence bands of at least two pairs and an amplitude or intensity band for both dates of the co-event pair.</p>
+    <p>Give the <i>Event Date</i>. The co-event pair must start before this date and end on or after it. Pairs that end before the date form the baseline, and later pairs are ignored. Exactly one pair may span the event. Without a date, the product must have exactly two pairs, and the one that ends later is the co-event pair. All pairs must have the same polarization. If the product has coherence in several polarizations, set the polarization.</p>
+<h4>Output bands</h4>
+<ul>
+    <li><code>DPM_class</code>: -1 no data, 0 no damage, 1 possible damage, 2 likely damage</li>
+    <li><code>DPM_mask</code>: likely damage where the confidence is not zero</li>
+    <li><code>DPM_confidence</code>: 0 or 1</li>
+        <li><code>DPM_score</code>, and its components <code>coherence_loss</code> and <code>amplitude_change_db</code></li>
+</ul>
+<h4>Limits</h4>
+<p>Vegetation, water, snow and construction work also lose coherence. The class does not use the confidence, so look at both. Use an urban mask to limit the map to built-up areas, and check the result with other data before acting on it.</p>
+<h3>References</h3>
+<ol>
+    <li>Yun, S.-H., Hudnut, K., Owen, S., et al. (2015). Rapid damage mapping for the 2015 Mw 7.8 Gorkha earthquake using synthetic aperture radar data from COSMO-SkyMed and ALOS-2 satellites. <i>Seismological Research Letters</i>, 86(6), 1549&#8211;1556. doi:10.1785/0220150152</li>
+    <li>Washaya, P., Balz, T., Mohamadi, B. (2018). Coherence change-detection with Sentinel-1 for natural and anthropogenic disaster monitoring in urban areas. <i>Remote Sensing</i>, 10(7), 1026. doi:10.3390/rs10071026</li>
+</ol>
+
+<!-- params:begin op="Damage-Proxy-Map" -->
+<h3>Processing parameters (reference)</h3>
+<p>GPT operator: <code>Damage-Proxy-Map</code>. Generated from the operator source; parameter names are those used in GPT and graph XML.</p>
+<table border="1" cellpadding="3" cellspacing="0">
+<tr><th>Parameter</th><th>Type</th><th>Default</th><th>Allowed values</th><th>Unit</th><th>Description</th></tr>
+<tr><td><code>eventDate</code></td><td>String</td><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td><td>Event date (YYYY-MM-DD, or the stack's native ddMMMyyyy token). The co-event pair is the one with its reference date before and its secondary date on or after the event. If empty, there must be exactly two pairs and the one with the later secondary date is used.</td></tr>
+<tr><td><code>coPolarization</code></td><td>String</td><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td><td>Polarization to use for the coherence and amplitude bands (e.g. VV, VH). If empty, auto-detected from the co-event coherence band name.</td></tr>
+<tr><td><code>wCoh</code></td><td>double</td><td>0.7</td><td>[0,1]</td><td>&nbsp;</td><td>Coherence-loss weight in the combined score. Amplitude weight is (1 - this).</td></tr>
+<tr><td><code>epsilonCoh</code></td><td>double</td><td>0.1</td><td>&nbsp;</td><td>&nbsp;</td><td>Floor on pre-event mean coherence used in the coherence-loss normalization.</td></tr>
+<tr><td><code>epsilonAmp</code></td><td>double</td><td>1e-4</td><td>&nbsp;</td><td>&nbsp;</td><td>Smallest linear amplitude or intensity used before the conversion to dB. It limits the change that very dark pixels can show; set it near the noise level.</td></tr>
+<tr><td><code>ampNormDb</code></td><td>double</td><td>6.0</td><td>&nbsp;</td><td>&nbsp;</td><td>Amplitude-change magnitude (dB) mapped to a normalized score of 1.0.</td></tr>
+<tr><td><code>minPreCoherence</code></td><td>double</td><td>0.3</td><td>&nbsp;</td><td>&nbsp;</td><td>Below this pre-event mean coherence, pixel confidence is forced to 0.</td></tr>
+<tr><td><code>damageThreshold</code></td><td>double</td><td>0.5</td><td>&nbsp;</td><td>&nbsp;</td><td>DPM score threshold for the binary damage mask and the 'likely damage' class.</td></tr>
+<tr><td><code>lowThreshold</code></td><td>double</td><td>0.3</td><td>&nbsp;</td><td>&nbsp;</td><td>DPM score threshold for the 'possible damage' class. Must be &lt; Damage Threshold.</td></tr>
+<tr><td><code>layoverShadowMaskBandName</code></td><td>String</td><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td><td>Optional pre-collocated binary layover/shadow mask band. Flagged pixels get confidence 0.</td></tr>
+<tr><td><code>urbanMaskBandName</code></td><td>String</td><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td><td>Optional pre-collocated binary built-up/urban mask band. Pixels outside it get confidence 0.</td></tr>
+<tr><td><code>outputClassified</code></td><td>boolean</td><td>true</td><td>&nbsp;</td><td>&nbsp;</td><td>Emit the 3-class (no/possible/likely damage) band.</td></tr>
+<tr><td><code>outputConfidence</code></td><td>boolean</td><td>true</td><td>&nbsp;</td><td>&nbsp;</td><td>Emit the confidence band.</td></tr>
+</table>
+<!-- params:end -->
+<!-- footer:begin -->
+<h3>Background</h3>
+<ul>
+    <li><a href="nbdocs://eu.esa.microwavetbx.microwavetbx.rcp/eu/esa/microwave/dat/docs/concepts/coherence.html">Coherence</a></li>
+    <li><a href="nbdocs://eu.esa.microwavetbx.microwavetbx.rcp/eu/esa/microwave/dat/docs/concepts/change_detection.html">Change detection</a></li>
+</ul>
+<h3>Prerequisites</h3>
+<ul>
+    <li>A coregistered stack with at least one coherence band before the event and one that spans it.</li>
+    <li>Calibrated backscatter bands of the two dates of the co-event pair.</li>
+</ul>
+<h3>Next step</h3>
+<ul>
+    <li>Export or analyse the result</li>
+</ul>
+<!-- footer:end -->
+<hr>
+</body>
+</html>

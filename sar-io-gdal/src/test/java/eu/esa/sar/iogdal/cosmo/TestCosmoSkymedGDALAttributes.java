@@ -90,6 +90,18 @@ public class TestCosmoSkymedGDALAttributes {
         org.junit.Assert.assertNull(CosmoSkymedGDALProductDirectory.ZeroDopplerTimes.of(null, img));
     }
 
+    /** The header's Line Time Interval is rounded to 6 decimals: used only when nothing better is known. */
+    @Test
+    public void roundedLineTimeIntervalYieldsToTheZeroDopplerTimes() {
+        org.junit.Assert.assertFalse(CosmoSkymedGDALProductDirectory.keepsAnnotatedLineTimeInterval(1.8e-4, true, "DGM_B"));
+        org.junit.Assert.assertTrue(CosmoSkymedGDALProductDirectory.keepsAnnotatedLineTimeInterval(1.8e-4, false, "DGM_B"));
+        org.junit.Assert.assertTrue("map rows are not lines in time",
+                CosmoSkymedGDALProductDirectory.keepsAnnotatedLineTimeInterval(1.8e-4, true, "GEC_B"));
+        org.junit.Assert.assertFalse(CosmoSkymedGDALProductDirectory.keepsAnnotatedLineTimeInterval(
+                AbstractMetadata.NO_METADATA, false, "GEC_B"));
+        org.junit.Assert.assertFalse(CosmoSkymedGDALProductDirectory.keepsAnnotatedLineTimeInterval(0, false, "DGM_B"));
+    }
+
     /** As the HDF5 reader: the ground projection reference range added to c0, ci divided by spacing^i. */
     @Test
     public void srgrFromTheGroundToSlantPolynomial() {

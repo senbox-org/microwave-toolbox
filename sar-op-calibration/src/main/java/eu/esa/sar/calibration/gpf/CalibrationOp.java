@@ -126,6 +126,10 @@ public class CalibrationOp extends Operator {
             final InputProductValidator validator = new InputProductValidator(sourceProduct);
             validator.checkIfSARProduct();
 
+            if (sourceProduct.getNumBands() == 0) {
+                throw new OperatorException("The product has no bands to calibrate. It may be an annotation-only product.");
+            }
+
             if ("PFA".equals(AbstractMetadata.getAbstractedMetadata(sourceProduct)
                     .getAttributeString(AbstractMetadata.algorithm, ""))) {
                 throw new OperatorException("Source is a PFA-focused product (e.g. Umbra SICD). " +

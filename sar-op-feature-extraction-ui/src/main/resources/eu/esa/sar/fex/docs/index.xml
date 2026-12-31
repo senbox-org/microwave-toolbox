@@ -7,8 +7,12 @@
 
 <index version="2.0">
     <indexitem text="AdaptiveThresholding (GPT operator)" target="ObjectDetection"/>
+    <indexitem text="Burned Area Mapping" target="BurnedAreaMappingOp"/>
+    <indexitem text="Burned-Area-Mapping (GPT operator)" target="BurnedAreaMappingOp"/>
     <indexitem text="Change Detection" target="ChangeDetection"/>
     <indexitem text="Change-Detection (GPT operator)" target="ChangeDetection"/>
+    <indexitem text="Damage Proxy Map" target="DamageProxyMapOp"/>
+    <indexitem text="Damage-Proxy-Map (GPT operator)" target="DamageProxyMapOp"/>
     <indexitem text="Decision Tree" target="DecisionTreeOp"/>
     <indexitem text="DecisionTree (GPT operator)" target="DecisionTreeOp"/>
     <indexitem text="Gabor Filter" target="GaborFilterOp"/>
@@ -23,8 +27,16 @@
     <indexitem text="REACTIV-Change-Detection (GPT operator)" target="ReactivOp"/>
     <indexitem text="RPCA Change Detection" target="RPCAOp"/>
     <indexitem text="RPCA-Change-Detection (GPT operator)" target="RPCAOp"/>
+    <indexitem text="SAR Bathymetry" target="BathymetryRetrievalOp"/>
+    <indexitem text="SAR-Bathymetry (GPT operator)" target="BathymetryRetrievalOp"/>
+    <indexitem text="Sea Ice Classification" target="SeaIceClassificationOp"/>
+    <indexitem text="Sea-Ice-Classification (GPT operator)" target="SeaIceClassificationOp"/>
     <indexitem text="Speckle Divergence" target="SpeckleDivergence"/>
     <indexitem text="Speckle-Divergence (GPT operator)" target="SpeckleDivergence"/>
+    <indexitem text="Water Extent Mapping" target="WaterExtentMappingOp"/>
+    <indexitem text="Water-Extent-Mapping (GPT operator)" target="WaterExtentMappingOp"/>
+    <indexitem text="Wet Snow Mapping" target="WetSnowMappingOp"/>
+    <indexitem text="Wet-Snow-Mapping (GPT operator)" target="WetSnowMappingOp"/>
     <indexitem text="Wind Field Estimation" target="WindFieldEstimation"/>
     <indexitem text="Wind-Field-Estimation (GPT operator)" target="WindFieldEstimation"/>
 </index>

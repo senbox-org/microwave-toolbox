@@ -39,6 +39,7 @@ public class TestCalibrationOpenAll extends ProcessorTest {
 
     private final String[] productTypeExemptions = {"_BP", "XCA", "RAW", "WVW", "WVI", "WVS", "WSS", "OCN", "DOR", "GeoTIFF", "SCS_U"};
     private final String[] exceptionExemptions = {"not supported", "numbands is zero",
+            "The product has no bands to calibrate", // annotation only: S1/bandless1 and 2
             "calibration has already been applied",
             "The product has already been calibrated",
             "Cannot apply calibration to coregistered product",

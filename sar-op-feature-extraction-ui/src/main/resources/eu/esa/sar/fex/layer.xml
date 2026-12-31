@@ -101,6 +101,72 @@
                 <attr name="helpId" stringvalue="RPCAOp"/>
                 <attr name="icon" stringvalue="esaIcon"/>
             </file>
+            <file name="eu-esa-sar-fex-gpf-WaterExtentMappingOp-Action.instance">
+                <attr name="instanceCreate" methodvalue="org.openide.awt.Actions.alwaysEnabled"/>
+                <attr name="delegate" methodvalue="org.esa.snap.graphbuilder.rcp.actions.OperatorAction.create"/>
+                <attr name="displayName" stringvalue="Water Extent Mapping"/>
+                <attr name="operatorName" stringvalue="Water-Extent-Mapping"/>
+                <attr name="dialogTitle" stringvalue="Water Extent Mapping"/>
+                <attr name="targetProductNameSuffix" stringvalue="_WaterExtent"/>
+                <attr name="ShortDescription" stringvalue="Map water and flood extent"/>
+                <attr name="helpId" stringvalue="WaterExtentMappingOp"/>
+                <attr name="icon" stringvalue="esaIcon"/>
+            </file>
+            <file name="eu-esa-sar-fex-gpf-BurnedAreaMappingOp-Action.instance">
+                <attr name="instanceCreate" methodvalue="org.openide.awt.Actions.alwaysEnabled"/>
+                <attr name="delegate" methodvalue="org.esa.snap.graphbuilder.rcp.actions.OperatorAction.create"/>
+                <attr name="displayName" stringvalue="Burned Area Mapping"/>
+                <attr name="operatorName" stringvalue="Burned-Area-Mapping"/>
+                <attr name="dialogTitle" stringvalue="Burned Area Mapping"/>
+                <attr name="targetProductNameSuffix" stringvalue="_BurnedArea"/>
+                <attr name="ShortDescription" stringvalue="Map burned area from pre- and post-fire backscatter"/>
+                <attr name="helpId" stringvalue="BurnedAreaMappingOp"/>
+                <attr name="icon" stringvalue="esaIcon"/>
+            </file>
+            <file name="eu-esa-sar-fex-gpf-WetSnowMappingOp-Action.instance">
+                <attr name="instanceCreate" methodvalue="org.openide.awt.Actions.alwaysEnabled"/>
+                <attr name="delegate" methodvalue="org.esa.snap.graphbuilder.rcp.actions.OperatorAction.create"/>
+                <attr name="displayName" stringvalue="Wet Snow Mapping"/>
+                <attr name="operatorName" stringvalue="Wet-Snow-Mapping"/>
+                <attr name="dialogTitle" stringvalue="Wet Snow Mapping"/>
+                <attr name="targetProductNameSuffix" stringvalue="_WetSnow"/>
+                <attr name="ShortDescription" stringvalue="Map wet snow against a reference composite"/>
+                <attr name="helpId" stringvalue="WetSnowMappingOp"/>
+                <attr name="icon" stringvalue="esaIcon"/>
+            </file>
+            <file name="eu-esa-sar-fex-gpf-SeaIceClassificationOp-Action.instance">
+                <attr name="instanceCreate" methodvalue="org.openide.awt.Actions.alwaysEnabled"/>
+                <attr name="delegate" methodvalue="org.esa.snap.graphbuilder.rcp.actions.OperatorAction.create"/>
+                <attr name="displayName" stringvalue="Sea Ice Classification"/>
+                <attr name="operatorName" stringvalue="Sea-Ice-Classification"/>
+                <attr name="dialogTitle" stringvalue="Sea Ice Classification"/>
+                <attr name="targetProductNameSuffix" stringvalue="_IceClass"/>
+                <attr name="ShortDescription" stringvalue="Classify open water, level ice and deformed ice"/>
+                <attr name="helpId" stringvalue="SeaIceClassificationOp"/>
+                <attr name="icon" stringvalue="esaIcon"/>
+            </file>
+            <file name="eu-esa-sar-fex-gpf-BathymetryRetrievalOp-Action.instance">
+                <attr name="instanceCreate" methodvalue="org.openide.awt.Actions.alwaysEnabled"/>
+                <attr name="delegate" methodvalue="org.esa.snap.graphbuilder.rcp.actions.OperatorAction.create"/>
+                <attr name="displayName" stringvalue="SAR Bathymetry"/>
+                <attr name="operatorName" stringvalue="SAR-Bathymetry"/>
+                <attr name="dialogTitle" stringvalue="SAR Bathymetry"/>
+                <attr name="targetProductNameSuffix" stringvalue="_Bathymetry"/>
+                <attr name="ShortDescription" stringvalue="Estimate the water depth of the shelf from ocean swell"/>
+                <attr name="helpId" stringvalue="BathymetryRetrievalOp"/>
+                <attr name="icon" stringvalue="esaIcon"/>
+            </file>
+            <file name="eu-esa-sar-fex-gpf-DamageProxyMapOp-Action.instance">
+                <attr name="instanceCreate" methodvalue="org.openide.awt.Actions.alwaysEnabled"/>
+                <attr name="delegate" methodvalue="org.esa.snap.graphbuilder.rcp.actions.OperatorAction.create"/>
+                <attr name="displayName" stringvalue="Damage Proxy Map"/>
+                <attr name="operatorName" stringvalue="Damage-Proxy-Map"/>
+                <attr name="dialogTitle" stringvalue="Damage Proxy Map"/>
+                <attr name="targetProductNameSuffix" stringvalue="_DPM"/>
+                <attr name="ShortDescription" stringvalue="Map likely damage from coherence and amplitude change"/>
+                <attr name="helpId" stringvalue="DamageProxyMapOp"/>
+                <attr name="icon" stringvalue="esaIcon"/>
+            </file>
         </folder>
     </folder>
 
@@ -126,12 +192,42 @@
                         <attr name="originalFile" stringvalue="Actions/Operators/eu-esa-sar-fex-gpf-WindFieldEstimation-Action.instance"/>
                         <attr name="position" intvalue="300"/>
                     </file>
+                    <file name="eu-esa-sar-fex-gpf-BathymetryRetrievalOp-Action.shadow">
+                        <attr name="originalFile" stringvalue="Actions/Operators/eu-esa-sar-fex-gpf-BathymetryRetrievalOp-Action.instance"/>
+                        <attr name="position" intvalue="400"/>
+                    </file>
                 </folder>
                 <folder name="Urban">
                     <attr name="position" intvalue="200"/>
                     <file name="eu-esa-sar-fex-gpf-SpeckleDivergence-Action.shadow">
                         <attr name="originalFile" stringvalue="Actions/Operators/eu-esa-sar-fex-gpf-SpeckleDivergence-Action.instance"/>
                         <attr name="position" intvalue="100"/>
+                    </file>
+                    <file name="eu-esa-sar-fex-gpf-DamageProxyMapOp-Action.shadow">
+                        <attr name="originalFile" stringvalue="Actions/Operators/eu-esa-sar-fex-gpf-DamageProxyMapOp-Action.instance"/>
+                        <attr name="position" intvalue="200"/>
+                    </file>
+                </folder>
+                <folder name="Land">
+                    <attr name="position" intvalue="300"/>
+                    <file name="eu-esa-sar-fex-gpf-WaterExtentMappingOp-Action.shadow">
+                        <attr name="originalFile" stringvalue="Actions/Operators/eu-esa-sar-fex-gpf-WaterExtentMappingOp-Action.instance"/>
+                        <attr name="position" intvalue="100"/>
+                    </file>
+                    <file name="eu-esa-sar-fex-gpf-BurnedAreaMappingOp-Action.shadow">
+                        <attr name="originalFile" stringvalue="Actions/Operators/eu-esa-sar-fex-gpf-BurnedAreaMappingOp-Action.instance"/>
+                        <attr name="position" intvalue="200"/>
+                    </file>
+                    <file name="eu-esa-sar-fex-gpf-WetSnowMappingOp-Action.shadow">
+                        <attr name="originalFile" stringvalue="Actions/Operators/eu-esa-sar-fex-gpf-WetSnowMappingOp-Action.instance"/>
+                        <attr name="position" intvalue="300"/>
+                    </file>
+                </folder>
+                <folder name="Ice">
+                    <attr name="position" intvalue="50"/>
+                    <file name="eu-esa-sar-fex-gpf-SeaIceClassificationOp-Action.shadow">
+                        <attr name="originalFile" stringvalue="Actions/Operators/eu-esa-sar-fex-gpf-SeaIceClassificationOp-Action.instance"/>
+                        <attr name="position" intvalue="400"/>
                     </file>
                 </folder>
             </folder>
@@ -163,6 +259,30 @@
     </folder>
 
     <folder name="OperatorUIs">
+        <file name="eu.esa.sar.fex.DamageProxyMapOpUI">
+            <attr name="operatorUIClass" stringvalue="eu.esa.sar.fex.gpf.ui.BandParameterOpUI"/>
+            <attr name="operatorName" stringvalue="Damage-Proxy-Map"/>
+        </file>
+        <file name="eu.esa.sar.fex.WaterExtentMappingOpUI">
+            <attr name="operatorUIClass" stringvalue="eu.esa.sar.fex.gpf.ui.BandParameterOpUI"/>
+            <attr name="operatorName" stringvalue="Water-Extent-Mapping"/>
+        </file>
+        <file name="eu.esa.sar.fex.BurnedAreaMappingOpUI">
+            <attr name="operatorUIClass" stringvalue="eu.esa.sar.fex.gpf.ui.BandParameterOpUI"/>
+            <attr name="operatorName" stringvalue="Burned-Area-Mapping"/>
+        </file>
+        <file name="eu.esa.sar.fex.WetSnowMappingOpUI">
+            <attr name="operatorUIClass" stringvalue="eu.esa.sar.fex.gpf.ui.BandParameterOpUI"/>
+            <attr name="operatorName" stringvalue="Wet-Snow-Mapping"/>
+        </file>
+        <file name="eu.esa.sar.fex.SeaIceClassificationOpUI">
+            <attr name="operatorUIClass" stringvalue="eu.esa.sar.fex.gpf.ui.BandParameterOpUI"/>
+            <attr name="operatorName" stringvalue="Sea-Ice-Classification"/>
+        </file>
+        <file name="eu.esa.sar.fex.BathymetryRetrievalOpUI">
+            <attr name="operatorUIClass" stringvalue="eu.esa.sar.fex.gpf.ui.BandParameterOpUI"/>
+            <attr name="operatorName" stringvalue="SAR-Bathymetry"/>
+        </file>
         <file name="eu.esa.sar.fex.decisiontree.DecisionTreeOpUI">
             <attr name="operatorUIClass" stringvalue="eu.esa.sar.fex.gpf.ui.decisiontree.DecisionTreeOpUI"/>
             <attr name="operatorName" stringvalue="DecisionTree"/>

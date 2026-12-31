@@ -247,7 +247,8 @@ public class Alos4GeoTiffProductReader extends SARReader {
         // 1 x 1 looks were written for every product.
 
         // never set before, so ALOS calibration multiplied by 10^9999.9
-        eu.esa.sar.iogdal.alos2.Alos2GeoTiffProductReader.setCalibrationFactor(absRoot, imageFiles);
+        eu.esa.sar.iogdal.alos2.Alos2GeoTiffProductReader.setCalibrationFactor(absRoot, imageFiles,
+                metadataSummary);
     }
 
     private void addOriginalMetaData(Product product) {

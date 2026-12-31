@@ -13,4 +13,10 @@ eu.esa.sar.fex.gpf.SubGraphOp$Spi
 eu.esa.sar.fex.gpf.decisiontree.DecisionTreeOp$Spi
 eu.esa.sar.fex.gpf.changedetection.ReactivOp$Spi
 eu.esa.sar.fex.gpf.changedetection.RPCAOp$Spi
+eu.esa.sar.fex.gpf.water.WaterExtentMappingOp$Spi
+eu.esa.sar.fex.gpf.disaster.DamageProxyMapOp$Spi
+eu.esa.sar.fex.gpf.ice.SeaIceClassificationOp$Spi
+eu.esa.sar.fex.gpf.oceantools.BathymetryRetrievalOp$Spi
+eu.esa.sar.fex.gpf.snow.WetSnowMappingOp$Spi
+eu.esa.sar.fex.gpf.fire.BurnedAreaMappingOp$Spi
 

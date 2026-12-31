@@ -307,7 +307,10 @@ public class TestCalibrationGuards {
         }
     }
 
-    /** A Kompsat-5 GeoTIFF product without its GIM: K / cell * DN * RF^2 * sin(theta), as terrain correction. */
+    /**
+     * A Kompsat-5 GeoTIFF product without its GIM: K / cell * DN * RF^2 * sin(theta), as terrain correction. As the
+     * delivered products, it has no MBI: requiring one refused every Kompsat-5 product.
+     */
     private static Product kompsat5() {
         final Product p = product("Kompsat5", "Intensity_VV");
         abs(p).setAttributeString(AbstractMetadata.ACQUISITION_MODE, "STANDARD");
@@ -319,7 +322,6 @@ public class TestCalibrationGuards {
         final MetadataElement sbi = element(subSwath, "SBI");
         sbi.setAttributeDouble("ColumnSpacing", 1);
         sbi.setAttributeDouble("LineSpacing", 2);
-        element(root, "MBI");
         return p;
     }
 
@@ -350,6 +352,14 @@ public class TestCalibrationGuards {
         AbstractMetadata.getOriginalProductMetadata(p).removeElement(
                 AbstractMetadata.getOriginalProductMetadata(p).getElement("Auxiliary"));
         assertRefused(p, "Auxiliary/Root/SubSwaths/SubSwath/SBI");
+    }
+
+    /** An annotation-only product, as S1 bandless1: "none of the polarisations null is in it" did not say so. */
+    @Test
+    public void productWithoutBandsSaysSo() throws Exception {
+        final Product p = iceye();
+        p.removeBand(p.getBand("Intensity_VV"));
+        assertRefused(p, "The product has no bands to calibrate");
     }
 
     private static Product iceye() {

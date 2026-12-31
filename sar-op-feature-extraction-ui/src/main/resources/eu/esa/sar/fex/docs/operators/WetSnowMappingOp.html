@@ -1,0 +1,64 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN">
+<html>
+<head>
+<title>Help - Wet Snow Mapping</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<table class="header">
+<tbody>
+<tr class="header">
+<td class="header">&nbsp;Wet Snow Mapping</td>
+<td class="header" align="right"><a href="nbdocs://org.esa.snap.snap.help/org/esa/snap/snap/help/docs/general/overview/SnapOverview.html"><img src="../images/snap_header.jpg" border="0"></a></td>
+</tr>
+</tbody>
+</table>
+<h3>Wet Snow Mapping</h3>
+<p>Maps wet snow from the drop in backscatter against one or more reference images with dry snow or without snow.</p>
+<h4>Method</h4>
+<p>Liquid water in snow absorbs the radar signal. The reference bands are averaged in linear intensity, and a pixel is wet snow if its backscatter is lower than the reference by at least the threshold (default -3 dB).</p>
+<h4>Output bands</h4>
+<ul>
+    <li><code>wet_snow_class</code>: -1 no data, 0 not wet snow, 1 wet snow, 2 unreliable area</li>
+    <li><code>delta_db</code>: the backscatter change in dB</li>
+    <li><code>wet_snow_confidence</code>: increases with the distance from the threshold</li>
+</ul>
+<h4>Limits</h4>
+<p>Pixels with zero or negative linear backscatter are treated as no data. Dry snow is nearly transparent at C-band and is not distinguished from bare ground. The reference must have the same polarization, orbit direction and track as the current image. Mask forest, layover and shadow with the unreliable-area mask.</p>
+<h3>References</h3>
+<ol>
+    <li>Nagler, T., Rott, H. (2000). Retrieval of wet snow by means of multitemporal SAR data. <i>IEEE Transactions on Geoscience and Remote Sensing</i>, 38(2), 754&#8211;765. doi:10.1109/36.842004</li>
+</ol>
+
+<!-- params:begin op="Wet-Snow-Mapping" -->
+<h3>Processing parameters (reference)</h3>
+<p>GPT operator: <code>Wet-Snow-Mapping</code>. Generated from the operator source; parameter names are those used in GPT and graph XML.</p>
+<table border="1" cellpadding="3" cellspacing="0">
+<tr><th>Parameter</th><th>Type</th><th>Default</th><th>Allowed values</th><th>Unit</th><th>Description</th></tr>
+<tr><td><code>sourceBandName</code></td><td>String</td><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td><td>Current scene's co-pol backscatter band. If empty, auto-detected (VV preferred, then HH).</td></tr>
+<tr><td><code>referenceBandNames</code></td><td>String[]</td><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td><td>One or more collocated co-pol bands of the same area, acquired snow-free or during a confirmed dry-snow period. Averaged in linear units (eq. 1).</td></tr>
+<tr><td><code>unreliableMaskBandName</code></td><td>String</td><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td><td>Optional pre-collocated binary mask (e.g. forest canopy, layover/shadow). Flagged pixels are classified UNRELIABLE rather than tested against the threshold.</td></tr>
+<tr><td><code>wetSnowThresholdDb</code></td><td>double</td><td>-3.0</td><td>&nbsp;</td><td>&nbsp;</td><td>delta_dB threshold (eq. 2) at or below which a pixel is classified wet snow. Must be negative.</td></tr>
+<tr><td><code>confidenceNormDb</code></td><td>double</td><td>3.0</td><td>&nbsp;</td><td>&nbsp;</td><td>delta_dB distance from the threshold (eq. 3) mapped to a normalized confidence of 1.0.</td></tr>
+<tr><td><code>outputDeltaBand</code></td><td>boolean</td><td>true</td><td>&nbsp;</td><td>&nbsp;</td><td>Emit the delta_db diagnostic band.</td></tr>
+<tr><td><code>outputConfidence</code></td><td>boolean</td><td>true</td><td>&nbsp;</td><td>&nbsp;</td><td>Emit the wet_snow_confidence band.</td></tr>
+</table>
+<!-- params:end -->
+<!-- footer:begin -->
+<h3>Background</h3>
+<ul>
+    <li><a href="nbdocs://eu.esa.microwavetbx.microwavetbx.rcp/eu/esa/microwave/dat/docs/concepts/change_detection.html">Change detection</a></li>
+</ul>
+<h3>Prerequisites</h3>
+<ul>
+    <li>Calibrated backscatter bands: amplitude or intensity, linear or dB.</li>
+    <li>All bands on the same grid (collocated or coregistered, best after terrain correction).</li>
+</ul>
+<h3>Next step</h3>
+<ul>
+    <li>Export or analyse the result</li>
+</ul>
+<!-- footer:end -->
+<hr>
+</body>
+</html>
