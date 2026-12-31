@@ -159,7 +159,7 @@ public class HorizontalVerticalMotionOp extends Operator {
 
     /**
      * Collocate keeps the look side of the secondary product only when it copies the secondary metadata.
-     * Otherwise both passes are taken to look to the same side.
+     * If it did not, or if the copied look side is blank, both passes are taken to look to the same side.
      */
     private boolean isSecondaryLeftLooking(final boolean leftLookingReference) {
 
@@ -167,7 +167,10 @@ public class HorizontalVerticalMotionOp extends Operator {
         if (secondaryMetadata != null && secondaryMetadata.getNumElements() > 0) {
             final MetadataElement abs = secondaryMetadata.getElementAt(0).getElement(AbstractMetadata.ABSTRACT_METADATA_ROOT);
             if (abs != null) {
-                return isLeftLooking(abs);
+                final String pointing = abs.getAttributeString(AbstractMetadata.antenna_pointing, "").trim();
+                if ("left".equalsIgnoreCase(pointing) || "right".equalsIgnoreCase(pointing)) {
+                    return "left".equalsIgnoreCase(pointing);
+                }
             }
         }
         return leftLookingReference;
