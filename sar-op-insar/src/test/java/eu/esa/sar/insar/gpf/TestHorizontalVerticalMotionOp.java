@@ -300,4 +300,17 @@ public class TestHorizontalVerticalMotionOp {
             }
         }
     }
+
+    /** A blank reference look side is unknown, so the reference takes the look side of the secondary. */
+    @Test
+    public void testBlankReferenceLookSideFallsBackToSecondary() throws Exception {
+        for (boolean referenceDescending : new boolean[]{true, false}) {
+            for (String side : new String[]{"left", "right"}) {
+                final Product src = newPairWithLookSides(referenceDescending, side, side, true);
+                AbstractMetadata.getAbstractedMetadata(src)
+                        .setAttributeString(AbstractMetadata.antenna_pointing, AbstractMetadata.NO_METADATA_STRING);
+                assertEastAndUpRecovered(src);
+            }
+        }
+    }
 }

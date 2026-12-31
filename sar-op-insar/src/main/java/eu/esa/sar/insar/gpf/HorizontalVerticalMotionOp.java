@@ -35,6 +35,7 @@ import org.esa.snap.engine_utilities.gpf.OperatorUtils;
 import org.esa.snap.engine_utilities.gpf.TileIndex;
 
 import java.awt.Rectangle;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -138,8 +139,11 @@ public class HorizontalVerticalMotionOp extends Operator {
         if (slavesHeadingAnglesElem == null) {
             throw new OperatorException("Heading angles are missing for secondary collocated images.");
         }
-        final boolean leftLookingReference = isLeftLooking(abs);
-        final boolean leftLookingSecondary = isSecondaryLeftLooking(leftLookingReference);
+        final String referenceSide = getLookSide(abs);
+        final String secondarySide = getLookSide(getSecondaryAbstractedMetadata());
+        // an unknown look side is taken from the other pass; if both are unknown, right-looking
+        final boolean leftLookingReference = "left".equals(referenceSide != null ? referenceSide : secondarySide);
+        final boolean leftLookingSecondary = "left".equals(secondarySide != null ? secondarySide : referenceSide);
         if (abs.getAttributeString("PASS").equals("DESCENDING")) { // if collocation master is DSC
             headingDsc = abs.getAttributeDouble("centre_heading");
             headingAsc = slavesHeadingAnglesElem.getAttributeDouble("centre_heading_0");
@@ -153,27 +157,20 @@ public class HorizontalVerticalMotionOp extends Operator {
         }
     }
 
-    private static boolean isLeftLooking(final MetadataElement abs) {
-        return "left".equalsIgnoreCase(abs.getAttributeString(AbstractMetadata.antenna_pointing, "").trim());
+    /** Returns "left" or "right", or null if the look side is unknown. */
+    private static String getLookSide(final MetadataElement abs) {
+        if (abs == null) {
+            return null;
+        }
+        final String pointing = abs.getAttributeString(AbstractMetadata.antenna_pointing, "").trim().toLowerCase(Locale.ROOT);
+        return pointing.equals("left") || pointing.equals("right") ? pointing : null;
     }
 
-    /**
-     * Collocate keeps the look side of the secondary product only when it copies the secondary metadata.
-     * If it did not, or if the copied look side is blank, both passes are taken to look to the same side.
-     */
-    private boolean isSecondaryLeftLooking(final boolean leftLookingReference) {
-
-        final MetadataElement secondaryMetadata = sourceProduct.getMetadataRoot().getElement("SecondaryMetadata");
-        if (secondaryMetadata != null && secondaryMetadata.getNumElements() > 0) {
-            final MetadataElement abs = secondaryMetadata.getElementAt(0).getElement(AbstractMetadata.ABSTRACT_METADATA_ROOT);
-            if (abs != null) {
-                final String pointing = abs.getAttributeString(AbstractMetadata.antenna_pointing, "").trim();
-                if ("left".equalsIgnoreCase(pointing) || "right".equalsIgnoreCase(pointing)) {
-                    return "left".equalsIgnoreCase(pointing);
-                }
-            }
-        }
-        return leftLookingReference;
+    /** Collocate writes this element only when it copies the secondary metadata. */
+    private MetadataElement getSecondaryAbstractedMetadata() {
+        final MetadataElement secondary = sourceProduct.getMetadataRoot().getElement("SecondaryMetadata");
+        return secondary != null && secondary.getNumElements() > 0
+                ? secondary.getElementAt(0).getElement(AbstractMetadata.ABSTRACT_METADATA_ROOT) : null;
     }
 
     private void getSourceBands() {
